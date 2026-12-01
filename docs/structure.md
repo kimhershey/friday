@@ -68,6 +68,11 @@ agent/
   audio/         마이크와 스피커의 약속, 음성 재생 대기열, 소리 크기 측정값 계산
   wake/          호출어와 말소리 감지의 약속, 말의 시작과 끝 정하기, 듣기 상태 기계
   voice/         음성 대화(장치, 듣기 상태, 백엔드 연결을 잇는 자리)
+engines/
+  runtime.py     엔진 하나를 올리고 요청을 한 번에 하나씩 넘기는 실행기
+  health.py, errors.py  상태 확인 경로(`/health`), 오류 응답
+  stt/           음성 인식 서버(약속, 서비스, 경로, 앱)
+  tts/           음성 합성 서버(약속, 서비스, 경로, 앱)
 harness/
   messages.py    표준 메시지(모델과 주고받는 말의 한 가지 모양)
   spec.py        자리별 실행 명세의 모양
@@ -119,7 +124,7 @@ web/src/
 | 추론 엔진 | `harness/engines/`에 `ChatEngine` 인터페이스를 따르는 어댑터를 더합니다. |
 | 지시문 | `harness/prompts/pieces/`에 새 버전 파일을 더하고, 실행 명세에서 버전을 바꿉니다. |
 | 소리 장치, 호출어와 말소리 감지 | `agent/audio/ports.py`, `agent/wake/ports.py`의 약속을 따르는 구현을 더합니다. 듣기 상태와 재생 대기열은 그대로 씁니다. |
-| 음성 인식, 음성 합성 | 백엔드의 `ports/speech_engines.py`를 따르는 어댑터를 더하거나, IF-07의 경로와 모양(`shared/protocol/speech_link.py`)을 따르는 서버를 띄웁니다. |
+| 음성 인식, 음성 합성 | 모델을 돌리는 엔진은 `engines/stt/ports.py`, `engines/tts/ports.py`의 약속을 따르는 구현으로 더합니다. 서버를 거치지 않으려면 백엔드의 `ports/speech_engines.py`를 따르는 어댑터를 더합니다. |
 | 평가 항목 | `eval/sets/<세트>.toml`에 항목을 더하고 세트의 version을 올립니다. |
 | 화면 문구 | `web/src/i18n/locales/ko.ts`와 `en.ts`에 같은 키로 더합니다. |
 | 화면 기능 | `web/src/features/<domain>/`을 만들고, 진입점만 `web/src/app/`에 둡니다. |
