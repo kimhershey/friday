@@ -5,6 +5,7 @@
  */
 
 import { parseApiError } from "@/common/lib/apiError";
+import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
 import {
   parseModelList,
   parseSlotBoard,
@@ -22,82 +23,10 @@ import type {
 } from "@/features/models/types/models";
 
 const MODELS_API_PATH = "/api/models";
-const JSON_HEADERS = { "Content-Type": "application/json" } as const;
-const NO_CONTENT_STATUS = 204;
 const PERCENT = 100;
-
-/** 웹 서버에 닿지 못했거나 답의 모양이 다를 때의 오류 코드. */
-export const REQUEST_FAILED_CODE = "request_failed";
 
 /** 파일을 올리다 실패했을 때의 오류 코드. */
 export const UPLOAD_FAILED_CODE = "upload_failed";
-
-type Failure = Extract<ModelsResult<never>, { ok: false }>;
-
-const REQUEST_FAILURE: Failure = { ok: false, code: REQUEST_FAILED_CODE };
-
-/**
- * 오류 상태의 답에서 오류 코드와 딸린 값을 읽습니다.
- * @param {Response} response - 웹 서버의 오류 답
- * @returns {Promise<Failure>} 오류 코드. 읽지 못하면 일반 실패 코드
- */
-async function readFailure(response: Response): Promise<Failure> {
-  try {
-    const error = parseApiError(await response.json());
-    if (error === null) {
-      return REQUEST_FAILURE;
-    }
-    return { ok: false, code: error.code, data: error.data };
-  } catch {
-    return REQUEST_FAILURE;
-  }
-}
-
-/**
- * 웹 서버에 요청하고 JSON 답을 받습니다. 내용 없는 답(204)은 null로 돌려줍니다.
- * @param {string} path - API 경로
- * @param {RequestInit} [init] - 요청 설정
- * @returns {Promise<ModelsResult<unknown>>} 답의 JSON 또는 오류 코드
- */
-async function requestJson(path: string, init: RequestInit = {}): Promise<ModelsResult<unknown>> {
-  let response: Response;
-  try {
-    response = await fetch(path, { cache: "no-store", ...init });
-  } catch {
-    return REQUEST_FAILURE;
-  }
-  if (!response.ok) {
-    return readFailure(response);
-  }
-  if (response.status === NO_CONTENT_STATUS) {
-    return { ok: true, value: null };
-  }
-  try {
-    return { ok: true, value: await response.json() };
-  } catch {
-    return REQUEST_FAILURE;
-  }
-}
-
-/**
- * 답을 정해진 모양으로 읽습니다. 모양이 다르면 실패로 알립니다.
- * @param {ModelsResult<unknown>} result - 웹 서버를 부른 결과
- * @param {(data: unknown) => T | null} parse - 모양을 확인해 읽는 함수
- * @returns {ModelsResult<T>} 읽은 값 또는 오류 코드
- */
-function parseResult<T>(
-  result: ModelsResult<unknown>,
-  parse: (data: unknown) => T | null,
-): ModelsResult<T> {
-  if (!result.ok) {
-    return result;
-  }
-  const value = parse(result.value);
-  if (value === null) {
-    return REQUEST_FAILURE;
-  }
-  return { ok: true, value };
-}
 
 /**
  * 등록부의 모델을 가져옵니다.

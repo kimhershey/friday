@@ -123,7 +123,7 @@ class AssembledContext:
     dropped_messages: int
 
 
-def _group_turns(history: Sequence[Message]) -> list[list[Message]]:
+def group_turns(history: Sequence[Message]) -> list[list[Message]]:
     """지난 메시지를 턴으로 묶습니다. user 메시지가 올 때마다 새 턴입니다."""
     turns: list[list[Message]] = []
     for message in history:
@@ -156,6 +156,25 @@ class ContextAssembler:
         self._profile = profile
         self._system_prompt = system_prompt
         self._counter = counter
+
+    def recent_capacity(self) -> int:
+        """
+        최근 대화에 쓸 수 있는 토큰 수의 어림값. 대화를 언제 압축할지 정할 때 씁니다.
+
+        @returns 최근 대화 예산과, 다른 구역의 예산을 뺀 운영 컨텍스트의 남는 자리 가운데 작은 쪽
+        """
+        budget = self._spec.context
+        reserved = budget.total - budget.recent
+        room = self._profile.context.operating - reserved
+        return max(min(budget.recent, room), 0)
+
+    def message_tokens(self, message: Message) -> int:
+        """
+        메시지 하나의 토큰 수. 조립할 때 쓰는 셈과 같습니다.
+
+        @param message: 셀 메시지
+        """
+        return self._message_tokens(message)
 
     def _message_tokens(self, message: Message) -> int:
         """메시지 하나의 토큰 수. 엔진이 알려 준 값이 있으면 그 값을 씁니다."""
@@ -284,7 +303,7 @@ class ContextAssembler:
         # 최근 대화: 새 턴부터 거꾸로 담고, 넘치면 그보다 오래된 턴은 통째로 뺍니다.
         kept_turns: list[list[Message]] = []
         recent_tokens = 0
-        for turn in reversed(_group_turns(state.history)):
+        for turn in reversed(group_turns(state.history)):
             turn_cost = sum(self._message_tokens(message) for message in turn)
             if recent_tokens + turn_cost > recent_budget:
                 break

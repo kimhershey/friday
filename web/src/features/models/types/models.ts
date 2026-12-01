@@ -4,6 +4,8 @@
  * @module features/models/types/models
  */
 
+import type { ApiResult } from "@/common/types/api";
+
 export const MODEL_KINDS = [
   "chat",
   "vision",
@@ -105,6 +107,4 @@ export type ImportRequest = {
 };
 
 /** 브라우저가 웹 서버를 부른 결과. 실패하면 오류 코드와 딸린 값을 담습니다. */
-export type ModelsResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; code: string; data?: Readonly<Record<string, number | string>> };
+export type ModelsResult<T> = ApiResult<T>;

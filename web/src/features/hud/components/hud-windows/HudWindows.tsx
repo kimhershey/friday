@@ -11,6 +11,7 @@ import { useState, type ReactNode } from "react";
 import { FloatingWindow, type FloatingWindowLabels } from "@/common/components/floating-window/FloatingWindow";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
+import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -68,6 +69,18 @@ export function HudWindows(): ReactNode {
           onClose={close}
         >
           <ModelsWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "memory" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.memory.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <MemoryWindowBody />
         </FloatingWindow>
       )}
     </>

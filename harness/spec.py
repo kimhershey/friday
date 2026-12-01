@@ -4,7 +4,7 @@
 @module harness.spec
 
 실행 명세는 자리 하나가 모델을 부를 때 쓰는 것을 묶습니다: 프로필, 생성 설정, 지시문 조각의
-버전, 도구 묶음, 기억 설정, 컨텍스트 예산, 반복 한도. 턴마다 명세의 버전이 실행 기록에 남습니다.
+버전, 도구 묶음, 기억 설정, 압축 설정, 컨텍스트 예산, 반복 한도. 턴마다 명세의 버전이 실행 기록에 남습니다.
 """
 
 from typing import Self
@@ -83,12 +83,20 @@ class MemorySettings(_SpecPart):
     """
     기억 설정.
 
-    @param max_items: 이번 입력에 붙이는 기억의 최대 건수
+    @param max_items: 이번 입력의 기억 블록에 붙이는 최대 건수(문서 검색 결과용)
     @param max_tokens: 기억 블록의 최대 토큰 수
+    @param extraction_prompt: 사실 추출 지시문 조각(`fact_extraction`)의 버전
+    @param max_facts_per_turn: 한 턴에서 뽑는 사실의 최대 건수
+    @param max_fact_characters: 사실 하나의 최대 글자 수
+    @param extraction_max_tokens: 사실 추출 답의 최대 토큰 수
     """
 
     max_items: int = Field(default=5, ge=0)
     max_tokens: int = Field(default=2000, ge=0)
+    extraction_prompt: str = "v1"
+    max_facts_per_turn: int = Field(default=10, gt=0)
+    max_fact_characters: int = Field(default=200, gt=0)
+    extraction_max_tokens: int = Field(default=512, gt=0)
 
 
 class ToolSettings(_SpecPart):
@@ -101,6 +109,19 @@ class ToolSettings(_SpecPart):
 
     bundle: str = "none"
     descriptions: str = "v1"
+
+
+class CompressionSettings(_SpecPart):
+    """
+    대화 압축 설정(HRN-CTX-02).
+
+    @param prompt: 요약 지시문 조각(`conversation_summary`)의 버전
+    @param keep_ratio: 압축한 뒤 최근 대화에 남기는 몫. 최근 대화 예산에 대한 비율입니다.
+        한 번에 넉넉히 접어 두어야 요약이 턴마다 바뀌지 않고, 엔진이 앞부분 계산을 다시 씁니다.
+    """
+
+    prompt: str = "v1"
+    keep_ratio: float = Field(default=0.5, gt=0.0, lt=1.0)
 
 
 class RunSpec(_SpecPart):
@@ -123,6 +144,7 @@ class RunSpec(_SpecPart):
     context: ContextBudget = Field(default_factory=ContextBudget)
     limits: LoopLimits = Field(default_factory=LoopLimits)
     memory: MemorySettings = Field(default_factory=MemorySettings)
+    compression: CompressionSettings = Field(default_factory=CompressionSettings)
     tools: ToolSettings = Field(default_factory=ToolSettings)
 
     @model_validator(mode="after")

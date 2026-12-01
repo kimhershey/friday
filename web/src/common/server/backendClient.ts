@@ -16,7 +16,7 @@ import type { BackendResult, BackendStreamResult } from "@/common/types/backend"
 const DEFAULT_TIMEOUT_MS = 3000;
 const NO_CONTENT_STATUS = 204;
 
-export type BackendMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type BackendMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type BackendRequestOptions = {
   /** 답을 기다리는 시간(ms) */

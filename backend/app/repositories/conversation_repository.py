@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness.messages import Message
@@ -26,18 +26,23 @@ class StoredMessage:
 
     @param id: 메시지 번호
     @param message: 표준 메시지
+    @param turn_index: 몇 번째 턴의 메시지인지
     @param created_at: 저장한 시각
     """
 
     id: uuid.UUID
     message: Message
+    turn_index: int
     created_at: datetime
 
 
 def _to_stored(row: MessageRow) -> StoredMessage:
     """테이블의 줄을 표준 메시지로 되돌립니다."""
     return StoredMessage(
-        id=row.id, message=Message.model_validate(row.content), created_at=row.created_at
+        id=row.id,
+        message=Message.model_validate(row.content),
+        turn_index=row.turn_index,
+        created_at=row.created_at,
     )
 
 
@@ -88,15 +93,18 @@ class ConversationRepository:
         return result.scalar_one_or_none() is not None
 
     async def list_messages(
-        self, conversation_id: uuid.UUID, *, last: int | None = None
+        self, conversation_id: uuid.UUID, *, last: int | None = None, from_turn: int = 0
     ) -> list[StoredMessage]:
         """
         대화의 메시지를 오래된 것부터 내줍니다.
 
         @param conversation_id: 대화 번호
         @param last: 마지막 몇 개만 읽을지. None이면 모두 읽습니다.
+        @param from_turn: 이 번호의 턴부터 읽습니다. 요약에 들어간 앞부분을 건너뛸 때 씁니다.
         """
-        statement = select(MessageRow).where(MessageRow.conversation_id == conversation_id)
+        statement = select(MessageRow).where(
+            MessageRow.conversation_id == conversation_id, MessageRow.turn_index >= from_turn
+        )
         if last is None:
             rows = (await self._session.execute(statement.order_by(MessageRow.position))).scalars()
             return [_to_stored(row) for row in rows]
@@ -105,6 +113,38 @@ class ConversationRepository:
         newest_first = statement.order_by(MessageRow.position.desc()).limit(last)
         rows_desc = (await self._session.execute(newest_first)).scalars().all()
         return [_to_stored(row) for row in reversed(rows_desc)]
+
+    async def set_summary(
+        self,
+        conversation_id: uuid.UUID,
+        *,
+        summary: str,
+        summarized_turns: int,
+        expected_turns: int,
+    ) -> bool:
+        """
+        대화의 요약과, 요약에 들어간 턴의 수를 바꿉니다.
+
+        @param summary: 새 요약
+        @param summarized_turns: 요약에 들어간 턴의 수
+        @param expected_turns: 요약을 만들기 시작할 때의 값. 그사이 다른 요약이 저장됐으면 바꾸지 않습니다.
+        @returns 바꿨으면 True
+        """
+        statement = (
+            update(ConversationRow)
+            .where(
+                ConversationRow.id == conversation_id,
+                ConversationRow.summarized_turns == expected_turns,
+            )
+            # 요약은 대화를 나눈 것이 아니므로 마지막으로 나눈 시각은 그대로 둡니다.
+            .values(
+                summary=summary,
+                summarized_turns=summarized_turns,
+                updated_at=ConversationRow.updated_at,
+            )
+            .returning(ConversationRow.id)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none() is not None
 
     async def append_turn(
         self,

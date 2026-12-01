@@ -2,7 +2,7 @@
 # 내용을 바꾸면 version을 올리고 평가 하네스로 확인합니다
 # (고치려던 묶음이 나아지고, 다른 묶음이 1%p 넘게 나빠지지 않아야 함).
 slot = "chat_main"
-version = 1
+version = 2
 description = "주 대화 자리. 음성 대화와 화면 대화에 씁니다."
 
 # 적힌 순서대로 system 메시지에 들어갑니다. 값은 조각 파일의 버전입니다.
@@ -18,7 +18,8 @@ max_tokens = 4000
 [context]
 system = 1500
 tools = 4000
-memory_summary = 1000
+# 기억한 사실을 최신 것부터 이 예산까지 모두 붙입니다.
+memory_summary = 2000
 conversation_summary = 2000
 recent = 16000
 input = 500
@@ -33,6 +34,11 @@ format_retries = 1
 repeat_window = 6
 progress_queries = 5
 language_retries = 1
+
+# 최근 대화가 예산을 넘으면 오래된 턴을 요약으로 접습니다. keep_ratio는 접은 뒤 남기는 몫입니다.
+[compression]
+prompt = "v1"
+keep_ratio = 0.5
 
 [memory]
 max_items = 5
