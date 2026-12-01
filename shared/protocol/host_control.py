@@ -37,6 +37,8 @@ COMMAND_APPS_RUNNING = "apps.running"
 COMMAND_APPS_LAUNCH = "apps.launch"
 COMMAND_APPS_FOCUS = "apps.focus"
 COMMAND_APPS_CLOSE = "apps.close"
+COMMAND_WINDOWS_ARRANGE = "windows.arrange"
+COMMAND_MEDIA_CONTROL = "media.control"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -448,15 +450,86 @@ class AppCloseArguments(_Message):
     force: bool = False
 
 
+class ScreenRect(_Message):
+    """
+    화면 위의 네모 하나. 모든 모니터를 잇는 하나의 좌표계(실제 화소)로 적습니다.
+
+    @param left: 왼쪽 끝의 가로 자리
+    @param top: 위쪽 끝의 세로 자리
+    @param width: 너비
+    @param height: 높이
+    """
+
+    left: int
+    top: int
+    width: _Count
+    height: _Count
+
+
 class AppActionData(_Message):
     """
     @param status: 어떻게 끝났는지
     @param name: 찾은 프로그램의 이름. 찾지 못했으면 None
     @param candidates: 맞는 것이 여럿일 때의 후보
     @param window_count: 동작한 창의 수(닫기에서 남아 있으면 남은 창의 수)
+    @param rect: 동작한 창의 자리와 크기. 알 수 있을 때만 적습니다.
     """
 
     status: AppActionStatus
     name: str | None = None
     candidates: list[str] = Field(default_factory=list)
     window_count: _Count = 0
+    rect: ScreenRect | None = None
+
+
+class WindowPlacement(StrEnum):
+    """창을 어떻게 둘지."""
+
+    MINIMIZE = "minimize"
+    MAXIMIZE = "maximize"
+    # 최소화하거나 최대화한 창을 원래 크기로 되돌립니다.
+    RESTORE = "restore"
+    LEFT = "left"
+    RIGHT = "right"
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+    NEXT_MONITOR = "next_monitor"
+    # 모든 창을 내려 바탕 화면을 보입니다. 창의 이름은 쓰지 않습니다.
+    MINIMIZE_ALL = "minimize_all"
+
+
+class WindowArrangeArguments(_Message):
+    """
+    @param name: 사용자가 말한 프로그램의 이름. 비우면 지금 쓰는(맨 앞의) 창
+    @param placement: 창을 어떻게 둘지
+    """
+
+    name: _AppName | None = None
+    placement: WindowPlacement
+
+
+class MediaAction(StrEnum):
+    """재생 중인 미디어에 하는 동작(키보드의 미디어 키와 같음)."""
+
+    PLAY_PAUSE = "play_pause"
+    NEXT = "next"
+    PREVIOUS = "previous"
+    STOP = "stop"
+
+
+class MediaControlArguments(_Message):
+    """
+    @param action: 미디어에 하는 동작
+    """
+
+    action: MediaAction
+
+
+class MediaControlData(_Message):
+    """
+    @param action: 누른 미디어 키. 재생 중인 것이 있었는지는 알 수 없습니다.
+    """
+
+    action: MediaAction

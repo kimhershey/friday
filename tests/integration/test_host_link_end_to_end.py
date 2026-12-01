@@ -21,11 +21,11 @@ from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
 from agent.control.local_file_manager import LocalFileManager
-from agent.control.ports import AppWindow, InstalledApp
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.windows_app_controller import build_app_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
+from agent.tests.app_fakes import FakeDesktop
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
 from backend.app.tools.base import ToolContext, ToolError
@@ -48,7 +48,7 @@ from shared.config.settings import (
     WebEndpointSettings,
 )
 from shared.domain.tools import RequestChannel
-from shared.protocol.host_control import CAPABILITY_CONTROL
+from shared.protocol.host_control import CAPABILITY_CONTROL, MediaAction, ScreenRect
 from shared.protocol.service_token import build_authorization_value
 
 _WEB_TOKEN = "w" * 43
@@ -313,38 +313,23 @@ async def test_backend_runs_a_real_shell_command_through_the_agent(tmp_path: Pat
     assert output.summary.startswith("종료 코드 4 · ")
 
 
-class _FakeDesktop:
-    """설치 목록과 떠 있는 창을 흉내 내는 가짜 운영체제. 실제 프로그램은 건드리지 않습니다."""
+class _FakeMediaKeys:
+    """누른 미디어 키를 적어 두는 가짜 구현."""
 
-    def __init__(self) -> None:
-        self.launched: list[str] = []
-        self.open = [AppWindow(11, 100, "Notepad.exe", "제목 없음 - 메모장", is_foreground=True)]
+    def __init__(self, pressed: list[MediaAction]) -> None:
+        self._pressed = pressed
 
-    def installed(self) -> list[InstalledApp]:
-        return [InstalledApp("Google Chrome", "chrome"), InstalledApp("메모장", "notepad")]
-
-    def launch(self, app: InstalledApp) -> None:
-        self.launched.append(app.launch_id)
-
-    def windows(self) -> list[AppWindow]:
-        return list(self.open)
-
-    def focus(self, window: AppWindow) -> bool:
-        return True
-
-    def request_close(self, window: AppWindow) -> None:
-        self.open = [other for other in self.open if other.handle != window.handle]
-
-    def kill(self, pid: int) -> None:
-        self.open = [other for other in self.open if other.pid != pid]
+    def press(self, action: MediaAction) -> None:
+        self._pressed.append(action)
 
 
 async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
     settings = _build_settings(_free_port())
     app = create_app(settings)
     link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
-    desktop = _FakeDesktop()
-    executor = build_command_executor(link, apps=desktop)
+    desktop = FakeDesktop()
+    pressed: list[MediaAction] = []
+    executor = build_command_executor(link, apps=desktop, media=_FakeMediaKeys(pressed))
     stop_event = asyncio.Event()
     context = ToolContext(
         turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
@@ -359,6 +344,10 @@ async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
             # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 프로그램 관리에 닿습니다(PC-01).
             opened = await registry.get("open_program").run({"name": "크롬"}, context)
             listed = await registry.get("list_programs").run({}, context)
+            placed = await registry.get("arrange_window").run(
+                {"name": "워드", "placement": "right"}, context
+            )
+            played = await registry.get("control_media").run({"action": "next"}, context)
             closed = await registry.get("close_program").run({"name": "메모장"}, context)
             missing = await registry.get("switch_to_program").run({"name": "메모장"}, context)
         finally:
@@ -368,10 +357,15 @@ async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
 
     assert opened.text == "실행했습니다: Google Chrome"
     assert desktop.launched == ["chrome"]
-    assert listed.text.endswith('1. Notepad.exe: "제목 없음 - 메모장" (지금 쓰는 창)')
+    assert '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)' in listed.text
+    # 창 배치(PC-07)와 미디어(PC-08)도 같은 길을 지납니다.
+    assert placed.text == "화면의 오른쪽 절반에 놓았습니다: WINWORD.EXE"
+    assert desktop.moves == [(21, ScreenRect(left=960, top=0, width=960, height=1040))]
+    assert played.text.startswith("다음 키를 눌렀습니다.")
+    assert pressed == [MediaAction.NEXT]
     assert closed.text == "닫았습니다: Notepad.exe (창 1개)"
     assert missing.is_error
-    assert desktop.open == []
+    assert desktop.asked_to_close == [31]
 
 
 async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:

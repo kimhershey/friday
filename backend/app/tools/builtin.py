@@ -12,7 +12,9 @@ from backend.app.services.memory_service import MemoryService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.tools.app_tools import (
+    ArrangeWindowTool,
     CloseProgramTool,
+    ControlMediaTool,
     ListProgramsTool,
     OpenProgramTool,
     SwitchToProgramTool,
@@ -82,4 +84,6 @@ def create_builtin_tools(
         OpenProgramTool(host=host),
         SwitchToProgramTool(host=host),
         CloseProgramTool(host=host),
+        ArrangeWindowTool(host=host),
+        ControlMediaTool(host=host),
     ]

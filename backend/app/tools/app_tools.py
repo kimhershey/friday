@@ -1,6 +1,6 @@
 """
 @file app_tools.py
-@description 내장 도구(SVC-BLT-02) — 프로그램을 이름으로 실행하고, 맨 앞으로 가져오고, 닫는 도구입니다(PC-01).
+@description 내장 도구(SVC-BLT-02) — 프로그램을 이름으로 실행·전환·종료하고(PC-01), 창을 배치하고(PC-07), 미디어를 다루는(PC-08) 도구입니다.
 @module backend.app.tools.app_tools
 
 이름은 사용자가 말한 그대로 호스트 에이전트에 넘깁니다. 호스트 에이전트가 설치 목록과 별칭에서 찾고,
@@ -29,6 +29,8 @@ from shared.protocol.host_control import (
     COMMAND_APPS_LAUNCH,
     COMMAND_APPS_LIST,
     COMMAND_APPS_RUNNING,
+    COMMAND_MEDIA_CONTROL,
+    COMMAND_WINDOWS_ARRANGE,
     AppActionData,
     AppActionStatus,
     AppCloseArguments,
@@ -36,8 +38,13 @@ from shared.protocol.host_control import (
     AppListData,
     AppNameArguments,
     AppRunningData,
+    MediaAction,
+    MediaControlArguments,
+    MediaControlData,
     NoArguments,
     RunningApp,
+    WindowArrangeArguments,
+    WindowPlacement,
 )
 
 # 호스트 에이전트에 주는 시간(초). 설치 목록을 처음 모을 때는 조금 걸립니다.
@@ -62,6 +69,47 @@ _NOT_INSTALLED = (
 )
 _NOT_RUNNING = (
     '실행 중인 프로그램에서 "{name}"을 찾지 못했습니다. 창이 떠 있는 프로그램만 찾습니다.'
+)
+_NO_FRONT_WINDOW = (
+    "지금 쓰는 창을 찾지 못했습니다. 어느 프로그램의 창인지 이름을 주어 다시 부르세요."
+)
+_FRONT_WINDOW = "지금 쓰는 창"
+_ALL_WINDOWS = "모든 창"
+# 창을 어떻게 두었는지 알리는 말.
+_PLACED = {
+    WindowPlacement.MINIMIZE: "최소화했습니다",
+    WindowPlacement.MAXIMIZE: "최대화했습니다",
+    WindowPlacement.RESTORE: "원래 크기로 되돌렸습니다",
+    WindowPlacement.LEFT: "화면의 왼쪽 절반에 놓았습니다",
+    WindowPlacement.RIGHT: "화면의 오른쪽 절반에 놓았습니다",
+    WindowPlacement.TOP_LEFT: "화면의 왼쪽 위에 놓았습니다",
+    WindowPlacement.TOP_RIGHT: "화면의 오른쪽 위에 놓았습니다",
+    WindowPlacement.BOTTOM_LEFT: "화면의 왼쪽 아래에 놓았습니다",
+    WindowPlacement.BOTTOM_RIGHT: "화면의 오른쪽 아래에 놓았습니다",
+    WindowPlacement.NEXT_MONITOR: "다음 모니터로 옮겼습니다",
+}
+# 승인 판과 활동 기록의 대상 칸에 덧붙이는 짧은 말.
+_PLACEMENT_LABELS = {
+    WindowPlacement.MINIMIZE: "최소화",
+    WindowPlacement.MAXIMIZE: "최대화",
+    WindowPlacement.RESTORE: "원래 크기",
+    WindowPlacement.LEFT: "왼쪽 절반",
+    WindowPlacement.RIGHT: "오른쪽 절반",
+    WindowPlacement.TOP_LEFT: "왼쪽 위",
+    WindowPlacement.TOP_RIGHT: "오른쪽 위",
+    WindowPlacement.BOTTOM_LEFT: "왼쪽 아래",
+    WindowPlacement.BOTTOM_RIGHT: "오른쪽 아래",
+    WindowPlacement.NEXT_MONITOR: "다음 모니터",
+    WindowPlacement.MINIMIZE_ALL: "모두 내리기",
+}
+_MEDIA_LABELS = {
+    MediaAction.PLAY_PAUSE: "재생/일시정지",
+    MediaAction.NEXT: "다음",
+    MediaAction.PREVIOUS: "이전",
+    MediaAction.STOP: "정지",
+}
+_MEDIA_PRESSED = (
+    "{label} 키를 눌렀습니다. 재생 중인 것이 있었는지, 실제로 바뀌었는지는 알 수 없습니다."
 )
 _STILL_OPEN = (
     "{name}에 닫으라고 알렸지만 창 {count}개가 남아 있습니다. 저장할지 묻는 중일 수 있습니다. "
@@ -360,3 +408,110 @@ class CloseProgramTool(_AppTool):
         return ToolOutput(
             text=f"{how}: {result.name} (창 {result.window_count}개)", summary=result.name
         )
+
+
+class ArrangeWindowTool(_AppTool):
+    """창을 최소화, 최대화하거나 화면의 한쪽에 붙이거나 다른 모니터로 옮기는 도구."""
+
+    def __init__(self, *, host: HostControlService) -> None:
+        description = (
+            "창을 최소화, 최대화하거나, 화면의 반이나 사분의 일에 붙이거나, 다음 모니터로 옮깁니다. "
+            "name을 비우면 지금 쓰는(맨 앞의) 창에 합니다. minimize_all은 모든 창을 내려 바탕 화면을 "
+            "보입니다. 창을 맨 앞으로 가져오기만 할 때는 switch_to_program을 씁니다."
+        )
+        properties = {
+            "name": _name_parameter(),
+            "placement": {
+                "type": "string",
+                "enum": [placement.value for placement in WindowPlacement],
+                "description": (
+                    "창을 어떻게 둘지. left와 right는 화면의 절반, top_left 같은 것은 사분의 일, "
+                    "restore는 최소화하거나 최대화한 창을 원래 크기로 되돌립니다."
+                ),
+            },
+        }
+        spec = _spec(
+            "arrange_window",
+            "창 배치",
+            description,
+            properties,
+            ["placement"],
+            PermissionGrade.LIGHT,
+        )
+        super().__init__(host=host, spec=spec)
+
+    async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
+        """어느 창을 어떻게 두는지 적습니다."""
+        placement = WindowPlacement(arguments["placement"])
+        window = _ALL_WINDOWS
+        if placement is not WindowPlacement.MINIMIZE_ALL:
+            window = str(arguments.get("name") or _FRONT_WINDOW)
+        return ActionSummary(
+            title=self._spec.title, target=f"{window} · {_PLACEMENT_LABELS[placement]}"
+        )
+
+    async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
+        """호스트 에이전트에 창을 배치하게 합니다."""
+        placement = WindowPlacement(arguments["placement"])
+        name = arguments.get("name") or None
+        # 모든 창을 내릴 때는 이름을 보내지 않습니다(모델이 적었더라도).
+        if placement is WindowPlacement.MINIMIZE_ALL:
+            name = None
+        result = await self._ask(
+            COMMAND_WINDOWS_ARRANGE,
+            WindowArrangeArguments(name=name, placement=placement),
+            AppActionData,
+            action="창을 배치하지",
+        )
+        if placement is WindowPlacement.MINIMIZE_ALL:
+            text = f"모든 창을 내렸습니다(창 {result.window_count}개)."
+            return ToolOutput(text=text, summary=f"창 {result.window_count}개")
+        if name is None and result.status is AppActionStatus.NOT_FOUND:
+            return ToolOutput(text=_NO_FRONT_WINDOW, is_error=True, summary="찾지 못함")
+        unsettled = _unsettled(str(name), result, not_found=_NOT_RUNNING)
+        if unsettled is not None:
+            return unsettled
+        return ToolOutput(text=f"{_PLACED[placement]}: {result.name}", summary=result.name)
+
+
+class ControlMediaTool(_AppTool):
+    """재생 중인 음악이나 영상을 다루는 도구."""
+
+    def __init__(self, *, host: HostControlService) -> None:
+        description = (
+            "재생 중인 음악이나 영상에 재생/일시정지, 다음, 이전, 정지를 시킵니다. 키보드의 미디어 키를 "
+            "누르는 것과 같아, 어느 프로그램이 받는지는 Windows가 정합니다."
+        )
+        properties = {
+            "action": {
+                "type": "string",
+                "enum": [action.value for action in MediaAction],
+                "description": "play_pause는 재생과 일시정지를 번갈아 합니다.",
+            }
+        }
+        spec = _spec(
+            "control_media",
+            "미디어 제어",
+            description,
+            properties,
+            ["action"],
+            PermissionGrade.LIGHT,
+        )
+        super().__init__(host=host, spec=spec)
+
+    async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
+        """어떤 동작인지 적습니다."""
+        label = _MEDIA_LABELS[MediaAction(arguments["action"])]
+        return ActionSummary(title=self._spec.title, target=label)
+
+    async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
+        """호스트 에이전트에 미디어 키를 누르게 합니다."""
+        action = MediaAction(arguments["action"])
+        result = await self._ask(
+            COMMAND_MEDIA_CONTROL,
+            MediaControlArguments(action=action),
+            MediaControlData,
+            action="미디어를 다루지",
+        )
+        label = _MEDIA_LABELS[result.action]
+        return ToolOutput(text=_MEDIA_PRESSED.format(label=label), summary=label)

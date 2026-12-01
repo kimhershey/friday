@@ -1,6 +1,6 @@
 """
 @file test_app_tools.py
-@description 프로그램 도구(SVC-BLT-02)의 등급, 승인을 물을 때의 요약, 호스트 에이전트에 보내는 명령과 결과의 글을 확인합니다(PC-01).
+@description 프로그램, 창 배치, 미디어 도구(SVC-BLT-02)의 등급, 요약, 호스트 에이전트에 보내는 명령과 결과의 글을 확인합니다(PC-01, 07, 08).
 @module backend.tests.test_app_tools
 
 테스트가 호스트 에이전트 노릇을 합니다. 실제 프로그램은 건드리지 않습니다.
@@ -19,7 +19,9 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.tool_grading import decide_grade
 from backend.app.tools.app_tools import (
     REASON_FORCE,
+    ArrangeWindowTool,
     CloseProgramTool,
+    ControlMediaTool,
     ListProgramsTool,
     OpenProgramTool,
     SwitchToProgramTool,
@@ -34,6 +36,8 @@ from shared.protocol.host_control import (
     COMMAND_APPS_LAUNCH,
     COMMAND_APPS_LIST,
     COMMAND_APPS_RUNNING,
+    COMMAND_MEDIA_CONTROL,
+    COMMAND_WINDOWS_ARRANGE,
     KIND_CONTROL_RESULT,
     AppActionData,
     AppActionStatus,
@@ -41,7 +45,11 @@ from shared.protocol.host_control import (
     AppRunningData,
     ControlErrorCode,
     ControlResult,
+    MediaAction,
+    MediaControlData,
     RunningApp,
+    ScreenRect,
+    WindowPlacement,
 )
 
 _CONTEXT = ToolContext(
@@ -98,6 +106,8 @@ def test_program_tools_are_light_and_only_the_list_runs_unattended(
         OpenProgramTool(host=control),
         SwitchToProgramTool(host=control),
         CloseProgramTool(host=control),
+        ArrangeWindowTool(host=control),
+        ControlMediaTool(host=control),
     ]
 
     described = [
@@ -109,6 +119,8 @@ def test_program_tools_are_light_and_only_the_list_runs_unattended(
         ("open_program", PermissionGrade.LIGHT, False),
         ("switch_to_program", PermissionGrade.LIGHT, False),
         ("close_program", PermissionGrade.LIGHT, False),
+        ("arrange_window", PermissionGrade.LIGHT, False),
+        ("control_media", PermissionGrade.LIGHT, False),
     ]
     assert all(tool.spec.location is ExecutionLocation.HOST_AGENT for tool in tools)
     assert not any(tool.spec.reads_external for tool in tools)
@@ -318,3 +330,131 @@ async def test_refusal_from_the_host_agent_is_passed_on(
 
     with pytest.raises(ToolError, match=r"프로그램을 닫지 못했습니다\. 시스템 프로세스와"):
         await running
+
+
+# ── 창 배치 ───────────────────────────────────────────────
+
+
+async def test_arrange_summaries_say_which_window_and_how(control: HostControlService) -> None:
+    tool = ArrangeWindowTool(host=control)
+
+    named = await tool.summarize({"name": "크롬", "placement": "left"})
+    front = await tool.summarize({"placement": "maximize"})
+    everything = await tool.summarize({"name": "크롬", "placement": "minimize_all"})
+
+    assert (named.title, named.target) == ("창 배치", "크롬 · 왼쪽 절반")
+    assert front.target == "지금 쓰는 창 · 최대화"
+    assert everything.target == "모든 창 · 모두 내리기"
+
+
+async def test_arrange_sends_the_placement_and_says_what_was_done(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    done = AppActionData(
+        status=AppActionStatus.DONE,
+        name="chrome.exe",
+        window_count=1,
+        rect=ScreenRect(left=0, top=0, width=960, height=1040),
+    )
+
+    named_request, named = await _answered(tool, {"name": "크롬", "placement": "left"}, agent, done)
+    front_request, front = await _answered(tool, {"placement": "next_monitor"}, agent, done)
+
+    assert named_request["command"] == COMMAND_WINDOWS_ARRANGE
+    assert named_request["arguments"] == {"name": "크롬", "placement": "left"}
+    assert (named.text, named.summary) == (
+        "화면의 왼쪽 절반에 놓았습니다: chrome.exe",
+        "chrome.exe",
+    )
+    assert front_request["arguments"] == {"name": None, "placement": "next_monitor"}
+    assert front.text == "다음 모니터로 옮겼습니다: chrome.exe"
+
+
+@pytest.mark.parametrize("placement", list(WindowPlacement))
+async def test_every_placement_has_its_words(
+    control: HostControlService, agent: FakeAgentLink, placement: WindowPlacement
+) -> None:
+    # 배치를 더하면 승인 판에 적는 말과 결과를 알리는 말도 함께 더해야 합니다.
+    tool = ArrangeWindowTool(host=control)
+    done = AppActionData(status=AppActionStatus.DONE, name="chrome.exe", window_count=1)
+
+    summary = await tool.summarize({"name": "크롬", "placement": placement.value})
+    _, output = await _answered(tool, {"name": "크롬", "placement": placement.value}, agent, done)
+
+    assert summary.target is not None
+    assert " · " in summary.target
+    assert output.text.endswith(("chrome.exe", "개)."))
+    assert not output.is_error
+
+
+async def test_minimize_all_ignores_a_name_and_counts_the_windows(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    done = AppActionData(status=AppActionStatus.DONE, window_count=6)
+
+    request, output = await _answered(
+        ArrangeWindowTool(host=control),
+        {"name": "크롬", "placement": "minimize_all"},
+        agent,
+        done,
+    )
+
+    assert request["arguments"] == {"name": None, "placement": "minimize_all"}
+    assert (output.text, output.summary) == ("모든 창을 내렸습니다(창 6개).", "창 6개")
+
+
+async def test_arrange_explains_what_it_could_not_find(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    missing = AppActionData(status=AppActionStatus.NOT_FOUND)
+    several = AppActionData(status=AppActionStatus.AMBIGUOUS, candidates=["Code.exe", "devenv.exe"])
+
+    _, no_front = await _answered(tool, {"placement": "maximize"}, agent, missing)
+    _, not_running = await _answered(
+        tool, {"name": "스팀", "placement": "maximize"}, agent, missing
+    )
+    _, ambiguous = await _answered(
+        tool, {"name": "비주얼 스튜디오", "placement": "left"}, agent, several
+    )
+
+    assert no_front.is_error
+    assert no_front.text.startswith("지금 쓰는 창을 찾지 못했습니다.")
+    assert not_running.is_error
+    assert '실행 중인 프로그램에서 "스팀"을 찾지 못했습니다' in not_running.text
+    assert ambiguous.is_error
+    assert "Code.exe, devenv.exe" in ambiguous.text
+
+
+# ── 미디어 ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("action", "label"),
+    [
+        (MediaAction.PLAY_PAUSE, "재생/일시정지"),
+        (MediaAction.NEXT, "다음"),
+        (MediaAction.PREVIOUS, "이전"),
+        (MediaAction.STOP, "정지"),
+    ],
+)
+async def test_media_key_is_pressed_without_claiming_what_happened(
+    control: HostControlService, agent: FakeAgentLink, action: MediaAction, label: str
+) -> None:
+    tool = ControlMediaTool(host=control)
+
+    summary = await tool.summarize({"action": action.value})
+    request, output = await _answered(
+        tool, {"action": action.value}, agent, MediaControlData(action=action)
+    )
+
+    assert (summary.title, summary.target) == ("미디어 제어", label)
+    assert (request["command"], request["arguments"]) == (
+        COMMAND_MEDIA_CONTROL,
+        {"action": action.value},
+    )
+    assert output.text == (
+        f"{label} 키를 눌렀습니다. 재생 중인 것이 있었는지, 실제로 바뀌었는지는 알 수 없습니다."
+    )
+    assert (output.summary, output.is_error) == (label, False)

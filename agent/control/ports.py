@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 from shared.protocol.host_control import (
@@ -16,6 +17,8 @@ from shared.protocol.host_control import (
     FileSearchArguments,
     FileSearchData,
     FileTransferArguments,
+    MediaAction,
+    ScreenRect,
     ShellRunArguments,
     ShellRunData,
     SystemStatusData,
@@ -133,11 +136,20 @@ class AppWindow:
     can_kill: bool = True
 
 
+class WindowShowState(StrEnum):
+    """창이 지금 어떤 모양으로 떠 있는지."""
+
+    NORMAL = "normal"
+    MINIMIZED = "minimized"
+    MAXIMIZED = "maximized"
+
+
 class AppController(Protocol):
     """
     프로그램과 창을 운영체제에서 다루는 쪽의 약속(HST-CTL-02).
 
     모든 동작은 잠깐 막힐 수 있어, 부르는 쪽이 다른 스레드에서 부릅니다.
+    창의 자리는 모든 모니터를 잇는 하나의 좌표계(실제 화소)로 주고받습니다.
     """
 
     def installed(self) -> list[InstalledApp]:
@@ -162,4 +174,32 @@ class AppController(Protocol):
 
     def kill(self, pid: int) -> None:
         """프로세스를 강제로 끝냅니다."""
+        ...
+
+    def show_state(self, window: AppWindow) -> WindowShowState:
+        """창이 보통인지, 최소화나 최대화돼 있는지 봅니다."""
+        ...
+
+    def set_show_state(self, window: AppWindow, state: WindowShowState) -> None:
+        """창을 최소화하거나, 최대화하거나, 보통 크기로 되돌립니다."""
+        ...
+
+    def frame(self, window: AppWindow) -> ScreenRect:
+        """창의 눈에 보이는 테두리의 자리와 크기를 내줍니다."""
+        ...
+
+    def move(self, window: AppWindow, rect: ScreenRect) -> None:
+        """창의 눈에 보이는 테두리가 주어진 자리와 크기가 되게 옮깁니다."""
+        ...
+
+    def work_areas(self) -> list[ScreenRect]:
+        """모니터마다 작업 표시줄을 뺀 자리를 내줍니다. 주 모니터가 먼저입니다."""
+        ...
+
+
+class MediaController(Protocol):
+    """재생 중인 미디어를 운영체제에서 다루는 쪽의 약속(HST-CTL-02, PC-08)."""
+
+    def press(self, action: MediaAction) -> None:
+        """미디어 키를 한 번 누릅니다."""
         ...

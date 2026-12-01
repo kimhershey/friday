@@ -7,6 +7,7 @@
 - 맞는 프로그램이 여럿이면 고르지 않고 후보를 돌려줍니다.
 - 닫기는 창에 닫으라고 알리는 것이 기본입니다. 프로그램이 저장할지 물으면 창이 남고, 남았다고 알립니다.
 - 강제 종료는 따로 말했을 때만 하고, 시스템 프로세스와 프라이데이 자신은 끝내지 않습니다.
+- 창 배치(PC-07)는 이름을 주지 않으면 지금 쓰는 창에 합니다. 자리의 셈은 `window_layout`에 있습니다.
 """
 
 import asyncio
@@ -16,7 +17,14 @@ from collections.abc import Callable
 from functools import partial
 
 from agent.control.app_names import best_matches, fold_name
-from agent.control.ports import AppController, AppWindow, ControlError, InstalledApp
+from agent.control.ports import (
+    AppController,
+    AppWindow,
+    ControlError,
+    InstalledApp,
+    WindowShowState,
+)
+from agent.control.window_layout import area_index, carried_rect, is_snap, snap_rect
 from shared.protocol.host_control import (
     AppActionData,
     AppActionStatus,
@@ -28,6 +36,9 @@ from shared.protocol.host_control import (
     ControlErrorCode,
     NoArguments,
     RunningApp,
+    ScreenRect,
+    WindowArrangeArguments,
+    WindowPlacement,
 )
 
 # 설치 목록을 다시 모으는 간격(초).
@@ -55,6 +66,13 @@ _PROTECTED_PROCESSES = frozenset(
 )
 _PROTECTED = "시스템 프로세스와 프라이데이 자신은 강제로 끝내지 않습니다: {name}"
 _FAILED = "프로그램을 다루지 못했습니다: {reason}"
+_ONE_MONITOR = "모니터가 하나라 옮길 곳이 없습니다."
+_NO_MONITOR = "모니터의 자리를 알아내지 못했습니다."
+_SHOW_STATES = {
+    WindowPlacement.MINIMIZE: WindowShowState.MINIMIZED,
+    WindowPlacement.MAXIMIZE: WindowShowState.MAXIMIZED,
+    WindowPlacement.RESTORE: WindowShowState.NORMAL,
+}
 
 
 def _candidates(names: list[str]) -> list[str]:
@@ -238,3 +256,91 @@ class AppManager:
                 status=AppActionStatus.STILL_OPEN, name=name, window_count=remaining
             )
         return AppActionData(status=AppActionStatus.DONE, name=name, window_count=len(windows))
+
+    # ── 창 배치 ───────────────────────────────────────────────
+
+    async def _target_window(self, spoken: str | None) -> AppWindow | AppActionData:
+        """
+        배치할 창을 찾습니다. 이름이 없으면 지금 맨 앞의 창입니다.
+
+        @returns: 찾은 창. 없거나 여럿이면 그 사정을 적은 결과
+        """
+        if spoken is None:
+            windows = await self._call(self._controller.windows)
+            front = next((window for window in windows if window.is_foreground), None)
+            return front if front is not None else AppActionData(status=AppActionStatus.NOT_FOUND)
+        found, groups = await self._find_running(spoken)
+        if not found:
+            return AppActionData(status=AppActionStatus.NOT_FOUND)
+        if len(found) > 1:
+            return AppActionData(status=AppActionStatus.AMBIGUOUS, candidates=_candidates(found))
+        return groups[found[0]][0]
+
+    async def _areas(self) -> list[ScreenRect]:
+        areas = await self._call(self._controller.work_areas)
+        if not areas:
+            raise ControlError(ControlErrorCode.FAILED, _NO_MONITOR)
+        return areas
+
+    async def _set_state(self, window: AppWindow, state: WindowShowState) -> None:
+        await self._call(partial(self._controller.set_show_state, window, state))
+
+    async def _snap(self, window: AppWindow, placement: WindowPlacement) -> None:
+        """창을 그 창이 있는 모니터의 반이나 사분의 일에 붙입니다."""
+        # 최소화하거나 최대화한 창은 옮길 수 없어 먼저 보통 크기로 되돌립니다.
+        state = await self._call(partial(self._controller.show_state, window))
+        if state is not WindowShowState.NORMAL:
+            await self._set_state(window, WindowShowState.NORMAL)
+        areas = await self._areas()
+        frame = await self._call(partial(self._controller.frame, window))
+        area = areas[area_index(frame, areas)]
+        await self._call(partial(self._controller.move, window, snap_rect(placement, area)))
+
+    async def _carry_to_next_monitor(self, window: AppWindow) -> None:
+        """창을 다음 모니터로 옮깁니다. 최대화한 창은 옮긴 뒤 다시 최대화합니다."""
+        areas = await self._areas()
+        if len(areas) < 2:
+            raise ControlError(ControlErrorCode.FAILED, _ONE_MONITOR)
+        state = await self._call(partial(self._controller.show_state, window))
+        if state is not WindowShowState.NORMAL:
+            await self._set_state(window, WindowShowState.NORMAL)
+        frame = await self._call(partial(self._controller.frame, window))
+        current = area_index(frame, areas)
+        target = areas[(current + 1) % len(areas)]
+        moved = carried_rect(frame, areas[current], target)
+        await self._call(partial(self._controller.move, window, moved))
+        if state is WindowShowState.MAXIMIZED:
+            await self._set_state(window, WindowShowState.MAXIMIZED)
+
+    async def arrange(self, arguments: WindowArrangeArguments) -> AppActionData:
+        """창을 최소화, 최대화하거나 화면의 한쪽에 붙이거나 다른 모니터로 옮깁니다(PC-07)."""
+        placement = arguments.placement
+
+        # 1) 모든 창 내리기: 창을 고르지 않습니다.
+        if placement is WindowPlacement.MINIMIZE_ALL:
+            windows = await self._call(self._controller.windows)
+            for window in windows:
+                await self._set_state(window, WindowShowState.MINIMIZED)
+            return AppActionData(status=AppActionStatus.DONE, window_count=len(windows))
+
+        # 2) 배치할 창을 찾습니다.
+        target = await self._target_window(arguments.name)
+        if isinstance(target, AppActionData):
+            return target
+
+        # 3) 배치합니다.
+        if placement in _SHOW_STATES:
+            await self._set_state(target, _SHOW_STATES[placement])
+        elif is_snap(placement):
+            await self._snap(target, placement)
+        else:
+            await self._carry_to_next_monitor(target)
+
+        # 4) 내린 창이 아니면 보이게 앞으로 가져옵니다. Windows가 막아도 배치는 된 것입니다.
+        if placement is WindowPlacement.MINIMIZE:
+            return AppActionData(status=AppActionStatus.DONE, name=target.app_name, window_count=1)
+        await self._call(partial(self._controller.focus, target))
+        rect = await self._call(partial(self._controller.frame, target))
+        return AppActionData(
+            status=AppActionStatus.DONE, name=target.app_name, window_count=1, rect=rect
+        )

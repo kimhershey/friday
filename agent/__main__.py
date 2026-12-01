@@ -18,10 +18,12 @@ from pydantic import BaseModel
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
 from agent.control.local_file_manager import LocalFileManager
-from agent.control.ports import AppController, FileManager, ShellRunner
+from agent.control.media_control import MediaControl
+from agent.control.ports import AppController, FileManager, MediaController, ShellRunner
 from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.windows_app_controller import build_app_controller
+from agent.control.windows_media_keys import build_media_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
@@ -40,8 +42,10 @@ from shared.protocol.host_control import (
     COMMAND_FILES_MOVE,
     COMMAND_FILES_OPEN,
     COMMAND_FILES_SEARCH,
+    COMMAND_MEDIA_CONTROL,
     COMMAND_SHELL_RUN,
     COMMAND_SYSTEM_STATUS,
+    COMMAND_WINDOWS_ARRANGE,
     AppCloseArguments,
     AppListArguments,
     AppNameArguments,
@@ -52,10 +56,12 @@ from shared.protocol.host_control import (
     FilePathArguments,
     FileSearchArguments,
     FileTransferArguments,
+    MediaControlArguments,
     NoArguments,
     ShellRunArguments,
     SystemStatusArguments,
     SystemStatusData,
+    WindowArrangeArguments,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,6 +87,7 @@ def build_command_executor(
     files: FileManager | None = None,
     shell: ShellRunner | None = None,
     apps: AppController | None = None,
+    media: MediaController | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -89,6 +96,7 @@ def build_command_executor(
     @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
     @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
     @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
+    @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -128,6 +136,11 @@ def build_command_executor(
         executor.register(COMMAND_APPS_LAUNCH, AppNameArguments, app_manager.launch)
         executor.register(COMMAND_APPS_FOCUS, AppNameArguments, app_manager.focus)
         executor.register(COMMAND_APPS_CLOSE, AppCloseArguments, app_manager.close)
+        executor.register(COMMAND_WINDOWS_ARRANGE, WindowArrangeArguments, app_manager.arrange)
+    media_controller = media or build_media_controller()
+    if media_controller is not None:
+        media_control = MediaControl(media_controller)
+        executor.register(COMMAND_MEDIA_CONTROL, MediaControlArguments, media_control.control)
     executor.attach(backend_link.router)
     return executor
 

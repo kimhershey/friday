@@ -9,7 +9,8 @@
 import pytest
 
 from agent.control.app_manager import AppManager
-from agent.control.ports import AppWindow, ControlError, InstalledApp
+from agent.control.ports import AppWindow, ControlError, InstalledApp, WindowShowState
+from agent.tests.app_fakes import PRIMARY_AREA, SECOND_AREA, START_FRAME, FakeDesktop
 from shared.protocol.host_control import (
     AppActionStatus,
     AppCloseArguments,
@@ -17,64 +18,12 @@ from shared.protocol.host_control import (
     AppNameArguments,
     ControlErrorCode,
     NoArguments,
+    ScreenRect,
+    WindowArrangeArguments,
+    WindowPlacement,
 )
 
 _OWN_PID = 4242
-
-
-class _FakeDesktop:
-    """설치 목록과 떠 있는 창을 흉내 내는 가짜 운영체제."""
-
-    def __init__(self) -> None:
-        self.apps = [
-            InstalledApp("Google Chrome", "chrome"),
-            InstalledApp("메모장", "notepad"),
-            InstalledApp("Visual Studio 2022", "vs"),
-            InstalledApp("Visual Studio Code", "code"),
-            InstalledApp("Word", "word"),
-        ]
-        self.open = [
-            AppWindow(11, 100, "chrome.exe", "뉴스 - Chrome", is_foreground=True),
-            AppWindow(12, 100, "chrome.exe", "메일 - Chrome"),
-            AppWindow(21, 200, "WINWORD.EXE", "보고서.docx - Word"),
-            AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장"),
-            AppWindow(41, 400, "ApplicationFrameHost.exe", "계산기", can_kill=False),
-            AppWindow(51, 500, "explorer.exe", "다운로드"),
-        ]
-        self.collected = 0
-        self.launched: list[str] = []
-        self.focused: list[int] = []
-        self.asked_to_close: list[int] = []
-        self.killed: list[int] = []
-        # 닫으라고 해도 남는 창(저장할지 묻는 프로그램).
-        self.stubborn: set[int] = set()
-        self.can_focus = True
-        self.failure: OSError | None = None
-
-    def installed(self) -> list[InstalledApp]:
-        self.collected += 1
-        return list(self.apps)
-
-    def launch(self, app: InstalledApp) -> None:
-        if self.failure is not None:
-            raise self.failure
-        self.launched.append(app.launch_id)
-
-    def windows(self) -> list[AppWindow]:
-        return list(self.open)
-
-    def focus(self, window: AppWindow) -> bool:
-        self.focused.append(window.handle)
-        return self.can_focus
-
-    def request_close(self, window: AppWindow) -> None:
-        self.asked_to_close.append(window.handle)
-        if window.handle not in self.stubborn:
-            self.open = [other for other in self.open if other.handle != window.handle]
-
-    def kill(self, pid: int) -> None:
-        self.killed.append(pid)
-        self.open = [other for other in self.open if other.pid != pid]
 
 
 class _Clock:
@@ -89,8 +38,8 @@ class _Clock:
 
 
 @pytest.fixture
-def desktop() -> _FakeDesktop:
-    return _FakeDesktop()
+def desktop() -> FakeDesktop:
+    return FakeDesktop()
 
 
 @pytest.fixture
@@ -99,7 +48,7 @@ def clock() -> _Clock:
 
 
 @pytest.fixture
-def apps(desktop: _FakeDesktop, clock: _Clock) -> AppManager:
+def apps(desktop: FakeDesktop, clock: _Clock) -> AppManager:
     return AppManager(
         desktop, refresh_seconds=300, close_wait_seconds=0.3, clock=clock, own_pid=_OWN_PID
     )
@@ -124,7 +73,7 @@ async def test_installed_programs_are_listed_in_order(apps: AppManager) -> None:
 
 
 async def test_installed_list_is_collected_again_only_when_it_is_old(
-    apps: AppManager, desktop: _FakeDesktop, clock: _Clock
+    apps: AppManager, desktop: FakeDesktop, clock: _Clock
 ) -> None:
     await apps.list_installed(AppListArguments())
     await apps.launch(AppNameArguments(name="크롬"))
@@ -137,7 +86,7 @@ async def test_installed_list_is_collected_again_only_when_it_is_old(
 
 
 async def test_launch_finds_the_program_by_its_korean_name(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     result = await apps.launch(AppNameArguments(name="크롬"))
 
@@ -146,7 +95,7 @@ async def test_launch_finds_the_program_by_its_korean_name(
 
 
 async def test_launch_asks_when_several_programs_fit(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     result = await apps.launch(AppNameArguments(name="비주얼 스튜디오"))
 
@@ -156,7 +105,7 @@ async def test_launch_asks_when_several_programs_fit(
 
 
 async def test_launch_looks_again_for_a_program_installed_just_now(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     await apps.list_installed(AppListArguments())
     desktop.apps.append(InstalledApp("Steam", "steam"))
@@ -170,7 +119,7 @@ async def test_launch_looks_again_for_a_program_installed_just_now(
 
 
 async def test_launch_failure_is_reported_with_its_reason(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     desktop.failure = FileNotFoundError(2, "지정된 파일을 찾을 수 없습니다")
 
@@ -197,7 +146,7 @@ async def test_running_programs_are_grouped_by_program(apps: AppManager) -> None
 
 
 async def test_focus_brings_the_front_window_of_the_program(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     by_name = await apps.focus(AppNameArguments(name="워드"))
     by_title = await apps.focus(AppNameArguments(name="계산기"))
@@ -208,7 +157,7 @@ async def test_focus_brings_the_front_window_of_the_program(
 
 
 async def test_focus_says_so_when_the_program_is_not_running(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     result = await apps.focus(AppNameArguments(name="스팀"))
 
@@ -216,7 +165,7 @@ async def test_focus_says_so_when_the_program_is_not_running(
     assert desktop.focused == []
 
 
-async def test_focus_reports_when_windows_refuses(apps: AppManager, desktop: _FakeDesktop) -> None:
+async def test_focus_reports_when_windows_refuses(apps: AppManager, desktop: FakeDesktop) -> None:
     desktop.can_focus = False
 
     with pytest.raises(ControlError, match="앞으로 가져오게 두지 않았습니다"):
@@ -227,7 +176,7 @@ async def test_focus_reports_when_windows_refuses(apps: AppManager, desktop: _Fa
 
 
 async def test_close_asks_every_window_of_the_program_to_close(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     result = await apps.close(AppCloseArguments(name="크롬"))
 
@@ -241,7 +190,7 @@ async def test_close_asks_every_window_of_the_program_to_close(
 
 
 async def test_close_does_not_force_a_program_that_keeps_its_window(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     desktop.stubborn = {21}
 
@@ -252,7 +201,7 @@ async def test_close_does_not_force_a_program_that_keeps_its_window(
     assert desktop.killed == []
 
 
-async def test_force_close_ends_the_process(apps: AppManager, desktop: _FakeDesktop) -> None:
+async def test_force_close_ends_the_process(apps: AppManager, desktop: FakeDesktop) -> None:
     result = await apps.close(AppCloseArguments(name="크롬", force=True))
 
     assert (result.status, result.window_count) == (AppActionStatus.DONE, 2)
@@ -262,7 +211,7 @@ async def test_force_close_ends_the_process(apps: AppManager, desktop: _FakeDesk
 
 @pytest.mark.parametrize("name", ["탐색기", "계산기"])
 async def test_force_close_refuses_system_and_shared_processes(
-    apps: AppManager, desktop: _FakeDesktop, name: str
+    apps: AppManager, desktop: FakeDesktop, name: str
 ) -> None:
     with pytest.raises(ControlError, match="강제로 끝내지 않습니다"):
         await apps.close(AppCloseArguments(name=name, force=True))
@@ -270,7 +219,7 @@ async def test_force_close_refuses_system_and_shared_processes(
     assert desktop.killed == []
 
 
-async def test_force_close_refuses_friday_itself(apps: AppManager, desktop: _FakeDesktop) -> None:
+async def test_force_close_refuses_friday_itself(apps: AppManager, desktop: FakeDesktop) -> None:
     desktop.open.append(AppWindow(61, _OWN_PID, "python.exe", "FRIDAY 호스트 에이전트"))
 
     with pytest.raises(ControlError, match="강제로 끝내지 않습니다"):
@@ -280,7 +229,7 @@ async def test_force_close_refuses_friday_itself(apps: AppManager, desktop: _Fak
 
 
 async def test_close_says_so_when_nothing_or_several_fit(
-    apps: AppManager, desktop: _FakeDesktop
+    apps: AppManager, desktop: FakeDesktop
 ) -> None:
     desktop.open.append(AppWindow(71, 700, "Code.exe", "main.py - Visual Studio Code"))
     desktop.open.append(AppWindow(72, 701, "devenv.exe", "App - Microsoft Visual Studio"))
@@ -292,3 +241,129 @@ async def test_close_says_so_when_nothing_or_several_fit(
     assert several.status is AppActionStatus.AMBIGUOUS
     assert several.candidates == ["Code.exe", "devenv.exe"]
     assert desktop.asked_to_close == []
+
+
+# ── 창 배치 ───────────────────────────────────────────────────
+
+
+async def test_window_is_minimized_maximized_and_restored_by_name(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    seen: list[WindowShowState] = []
+    results = []
+    for placement in (
+        WindowPlacement.MINIMIZE,
+        WindowPlacement.MAXIMIZE,
+        WindowPlacement.RESTORE,
+    ):
+        results.append(await apps.arrange(WindowArrangeArguments(name="워드", placement=placement)))
+        seen.append(desktop.states[21])
+    lowered, raised, restored = results
+
+    assert seen == [
+        WindowShowState.MINIMIZED,
+        WindowShowState.MAXIMIZED,
+        WindowShowState.NORMAL,
+    ]
+    assert (lowered.status, lowered.name, lowered.rect) == (
+        AppActionStatus.DONE,
+        "WINWORD.EXE",
+        None,
+    )
+    # 내린 창이 아니면 보이게 앞으로 가져오고, 창의 자리를 함께 알립니다.
+    assert desktop.focused == [21, 21]
+    assert raised.rect == START_FRAME
+    assert restored.rect == START_FRAME
+
+
+async def test_without_a_name_the_window_in_use_is_arranged(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(WindowArrangeArguments(placement=WindowPlacement.LEFT))
+
+    assert (result.status, result.name) == (AppActionStatus.DONE, "chrome.exe")
+    assert desktop.moves == [(11, ScreenRect(left=0, top=0, width=960, height=1040))]
+    assert result.rect == ScreenRect(left=0, top=0, width=960, height=1040)
+
+
+async def test_window_snaps_inside_the_monitor_it_is_on(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.frames[31] = ScreenRect(left=2500, top=200, width=900, height=700)
+    desktop.states[31] = WindowShowState.MAXIMIZED
+
+    await apps.arrange(
+        WindowArrangeArguments(name="메모장", placement=WindowPlacement.BOTTOM_RIGHT)
+    )
+
+    # 최대화한 창은 먼저 보통 크기로 되돌린 뒤 옮깁니다(가짜가 그렇지 않으면 실패함).
+    assert desktop.states[31] is WindowShowState.NORMAL
+    assert desktop.moves == [(31, ScreenRect(left=3200, top=700, width=1280, height=700))]
+
+
+async def test_window_moves_to_the_next_monitor_and_stays_maximized(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.states[21] = WindowShowState.MAXIMIZED
+    desktop.frames[21] = ScreenRect(left=0, top=0, width=1920, height=1040)
+
+    there = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.NEXT_MONITOR)
+    )
+    back = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.NEXT_MONITOR)
+    )
+
+    assert there.rect == SECOND_AREA
+    assert back.rect == PRIMARY_AREA
+    assert desktop.states[21] is WindowShowState.MAXIMIZED
+
+
+async def test_next_monitor_says_so_when_there_is_only_one(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.areas = [PRIMARY_AREA]
+
+    with pytest.raises(ControlError, match="모니터가 하나라"):
+        await apps.arrange(
+            WindowArrangeArguments(name="워드", placement=WindowPlacement.NEXT_MONITOR)
+        )
+
+    assert desktop.moves == []
+
+
+async def test_all_windows_are_minimized_to_show_the_desktop(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(WindowArrangeArguments(placement=WindowPlacement.MINIMIZE_ALL))
+
+    assert (result.status, result.name, result.window_count) == (AppActionStatus.DONE, None, 6)
+    assert set(desktop.states.values()) == {WindowShowState.MINIMIZED}
+    assert len(desktop.states) == 6
+    assert desktop.focused == []
+
+
+async def test_arrange_says_so_when_nothing_or_several_fit(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.open = [
+        AppWindow(71, 700, "Code.exe", "main.py - Visual Studio Code"),
+        AppWindow(72, 701, "devenv.exe", "App - Microsoft Visual Studio"),
+    ]
+
+    no_front = await apps.arrange(WindowArrangeArguments(placement=WindowPlacement.MAXIMIZE))
+    missing = await apps.arrange(
+        WindowArrangeArguments(name="스팀", placement=WindowPlacement.MAXIMIZE)
+    )
+    several = await apps.arrange(
+        WindowArrangeArguments(name="visual studio", placement=WindowPlacement.LEFT)
+    )
+
+    assert no_front.status is AppActionStatus.NOT_FOUND
+    assert missing.status is AppActionStatus.NOT_FOUND
+    assert (several.status, several.candidates) == (
+        AppActionStatus.AMBIGUOUS,
+        ["Code.exe", "devenv.exe"],
+    )
+    assert desktop.states == {}
+    assert desktop.moves == []
