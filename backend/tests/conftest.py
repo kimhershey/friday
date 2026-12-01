@@ -1,0 +1,72 @@
+"""
+@file conftest.py
+@description 백엔드 테스트의 준비물 — 테스트용 설정과 앱을 만듭니다.
+@module backend.tests.conftest
+"""
+
+from collections.abc import Iterator
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.core.app import create_app
+from backend.app.core.settings import BackendSettings
+from shared.config.settings import (
+    AgentBackendLinkSettings,
+    AppSettings,
+    BackendEndpointSettings,
+    DatabaseSettings,
+    Environment,
+    LoggingSettings,
+    WebBackendLinkSettings,
+)
+from shared.protocol.service_token import build_authorization_value
+
+WEB_TOKEN = "w" * 43
+AGENT_TOKEN = "a" * 43
+
+# 아무도 듣지 않는 포트. DB가 내려간 상황을 만들 때 씁니다.
+_UNUSED_DB_PORT = 1
+
+
+def build_test_settings(*, db_port: int = _UNUSED_DB_PORT) -> BackendSettings:
+    """
+    환경변수와 .env를 읽지 않는 테스트용 백엔드 설정을 만듭니다.
+
+    @param db_port: DB 포트. 기본값은 접속이 거절되는 포트입니다.
+    @returns: 테스트용 설정
+    """
+    return BackendSettings(
+        app=AppSettings(env=Environment.TEST, _env_file=None),
+        logging=LoggingSettings(_env_file=None),
+        endpoint=BackendEndpointSettings(_env_file=None),
+        database=DatabaseSettings(port=db_port, password="unused-in-tests", _env_file=None),
+        web_link=WebBackendLinkSettings(token=WEB_TOKEN, _env_file=None),
+        agent_link=AgentBackendLinkSettings(token=AGENT_TOKEN, _env_file=None),
+    )
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    """DB가 내려가 있는 상태의 백엔드 앱."""
+    return create_app(build_test_settings())
+
+
+@pytest.fixture
+def client(app: FastAPI) -> Iterator[TestClient]:
+    """백엔드 앱의 테스트 클라이언트."""
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def web_headers() -> dict[str, str]:
+    """웹 서버가 붙이는 서비스 토큰 머리말(IF-02)."""
+    return {"Authorization": build_authorization_value(WEB_TOKEN)}
+
+
+@pytest.fixture
+def agent_headers() -> dict[str, str]:
+    """호스트 에이전트가 붙이는 서비스 토큰 머리말(IF-03)."""
+    return {"Authorization": build_authorization_value(AGENT_TOKEN)}
