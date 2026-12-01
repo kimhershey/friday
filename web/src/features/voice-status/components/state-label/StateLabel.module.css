@@ -33,8 +33,9 @@
   color: var(--frd-speak);
 }
 
+/* 승인 대기도 테마의 색으로 적는다(밝은 테마는 파랑, 어두운 테마는 주황 계열). */
 .toneApproval {
-  color: var(--frd-warn);
+  color: var(--frd-state-label);
 }
 
 .toneQuiet {
