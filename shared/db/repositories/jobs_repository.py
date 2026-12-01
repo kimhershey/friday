@@ -20,6 +20,9 @@ from shared.domain.jobs import FINISHED_JOB_STATUSES, JobEventKind, JobKind, Job
 
 _UNFINISHED_STATUSES = (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
 
+# 작업자가 죽어 끝낸 작업에 적는 오류 부호.
+WORKER_LOST_ERROR_CODE = "worker_lost"
+
 
 class JobsRepository:
     """작업 큐와 진행 기록의 읽기와 쓰기."""
@@ -229,13 +232,13 @@ class JobsRepository:
         await self._session.execute(update(JobRow).where(JobRow.id == job_id).values(**values))
         await self.add_event(job_id, JobEventKind.FINISHED, status.value)
 
-    async def requeue_stale(self, *, stale_seconds: float, max_attempts: int) -> list[uuid.UUID]:
+    async def requeue_stale(self, *, stale_seconds: float, max_attempts: int) -> list[JobRow]:
         """
         처리기가 죽어 멈춘 작업을 다시 큐에 넣습니다. 시도 횟수를 다 쓴 작업은 실패로 끝냅니다.
 
         @param stale_seconds: 이 시간 동안 살아 있다는 알림이 없으면 멈춘 것으로 봅니다.
         @param max_attempts: 한 작업을 집어 갈 수 있는 최대 횟수
-        @returns 다시 큐에 넣었거나 실패로 끝낸 작업의 번호
+        @returns 다시 큐에 넣었거나 실패로 끝낸 작업. 상태로 둘을 가릅니다.
         """
         threshold = func.now() - timedelta(seconds=stale_seconds)
         statement = (
@@ -243,20 +246,19 @@ class JobsRepository:
             .where(JobRow.status == JobStatus.RUNNING.value, JobRow.heartbeat_at < threshold)
             .with_for_update(skip_locked=True)
         )
-        stale_jobs = (await self._session.execute(statement)).scalars().all()
+        stale_jobs = list((await self._session.execute(statement)).scalars().all())
 
-        touched: list[uuid.UUID] = []
         for job in stale_jobs:
-            touched.append(job.id)
             if job.attempt >= max_attempts:
                 await self.finish(
                     job.id,
                     JobStatus.FAILED,
-                    error_code="worker_lost",
+                    error_code=WORKER_LOST_ERROR_CODE,
                     error_detail="작업자가 응답하지 않아 작업을 끝냈습니다",
                 )
+                await self._session.refresh(job)
                 continue
             job.status = JobStatus.QUEUED.value
             job.cancel_requested = False
         await self._session.flush()
-        return touched
+        return stale_jobs

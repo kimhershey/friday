@@ -149,7 +149,8 @@ async def test_stale_jobs_are_requeued_then_failed(session_factory: SessionFacto
 
     async with session_scope(session_factory) as session:
         jobs = JobsRepository(session)
-        assert await jobs.requeue_stale(stale_seconds=0, max_attempts=2) == [job_id]
+        touched = await jobs.requeue_stale(stale_seconds=0, max_attempts=2)
+        assert [job.id for job in touched] == [job_id]
         requeued = await jobs.get(job_id)
         assert requeued is not None
         assert requeued.status == JobStatus.QUEUED.value
@@ -160,7 +161,7 @@ async def test_stale_jobs_are_requeued_then_failed(session_factory: SessionFacto
     # 그 뒤에도 멈추면 시도 횟수를 다 써 실패로 끝납니다.
     async with session_scope(session_factory) as session:
         touched = await JobsRepository(session).requeue_stale(stale_seconds=0, max_attempts=2)
-        assert touched == [job_id]
+        assert [(job.id, job.status) for job in touched] == [(job_id, JobStatus.FAILED.value)]
 
     async with session_scope(session_factory) as session:
         failed = await JobsRepository(session).get(job_id)

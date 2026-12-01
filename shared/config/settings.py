@@ -231,6 +231,7 @@ class EngineLinkSettings(FridaySettings):
     host: str = "127.0.0.1"
     chat_main_port: PortNumber = 8101
     chat_fast_port: PortNumber = 8102
+    trial_port: PortNumber = 8109
     connect_timeout_seconds: Annotated[float, Field(gt=0)] = 3.0
     read_timeout_seconds: Annotated[float, Field(gt=0)] = 120.0
 
@@ -295,6 +296,44 @@ class GpuSettings(FridaySettings):
             OperatingMode.MINIMAL: 0,
         }
         return min(budgets[mode], self.total_memory_mb)
+
+
+class JobQueueSettings(FridaySettings):
+    """작업 큐(SCH-QUEUE)를 살피는 간격과, 멈춘 작업을 되돌리는 기준."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_JOBS_")
+
+    poll_seconds: Annotated[float, Field(gt=0, le=60)] = 2.0
+    heartbeat_seconds: Annotated[float, Field(gt=0, le=300)] = 10.0
+    stale_seconds: Annotated[float, Field(gt=0)] = 120.0
+    max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
+    download_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
+    download_retries: Annotated[int, Field(ge=0, le=20)] = 5
+
+
+class InferenceServerSettings(FridaySettings):
+    """
+    대화·시각 추론 서버(EU-08, llama.cpp 서버)를 띄우는 방법.
+
+    실행 파일의 위치는 PC마다 다르므로 환경변수로 받습니다. 비워 두면 추론 서버를 띄우지 않고,
+    대화 모델의 가져오기는 시험 적재에서 멈춥니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5).
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_ENGINE_")
+
+    llama_server_path: Path | None = None
+    llama_server_args: list[str] = ["--n-gpu-layers", "999", "--jinja"]
+    load_timeout_seconds: Annotated[float, Field(gt=0)] = 300.0
+    reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 2.0
+    nvidia_smi_path: Path | None = None
+
+    @field_validator("llama_server_path", "nvidia_smi_path", mode="before")
+    @classmethod
+    def _empty_path_is_none(cls, value: object) -> object:
+        # 비워 둔 환경변수가 현재 디렉터리로 읽히지 않게 합니다.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class WatchSettings(FridaySettings):
