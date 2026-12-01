@@ -10,7 +10,7 @@ import pytest
 
 from agent.control.ports import AppWindow, ControlError
 from agent.control.text_entry import TextEntry, clean_text, is_terminal
-from agent.tests.app_fakes import FakeDesktop
+from agent.tests.app_fakes import START_FRAME, FakeDesktop
 from agent.tests.text_fakes import FakeTextDevice
 from shared.protocol.host_control import (
     ClipboardReadArguments,
@@ -87,6 +87,8 @@ async def test_text_goes_to_the_front_window_and_names_it(
     assert device.typed == ["내일 회의는 3시"]
     assert (result.typed_characters, result.line_breaks) == (9, 0)
     assert (result.app_name, result.window_title) == ("chrome.exe", "뉴스 - Chrome")
+    # 화면이 표시를 그릴 수 있게 글을 받은 창의 자리도 알립니다.
+    assert result.rect == START_FRAME
 
 
 async def test_line_breaks_are_counted_apart_from_letters(
@@ -164,7 +166,7 @@ async def test_without_window_information_it_still_types(device: FakeTextDevice)
     result = await TextEntry(device).type(TextTypeArguments(text="메모"))
 
     assert device.typed == ["메모"]
-    assert (result.app_name, result.window_title) == (None, None)
+    assert (result.app_name, result.window_title, result.rect) == (None, None, None)
 
 
 # ── 클립보드 ──────────────────────────────────────────────

@@ -15,6 +15,7 @@ from backend.app.services.host_control_service import HostControlError, HostCont
 from backend.app.tools.base import (
     ActionSummary,
     GradeRaise,
+    OperatedWindow,
     Tool,
     ToolContext,
     ToolError,
@@ -189,6 +190,15 @@ class _AppTool(Tool):
             raise ToolError(_HOST_FAILED.format(action=action, detail=error.detail)) from error
 
 
+def _operated(result: AppActionData) -> OperatedWindow | None:
+    """다룬 창의 이름과 자리를 화면에 알릴 모양으로 옮깁니다. 자리를 모르면 None."""
+    # 사람이 알아보기 쉬운 창의 제목을 먼저 쓰고, 없으면 프로그램의 이름을 씁니다.
+    name = result.window_title or result.name
+    if name is None or result.rect is None:
+        return None
+    return OperatedWindow(name=name, rect=result.rect)
+
+
 def _unsettled(name: str, result: AppActionData, *, not_found: str) -> ToolOutput | None:
     """하지 못한 결과(여럿이 맞음, 없음)를 모델이 읽을 글로 옮깁니다. 했으면 None."""
     if result.status is AppActionStatus.AMBIGUOUS:
@@ -345,7 +355,11 @@ class SwitchToProgramTool(_AppTool):
         unsettled = _unsettled(name, result, not_found=_NOT_RUNNING)
         if unsettled is not None:
             return unsettled
-        return ToolOutput(text=f"맨 앞으로 가져왔습니다: {result.name}", summary=result.name)
+        return ToolOutput(
+            text=f"맨 앞으로 가져왔습니다: {result.name}",
+            summary=result.name,
+            operated=_operated(result),
+        )
 
 
 class CloseProgramTool(_AppTool):
@@ -472,7 +486,11 @@ class ArrangeWindowTool(_AppTool):
         unsettled = _unsettled(str(name), result, not_found=_NOT_RUNNING)
         if unsettled is not None:
             return unsettled
-        return ToolOutput(text=f"{_PLACED[placement]}: {result.name}", summary=result.name)
+        return ToolOutput(
+            text=f"{_PLACED[placement]}: {result.name}",
+            summary=result.name,
+            operated=_operated(result),
+        )
 
 
 class ControlMediaTool(_AppTool):

@@ -51,6 +51,7 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
+from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -142,6 +143,7 @@ def create_app(
         await voice_turn_service.aclose()
         # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
         await approval_service.aclose()
+        await operating_mark_service.aclose()
         # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
         await conversation_service.drain()
         await engine_provider.aclose()
@@ -217,12 +219,17 @@ def create_app(
             timezone=settings.app.timezone,
         )
     )
+    # 도구가 다룬 창을 화면에 알립니다(UI-16).
+    operating_mark_service = OperatingMarkService(
+        stream=status_stream_service, hold_seconds=settings.tools.operating_mark_seconds
+    )
     tool_gateway_service = ToolGatewayService(
         registry=tool_registry,
         approvals=approval_service,
         activities=activity_service,
         settings=settings.tools,
         voice=voice_session_service,
+        operating=operating_mark_service,
     )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,

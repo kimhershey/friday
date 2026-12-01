@@ -154,6 +154,8 @@ async def test_focus_brings_the_front_window_of_the_program(
     assert (by_name.status, by_name.name) == (AppActionStatus.DONE, "WINWORD.EXE")
     assert (by_title.status, by_title.name) == (AppActionStatus.DONE, "ApplicationFrameHost.exe")
     assert desktop.focused == [21, 41]
+    # 앞으로 가져온 창의 자리와 제목을 함께 알립니다(화면의 조작 중 표시에 씀).
+    assert (by_name.rect, by_name.window_title) == (START_FRAME, "보고서.docx - Word")
 
 
 async def test_focus_says_so_when_the_program_is_not_running(
@@ -284,6 +286,7 @@ async def test_without_a_name_the_window_in_use_is_arranged(
     assert (result.status, result.name) == (AppActionStatus.DONE, "chrome.exe")
     assert desktop.moves == [(11, ScreenRect(left=0, top=0, width=960, height=1040))]
     assert result.rect == ScreenRect(left=0, top=0, width=960, height=1040)
+    assert result.window_title == "뉴스 - Chrome"
 
 
 async def test_window_snaps_inside_the_monitor_it_is_on(

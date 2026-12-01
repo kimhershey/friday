@@ -82,6 +82,9 @@ export const en: LocaleStrings = {
       unavailable: "Disconnected",
     },
   },
+  operatingMark: {
+    label: "FRIDAY operating · {name}",
+  },
   chat: {
     title: "CHAT",
     newConversation: "New chat",

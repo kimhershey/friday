@@ -26,7 +26,7 @@ from backend.app.tools.app_tools import (
     OpenProgramTool,
     SwitchToProgramTool,
 )
-from backend.app.tools.base import Tool, ToolContext, ToolError, ToolOutput
+from backend.app.tools.base import OperatedWindow, Tool, ToolContext, ToolError, ToolOutput
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel
 from shared.protocol.host_control import (
@@ -282,6 +282,37 @@ async def test_switch_brings_the_program_to_the_front(
     _, output = await _answered(SwitchToProgramTool(host=control), {"name": "워드"}, agent, done)
 
     assert (output.text, output.is_error) == ("맨 앞으로 가져왔습니다: WINWORD.EXE", False)
+    # 창의 자리를 모르면 화면에 표시할 것을 싣지 않습니다.
+    assert output.operated is None
+
+
+async def test_window_actions_tell_the_screen_which_window_was_worked_on(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    rect = ScreenRect(left=960, top=0, width=960, height=1040)
+    done = AppActionData(
+        status=AppActionStatus.DONE,
+        name="WINWORD.EXE",
+        window_count=1,
+        rect=rect,
+        window_title="보고서.docx - Word",
+    )
+    untitled = done.model_copy(update={"window_title": None})
+
+    _, switched = await _answered(SwitchToProgramTool(host=control), {"name": "워드"}, agent, done)
+    _, placed = await _answered(
+        ArrangeWindowTool(host=control), {"name": "워드", "placement": "right"}, agent, done
+    )
+
+    _, nameless = await _answered(
+        SwitchToProgramTool(host=control), {"name": "워드"}, agent, untitled
+    )
+
+    # 화면이 그 창에 "프라이데이 조작 중" 표시를 그립니다(UI-16). 사람이 알아보는 창의 제목을 먼저 씁니다.
+    assert switched.operated == OperatedWindow(name="보고서.docx - Word", rect=rect)
+    assert placed.operated == OperatedWindow(name="보고서.docx - Word", rect=rect)
+    # 제목이 없는 창은 프로그램의 이름으로 적습니다.
+    assert nameless.operated == OperatedWindow(name="WINWORD.EXE", rect=rect)
 
 
 async def test_close_reports_how_it_closed(

@@ -4,6 +4,7 @@
  * @module features/voice-status/components/overlay-screen/OverlayScreen
  *
  * 메뉴와 판이 없고 입력을 받지 않습니다. 호출된 동안에만 막과 마크를 그립니다.
+ * 프라이데이가 방금 다룬 창이 이 모니터에 있으면 테두리와 꼬리표를 그립니다(UI-16).
  */
 
 "use client";
@@ -12,6 +13,9 @@ import { useMemo, type ReactNode } from "react";
 
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
+import { OperatingWindowMark } from "@/features/operating-mark/components/operating-window-mark/OperatingWindowMark";
+import { useOperatingMark } from "@/features/operating-mark/hooks/useOperatingMark";
+import { OPERATING_EVENT } from "@/features/operating-mark/types/operatingMark";
 import { VoiceStage } from "@/features/voice-status/components/voice-stage/VoiceStage";
 import {
   useVoiceStatus,
@@ -27,15 +31,21 @@ import styles from "./OverlayScreen.module.css";
 export function OverlayScreen(): ReactNode {
   const receiveUiSettings = useUiSettingsReceiver();
   // 설정 창에서 바꾼 테마와 표시 언어를 이 창에도 입힙니다. 이 창은 오래 떠 있어 다시 열리지 않습니다.
+  const operating = useOperatingMark();
+  const { receive: receiveOperating, reset: resetOperating } = operating;
   const streamTaps = useMemo<StatusStreamTaps>(
-    () => ({ events: { [UI_SETTINGS_EVENT]: receiveUiSettings } }),
-    [receiveUiSettings],
+    () => ({
+      events: { [OPERATING_EVENT]: receiveOperating, [UI_SETTINGS_EVENT]: receiveUiSettings },
+      onDown: resetOperating,
+    }),
+    [receiveOperating, receiveUiSettings, resetOperating],
   );
   const presence = useVoiceStatus(streamTaps);
 
   return (
     <main className={styles.overlay}>
       <VoiceStage mode="minimized" status={presence.status} levels={presence.levels} />
+      <OperatingWindowMark target={operating.target} />
     </main>
   );
 }

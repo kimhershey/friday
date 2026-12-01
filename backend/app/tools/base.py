@@ -21,6 +21,7 @@ from shared.domain.tools import (
     ToolCapability,
     ToolGroup,
 )
+from shared.protocol.host_control import ScreenRect
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,19 @@ class ToolContext:
 
 
 @dataclass(frozen=True)
+class OperatedWindow:
+    """
+    도구가 다룬 창. 화면이 그 자리에 조작 중이라는 표시를 그립니다(UI-16).
+
+    @param name: 창을 가진 프로그램의 이름
+    @param rect: 창의 자리(실제 화소)
+    """
+
+    name: str
+    rect: ScreenRect
+
+
+@dataclass(frozen=True)
 class ToolOutput:
     """
     도구 실행의 결과.
@@ -113,12 +127,14 @@ class ToolOutput:
     @param is_error: 실패했는지
     @param summary: 활동 기록에 남길 짧은 결과. 비우면 성공이나 실패만 남깁니다.
     @param sources: 결과가 나온 웹 자료. 답 아래에 출처로 보입니다(WB-01).
+    @param operated: 도구가 다룬 창. 화면에 조작 중이라는 표시를 그립니다. 없으면 None
     """
 
     text: str
     is_error: bool = False
     summary: str | None = None
     sources: tuple[SourceRef, ...] = ()
+    operated: OperatedWindow | None = None
 
 
 class ToolError(Exception):

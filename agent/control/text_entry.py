@@ -122,11 +122,16 @@ class TextEntry:
 
         # 3. 적습니다.
         await self._call("글을 적지", partial(self._controller.type_text, text))
+        typed = len(text) - line_breaks
+        if window is None or self._apps is None:
+            return TextTypeData(typed_characters=typed, line_breaks=line_breaks)
+        rect = await self._call("창을 알아보지", partial(self._apps.frame, window))
         return TextTypeData(
-            typed_characters=len(text) - line_breaks,
+            typed_characters=typed,
             line_breaks=line_breaks,
-            app_name=None if window is None else window.app_name,
-            window_title=None if window is None else window.title,
+            app_name=window.app_name,
+            window_title=window.title,
+            rect=rect,
         )
 
     async def read_clipboard(self, arguments: ClipboardReadArguments) -> ClipboardReadData:

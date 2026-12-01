@@ -209,7 +209,14 @@ class AppManager:
         if not is_focused:
             reason = "Windows가 창을 앞으로 가져오게 두지 않았습니다."
             raise ControlError(ControlErrorCode.FAILED, _FAILED.format(reason=reason))
-        return AppActionData(status=AppActionStatus.DONE, name=found[0], window_count=1)
+        rect = await self._call(partial(self._controller.frame, window))
+        return AppActionData(
+            status=AppActionStatus.DONE,
+            name=found[0],
+            window_count=1,
+            rect=rect,
+            window_title=window.title or None,
+        )
 
     # ── 닫기 ─────────────────────────────────────────────────
 
@@ -342,5 +349,9 @@ class AppManager:
         await self._call(partial(self._controller.focus, target))
         rect = await self._call(partial(self._controller.frame, target))
         return AppActionData(
-            status=AppActionStatus.DONE, name=target.app_name, window_count=1, rect=rect
+            status=AppActionStatus.DONE,
+            name=target.app_name,
+            window_count=1,
+            rect=rect,
+            window_title=target.title or None,
         )

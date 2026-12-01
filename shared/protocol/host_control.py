@@ -479,6 +479,7 @@ class AppActionData(_Message):
     @param candidates: 맞는 것이 여럿일 때의 후보
     @param window_count: 동작한 창의 수(닫기에서 남아 있으면 남은 창의 수)
     @param rect: 동작한 창의 자리와 크기. 알 수 있을 때만 적습니다.
+    @param window_title: 동작한 창의 제목. 화면의 "조작 중" 표시에 씁니다. 알 수 있을 때만 적습니다.
     """
 
     status: AppActionStatus
@@ -486,6 +487,7 @@ class AppActionData(_Message):
     candidates: list[str] = Field(default_factory=list)
     window_count: _Count = 0
     rect: ScreenRect | None = None
+    window_title: str | None = None
 
 
 class WindowPlacement(StrEnum):
@@ -682,12 +684,14 @@ class TextTypeData(_Message):
     @param line_breaks: 넣은 줄바꿈의 수. 보내기나 확인으로 듣는 Enter가 아니라 줄만 바꾸는 키로 넣습니다.
     @param app_name: 글을 받은 프로그램의 이름. 알 수 없으면 None
     @param window_title: 글을 받은 창의 제목. 알 수 없으면 None
+    @param rect: 글을 받은 창의 자리. 알 수 없으면 None
     """
 
     typed_characters: Annotated[int, Field(ge=0)]
     line_breaks: Annotated[int, Field(ge=0)] = 0
     app_name: str | None = None
     window_title: str | None = None
+    rect: ScreenRect | None = None
 
 
 class ClipboardReadArguments(_Message):

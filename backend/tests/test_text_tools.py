@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.tool_grading import decide_grade
-from backend.app.tools.base import Tool, ToolContext, ToolError, ToolOutput
+from backend.app.tools.base import OperatedWindow, Tool, ToolContext, ToolError, ToolOutput
 from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
@@ -31,6 +31,7 @@ from shared.protocol.host_control import (
     ClipboardWriteData,
     ControlErrorCode,
     ControlResult,
+    ScreenRect,
     TextTypeData,
 )
 
@@ -152,6 +153,20 @@ async def test_typing_sends_the_text_as_spoken_and_names_the_window(
         '"제목 없음 - 메모장" 창에 9자를 적었습니다. 보내기나 확인 키(Enter)는 누르지 않았습니다.'
     )
     assert output.summary == "9자"
+    assert output.operated is None
+
+
+async def test_typing_tells_the_screen_which_window_took_the_text(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    rect = ScreenRect(left=100, top=100, width=800, height=600)
+    result = TextTypeData(
+        typed_characters=2, app_name="Notepad.exe", window_title="제목 없음 - 메모장", rect=rect
+    )
+
+    _, output = await _answered(TypeTextTool(host=control), {"text": "메모"}, agent, result)
+
+    assert output.operated == OperatedWindow(name="제목 없음 - 메모장", rect=rect)
 
 
 @pytest.mark.parametrize(

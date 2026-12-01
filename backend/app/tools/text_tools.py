@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from backend.app.services.host_control_service import HostControlError, HostControlService
 from backend.app.tools.base import (
     ActionSummary,
+    OperatedWindow,
     Tool,
     ToolContext,
     ToolError,
@@ -155,9 +156,14 @@ class TypeTextTool(_TextTool):
         amount = f"{result.typed_characters}자"
         if result.line_breaks > 0:
             amount += f"(줄바꿈 {result.line_breaks}번)"
+        operated = None
+        if result.rect is not None:
+            name = result.window_title or result.app_name or where
+            operated = OperatedWindow(name=name, rect=result.rect)
         return ToolOutput(
             text=f"{where}에 {amount}를 적었습니다. {_NO_ENTER}",
             summary=f"{result.typed_characters}자",
+            operated=operated,
         )
 
 

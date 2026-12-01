@@ -80,6 +80,9 @@ export const ko = {
       unavailable: "연결 끊김",
     },
   },
+  operatingMark: {
+    label: "프라이데이 조작 중 · {name}",
+  },
   chat: {
     title: "대화",
     newConversation: "새 대화",

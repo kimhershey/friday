@@ -354,6 +354,8 @@ class ToolGatewaySettings(FridaySettings):
     progress_notice_seconds: Annotated[float, Field(gt=0, le=600)] = 5.0
     # 그 뒤로 수행이 이어지면 이 간격(초)으로 다시 말합니다.
     progress_repeat_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
+    # 프라이데이가 조작한 창에 테두리와 꼬리표를 남겨 두는 시간(초, UI-16). 0이면 표시하지 않습니다.
+    operating_mark_seconds: Annotated[float, Field(ge=0, le=60)] = 4.0
 
 
 class BrowserSettings(FridaySettings):

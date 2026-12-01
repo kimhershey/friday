@@ -20,6 +20,7 @@ EVENT_VOICE = "voice"
 EVENT_DISPLAY = "display"
 EVENT_LEVEL = "level"
 EVENT_TURN = "turn"
+EVENT_OPERATING = "operating"
 
 
 class _Schema(BaseModel):
@@ -52,6 +53,34 @@ class VoiceStatus(_Schema):
     state: VoiceState
     follow_up_seconds: float | None = None
     work: WorkStatus | None = None
+
+
+class OperatingWindow(_Schema):
+    """
+    프라이데이가 방금 조작한 창(UI-16). 자리는 모든 모니터를 잇는 하나의 좌표계의 실제 화소입니다.
+
+    @param name: 창을 가진 프로그램의 이름
+    @param left: 왼쪽 가장자리
+    @param top: 위쪽 가장자리
+    @param width: 너비
+    @param height: 높이
+    """
+
+    name: str
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+class OperatingStatus(_Schema):
+    """
+    조작 중인 창의 표시.
+
+    @param window: 표시할 창. 없으면 None(표시를 지움)
+    """
+
+    window: OperatingWindow | None = None
 
 
 class DisplayStatus(_Schema):
