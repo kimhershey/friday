@@ -29,6 +29,7 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    ui_settings,
     voice_session,
     voice_status,
 )
@@ -47,6 +48,7 @@ from backend.app.services.speech_service import SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.tools.builtin import create_builtin_tools
@@ -141,6 +143,11 @@ def create_app(
     )
     session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
+    ui_settings_service = UiSettingsService(
+        session_factory=session_factory,
+        stream=status_stream_service,
+        default_locale=settings.app.locale,
+    )
     # 도구: 모델이 요청한 호출은 게이트웨이가 검증, 등급 판정, 승인, 실행, 기록의 순서로 처리합니다.
     approval_service = ApprovalService(
         session_factory=session_factory,
@@ -221,6 +228,7 @@ def create_app(
     app.state.voice_session_service = voice_session_service
     app.state.voice_turn_service = voice_turn_service
     app.state.display_service = display_service
+    app.state.ui_settings_service = ui_settings_service
     app.state.health_service = health_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -245,4 +253,5 @@ def create_app(
     app.include_router(voice_status.router)
     app.include_router(voice_session.router)
     app.include_router(display.router)
+    app.include_router(ui_settings.router)
     return app

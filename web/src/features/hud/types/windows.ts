@@ -26,6 +26,7 @@ export const AVAILABLE_WINDOWS: readonly FeatureWindowId[] = [
   "memory",
   "approvals",
   "activity",
+  "settings",
 ];
 
 /** 2단계(웹캠)에서 여는 기능 창. */

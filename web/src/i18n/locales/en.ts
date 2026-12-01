@@ -318,6 +318,37 @@ export const en: LocaleStrings = {
       fallback: "The request could not be handled.",
     },
   },
+  settings: {
+    tabsLabel: "Tabs of the settings window",
+    tabs: {
+      screen: "Screen",
+      system: "System",
+    },
+    screen: {
+      theme: "Theme",
+      themes: {
+        dark: "Dark orange",
+        light: "Light blue",
+        os: "Follow Windows",
+      },
+    },
+    system: {
+      locale: "Display language",
+      locales: {
+        ko: "한국어",
+        en: "English",
+      },
+    },
+    note: "Changes are saved at once and applied to every open FRIDAY screen.",
+    notices: {
+      request_failed: "Could not reach the web server. Try again shortly.",
+      backend_unreachable: "Could not reach the backend. Check that it is running.",
+      backend_rejected: "The backend refused the request. Check the service token setting.",
+      invalid_request: "The request is not in the right shape.",
+      validation_failed: "The chosen value is not valid.",
+      fallback: "Could not save the setting.",
+    },
+  },
   activity: {
     recent: {
       title: "Recent",

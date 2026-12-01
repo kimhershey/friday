@@ -56,8 +56,8 @@ function closeTurn(turn: VoiceTurn | null): VoiceTurn | null {
 export type StatusStreamTaps = {
   /** 같은 스트림으로 오는 다른 기능의 사건을 받는 함수들. 사건 이름으로 찾습니다. */
   events: StatusEventHandlers;
-  /** 스트림이 끊겼을 때 */
-  onDown: () => void;
+  /** 스트림이 끊겼을 때. 할 일이 없으면 비웁니다. */
+  onDown?: () => void;
 };
 
 /**
@@ -98,7 +98,7 @@ export function useVoiceStatus(taps?: StatusStreamTaps): VoicePresence {
         levels.current = null;
         setStatus(UNAVAILABLE_STATUS);
         setVoiceTurn(closeTurn);
-        tapsRef.current?.onDown();
+        tapsRef.current?.onDown?.();
       },
     });
   }, []);

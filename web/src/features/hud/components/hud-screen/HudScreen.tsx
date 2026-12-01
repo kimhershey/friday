@@ -14,6 +14,8 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 
+import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
+import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
 import { RecentActivityPanel } from "@/features/activity/components/recent-activity-panel/RecentActivityPanel";
 import { ApprovalPanel } from "@/features/approval/components/approval-panel/ApprovalPanel";
 import { useApprovals } from "@/features/approval/hooks/useApprovals";
@@ -41,10 +43,14 @@ export function HudScreen(): ReactNode {
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const approvals = useApprovals();
   const { receive: receiveApprovals, reset: resetApprovals } = approvals;
-  // 승인 요청의 목록은 음성 상태와 같은 스트림으로 옵니다.
+  const receiveUiSettings = useUiSettingsReceiver();
+  // 승인 요청의 목록과 다른 창에서 바꾼 화면 설정은 음성 상태와 같은 스트림으로 옵니다.
   const streamTaps = useMemo<StatusStreamTaps>(
-    () => ({ events: { [APPROVALS_EVENT]: receiveApprovals }, onDown: resetApprovals }),
-    [receiveApprovals, resetApprovals],
+    () => ({
+      events: { [APPROVALS_EVENT]: receiveApprovals, [UI_SETTINGS_EVENT]: receiveUiSettings },
+      onDown: resetApprovals,
+    }),
+    [receiveApprovals, receiveUiSettings, resetApprovals],
   );
   const presence = useVoiceStatus(streamTaps);
   const isMinimized = presence.screenMode === "minimized";

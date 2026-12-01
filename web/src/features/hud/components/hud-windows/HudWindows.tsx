@@ -16,6 +16,7 @@ import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
+import { SettingsWindowBody } from "@/features/settings/components/settings-window/SettingsWindowBody";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudWindows.module.css";
@@ -134,6 +135,18 @@ export function HudWindows({
           onClose={close}
         >
           <ActivityWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "settings" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.settings.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <SettingsWindowBody />
         </FloatingWindow>
       )}
     </>

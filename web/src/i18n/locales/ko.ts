@@ -316,6 +316,37 @@ export const ko = {
       fallback: "요청을 처리하지 못했습니다.",
     },
   },
+  settings: {
+    tabsLabel: "설정 창의 탭",
+    tabs: {
+      screen: "화면",
+      system: "시스템",
+    },
+    screen: {
+      theme: "테마",
+      themes: {
+        dark: "어두운 주황",
+        light: "밝은 파랑",
+        os: "Windows 설정을 따름",
+      },
+    },
+    system: {
+      locale: "표시 언어",
+      locales: {
+        ko: "한국어",
+        en: "English",
+      },
+    },
+    note: "바꾼 값은 바로 저장하고, 열려 있는 모든 프라이데이 화면에 입힙니다.",
+    notices: {
+      request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+      backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+      backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+      invalid_request: "요청의 모양이 올바르지 않습니다.",
+      validation_failed: "고른 값이 올바르지 않습니다.",
+      fallback: "설정을 저장하지 못했습니다.",
+    },
+  },
   activity: {
     recent: {
       title: "최근 수행",
