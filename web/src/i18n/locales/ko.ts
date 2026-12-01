@@ -477,6 +477,7 @@ export const ko = {
           name: "파일",
           raises: "실행 파일 열기와 시작 프로그램 자리는 2, 영구 삭제는 3, 시스템 폴더는 4",
         },
+        system_settings: { name: "시스템 설정", raises: "없음" },
         shell: {
           name: "셸 명령",
           raises: "지우기, 밖으로 보내기, 계정과 시스템 설정은 3. 포맷과 보안 끄기는 4",

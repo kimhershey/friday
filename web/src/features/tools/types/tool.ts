@@ -5,7 +5,16 @@
  */
 
 /** 도구의 묶음. 놓인 순서가 표의 순서입니다. */
-export const TOOL_GROUPS = ["lookup", "memory", "web", "apps", "files", "shell", "browser"] as const;
+export const TOOL_GROUPS = [
+  "lookup",
+  "memory",
+  "web",
+  "apps",
+  "files",
+  "system_settings",
+  "shell",
+  "browser",
+] as const;
 
 export type ToolGroupId = (typeof TOOL_GROUPS)[number];
 

@@ -9,9 +9,9 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # 백엔드 → 호스트 에이전트
 KIND_CONTROL_REQUEST = "control.request"
@@ -39,6 +39,8 @@ COMMAND_APPS_FOCUS = "apps.focus"
 COMMAND_APPS_CLOSE = "apps.close"
 COMMAND_WINDOWS_ARRANGE = "windows.arrange"
 COMMAND_MEDIA_CONTROL = "media.control"
+COMMAND_SETTINGS_GET = "settings.get"
+COMMAND_SETTINGS_SET = "settings.set"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -533,3 +535,91 @@ class MediaControlData(_Message):
     """
 
     action: MediaAction
+
+
+class SystemSetting(StrEnum):
+    """바꿀 수 있는 시스템 설정(PC-03)."""
+
+    VOLUME = "volume"
+    MUTE = "mute"
+    BRIGHTNESS = "brightness"
+    WIFI = "wifi"
+    BLUETOOTH = "bluetooth"
+
+
+# 크기로 정하는 설정(0~100)과 켜고 끄는 설정.
+LEVEL_SETTINGS: frozenset[SystemSetting] = frozenset(
+    {SystemSetting.VOLUME, SystemSetting.BRIGHTNESS}
+)
+SETTING_LEVEL_MAX = 100
+_Level = Annotated[int, Field(ge=0, le=SETTING_LEVEL_MAX)]
+
+
+class SystemSettingsData(_Message):
+    """
+    시스템 설정의 지금 상태. 이 PC에서 알 수 없는 것은 None입니다(장치가 없거나 지원하지 않음).
+
+    @param volume: 음량(0~100)
+    @param is_muted: 음소거인지
+    @param brightness: 화면 밝기(0~100)
+    @param wifi_on: Wi-Fi가 켜져 있는지
+    @param bluetooth_on: 블루투스가 켜져 있는지
+    """
+
+    volume: _Level | None = None
+    is_muted: bool | None = None
+    brightness: _Level | None = None
+    wifi_on: bool | None = None
+    bluetooth_on: bool | None = None
+
+
+class SystemSettingArguments(_Message):
+    """
+    시스템 설정 하나를 바꾸는 인자.
+
+    음량과 밝기는 `level`(정할 값)이나 `change`(더하거나 뺄 값) 가운데 하나를,
+    음소거·Wi-Fi·블루투스는 `on`을 줍니다.
+
+    @param setting: 바꿀 설정
+    @param level: 정할 값(0~100)
+    @param change: 지금 값에 더할 값(-100~100)
+    @param on: 켤지 끌지
+    """
+
+    setting: SystemSetting
+    level: _Level | None = None
+    change: Annotated[int, Field(ge=-SETTING_LEVEL_MAX, le=SETTING_LEVEL_MAX)] | None = None
+    on: bool | None = None
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> Self:
+        """설정의 종류에 맞는 값만 왔는지 봅니다."""
+        has_level = self.level is not None
+        has_change = self.change is not None
+        if self.setting in LEVEL_SETTINGS:
+            if has_level == has_change or self.on is not None:
+                raise ValueError("크기로 정하는 설정은 level이나 change 가운데 하나만 받습니다")
+            return self
+        if self.on is None or has_level or has_change:
+            raise ValueError("켜고 끄는 설정은 on만 받습니다")
+        return self
+
+
+class SystemSettingChangeData(_Message):
+    """
+    시스템 설정을 바꾼 결과. 바꾼 뒤에 다시 읽은 값입니다.
+
+    @param setting: 바꾼 설정
+    @param level: 바꾼 뒤의 값(크기로 정하는 설정)
+    @param previous_level: 바꾸기 전의 값
+    @param on: 바꾼 뒤에 켜져 있는지(켜고 끄는 설정)
+    @param previous_on: 바꾸기 전에 켜져 있었는지
+    @param unmuted: 음량을 올리면서 음소거를 함께 풀었는지
+    """
+
+    setting: SystemSetting
+    level: _Level | None = None
+    previous_level: _Level | None = None
+    on: bool | None = None
+    previous_on: bool | None = None
+    unmuted: bool = False

@@ -148,6 +148,8 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "close_program",
         "arrange_window",
         "control_media",
+        "get_system_settings",
+        "change_system_setting",
     ]
 
 

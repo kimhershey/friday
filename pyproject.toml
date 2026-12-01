@@ -16,6 +16,7 @@ dependencies = [
     "numpy>=2.1",
     "playwright>=1.55",
     "psutil>=6.1",
+    "pycaw>=20240210 ; sys_platform == 'win32'",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "send2trash>=1.8",
@@ -67,6 +68,11 @@ files = ["agent", "backend", "engines", "eval", "harness", "scheduler", "shared"
 
 [[tool.mypy.overrides]]
 module = ["asyncpg.*"]
+ignore_missing_imports = true
+
+# Windows에서만 깔리는 라이브러리(형 정보 없음). 호스트 에이전트의 Windows 전용 코드가 씁니다.
+[[tool.mypy.overrides]]
+module = ["pycaw.*", "comtypes.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

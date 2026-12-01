@@ -19,11 +19,19 @@ from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
 from agent.control.local_file_manager import LocalFileManager
 from agent.control.media_control import MediaControl
-from agent.control.ports import AppController, FileManager, MediaController, ShellRunner
+from agent.control.ports import (
+    AppController,
+    FileManager,
+    MediaController,
+    SettingsController,
+    ShellRunner,
+)
 from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
+from agent.control.system_settings import SystemSettings
 from agent.control.windows_app_controller import build_app_controller
 from agent.control.windows_media_keys import build_media_controller
+from agent.control.windows_settings_controller import build_settings_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
@@ -43,6 +51,8 @@ from shared.protocol.host_control import (
     COMMAND_FILES_OPEN,
     COMMAND_FILES_SEARCH,
     COMMAND_MEDIA_CONTROL,
+    COMMAND_SETTINGS_GET,
+    COMMAND_SETTINGS_SET,
     COMMAND_SHELL_RUN,
     COMMAND_SYSTEM_STATUS,
     COMMAND_WINDOWS_ARRANGE,
@@ -59,6 +69,7 @@ from shared.protocol.host_control import (
     MediaControlArguments,
     NoArguments,
     ShellRunArguments,
+    SystemSettingArguments,
     SystemStatusArguments,
     SystemStatusData,
     WindowArrangeArguments,
@@ -88,6 +99,7 @@ def build_command_executor(
     shell: ShellRunner | None = None,
     apps: AppController | None = None,
     media: MediaController | None = None,
+    settings: SettingsController | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -97,6 +109,7 @@ def build_command_executor(
     @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
     @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
     @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
+    @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -141,6 +154,11 @@ def build_command_executor(
     if media_controller is not None:
         media_control = MediaControl(media_controller)
         executor.register(COMMAND_MEDIA_CONTROL, MediaControlArguments, media_control.control)
+    settings_controller = settings or build_settings_controller()
+    if settings_controller is not None:
+        system_settings = SystemSettings(settings_controller)
+        executor.register(COMMAND_SETTINGS_GET, NoArguments, system_settings.get)
+        executor.register(COMMAND_SETTINGS_SET, SystemSettingArguments, system_settings.change)
     executor.attach(backend_link.router)
     return executor
 

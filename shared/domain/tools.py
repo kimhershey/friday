@@ -60,6 +60,7 @@ class ToolGroup(StrEnum):
     BROWSER = "browser"
     APPS = "apps"
     FILES = "files"
+    SYSTEM_SETTINGS = "system_settings"
     SHELL = "shell"
 
 

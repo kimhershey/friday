@@ -20,6 +20,7 @@
 | Playwright for Python | 웹 검색과 페이지 읽기에서 설치된 Chrome 제어 | Apache-2.0 |
 | psutil | 호스트 에이전트가 PC의 상태(CPU, 메모리, 디스크, 네트워크, 프로그램)를 읽음 | BSD-3-Clause |
 | Send2Trash | 호스트 에이전트가 파일과 폴더를 휴지통으로 옮김 | BSD-3-Clause |
+| pycaw, comtypes | 호스트 에이전트가 Windows의 음량과 음소거를 읽고 바꿈(Windows에서만 설치) | MIT |
 | Next.js | 웹 서버 | MIT |
 | React, React DOM | 화면 | MIT |
 | server-only | 서버 전용 코드 표시 | MIT |

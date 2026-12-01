@@ -480,6 +480,7 @@ export const en: LocaleStrings = {
           raises:
             "Opening runnable files and startup places is 2, permanent deletion is 3, system folders are 4",
         },
+        system_settings: { name: "System settings", raises: "Never" },
         shell: {
           name: "Shell commands",
           raises:

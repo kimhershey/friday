@@ -21,11 +21,13 @@ from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
 from agent.control.local_file_manager import LocalFileManager
+from agent.control.ports import RadioKind
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.windows_app_controller import build_app_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.tests.app_fakes import FakeDesktop
+from agent.tests.settings_fakes import FakeSettings
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
 from backend.app.tools.base import ToolContext, ToolError
@@ -366,6 +368,46 @@ async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
     assert closed.text == "닫았습니다: Notepad.exe (창 1개)"
     assert missing.is_error
     assert desktop.asked_to_close == [31]
+
+
+async def test_backend_reads_and_changes_system_settings_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    system = FakeSettings()
+    system.muted = True
+    system.light = None
+    executor = build_command_executor(link, settings=system)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+            change = registry.get("change_system_setting")
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 시스템 설정에 닿습니다(PC-03).
+            before = await registry.get("get_system_settings").run({}, context)
+            louder = await change.run({"setting": "volume", "change": 15}, context)
+            wifi_off = await change.run({"setting": "wifi", "on": False}, context)
+            # 밝기를 바꿀 수 없는 모니터에서는 한 척하지 않고 까닭을 알립니다.
+            with pytest.raises(ToolError, match="모니터의 단추로 바꿔야 합니다"):
+                await change.run({"setting": "brightness", "level": 50}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert "음량: 40% (음소거)" in before.text
+    assert "화면 밝기: 알 수 없음" in before.text
+    assert louder.text == "음량을 40%에서 55%로 바꿨습니다. 음소거도 풀었습니다."
+    assert (system.level, system.muted) == (55, False)
+    assert wifi_off.text == "Wi-Fi를 껐습니다."
+    assert system.radio_writes == [(RadioKind.WIFI, False)]
 
 
 async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:

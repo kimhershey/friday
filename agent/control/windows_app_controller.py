@@ -12,17 +12,14 @@ Windows에서만 씁니다. 다른 운영체제에서는 이 모듈에 구현이
 
 import json
 import os
-import subprocess
 import sys
 
 from agent.control.ports import AppController, AppWindow, InstalledApp, WindowShowState
+from agent.control.windows_powershell import run_powershell
 from shared.protocol.host_control import ScreenRect
 
-# 설치 목록을 모으는 PowerShell 구문. 출력은 UTF-8의 JSON입니다.
-_LIST_APPS_SCRIPT = (
-    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-    "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
-)
+# 설치 목록을 모으는 PowerShell 구문. 출력은 JSON입니다.
+_LIST_APPS_SCRIPT = "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
 _LIST_APPS_SECONDS = 30.0
 _APPS_FOLDER = "shell:AppsFolder\\{launch_id}"
 # 스토어 앱의 창을 대신 띄우는 프로세스. 이 창들은 제목으로 묶고, 프로세스를 강제로 끝내지 않습니다.
@@ -69,7 +66,6 @@ def build_app_controller() -> AppController | None:
 
 if sys.platform == "win32":
     import ctypes
-    import shutil
     from ctypes import wintypes
 
     import psutil
@@ -252,24 +248,8 @@ if sys.platform == "win32":
 
         def installed(self) -> list[InstalledApp]:
             """시작 메뉴의 앱 목록을 모읍니다."""
-            executable = shutil.which("powershell.exe") or shutil.which("pwsh.exe")
-            if executable is None:
-                raise OSError("PowerShell을 찾지 못했습니다.")
-            completed = subprocess.run(  # noqa: S603 - 실행 파일과 구문이 모두 고정입니다.
-                [
-                    executable,
-                    "-NoLogo",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    _LIST_APPS_SCRIPT,
-                ],
-                capture_output=True,
-                timeout=_LIST_APPS_SECONDS,
-                check=False,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            return parse_start_apps(completed.stdout.decode("utf-8", errors="replace"))
+            output = run_powershell(_LIST_APPS_SCRIPT, seconds=_LIST_APPS_SECONDS)
+            return parse_start_apps(output)
 
         def launch(self, app: InstalledApp) -> None:
             """시작 메뉴에서 누른 것처럼 프로그램을 실행합니다."""

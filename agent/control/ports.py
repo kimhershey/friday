@@ -197,6 +197,50 @@ class AppController(Protocol):
         ...
 
 
+class RadioKind(StrEnum):
+    """켜고 끄는 무선 장치의 종류."""
+
+    WIFI = "wifi"
+    BLUETOOTH = "bluetooth"
+
+
+class SettingsController(Protocol):
+    """
+    시스템 설정을 운영체제에서 읽고 바꾸는 쪽의 약속(HST-CTL-04, PC-03).
+
+    읽는 동작은 이 PC에서 알 수 없으면(장치가 없거나 지원하지 않음) None을 내줍니다.
+    모든 동작은 잠깐 막힐 수 있어, 부르는 쪽이 다른 스레드에서 부릅니다.
+    """
+
+    def volume(self) -> tuple[int, bool] | None:
+        """기본 출력 장치의 음량(0~100)과 음소거 여부를 읽습니다."""
+        ...
+
+    def set_volume(self, level: int) -> None:
+        """기본 출력 장치의 음량을 정합니다."""
+        ...
+
+    def set_muted(self, muted: bool) -> None:
+        """기본 출력 장치를 음소거하거나 풉니다."""
+        ...
+
+    def brightness(self) -> int | None:
+        """화면 밝기(0~100)를 읽습니다."""
+        ...
+
+    def set_brightness(self, level: int) -> None:
+        """화면 밝기를 정합니다."""
+        ...
+
+    def radio(self, kind: RadioKind) -> bool | None:
+        """무선 장치가 켜져 있는지 읽습니다."""
+        ...
+
+    def set_radio(self, kind: RadioKind, on: bool) -> None:
+        """무선 장치를 켜거나 끕니다."""
+        ...
+
+
 class MediaController(Protocol):
     """재생 중인 미디어를 운영체제에서 다루는 쪽의 약속(HST-CTL-02, PC-08)."""
 
