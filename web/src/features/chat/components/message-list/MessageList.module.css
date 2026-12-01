@@ -1,0 +1,63 @@
+/* 대화 판의 메시지 목록: 사용자의 말은 오른쪽에 테두리로, 프라이데이의 답은 왼쪽에 옅은 바탕으로(시안 Shell의 대화 판). */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(42vh, 360px);
+  margin: 10px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
+}
+
+.empty {
+  margin: 10px 0 0;
+  color: var(--frd-muted);
+}
+
+.userItem,
+.assistantItem {
+  max-width: 300px;
+}
+
+.userItem {
+  align-self: flex-end;
+}
+
+.assistantItem {
+  align-self: flex-start;
+}
+
+.userCaption {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-muted);
+}
+
+.assistantCaption {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-speaker);
+}
+
+.userText,
+.assistantText {
+  margin-top: 3px;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+}
+
+.userText {
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.35);
+}
+
+.assistantText {
+  background: rgba(var(--frd-accent-rgb), 0.1);
+}

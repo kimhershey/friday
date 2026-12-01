@@ -43,21 +43,28 @@ def _answer_chunks(alias: str, request: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _build_handler(alias: str) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        """상태 확인과 대화 요청 두 가지에만 답합니다."""
+        """상태 확인, 올라간 모델 목록, 대화 요청에만 답합니다."""
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return None
 
-        def do_GET(self) -> None:
-            if self.path != "/health":
-                self.send_error(404)
-                return
-            body = json.dumps({"status": "ok"}).encode()
+        def _send_json(self, payload: dict[str, Any]) -> None:
+            body = json.dumps(payload).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                self._send_json({"status": "ok"})
+                return
+            # 실제 서버처럼 올라가 있는 모델을 별칭으로 알려 줍니다. 백엔드가 이 값으로 준비됐는지 봅니다.
+            if self.path == "/v1/models":
+                self._send_json({"object": "list", "data": [{"id": alias, "object": "model"}]})
+                return
+            self.send_error(404)
 
         def do_POST(self) -> None:
             if self.path != "/v1/chat/completions":

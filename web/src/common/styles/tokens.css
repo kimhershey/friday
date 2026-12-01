@@ -19,6 +19,10 @@
   --frd-danger: #ff8a75;
   --frd-danger-rgb: 255, 107, 82;
   --frd-speak: #ff6a1a;
+  /* 대화 판에서 프라이데이의 이름 줄에 쓰는 색. */
+  --frd-speaker: #ff8a3d;
+  /* 고르기 칸과 입력란의 바탕. 판이 비쳐도 글자가 또렷하도록 불투명하게 둔다. */
+  --frd-select: #14120f;
   --frd-on-accent: #1a1206;
   --frd-shadow-rgb: 0, 0, 0;
   /* 막: 어느 테마에서나 검은색이다. 최대화 모드는 film, 최소화·음성 모드는 mark-film(투명도 80%). */
@@ -65,6 +69,8 @@
   --frd-danger: #aa241c;
   --frd-danger-rgb: 170, 36, 28;
   --frd-speak: #0b3fa8;
+  --frd-speaker: #0b3fa8;
+  --frd-select: #ffffff;
   --frd-on-accent: #ffffff;
   --frd-shadow-rgb: 15, 31, 51;
   /* 밝은 테마에서도 막과 마크의 바탕 원은 검은 반투명 그대로이고(:root의 값을 물려받는다) 마크의 색만 파란색이다.

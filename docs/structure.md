@@ -81,7 +81,11 @@ shared/
 web/src/
   app/           페이지 진입, 라우팅, API route
   features/<domain>/{components,hooks,lib,services,types}
+                 hud(주 화면의 틀, 시스템 판, 메뉴), chat(대화 판), models(모델 창)
   common/        여러 feature가 함께 쓰는 코드
+    components/  판, 떠 있는 창의 틀
+    server/      웹 서버 전용: 백엔드 호출(서비스 토큰), API 경로의 공통 처리, 요청 출처 확인
+    hooks/, lib/, styles/, types/
   i18n/          표시 언어와 문구
 ```
 
@@ -103,6 +107,8 @@ web/src/
 | 평가 항목 | `eval/sets/<세트>.toml`에 항목을 더하고 세트의 version을 올립니다. |
 | 화면 문구 | `web/src/i18n/locales/ko.ts`와 `en.ts`에 같은 키로 더합니다. |
 | 화면 기능 | `web/src/features/<domain>/`을 만들고, 진입점만 `web/src/app/`에 둡니다. |
+| 기능 창 | 창의 내용을 `web/src/features/<domain>/components/`에 만들고, `web/src/features/hud/types/windows.ts`의 `AVAILABLE_WINDOWS`에 이름을 더한 뒤 `HudWindows`에서 떠 있는 창의 틀에 넣습니다. |
+| 화면이 부르는 API | `web/src/app/api/`의 경로를 `withLocalApi`로 감싸고, 백엔드 호출은 feature의 `services/*Server.ts`에서 `common/server/backendClient`로 합니다. 브라우저는 백엔드를 직접 부르지 않습니다(모델 파일 올리기만 한 번 쓰는 표로 직접 올립니다). |
 
 ## 저장하는 곳
 

@@ -1,15 +1,60 @@
-/* 주 화면의 틀: 화면 전체를 덮고, 판들을 가장자리에 놓는다(시안 기준 왼쪽 24px, 위 84px, 너비 250px). */
+/* 주 화면의 틀: 화면 전체를 덮고, 네 귀퉁이에 꺾쇠를 그리고, 판들을 가장자리에 놓는다(시안 Shell: 왼쪽 24px, 위 84px, 시스템 판 250px, 대화 판 380px). */
 
 .screen {
   position: relative;
   min-height: 100vh;
   padding: 84px 24px 24px;
+  overflow: hidden;
+}
+
+.corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+}
+
+.cornerTopLeft {
+  left: 10px;
+  top: 10px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerTopRight {
+  right: 10px;
+  top: 10px;
+  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerBottomLeft {
+  left: 10px;
+  bottom: 10px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerBottomRight {
+  right: 10px;
+  bottom: 10px;
+  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
 }
 
 .leftColumn {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  max-width: 100%;
+}
+
+.systemSlot {
   width: 250px;
+  max-width: 100%;
+}
+
+.chatSlot {
+  width: 380px;
   max-width: 100%;
 }
