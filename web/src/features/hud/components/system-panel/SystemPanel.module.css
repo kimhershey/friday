@@ -33,7 +33,16 @@
 }
 
 .label {
+  flex: none;
   color: var(--frd-muted);
+}
+
+/* 모델의 이름은 길 수 있어 한 줄에서 줄인다. */
+.modelName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stateOk {

@@ -24,6 +24,24 @@ export const ko = {
         down: "멈춤",
         unknown: "확인 안 됨",
       },
+      mode: {
+        normal: "일반 모드",
+        yield: "양보 모드",
+        minimal: "최소 모드",
+      },
+      gpu: {
+        label: "GPU 메모리",
+        total: "/ {total} GB",
+        aria: "GPU 메모리 {percent}퍼센트 사용",
+        unknown: "확인 안 됨",
+        unknownAria: "GPU 메모리 확인 안 됨",
+        unknownMark: "–",
+      },
+      modelLabel: "모델",
+      model: {
+        empty: "지정 안 됨",
+        unknown: "확인 안 됨",
+      },
       internetLabel: "인터넷",
       internet: {
         online: "온라인",

@@ -12,13 +12,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from backend.app.schemas.system import GpuMemoryView
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import (
     HostCommandFailedError,
     HostControlService,
     HostUnavailableError,
 )
-from backend.app.tools.base import ToolContext, ToolError
+from backend.app.tools.base import ToolContext, ToolError, ToolOutput
 from backend.app.tools.system_tools import SystemStatusTool, format_bytes
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel
@@ -259,8 +260,36 @@ def test_sizes_are_written_for_people(size: int, expected: str) -> None:
     assert format_bytes(size) == expected
 
 
+class _FakeGpuReader:
+    """정해 둔 GPU 메모리를 내주는 가짜. 오류를 넣어 두면 그것을 던집니다."""
+
+    def __init__(self, gpu: GpuMemoryView | None = None, *, error: Exception | None = None) -> None:
+        self.gpu = gpu
+        self.error = error
+
+    async def read_gpu_memory(self) -> GpuMemoryView | None:
+        if self.error is not None:
+            raise self.error
+        return self.gpu
+
+
+async def _status_output(
+    tool: SystemStatusTool, agent: FakeAgentLink, arguments: dict[str, int]
+) -> ToolOutput:
+    """도구를 돌리고, 가짜 호스트 에이전트가 정해 둔 상태로 답하게 합니다."""
+    running = asyncio.create_task(tool.run(dict(arguments), _CONTEXT))
+    request = await agent.receive()
+    assert request.payload["arguments"] == arguments
+    await agent.send(
+        KIND_CONTROL_RESULT,
+        ControlResult(ok=True, data=_STATUS.model_dump(mode="json")),
+        reply_to=request.id,
+    )
+    return await running
+
+
 def test_status_tool_is_a_lookup_that_runs_on_the_host_agent(control: HostControlService) -> None:
-    spec = SystemStatusTool(host=control).spec
+    spec = SystemStatusTool(host=control, overview=_FakeGpuReader()).spec
 
     assert spec.name == "get_system_status"
     assert spec.base_grade is PermissionGrade.READ
@@ -271,22 +300,16 @@ def test_status_tool_is_a_lookup_that_runs_on_the_host_agent(control: HostContro
 async def test_status_tool_reports_real_values_in_words(
     control: HostControlService, agent: FakeAgentLink
 ) -> None:
-    tool = SystemStatusTool(host=control)
-    running = asyncio.create_task(tool.run({"process_limit": 2}, _CONTEXT))
-    request = await agent.receive()
-    assert request.payload["arguments"] == {"process_limit": 2}
+    gpu = _FakeGpuReader(GpuMemoryView(used_mb=22630, total_mb=32768))
+    tool = SystemStatusTool(host=control, overview=gpu)
 
-    await agent.send(
-        KIND_CONTROL_RESULT,
-        ControlResult(ok=True, data=_STATUS.model_dump(mode="json")),
-        reply_to=request.id,
-    )
-    output = await running
+    output = await _status_output(tool, agent, {"process_limit": 2})
 
     assert output.summary == "CPU 23%, 메모리 38%"
     assert output.text.startswith(
         "CPU: 23% (논리 코어 16개)\n"
         "메모리: 12.0GB / 32.0GB (38%)\n"
+        "GPU 메모리: 22.1GB / 32.0GB (69%)\n"
         "디스크: C:\\ 200.0GB / 500.0GB (40%)\n"
         "네트워크: 보내기 초당 1.5KB, 받기 초당 3.0MB\n"
         "실행 중인 프로세스: 212개\n"
@@ -296,8 +319,25 @@ async def test_status_tool_reports_real_values_in_words(
     assert "[CPU를 많이 쓰는 프로그램]\n1. game.exe: 메모리 2.0GB, CPU 180%" in output.text
 
 
+@pytest.mark.parametrize(
+    "reader",
+    [_FakeGpuReader(None), _FakeGpuReader(error=RuntimeError("DB에 닿지 못함"))],
+    ids=["재지 못함", "읽다가 오류"],
+)
+async def test_status_tool_still_answers_when_the_gpu_is_unknown(
+    control: HostControlService, agent: FakeAgentLink, reader: _FakeGpuReader
+) -> None:
+    tool = SystemStatusTool(host=control, overview=reader)
+
+    output = await _status_output(tool, agent, {"process_limit": 5})
+
+    # GPU를 모른다고 적고, 나머지 상태는 그대로 답합니다. 값을 지어내지 않습니다.
+    assert "GPU 메모리: 확인하지 못했습니다" in output.text
+    assert "메모리: 12.0GB / 32.0GB (38%)\n" in output.text
+
+
 async def test_status_tool_says_why_when_the_agent_is_away(control: HostControlService) -> None:
-    tool = SystemStatusTool(host=control)
+    tool = SystemStatusTool(host=control, overview=_FakeGpuReader())
 
     with pytest.raises(
         ToolError, match=r"PC의 상태를 읽지 못했습니다\. PC를 다루는 호스트 에이전트가"

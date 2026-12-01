@@ -26,6 +26,24 @@ export const en: LocaleStrings = {
         down: "Down",
         unknown: "Unknown",
       },
+      mode: {
+        normal: "Normal mode",
+        yield: "Yield mode",
+        minimal: "Minimal mode",
+      },
+      gpu: {
+        label: "GPU memory",
+        total: "/ {total} GB",
+        aria: "GPU memory {percent} percent used",
+        unknown: "Unknown",
+        unknownAria: "GPU memory unknown",
+        unknownMark: "–",
+      },
+      modelLabel: "Model",
+      model: {
+        empty: "Not assigned",
+        unknown: "Unknown",
+      },
       internetLabel: "Internet",
       internet: {
         online: "Online",

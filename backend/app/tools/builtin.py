@@ -9,6 +9,7 @@
 
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.tools.app_tools import (
@@ -51,6 +52,7 @@ def create_builtin_tools(
     web: WebService,
     operations: WebOperationService,
     host: HostControlService,
+    overview: SystemOverviewService,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -74,7 +76,7 @@ def create_builtin_tools(
         BrowserLookTool(operations=operations),
         BrowserClickTool(operations=operations),
         BrowserTypeTool(operations=operations),
-        SystemStatusTool(host=host),
+        SystemStatusTool(host=host, overview=overview),
         FindFilesTool(host=host, timezone=timezone),
         OpenPathTool(host=host),
         CreateFolderTool(host=host),

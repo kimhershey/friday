@@ -1,9 +1,7 @@
 /**
  * @file SystemPanel.tsx
- * @description 주 화면(HD-03)의 시스템 판 — 인터넷에 닿는지와 구성 요소가 떠 있는지 보여 줍니다.
+ * @description 주 화면(HD-03)의 시스템 판 — 운영 모드, GPU 메모리, 대화 모델, 인터넷, 구성 요소의 상태를 보여 줍니다.
  * @module features/hud/components/system-panel/SystemPanel
- *
- * GPU 메모리, 모델 줄은 해당 기능을 만드는 단계에서 이 판에 더합니다.
  */
 
 "use client";
@@ -11,10 +9,15 @@
 import type { ReactNode } from "react";
 
 import { Panel } from "@/common/components/panel/Panel";
+import { GpuMemoryGauge } from "@/features/hud/components/gpu-memory-gauge/GpuMemoryGauge";
 import { useSystemStatus, type SystemStatusView } from "@/features/hud/hooks/useSystemStatus";
 import { summarizeSystemStatus } from "@/features/hud/lib/systemStatus";
-import type { ComponentState, InternetState } from "@/features/hud/types/systemStatus";
-import type { Translate } from "@/i18n/types";
+import type {
+  ComponentState,
+  InternetState,
+  MainModel,
+} from "@/features/hud/types/systemStatus";
+import type { LocaleStrings, Translate } from "@/i18n/types";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./SystemPanel.module.css";
@@ -62,6 +65,22 @@ function buildSummary(view: SystemStatusView, t: Translate): Summary {
 }
 
 /**
+ * 모델 줄에 적을 글자를 고릅니다.
+ * @param {MainModel} model - 대화 자리의 모델
+ * @param {LocaleStrings["hud"]["system"]["model"]} labels - 모델 줄의 문구
+ * @returns {Summary} 모델의 이름, 또는 비어 있거나 모른다는 말
+ */
+function buildModelText(
+  model: MainModel,
+  labels: LocaleStrings["hud"]["system"]["model"],
+): Summary {
+  if (model.state === "assigned") {
+    return { text: model.name, className: styles.modelName };
+  }
+  return { text: labels[model.state], className: styles.stateUnknown };
+}
+
+/**
  * 시스템 판을 그립니다. 구성 요소별 상태를 색과 글자로 함께 적습니다.
  * @returns {ReactNode} 시스템 판
  */
@@ -71,12 +90,20 @@ export function SystemPanel(): ReactNode {
   const labels = strings.hud.system;
   const summary = buildSummary(view, t);
   const components = view.status?.components ?? [];
-  // 상태를 받기 전이거나 받지 못했으면 인터넷도 알 수 없습니다.
+  // 상태를 받기 전이거나 받지 못했으면 인터넷도, 운영 모드와 모델도 알 수 없습니다.
   const internet: InternetState = view.status?.internet ?? "unknown";
+  const operatingMode = view.status?.operatingMode ?? "unknown";
+  const modeLabel = operatingMode === "unknown" ? undefined : labels.mode[operatingMode];
+  const model = buildModelText(view.status?.mainModel ?? { state: "unknown" }, labels.model);
 
   return (
-    <Panel titleId={TITLE_ID} title={labels.title}>
-      <div className={styles.summaryRow} role="status">
+    <Panel titleId={TITLE_ID} title={labels.title} aside={modeLabel}>
+      <GpuMemoryGauge memory={view.status?.gpuMemory ?? null} />
+      <div className={styles.summaryRow}>
+        <span className={styles.label}>{labels.modelLabel}</span>
+        <span className={model.className}>{model.text}</span>
+      </div>
+      <div className={styles.followingRow} role="status">
         <span className={styles.label}>{labels.internetLabel}</span>
         <span className={INTERNET_CLASS_NAMES[internet]}>{labels.internet[internet]}</span>
       </div>

@@ -434,6 +434,8 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+    # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
+    monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
 
     def budget_for(self, mode: OperatingMode) -> int:
         """
@@ -448,6 +450,11 @@ class GpuSettings(FridaySettings):
             OperatingMode.MINIMAL: 0,
         }
         return min(budgets[mode], self.total_memory_mb)
+
+    @property
+    def status_max_age_seconds(self) -> float:
+        """잰 값을 믿는 시간(초). 간격의 세 배이고, 한두 번 늦어도 모른다고 하지 않게 15초는 둡니다."""
+        return max(self.monitor_seconds * 3, 15.0)
 
 
 class JobQueueSettings(FridaySettings):
