@@ -1,0 +1,626 @@
+"""
+@file turn_runner.py
+@description 실행 루프(HRN-LOOP-01) — 턴 하나를 입력부터 답까지 돌립니다.
+@module harness.loop.turn_runner
+
+순서: 컨텍스트 조립 → 모델 호출(스트리밍) → 출력 해석(문장마다 한국어 점검) → 도구 호출이 있으면
+실행하고 결과를 넣어 다시 모델 호출 → 끝나면 실행 기록을 남깁니다. 대화 기록의 저장은
+부르는 쪽(백엔드)이 `TurnCompleted`에 담긴 메시지로 합니다.
+
+받는 쪽이 반복을 그만두면(취소) 엔진으로 가는 연결을 닫고, 취소로 끝났다는 실행 기록을 남깁니다.
+"""
+
+import asyncio
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from harness.context.assembler import (
+    AssembledContext,
+    ContextAssembler,
+    ContextOverflowError,
+    ConversationState,
+)
+from harness.engines.errors import EngineError, EngineTimeoutError, EngineUnavailableError
+from harness.engines.ports import (
+    ChatEngine,
+    ChatRequest,
+    Finished,
+    ReasoningDelta,
+    TextDelta,
+    ToolCallDelta,
+    ToolDefinition,
+    Usage,
+)
+from harness.engines.profile import GenerationDefaults
+from harness.loop.limits import LimitTracker
+from harness.loop.modes import ExecutionMode, limits_for
+from harness.loop.tools import ToolProvider
+from harness.loop.trace import (
+    ModelCallTrace,
+    StopReason,
+    ToolCallTrace,
+    TraceSink,
+    TurnOutcome,
+    TurnTrace,
+)
+from harness.messages import (
+    BlockKind,
+    Message,
+    MessageMeta,
+    Role,
+    Source,
+    TextPart,
+    ToolCall,
+    assistant_message,
+    tool_message,
+    user_message,
+)
+from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
+from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
+from harness.parsing.sentence_splitter import SentenceSplitter
+from harness.prompts.loader import SystemPrompt
+from harness.spec import RunSpec
+
+# 번역 요청처럼 다른 나라 글자를 허용할지 정할 때 살피는, 바로 앞의 사용자 말 개수.
+_LANGUAGE_CONTEXT_USER_TURNS = 2
+_MILLISECONDS = 1000
+
+_LANGUAGE_NUDGE = (
+    "직전 답에 한국어가 아닌 글자(한자나 다른 나라 글자)가 섞였습니다. "
+    "한글과 영어 고유 이름만 써서 처음부터 다시 답하세요."
+)
+_FORMAT_NUDGE = (
+    "직전 도구 호출의 형식이 틀려 실행하지 못했습니다. "
+    "도구 이름과 인자를 정해진 형식대로 다시 적으세요."
+)
+_REPEAT_WARNING = (
+    "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
+    "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
+)
+
+
+@dataclass(frozen=True)
+class TurnRequest:
+    """
+    턴 하나의 요청.
+
+    @param turn_id: 턴 번호(부르는 쪽이 만든 고유 값)
+    @param mode: 실행 모드
+    @param input_message: 이번 입력(`ContextAssembler.build_input_message`로 만든 것)
+    @param state: 대화의 지금 상태
+    @param conversation_id: 대화 번호. 실행 기록에 남깁니다.
+    @param reasoning: 깊은 추론을 켤지(CH-06)
+    """
+
+    turn_id: str
+    mode: ExecutionMode
+    input_message: Message
+    state: ConversationState = field(default_factory=ConversationState)
+    conversation_id: str | None = None
+    reasoning: bool = False
+
+
+@dataclass(frozen=True)
+class TurnStarted:
+    """턴을 시작했다는 사건."""
+
+    turn_id: str
+
+
+@dataclass(frozen=True)
+class AnswerDelta:
+    """한국어 점검을 마친 답의 조각. 문장 단위로 나옵니다."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class ReasoningChunk:
+    """추론 내용의 조각. 화면에는 접어서 보이고 음성으로는 읽지 않습니다."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class AnswerRestarted:
+    """지금까지 보낸 답을 버리고 처음부터 다시 답한다는 사건. 화면은 보이던 답을 지웁니다."""
+
+
+@dataclass(frozen=True)
+class ToolStarted:
+    """도구 실행을 시작했다는 사건."""
+
+    call: ToolCall
+
+
+@dataclass(frozen=True)
+class ToolFinished:
+    """도구 실행이 끝났다는 사건."""
+
+    call_id: str
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    """
+    턴의 결과.
+
+    @param outcome: 어떻게 끝났는지
+    @param stop_reason: 한도나 오류로 멈췄으면 그 까닭
+    @param answer: 마지막 답의 글
+    @param new_messages: 대화 기록에 더할 메시지(이번 입력, 모델의 답, 도구 결과)
+    @param trace: 실행 기록
+    """
+
+    turn_id: str
+    outcome: TurnOutcome
+    stop_reason: StopReason | None
+    answer: str
+    new_messages: tuple[Message, ...]
+    trace: TurnTrace
+
+
+@dataclass(frozen=True)
+class TurnCompleted:
+    """턴이 끝났다는 사건. 언제나 마지막 사건입니다."""
+
+    result: TurnResult
+
+
+TurnEvent = (
+    TurnStarted
+    | AnswerDelta
+    | ReasoningChunk
+    | AnswerRestarted
+    | ToolStarted
+    | ToolFinished
+    | TurnCompleted
+)
+
+
+@dataclass
+class _CallOutcome:
+    """모델 호출 한 번(다시 생성 포함)의 결과를 담아 오는 그릇."""
+
+    text: str = ""
+    reasoning: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+    usage: Usage | None = None
+    format_error: bool = False
+    over_time: bool = False
+
+
+@dataclass
+class _TurnState:
+    """턴이 도는 동안 쌓이는 값."""
+
+    turn_messages: list[Message] = field(default_factory=list)
+    model_calls: list[ModelCallTrace] = field(default_factory=list)
+    tool_calls: list[ToolCallTrace] = field(default_factory=list)
+    context: AssembledContext | None = None
+    language_retries: int = 0
+    language_stripped: bool = False
+    answer: str = ""
+    finished: bool = False
+    crashed: bool = False
+
+
+def _engine_stop_reason(error: EngineError) -> StopReason:
+    """엔진 오류를 멈춘 까닭으로 바꿉니다."""
+    if isinstance(error, EngineUnavailableError):
+        return StopReason.ENGINE_UNAVAILABLE
+    if isinstance(error, EngineTimeoutError):
+        return StopReason.ENGINE_TIMEOUT
+    return StopReason.ENGINE_ERROR
+
+
+def _nudge_message(text: str) -> Message:
+    """모델에 다시 하라고 알리는, 기록에 남기지 않는 알림 메시지를 만듭니다."""
+    block = TextPart(text=text, block=BlockKind.EVENT)
+    return user_message("", source=Source.SYSTEM_EVENT, blocks=(block,))
+
+
+class TurnRunner:
+    """
+    턴 실행기. 자리 하나(엔진, 프로필, 실행 명세)에 묶여 있습니다.
+
+    @param slot: 자리 이름
+    @param engine: 추론 엔진
+    @param spec: 자리별 실행 명세
+    @param system_prompt: 지시문 조각을 이은 글
+    @param assembler: 컨텍스트 조립기
+    @param tools: 도구 제공자
+    @param trace_sink: 실행 기록을 남기는 곳
+    @param clock: 흐른 시간을 재는 시계(초)
+    @param now: 지금 시각(UTC)을 주는 함수
+    """
+
+    def __init__(
+        self,
+        *,
+        slot: str,
+        engine: ChatEngine,
+        spec: RunSpec,
+        system_prompt: SystemPrompt,
+        assembler: ContextAssembler,
+        tools: ToolProvider,
+        trace_sink: TraceSink,
+        clock: Callable[[], float],
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._slot = slot
+        self._engine = engine
+        self._spec = spec
+        self._system_prompt = system_prompt
+        self._assembler = assembler
+        self._tools = tools
+        self._trace_sink = trace_sink
+        self._clock = clock
+        self._now = now
+
+    def _generation(self) -> GenerationDefaults:
+        """프로필의 생성 기본값에 실행 명세의 값을 덮어씁니다."""
+        return self._engine.profile.generation.merged_with(self._spec.generation)
+
+    def _allowed_scripts(self, request: TurnRequest) -> frozenset[Script]:
+        """이번 말과 바로 앞의 사용자 말을 보고, 답에 허용할 다른 나라 글자를 정합니다."""
+        previous = [
+            message.plain_text for message in request.state.history if message.role is Role.USER
+        ]
+        texts = [*previous[-_LANGUAGE_CONTEXT_USER_TURNS:], request.input_message.plain_text]
+        return allowed_scripts(texts)
+
+    async def _tool_definitions(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+        """이 턴에 모델에 알려 줄 도구를 정합니다."""
+        if self._spec.tools.bundle == "none" or not self._engine.profile.supports_tools:
+            return ()
+        return await self._tools.list_tools(mode)
+
+    def _build_trace(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        *,
+        started_at: datetime,
+        started_clock: float,
+        outcome: TurnOutcome,
+        stop_reason: StopReason | None,
+    ) -> TurnTrace:
+        """지금까지 쌓인 값으로 실행 기록을 만듭니다."""
+        usage = state.context.usage if state.context is not None else None
+        zone_tokens = (
+            {
+                "system": usage.system,
+                "tools": usage.tools,
+                "memory_summary": usage.memory_summary,
+                "conversation_summary": usage.conversation_summary,
+                "recent": usage.recent,
+                "input": usage.input,
+                "turn": usage.turn,
+            }
+            if usage is not None
+            else {}
+        )
+        return TurnTrace(
+            turn_id=request.turn_id,
+            conversation_id=request.conversation_id,
+            slot=self._slot,
+            spec_label=self._spec.label,
+            profile_id=self._engine.profile.id,
+            prompt_pieces=self._system_prompt.pieces,
+            mode=request.mode,
+            started_at=started_at,
+            duration_ms=int((self._clock() - started_clock) * _MILLISECONDS),
+            model_calls=tuple(state.model_calls),
+            tool_calls=tuple(state.tool_calls),
+            zone_tokens=zone_tokens,
+            dropped_messages=state.context.dropped_messages if state.context is not None else 0,
+            language_retries=state.language_retries,
+            language_stripped=state.language_stripped,
+            outcome=outcome,
+            stop_reason=stop_reason,
+        )
+
+    async def _call_model(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        context: AssembledContext,
+        allowed: frozenset[Script],
+        tracker: LimitTracker,
+        outcome: _CallOutcome,
+        extra_messages: Sequence[Message],
+    ) -> AsyncGenerator[TurnEvent]:
+        """
+        모델을 한 번 부르고 답을 문장마다 점검해 내보냅니다.
+
+        다른 나라 글자가 섞인 문장이 나오면 그 호출을 버리고 한 번 다시 생성합니다.
+        다시 생성해도 섞이면 그 글자만 지우고 내보냅니다(CH-01).
+        """
+        max_retries = self._spec.limits.language_retries
+        nudges: list[Message] = list(extra_messages)
+
+        for attempt in range(max_retries + 1):
+            is_last_attempt = attempt == max_retries
+            splitter = SentenceSplitter()
+            accumulator = ToolCallAccumulator()
+            text_parts: list[str] = []
+            reasoning_parts: list[str] = []
+            usage: Usage | None = None
+            finish_reason: str | None = None
+            first_token_ms: int | None = None
+            violated = False
+            call_started = self._clock()
+
+            chat_request = ChatRequest(
+                messages=(*context.messages, *nudges),
+                tools=context.tools,
+                generation=self._generation(),
+                reasoning=request.reasoning,
+            )
+
+            async with aclosing(self._engine.stream_chat(chat_request)) as stream:
+                async for event in stream:
+                    if first_token_ms is None and not isinstance(event, Finished):
+                        first_token_ms = int((self._clock() - call_started) * _MILLISECONDS)
+
+                    # 문장이 완성될 때마다 점검해서 내보냅니다.
+                    sentences: list[str] = []
+                    if isinstance(event, TextDelta):
+                        sentences = splitter.feed(event.text)
+                    elif isinstance(event, ReasoningDelta):
+                        reasoning_parts.append(event.text)
+                        yield ReasoningChunk(event.text)
+                    elif isinstance(event, ToolCallDelta):
+                        accumulator.add(event)
+                    else:
+                        sentences = splitter.flush()
+                        usage = event.usage
+                        finish_reason = event.reason.value
+
+                    for sentence in sentences:
+                        if is_clean(sentence, allowed):
+                            text_parts.append(sentence)
+                            yield AnswerDelta(sentence)
+                            continue
+                        if is_last_attempt:
+                            cleaned = strip_foreign(sentence, allowed)
+                            state.language_stripped = True
+                            text_parts.append(cleaned)
+                            yield AnswerDelta(cleaned)
+                            continue
+                        violated = True
+                        break
+
+                    # 섞인 문장이 나왔으면 더 받지 않고 연결을 닫습니다.
+                    if violated:
+                        break
+
+                    # 음성 대화의 전체 시간 제한: 받던 답은 여기까지로 하고 멈춥니다.
+                    if tracker.is_over_time():
+                        outcome.over_time = True
+                        for sentence in splitter.flush():
+                            cleaned = strip_foreign(sentence, allowed)
+                            text_parts.append(cleaned)
+                            yield AnswerDelta(cleaned)
+                        break
+
+            state.model_calls.append(
+                ModelCallTrace(
+                    index=len(state.model_calls),
+                    prompt_tokens=usage.prompt_tokens if usage is not None else None,
+                    completion_tokens=usage.completion_tokens if usage is not None else None,
+                    cached_tokens=usage.cached_tokens if usage is not None else None,
+                    first_token_ms=first_token_ms,
+                    total_ms=int((self._clock() - call_started) * _MILLISECONDS),
+                    finish_reason=finish_reason,
+                    discarded=violated,
+                )
+            )
+
+            # 버린 호출: 화면에 보이던 답을 지우게 하고, 다시 하라는 알림을 붙여 한 번 더 부릅니다.
+            if violated:
+                state.language_retries += 1
+                if text_parts:
+                    yield AnswerRestarted()
+                nudges = [*extra_messages, _nudge_message(_LANGUAGE_NUDGE)]
+                continue
+
+            outcome.text = "".join(text_parts)
+            outcome.reasoning = "".join(reasoning_parts)
+            outcome.usage = usage
+            if outcome.over_time:
+                return
+            try:
+                outcome.tool_calls = accumulator.build()
+            except ToolCallFormatError:
+                outcome.format_error = True
+            return
+
+    async def _run_tools(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        calls: Sequence[ToolCall],
+        tracker: LimitTracker,
+        stop: list[StopReason],
+    ) -> AsyncGenerator[TurnEvent]:
+        """모델이 요청한 도구를 순서대로 실행하고 결과를 이번 턴의 메시지에 더합니다."""
+        turn_index = request.input_message.meta.turn_index
+
+        for call in calls:
+            # 같은 호출의 반복이 한도를 넘으면 실행하지 않고 멈춥니다.
+            reason = tracker.before_tool_call(call)
+            if reason is not None:
+                stop.append(reason)
+                return
+
+            yield ToolStarted(call)
+            started = self._clock()
+            result = await self._tools.execute(call, turn_id=request.turn_id, mode=request.mode)
+            state.tool_calls.append(
+                ToolCallTrace(
+                    name=call.name,
+                    duration_ms=int((self._clock() - started) * _MILLISECONDS),
+                    is_error=result.is_error,
+                )
+            )
+
+            text = result.text
+            if tracker.take_repeat_warning():
+                text = f"{text}{_REPEAT_WARNING}"
+            state.turn_messages.append(
+                tool_message(
+                    call.id,
+                    text,
+                    source=result.source,
+                    trust=result.trust,
+                    meta=MessageMeta(created_at=self._now(), turn_index=turn_index),
+                )
+            )
+            yield ToolFinished(call_id=call.id, is_error=result.is_error)
+
+    async def _loop(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        tracker: LimitTracker,
+        stop: list[StopReason],
+    ) -> AsyncGenerator[TurnEvent]:
+        """모델 호출과 도구 실행을 답이 나올 때까지 되풀이합니다."""
+        tools = await self._tool_definitions(request.mode)
+        allowed = self._allowed_scripts(request)
+        turn_index = request.input_message.meta.turn_index
+        extra_messages: list[Message] = []
+
+        while True:
+            # 한도 확인: 모델 호출 수와 전체 시간.
+            reason = tracker.before_model_call()
+            if reason is not None:
+                stop.append(reason)
+                return
+
+            context = self._assembler.assemble(
+                request.state,
+                request.input_message,
+                tools=tools,
+                turn_messages=state.turn_messages,
+            )
+            state.context = context
+
+            outcome = _CallOutcome()
+            async for event in self._call_model(
+                request, state, context, allowed, tracker, outcome, extra_messages
+            ):
+                yield event
+            extra_messages = []
+
+            # 도구 호출의 형식 오류: 한 번은 다시 하라고 알리고, 또 틀리면 멈춥니다.
+            if outcome.format_error:
+                if not tracker.allow_format_retry():
+                    stop.append(StopReason.TOOL_FORMAT)
+                    return
+                extra_messages = [_nudge_message(_FORMAT_NUDGE)]
+                continue
+
+            completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
+            state.turn_messages.append(
+                assistant_message(
+                    outcome.text,
+                    tool_calls=outcome.tool_calls,
+                    reasoning=outcome.reasoning or None,
+                    meta=MessageMeta(
+                        created_at=self._now(),
+                        turn_index=turn_index,
+                        token_count=completion_tokens,
+                    ),
+                )
+            )
+            state.answer = outcome.text
+
+            if outcome.over_time:
+                stop.append(StopReason.TIME_LIMIT)
+                return
+            if not outcome.tool_calls:
+                return
+
+            async for event in self._run_tools(request, state, outcome.tool_calls, tracker, stop):
+                yield event
+            if stop:
+                return
+
+    async def run(self, request: TurnRequest) -> AsyncGenerator[TurnEvent]:
+        """
+        턴 하나를 돌리고 사건을 차례로 내줍니다. 마지막 사건은 `TurnCompleted`입니다.
+
+        @param request: 턴 요청
+        """
+        started_at = self._now()
+        started_clock = self._clock()
+        state = _TurnState()
+        tracker = LimitTracker(
+            mode_limits=limits_for(request.mode, self._spec.limits),
+            limits=self._spec.limits,
+            clock=self._clock,
+        )
+        stop: list[StopReason] = []
+        outcome = TurnOutcome.COMPLETED
+
+        try:
+            yield TurnStarted(request.turn_id)
+            try:
+                async for event in self._loop(request, state, tracker, stop):
+                    yield event
+            except ContextOverflowError:
+                stop.append(StopReason.CONTEXT_OVERFLOW)
+                outcome = TurnOutcome.FAILED
+            except EngineError as error:
+                stop.append(_engine_stop_reason(error))
+                outcome = TurnOutcome.FAILED
+            except Exception:
+                # 예상하지 못한 오류: 실패로 기록하고 부르는 쪽에 그대로 올립니다.
+                state.crashed = True
+                raise
+
+            # 한도로 멈춘 경우와 오류로 멈춘 경우를 가릅니다.
+            if stop and outcome is TurnOutcome.COMPLETED:
+                outcome = TurnOutcome.LIMIT_REACHED
+            stop_reason = stop[0] if stop else None
+
+            trace = self._build_trace(
+                request,
+                state,
+                started_at=started_at,
+                started_clock=started_clock,
+                outcome=outcome,
+                stop_reason=stop_reason,
+            )
+            await self._trace_sink.record(trace)
+            state.finished = True
+
+            yield TurnCompleted(
+                TurnResult(
+                    turn_id=request.turn_id,
+                    outcome=outcome,
+                    stop_reason=stop_reason,
+                    answer=state.answer,
+                    new_messages=(request.input_message, *state.turn_messages),
+                    trace=trace,
+                )
+            )
+        finally:
+            # 끝까지 가지 못한 경우: 받는 쪽이 그만뒀으면 취소로, 오류가 났으면 실패로 기록을 남깁니다.
+            if not state.finished:
+                unfinished = TurnOutcome.FAILED if state.crashed else TurnOutcome.CANCELLED
+                trace = self._build_trace(
+                    request,
+                    state,
+                    started_at=started_at,
+                    started_clock=started_clock,
+                    outcome=unfinished,
+                    stop_reason=None,
+                )
+                await asyncio.shield(self._trace_sink.record(trace))
