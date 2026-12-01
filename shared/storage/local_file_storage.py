@@ -1,0 +1,124 @@
+"""
+@file local_file_storage.py
+@description Data Storage 어댑터(CMN-STORE-01) — 이 PC의 디스크에 저장하는 구현입니다(D5).
+@module shared.storage.local_file_storage
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from shared.ports.data_storage import DataStorage, StorageObjectNotFoundError, StoredObject
+from shared.storage.keys import StorageKey
+
+_TEMP_DIR_NAME = ".incoming"
+
+
+class LocalFileStorage(DataStorage):
+    """
+    루트 디렉터리 아래에 저장 키대로 파일을 두는 Data Storage.
+
+    쓰는 동안에는 임시 파일에 받고, 끝난 뒤 한 번에 이름을 바꿔 반쯤 쓰인 파일이 보이지 않게 합니다.
+    """
+
+    def __init__(self, root: Path) -> None:
+        """
+        @param root: 저장 루트. 환경변수(FRIDAY_STORAGE_ROOT)에서 받은 위치
+        """
+        self._root = root.resolve()
+
+    def _path_for(self, key: StorageKey) -> Path:
+        """저장 키를 디스크 위치로 바꿉니다. 키 규칙이 루트 밖으로 나가는 이름을 이미 막습니다."""
+        return self._root.joinpath(*key.segments)
+
+    def _new_temp_path(self) -> Path:
+        temp_dir = self._root / _TEMP_DIR_NAME
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        return temp_dir / uuid4().hex
+
+    def _commit(self, temp_path: Path, key: StorageKey) -> StoredObject:
+        """임시 파일을 제자리로 옮기고 정보를 돌려줍니다."""
+        target_path = self._path_for(key)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path.replace(target_path)
+        return self._stat_path(key, target_path)
+
+    @staticmethod
+    def _stat_path(key: StorageKey, path: Path) -> StoredObject:
+        file_stat = path.stat()
+        return StoredObject(
+            key=key,
+            size_bytes=file_stat.st_size,
+            modified_at=datetime.fromtimestamp(file_stat.st_mtime, tz=UTC),
+        )
+
+    async def write_bytes(self, key: StorageKey, data: bytes) -> StoredObject:
+        def _write() -> StoredObject:
+            temp_path = self._new_temp_path()
+            try:
+                temp_path.write_bytes(data)
+                return self._commit(temp_path, key)
+            finally:
+                temp_path.unlink(missing_ok=True)
+
+        return await asyncio.to_thread(_write)
+
+    async def write_stream(self, key: StorageKey, chunks: AsyncIterator[bytes]) -> StoredObject:
+        temp_path = await asyncio.to_thread(self._new_temp_path)
+        try:
+            # 조각을 받는 대로 임시 파일에 덧붙입니다.
+            with temp_path.open("wb") as temp_file:
+                async for chunk in chunks:
+                    await asyncio.to_thread(temp_file.write, chunk)
+            return await asyncio.to_thread(self._commit, temp_path, key)
+        finally:
+            await asyncio.to_thread(temp_path.unlink, True)
+
+    async def read_bytes(self, key: StorageKey) -> bytes:
+        path = self._path_for(key)
+        try:
+            return await asyncio.to_thread(path.read_bytes)
+        except FileNotFoundError as error:
+            raise StorageObjectNotFoundError(key) from error
+
+    async def read_stream(
+        self, key: StorageKey, chunk_size: int = 1024 * 1024
+    ) -> AsyncIterator[bytes]:
+        path = self._path_for(key)
+        try:
+            source_file = await asyncio.to_thread(path.open, "rb")
+        except FileNotFoundError as error:
+            raise StorageObjectNotFoundError(key) from error
+
+        try:
+            while True:
+                chunk = await asyncio.to_thread(source_file.read, chunk_size)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            await asyncio.to_thread(source_file.close)
+
+    async def stat(self, key: StorageKey) -> StoredObject | None:
+        path = self._path_for(key)
+
+        def _stat() -> StoredObject | None:
+            if not path.is_file():
+                return None
+            return self._stat_path(key, path)
+
+        return await asyncio.to_thread(_stat)
+
+    async def delete(self, key: StorageKey) -> bool:
+        path = self._path_for(key)
+
+        def _delete() -> bool:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                return False
+            return True
+
+        return await asyncio.to_thread(_delete)
