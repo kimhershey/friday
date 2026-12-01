@@ -1,12 +1,19 @@
 """
 @file test_voice_phrases.py
-@description 멈춤 명령을 가려내는 규칙과 오류별 안내 문구를 확인합니다.
+@description 멈춤 명령을 가려내는 규칙, 오류별 안내 문구, 승인을 묻는 문구와 대답을 가려내는 규칙을 확인합니다.
 @module backend.tests.test_voice_phrases
 """
 
 import pytest
 
-from backend.app.services.voice_phrases import NOTICE_NO_ANSWER, is_stop_command, notice_for_error
+from backend.app.services.voice_phrases import (
+    NOTICE_NO_ANSWER,
+    ApprovalAnswer,
+    approval_question,
+    classify_approval_answer,
+    is_stop_command,
+    notice_for_error,
+)
 
 _NAME = "프라이데이"
 
@@ -42,3 +49,117 @@ def test_stop_command_follows_the_configured_call_name() -> None:
 def test_unknown_error_codes_get_the_general_notice() -> None:
     assert notice_for_error("slot_empty") != NOTICE_NO_ANSWER
     assert notice_for_error("something_new") == NOTICE_NO_ANSWER
+
+
+# ── 승인의 대답 ───────────────────────────────────────────────
+
+
+def _classify(text: str, *, is_strict: bool) -> ApprovalAnswer:
+    return classify_approval_answer(text, call_name=_NAME, is_strict=is_strict)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "네",
+        "네.",
+        "예",
+        "응",
+        "네, 진행해 줘",
+        "응 지워 줘",
+        "그래",
+        "승인합니다",
+        "프라이데이, 네",
+        "Yes",
+    ],
+)
+def test_plain_approvals_are_accepted_at_every_grade(text: str) -> None:
+    assert _classify(text, is_strict=True) is ApprovalAnswer.APPROVE
+    assert _classify(text, is_strict=False) is ApprovalAnswer.APPROVE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아니요",
+        "아니",
+        "아닙니다",
+        "아뇨, 하지 마",
+        "안 돼",
+        "취소",
+        "그만",
+        "네, 아니 잠깐만",
+        "응 아니야",
+        "하지 않아도 돼",
+        "No",
+    ],
+)
+def test_anything_that_sounds_like_refusal_is_a_denial(text: str) -> None:
+    assert _classify(text, is_strict=True) is ApprovalAnswer.DENY
+    assert _classify(text, is_strict=False) is ApprovalAnswer.DENY
+
+
+@pytest.mark.parametrize("text", ["네 꺼 줘", "응 닫아", "좋아", "해 줘", "부탁해"])
+def test_short_answers_that_start_with_approval_pass_only_for_reversible_actions(
+    text: str,
+) -> None:
+    assert _classify(text, is_strict=False) is ApprovalAnswer.APPROVE
+    assert _classify(text, is_strict=True) is ApprovalAnswer.UNCLEAR
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "프라이데이",
+        "음",
+        "어 그게 뭐였더라",
+        "네가 뭘 지운다고?",
+        "예약해 줘",
+        "오늘 날씨 좋아",
+        "해 지는 시간 알려 줘",
+        "네 그런데 그거 말고 다른 것도 같이 해 줄 수 있어",
+    ],
+)
+def test_other_speech_is_never_taken_as_approval(text: str) -> None:
+    assert _classify(text, is_strict=False) is ApprovalAnswer.UNCLEAR
+    assert _classify(text, is_strict=True) is ApprovalAnswer.UNCLEAR
+
+
+def test_approval_answer_follows_the_configured_call_name() -> None:
+    answer = classify_approval_answer("금요일, 네", call_name="금요일", is_strict=True)
+    assert answer is ApprovalAnswer.APPROVE
+
+
+# ── 승인을 묻는 문구 ─────────────────────────────────────────
+
+
+def test_question_names_the_action_and_the_target() -> None:
+    question = approval_question("프로그램 강제 종료", "메모장", None, is_irreversible=False)
+
+    assert question == "확인이 필요한 동작이에요. 프로그램 강제 종료. 대상은 메모장. 진행할까요?"
+
+
+def test_question_says_an_irreversible_action_cannot_be_undone() -> None:
+    question = approval_question("메일 보내기", "팀 전체", None, is_irreversible=True)
+
+    assert "되돌릴 수 없는 동작이에요." in question
+
+
+def test_question_does_not_repeat_what_the_impact_already_says() -> None:
+    question = approval_question(
+        "기억 지우기",
+        "고양이 이름은 보리다",
+        "지운 기억은 되돌릴 수 없습니다.",
+        is_irreversible=True,
+    )
+
+    assert question.count("되돌릴 수 없") == 1
+    assert question.endswith("진행할까요?")
+
+
+def test_question_reads_only_the_start_of_a_long_target() -> None:
+    question = approval_question("파일 지우기", "가" * 300, None, is_irreversible=True)
+
+    assert "가" * 80 + " 등." in question
+    assert "가" * 81 not in question

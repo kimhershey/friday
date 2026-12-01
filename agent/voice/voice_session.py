@@ -140,6 +140,8 @@ class VoiceSession:
         self._was_connected = False
         # 소리를 내고 있는 말하기. 재생이 끝나거나 멈추면 None.
         self._playing_id: str | None = None
+        # 백엔드가 말하기마다 따로 정해 준 후속 대기의 길이(승인을 묻는 말).
+        self._follow_ups: dict[str, float] = {}
 
     @property
     def listening_state(self) -> ListeningState:
@@ -251,6 +253,7 @@ class VoiceSession:
         self._machine.reset()
         self._reset_detectors()
         self._playing_id = None
+        self._follow_ups.clear()
         await self._player.stop_all()
         return False
 
@@ -299,6 +302,7 @@ class VoiceSession:
     async def _stop_for_barge_in(self) -> bool:
         """끼어들었으니 재생을 멈추고, 멈춘 말하기마다 그 까닭을 알립니다(VO-05)."""
         self._playing_id = None
+        self._follow_ups.clear()
         for speech_id in await self._player.stop_all():
             finished = SpeechFinished(speech_id=speech_id, reason=SpeechEndReason.BARGE_IN)
             if not await self._send(KIND_SPEECH_FINISHED, finished):
@@ -317,12 +321,15 @@ class VoiceSession:
     async def _on_speech_end(
         self, payload: SpeechEnd, _envelope: Envelope, _channel: LinkChannel
     ) -> None:
+        if payload.follow_up_seconds is not None:
+            self._follow_ups[payload.speech_id] = payload.follow_up_seconds
         self._player.add_end(payload.speech_id, has_failed=payload.has_failed)
 
     async def _on_speech_stop(
         self, payload: SpeechStop, _envelope: Envelope, _channel: LinkChannel
     ) -> None:
         was_playing = payload.speech_id == self._playing_id
+        self._follow_ups.pop(payload.speech_id, None)
         if not await self._player.stop(payload.speech_id):
             return
         if was_playing:
@@ -360,9 +367,13 @@ class VoiceSession:
         끝까지 들려줬으면 후속 대기를 먼저 알리고 재생이 끝났음을 알립니다. 순서가 바뀌면
         화면이 잠깐 대기 표시로 돌아갑니다.
         """
+        follow_up_seconds = self._follow_ups.pop(speech_id, None)
         if speech_id == self._playing_id:
             self._playing_id = None
-            await self._apply(self._machine.playback_ended(is_completed=is_completed))
+            effects = self._machine.playback_ended(
+                is_completed=is_completed, follow_up_seconds=follow_up_seconds
+            )
+            await self._apply(effects)
         finished = SpeechFinished(speech_id=speech_id, reason=SpeechEndReason.COMPLETED)
         await self._send(KIND_SPEECH_FINISHED, finished)
 

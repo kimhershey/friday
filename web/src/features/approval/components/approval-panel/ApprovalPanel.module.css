@@ -1,0 +1,137 @@
+/* 승인 판: 가운데 마크의 오른쪽에 뜨는 판. 틀은 테마의 색이고, 꼬리표는 2등급이 경고 색, 3등급이 위험 색이다(시안 Approve, WPerms에서 틀의 색만 바꿈). */
+
+.panel {
+  --approval-tone: var(--frd-warn);
+  --approval-tone-rgb: var(--frd-warn-rgb);
+  position: relative;
+  padding: 12px 14px;
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha-strong));
+  /* 틀은 테마의 색을 쓴다. 등급은 꼬리표와 승인 단추의 색으로 알린다. */
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.6);
+}
+
+.irreversible {
+  --approval-tone: var(--frd-danger);
+  --approval-tone-rgb: var(--frd-danger-rgb);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--approval-tone);
+  border: 1px solid rgba(var(--approval-tone-rgb), 0.7);
+}
+
+.remaining {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-warn);
+}
+
+.title {
+  margin: 8px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rows {
+  margin: 8px 0 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.rowLabel {
+  color: var(--frd-muted);
+}
+
+.rowValue {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: rgba(var(--frd-text-rgb), 0.06);
+}
+
+.hint {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-danger);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.button {
+  flex: 1;
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--frd-text);
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border-color: var(--frd-accent);
+}
+
+.danger {
+  color: var(--frd-danger);
+  border-color: rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.more {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}

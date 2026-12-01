@@ -12,6 +12,7 @@ import {
   openVoiceStatusStream,
   requestScreenMode,
   requestVoiceStop,
+  type StatusEventHandlers,
 } from "@/features/voice-status/services/voiceStatusClient";
 import {
   UNAVAILABLE_STATUS,
@@ -52,19 +53,41 @@ function closeTurn(turn: VoiceTurn | null): VoiceTurn | null {
   return { ...turn, phase: "done" };
 }
 
+export type StatusStreamTaps = {
+  /** 같은 스트림으로 오는 다른 기능의 사건을 받는 함수들. 사건 이름으로 찾습니다. */
+  events: StatusEventHandlers;
+  /** 스트림이 끊겼을 때. 할 일이 없으면 비웁니다. */
+  onDown?: () => void;
+};
+
 /**
  * 상태 스트림을 열어 음성 상태와 화면 모드를 돌려줍니다.
+ * @param {StatusStreamTaps} [taps] - 같은 스트림으로 오는 다른 기능의 사건을 받을 곳.
+ *   사건 이름은 처음 그릴 때의 것만 쓰고, 함수는 바뀌어도 최신 것을 부릅니다.
  * @returns {VoicePresence} 음성 상태, 화면 모드, 측정값, 말로 시작한 턴, 화면 모드를 바꾸는 함수, 정지 함수
  */
-export function useVoiceStatus(): VoicePresence {
+export function useVoiceStatus(taps?: StatusStreamTaps): VoicePresence {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [screenMode, setScreenMode] = useState<ScreenMode>(INITIAL_SCREEN_MODE);
   const [voiceTurn, setVoiceTurn] = useState<VoiceTurn | null>(null);
   const levels = useRef<LevelReading | null>(null);
+  // 스트림을 다시 열지 않고도 최신 함수를 부르도록 ref에 둡니다.
+  const tapsRef = useRef<StatusStreamTaps | undefined>(taps);
 
   useEffect(() => {
+    tapsRef.current = taps;
+  }, [taps]);
+
+  useEffect(() => {
+    // 다른 기능의 사건은 이름마다 최신 함수로 이어 줍니다.
+    const extraEvents: Record<string, (data: unknown) => void> = {};
+    for (const name of Object.keys(tapsRef.current?.events ?? {})) {
+      extraEvents[name] = (data) => tapsRef.current?.events[name]?.(data);
+    }
+
     // 스트림을 열고, 사건마다 화면 상태에 반영합니다.
     return openVoiceStatusStream({
+      extraEvents,
       onVoice: setStatus,
       onScreenMode: setScreenMode,
       onLevel: (sample) => {
@@ -75,6 +98,7 @@ export function useVoiceStatus(): VoicePresence {
         levels.current = null;
         setStatus(UNAVAILABLE_STATUS);
         setVoiceTurn(closeTurn);
+        tapsRef.current?.onDown?.();
       },
     });
   }, []);

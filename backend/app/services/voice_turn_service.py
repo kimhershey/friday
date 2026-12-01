@@ -6,17 +6,23 @@
 호스트 에이전트가 넘기는 말(`voice.utterance.*`)을 받아 음성 인식에 이어서 보내고,
 알아들은 글로 대화 서비스의 턴을 돌려 문장이 나오는 대로 말하기 서비스에 넘깁니다.
 말하는 중이나 생각하는 중에 새 말이 시작되면 하던 답을 그만둡니다(VO-05).
+
+도구를 쓰는 음성 명령은 먼저 말로 답하고 그 말을 다 들려준 뒤에 수행합니다(VR-21). 2·3등급은
+대상과 동작을 말로 묻고, 그다음에 온 말을 승인의 대답으로 받습니다(VR-08). 대답을 기다리는
+동안의 새 말은 하던 턴을 멈추지 않습니다.
 """
 
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import ExitStack, aclosing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from backend.app.core.errors import ApiError
 from backend.app.ports.speech_engines import SpeechEngineError, SpeechRecognizer
+from backend.app.schemas.approvals import ApprovalView
 from backend.app.schemas.conversations import (
     MAX_INPUT_CHARACTERS,
     AnswerDeltaEvent,
@@ -24,20 +30,30 @@ from backend.app.schemas.conversations import (
     TurnRequestBody,
 )
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnPhase, VoiceTurnView
+from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService, SpokenInput
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
 from backend.app.services.speech_service import Speech, SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
+    NOTICE_ANSWER_UNCLEAR,
+    NOTICE_ANSWER_UNCLEAR_STRICT,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
     NOTICE_ON_SCREEN,
+    NOTICE_PROCEEDING,
     NOTICE_STOPPED,
+    NOTICE_WILL_CHECK,
+    NOTICE_WILL_DO,
+    ApprovalAnswer,
+    approval_question,
+    classify_approval_answer,
     is_stop_command,
     notice_for_error,
 )
 from backend.app.services.voice_session_service import VoiceSessionService
 from shared.config.settings import VoiceSettings
+from shared.domain.tools import DecisionChannel, PermissionGrade
 from shared.domain.voice import PCM_SAMPLE_BYTES, UtteranceOutcome, VoiceActivity
 from shared.protocol.envelope import Envelope
 from shared.protocol.host_link import (
@@ -57,12 +73,58 @@ logger = logging.getLogger(__name__)
 
 
 class _SpokenAnswer:
-    """답을 음성으로 전하는 쪽. 대화 서비스가 이것으로 실제로 소리 낸 데까지를 압니다(VR-19)."""
+    """
+    답을 음성으로 전하는 쪽. 대화 서비스가 이것으로 실제로 소리 낸 데까지를 압니다(VR-19).
 
-    def __init__(self, speech: Speech) -> None:
-        self._speech = speech
+    답은 말하기 여러 개에 나눠 전할 수 있습니다. 도구를 수행하기 전에는 앞서 한 말을 다 들려준
+    뒤에(`flush`) 다음 말하기로 넘어갑니다.
+    """
+
+    def __init__(self, begin: Callable[[], Speech]) -> None:
+        """
+        @param begin: 이 답의 말하기 하나를 새로 시작하는 함수
+        """
+        self._begin = begin
+        self._parts: list[Speech] = [begin()]
         # 모델이 답을 다 만들었는지. 그 뒤로는 재생이 끝나기만 기다립니다.
         self.is_generation_done = False
+
+    @property
+    def _speech(self) -> Speech:
+        """지금 문장을 받고 있는 말하기."""
+        return self._parts[-1]
+
+    @property
+    def has_spoken(self) -> bool:
+        """이 턴에서 소리 낼 문장을 하나라도 받았는지."""
+        return any(part.has_audible_text for part in self._parts)
+
+    def say(self, text: str, *, is_recorded: bool = True) -> None:
+        """문장 하나를 말할 차례에 넣습니다."""
+        self._speech.say(text, is_recorded=is_recorded)
+
+    def discard_unsent(self) -> None:
+        """아직 음성으로 만들지 않은 문장을 버립니다."""
+        self._speech.discard_unsent()
+
+    async def flush(self) -> bool:
+        """
+        지금까지 넣은 문장을 끝까지 들려주고, 다음 문장을 받을 새 말하기를 엽니다.
+
+        @returns: 끝까지 들려줬으면 True. 사용자가 끼어들었거나 연결이 끊겨 그쳤으면 False
+        """
+        speech = self._speech
+        if speech.is_ended:
+            return False
+        # 들려줄 것이 없으면 쓰던 말하기를 그대로 씁니다.
+        if not speech.has_audible_text:
+            return True
+        speech.close()
+        outcome = await speech.wait()
+        if not outcome.is_delivered:
+            return False
+        self._parts.append(self._begin())
+        return True
 
     async def finish(self, *, has_answer: bool) -> bool:
         """답을 다 만들었을 때 불립니다. 재생이 끝날 때까지 기다립니다."""
@@ -75,9 +137,13 @@ class _SpokenAnswer:
         outcome = await self._speech.wait()
         return outcome.is_delivered
 
+    def close(self) -> None:
+        """더 말할 문장이 없음을 알립니다."""
+        self._speech.close()
+
     def delivered_text(self) -> str:
         """지금까지 실제로 소리 낸 답의 글."""
-        return self._speech.spoken_text
+        return "".join(part.spoken_text for part in self._parts)
 
 
 @dataclass
@@ -101,6 +167,8 @@ class _Utterance:
     delivery: _SpokenAnswer | None = None
     task: asyncio.Task[None] | None = None
     is_cancel_requested: bool = False
+    # 이 말이 대답하는 승인의 물음. 보통의 말이면 None
+    answers: "_ApprovalQuestion | None" = None
 
     async def audio(self) -> AsyncIterator[bytes]:
         """받은 소리 조각을 말이 끝날 때까지 차례로 내줍니다."""
@@ -109,6 +177,60 @@ class _Utterance:
             if chunk is None:
                 return
             yield chunk
+
+
+@dataclass
+class _ApprovalQuestion:
+    """
+    말로 물어 놓고 대답을 기다리는 승인 요청.
+
+    @param approval: 대답을 기다리는 요청
+    @param owner: 이 승인을 기다리며 멈춰 있는 턴의 말
+    @param speech: 지금 묻고 있는 말하기. 대답이 시작되면 멈춥니다.
+    @param reasks: 대답을 가려내지 못해 다시 물은 횟수
+    """
+
+    approval: ApprovalView
+    owner: _Utterance
+    speech: Speech | None = None
+    reasks: int = 0
+
+    @property
+    def is_strict(self) -> bool:
+        """승인의 말로만 이루어진 대답만 승인으로 볼지. 되돌릴 수 없는 동작이 그렇습니다."""
+        return self.approval.grade >= PermissionGrade.IRREVERSIBLE
+
+
+class _VoiceDialog:
+    """음성 턴에서 도구를 수행하기 전에 사용자와 말을 주고받는 쪽. 도구 게이트웨이가 부릅니다."""
+
+    def __init__(
+        self, service: "VoiceTurnService", owner: _Utterance, delivery: _SpokenAnswer
+    ) -> None:
+        self._service = service
+        self._owner = owner
+        self._delivery = delivery
+
+    async def ask(self, approval: ApprovalView) -> None:
+        """승인을 말로 묻기 시작합니다. 대답은 그다음에 온 말로 받습니다(VR-08)."""
+        # 앞서 한 말을 다 들려준 뒤에 묻습니다. 끼어들었으면 턴이 멈추는 중이라 묻지 않습니다.
+        if not await self._delivery.flush():
+            return
+        self._service._ask_approval(self._owner, approval)
+
+    def dismiss(self) -> None:
+        """승인을 묻던 일을 거둡니다."""
+        self._service._dismiss_approval(self._owner)
+
+    async def before_action(self, grade: PermissionGrade, *, is_approved: bool) -> bool:
+        """수행하기 전에 먼저 말하고, 그 말을 다 들려줄 때까지 기다립니다(VR-21)."""
+        if is_approved:
+            self._delivery.say(NOTICE_PROCEEDING, is_recorded=False)
+        elif not self._delivery.has_spoken:
+            # 모델이 먼저 한 말이 없으면 짧은 대답을 대신 합니다.
+            notice = NOTICE_WILL_CHECK if grade is PermissionGrade.READ else NOTICE_WILL_DO
+            self._delivery.say(notice, is_recorded=False)
+        return await self._delivery.flush()
 
 
 class VoiceTurnService:
@@ -124,6 +246,8 @@ class VoiceTurnService:
         recognizer: SpeechRecognizer,
         stream: StatusStreamService,
         settings: VoiceSettings,
+        approvals: ApprovalService | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 말을 넘기는 메시지의 처리기를 여기에 등록합니다.
@@ -133,6 +257,8 @@ class VoiceTurnService:
         @param recognizer: 음성 인식 어댑터
         @param stream: 음성 턴의 모습을 화면으로 넘기는 상태 전달 서비스
         @param settings: 음성 대화의 한도(환경변수에서 읽은 값)
+        @param approvals: 승인 서비스. 넘기면 승인을 묻는 말에 음성으로 한 대답을 받습니다.
+        @param now: 지금 시각(UTC)을 주는 함수. 대답을 기다릴 남은 시간을 셉니다.
         """
         self._host = host
         self._voice = voice
@@ -141,7 +267,15 @@ class VoiceTurnService:
         self._recognizer = recognizer
         self._stream = stream
         self._settings = settings
+        self._approvals = approvals
+        self._now = now
         self._current: _Utterance | None = None
+        # 턴이 돌고 있는 말. 승인의 대답을 받는 동안에는 `_current`와 다릅니다.
+        self._answering: _Utterance | None = None
+        # 말로 물어 놓고 대답을 기다리는 승인 요청.
+        self._question: _ApprovalQuestion | None = None
+        # 묻던 말을 멈추는 일. 끝날 때까지 들고 있습니다.
+        self._hushing: set[asyncio.Task[None]] = set()
         # 가장 늦게 시작한 말의 일. 다음 말은 이 일이 기록을 마친 뒤에 턴을 시작합니다.
         self._last_task: asyncio.Task[None] | None = None
         # 아직 끝나지 않은 말의 일. 뒤의 말이 먼저 끝날 수 있어(알아듣지 못한 말) 모두 들고 있습니다.
@@ -175,20 +309,28 @@ class VoiceTurnService:
     async def _on_start(
         self, payload: UtteranceStart, _envelope: Envelope, _connection: HostConnection
     ) -> None:
-        # 답하는 중에 새 말이 시작됐으면 끼어든 것입니다. 하던 답을 그만둡니다.
-        await self._interrupt()
+        question = self._question
+        if question is None:
+            # 답하는 중에 새 말이 시작됐으면 끼어든 것입니다. 하던 답을 그만둡니다.
+            await self._interrupt()
+        elif question.speech is not None:
+            # 승인을 묻는 중의 말은 대답입니다. 하던 턴은 두고, 묻던 말만 멈춥니다.
+            await self._speech.stop(question.speech)
 
         seconds = self._settings.max_utterance_seconds
         utterance = _Utterance(
             id=payload.utterance_id,
             sample_rate=payload.sample_rate,
             max_bytes=int(seconds * payload.sample_rate) * PCM_SAMPLE_BYTES,
+            answers=question,
         )
         self._current = utterance
         utterance.task = asyncio.create_task(self._run(utterance, self._last_task))
-        self._last_task = utterance.task
         self._running.add(utterance.task)
         utterance.task.add_done_callback(self._running.discard)
+        # 대답은 기다리던 턴보다 먼저 끝나므로, 다음 말이 기다릴 일로 삼지 않습니다.
+        if question is None:
+            self._last_task = utterance.task
 
     async def _on_audio(
         self, payload: UtteranceAudio, _envelope: Envelope, _connection: HostConnection
@@ -245,6 +387,9 @@ class VoiceTurnService:
         await self._speech.stop_all()
         if self._current is not None:
             self._cancel_unless_delivering(self._current)
+        # 승인의 대답을 받던 중이면 `_current`는 대답이고, 멈출 턴은 따로 있습니다.
+        if self._answering is not None:
+            self._cancel_unless_delivering(self._answering)
 
     def _cancel_unless_delivering(self, utterance: _Utterance) -> None:
         """
@@ -266,7 +411,10 @@ class VoiceTurnService:
     async def _run(self, utterance: _Utterance, previous: asyncio.Task[None] | None) -> None:
         """말 하나를 끝까지 다룹니다: 글로 바꾸고, 답을 만들어 말합니다."""
         try:
-            await self._handle(utterance, previous)
+            if utterance.answers is None:
+                await self._handle(utterance, previous)
+            else:
+                await self._handle_approval_answer(utterance, utterance.answers)
         except Exception:
             # 어떤 오류에도 침묵하지 않습니다(VR-01). 내부 오류 문구는 말하지 않습니다(VR-11).
             logger.exception("음성 턴을 끝까지 다루지 못했습니다")
@@ -320,21 +468,22 @@ class VoiceTurnService:
             await self._say_notice(utterance, notice_for_error(error.code))
             return
 
-        speech = self._begin_speech(utterance)
-        delivery = _SpokenAnswer(speech)
+        delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
+        dialog = _VoiceDialog(self, utterance, delivery)
         utterance.delivery = delivery
+        self._answering = utterance
         answer_parts: list[str] = []
         self._publish(conversation_id, turn.turn_index, VoiceTurnPhase.HEARD, text, "")
         try:
-            events = self._conversations.run_turn(turn, delivery=delivery)
+            events = self._conversations.run_turn(turn, delivery=delivery, dialog=dialog)
             async with aclosing(events) as stream:
                 async for event in stream:
                     if isinstance(event, AnswerDeltaEvent):
-                        speech.say(event.text)
+                        delivery.say(event.text)
                         answer_parts.append(event.text)
                     elif isinstance(event, AnswerRestartedEvent):
                         # 모델이 답을 처음부터 다시 만듭니다. 아직 소리 내지 않은 문장은 버립니다.
-                        speech.discard_unsent()
+                        delivery.discard_unsent()
                         answer_parts.clear()
                     else:
                         continue
@@ -349,10 +498,112 @@ class VoiceTurnService:
             if not delivery.is_generation_done:
                 await delivery.finish(has_answer=False)
         finally:
-            speech.close()
+            delivery.close()
+            if self._answering is utterance:
+                self._answering = None
             self._publish(
                 conversation_id, turn.turn_index, VoiceTurnPhase.DONE, text, "".join(answer_parts)
             )
+
+    # ── 승인을 말로 묻고 대답 받기 ─────────────────────────────
+
+    def _ask_approval(self, owner: _Utterance, approval: ApprovalView) -> None:
+        """승인을 말로 묻고, 그다음에 오는 말을 대답으로 받기 시작합니다."""
+        text = approval_question(
+            approval.title,
+            approval.target,
+            approval.impact,
+            is_irreversible=approval.grade >= PermissionGrade.IRREVERSIBLE,
+        )
+        question = _ApprovalQuestion(approval=approval, owner=owner)
+        self._question = question
+        question.speech = self._say_aside(question, text)
+
+    def _dismiss_approval(self, owner: _Utterance) -> None:
+        """대답을 받았거나 기다리기를 그만뒀습니다. 묻던 말은 거둡니다."""
+        question = self._question
+        if question is None or question.owner is not owner:
+            return
+        self._question = None
+        if question.speech is not None and not question.speech.is_ended:
+            # 화면에서 대답했거나 시간이 다 됐는데 아직 묻는 중이면 그 말을 멈춥니다.
+            task = asyncio.create_task(self._speech.stop(question.speech))
+            self._hushing.add(task)
+            task.add_done_callback(self._hushing.discard)
+
+    def _say_aside(self, question: _ApprovalQuestion, text: str) -> Speech:
+        """
+        턴의 답과 따로, 승인을 묻는 말을 합니다. 이 말이 끊겨도 턴은 멈추지 않습니다.
+
+        다 들려준 뒤에는 대답을 기다릴 남은 시간만큼 호출어 없이 듣게 합니다.
+        """
+        left_seconds = (question.approval.expires_at - self._now()).total_seconds()
+        speech = self._speech.begin(follow_up_seconds=max(left_seconds, 0.0))
+        speech.say(text, is_recorded=False)
+        speech.close()
+        return speech
+
+    async def _handle_approval_answer(
+        self, utterance: _Utterance, question: _ApprovalQuestion
+    ) -> None:
+        """승인을 묻는 말에 한 대답을 글로 바꿔 승인, 거부, 다시 묻기 가운데 하나로 다룹니다."""
+        # 1) 대답을 글로 바꿉니다. 알아듣지 못했으면 다시 묻습니다.
+        try:
+            transcript = await self._recognizer.transcribe(
+                utterance.audio(), sample_rate=utterance.sample_rate
+            )
+        except SpeechEngineError as error:
+            logger.warning("승인의 대답을 글로 바꾸지 못했습니다: %s", error)
+            await self._reply(utterance, UtteranceOutcome.ACCEPTED)
+            self._ask_again(question)
+            return
+        text = transcript.text.strip()[:MAX_INPUT_CHARACTERS]
+        if not text:
+            await self._reply(utterance, UtteranceOutcome.IGNORED)
+            return
+        await self._reply(utterance, UtteranceOutcome.ACCEPTED)
+
+        # 2) 그 사이에 화면에서 대답했거나 시간이 다 됐으면 이 말은 버립니다.
+        if self._question is not question or self._approvals is None:
+            return
+
+        # 3) 멈춤 명령은 대답이 아니라 턴을 멈추라는 말입니다. 수행하지 않고 멈춥니다(AG-03).
+        if is_stop_command(text, call_name=self._settings.call_name):
+            self._cancel_unless_delivering(question.owner)
+            await self._say_notice(utterance, NOTICE_STOPPED)
+            return
+
+        # 4) 승인인지 거부인지 가려냅니다. 되돌릴 수 없는 동작은 확신이 낮은 승인을 받지 않습니다.
+        answer = classify_approval_answer(
+            text, call_name=self._settings.call_name, is_strict=question.is_strict
+        )
+        confidence = transcript.confidence
+        is_unsure = confidence is not None and confidence < self._settings.approval_min_confidence
+        if answer is ApprovalAnswer.APPROVE and question.is_strict and is_unsure:
+            answer = ApprovalAnswer.UNCLEAR
+        if answer is ApprovalAnswer.UNCLEAR:
+            self._ask_again(question)
+            return
+
+        # 5) 대답을 승인 서비스에 넘깁니다. 기다리던 턴이 이어서 수행하거나 그만둡니다.
+        try:
+            await self._approvals.decide(
+                question.approval.id,
+                is_approved=answer is ApprovalAnswer.APPROVE,
+                via=DecisionChannel.VOICE,
+            )
+        except ApiError as error:
+            logger.info("승인의 대답이 늦었습니다: %s", error.code)
+
+    def _ask_again(self, question: _ApprovalQuestion) -> None:
+        """대답을 가려내지 못해 다시 묻습니다. 정한 횟수를 넘으면 말없이 기다립니다."""
+        if self._question is not question:
+            return
+        if question.reasks >= self._settings.approval_reask_limit:
+            return
+        question.reasks += 1
+        notice = NOTICE_ANSWER_UNCLEAR_STRICT if question.is_strict else NOTICE_ANSWER_UNCLEAR
+        question.speech = self._say_aside(question, notice)
 
     async def _say_notice(self, utterance: _Utterance, text: str) -> None:
         """답 대신 안내 문구를 말합니다. 대화 기록에는 남기지 않습니다."""

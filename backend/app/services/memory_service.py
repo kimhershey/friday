@@ -112,6 +112,18 @@ class MemoryService:
             max_count=self._max_count,
         )
 
+    async def get_memory(self, memory_id: uuid.UUID) -> MemoryView:
+        """
+        기억 한 건을 읽습니다.
+
+        @raises ApiError 없는 기억일 때(404)
+        """
+        async with session_scope(self._session_factory) as session:
+            row = await MemoryRepository(session).get(memory_id)
+            if row is None:
+                raise _not_found()
+            return _view(row)
+
     async def add_memory(self, body: MemoryCreateBody) -> MemoryView:
         """
         사용자가 직접 적은 기억을 넣습니다. 직접 넣은 기억은 처음부터 믿습니다.

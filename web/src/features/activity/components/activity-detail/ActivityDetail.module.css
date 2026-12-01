@@ -1,0 +1,61 @@
+/* 고른 활동 기록의 카드: 이름과 시각, 명령 원문, 요청·승인·결과 줄(시안 WActivity의 .cd). */
+
+.card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-muted);
+}
+
+.detail {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: rgba(var(--frd-text-rgb), 0.06);
+}
+
+.rows {
+  margin: 6px 0 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.rowLabel {
+  color: var(--frd-muted);
+}
+
+.rowValue {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

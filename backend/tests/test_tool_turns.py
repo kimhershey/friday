@@ -1,0 +1,371 @@
+"""
+@file test_tool_turns.py
+@description 도구를 쓰는 턴을 대화 API부터 내장 도구, 승인 API, 활동 기록 API까지 이어서 확인합니다.
+@module backend.tests.test_tool_turns
+
+실제 PostgreSQL과 대본대로 답하는 엔진을 씁니다. 모델이 도구를 부르면 게이트웨이를 거쳐
+내장 도구가 돌고, 3등급 동작은 화면의 승인을 받은 뒤에만 수행되는지 봅니다.
+"""
+
+import asyncio
+import json
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from backend.app.core.app import create_app
+from backend.app.tools.base import ToolContext, ToolError
+from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.tests.chat_fakes import ScriptedEngines, assign_model
+from backend.tests.conftest import WEB_TOKEN, build_test_settings
+from backend.tests.tool_fakes import tool_call_script
+from harness.engines.scripted import text_script
+from harness.messages import Role
+from shared.domain.tools import RequestChannel
+from shared.protocol.service_token import build_authorization_value
+
+pytestmark = pytest.mark.db
+
+_HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
+_WAIT_SECONDS = 5.0
+
+
+def _parse_events(body: str) -> list[dict[str, Any]]:
+    """사건 스트림의 글을 사건 목록으로 바꿉니다."""
+    events: list[dict[str, Any]] = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append(json.loads(lines["data"]))
+    return events
+
+
+@pytest.fixture
+def engines() -> ScriptedEngines:
+    return ScriptedEngines()
+
+
+@pytest.fixture
+def app(db_engine: AsyncEngine, engines: ScriptedEngines) -> FastAPI:
+    return create_app(build_test_settings(), engine=db_engine, chat_engines=engines)
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as http_client:
+        yield http_client
+    await app.state.conversation_service.drain()
+
+
+async def _new_conversation(client: httpx.AsyncClient) -> str:
+    response = await client.post("/conversations")
+    assert response.status_code == 201
+    return str(response.json()["id"])
+
+
+async def _add_memory(client: httpx.AsyncClient, text: str) -> str:
+    response = await client.post("/memories", json={"text": text})
+    assert response.status_code == 201
+    return str(response.json()["id"])
+
+
+async def _memory_texts(client: httpx.AsyncClient, query: str) -> list[str]:
+    response = await client.get("/memories", params={"q": query})
+    return [item["text"] for item in response.json()["items"]]
+
+
+async def _pending(client: httpx.AsyncClient) -> dict[str, Any]:
+    """승인 요청이 생길 때까지 기다렸다가 첫 요청을 내줍니다."""
+    async with asyncio.timeout(_WAIT_SECONDS):
+        while True:
+            items = (await client.get("/approvals/pending")).json()["items"]
+            if items:
+                return dict(items[0])
+            await asyncio.sleep(0.01)
+
+
+async def _activities(client: httpx.AsyncClient, conversation_id: str) -> list[dict[str, Any]]:
+    """이 대화가 남긴 활동 기록을 오래된 것부터 내줍니다."""
+    response = await client.get("/activities", params={"limit": 200})
+    assert response.status_code == 200
+    mine = [item for item in response.json()["items"] if item["conversation_id"] == conversation_id]
+    return list(reversed(mine))
+
+
+def _tool_results(engines: ScriptedEngines) -> list[str]:
+    """모델에 마지막으로 보낸 요청에 든 도구 결과의 글을 내줍니다."""
+    request = engines.engines[-1].requests[-1]
+    return [message.plain_text for message in request.messages if message.role is Role.TOOL]
+
+
+# ── 바로 수행하는 도구 ─────────────────────────────────────────
+
+
+async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend([text_script("안녕하세요.")])
+    conversation_id = await _new_conversation(client)
+
+    await client.post(f"/conversations/{conversation_id}/turns", json={"text": "안녕"})
+
+    request = engines.engines[-1].requests[0]
+    assert [tool.name for tool in request.tools] == [
+        "get_current_time",
+        "search_memories",
+        "save_memory",
+        "delete_memory",
+    ]
+
+
+async def test_light_change_runs_at_once_and_the_turn_continues(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    fact = f"분기 보고서 마감은 금요일이다 {uuid.uuid4().hex[:8]}"
+    arguments = json.dumps({"text": fact}, ensure_ascii=False)
+    engines.scripts.extend(
+        [tool_call_script("save_memory", arguments), text_script("기억해 두었습니다.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    response = await client.post(
+        f"/conversations/{conversation_id}/turns", json={"text": "마감이 금요일인 거 기억해 줘"}
+    )
+
+    events = _parse_events(response.text)
+    tool_events = [event for event in events if event["type"].startswith("tool.")]
+    assert [(event["type"], event["title"], event["is_error"]) for event in tool_events] == [
+        ("tool.started", "기억하기", False),
+        ("tool.finished", None, False),
+    ]
+    assert events[-1]["type"] == "turn.completed"
+    assert events[-1]["assistant_message"]["text"] == "기억해 두었습니다."
+    assert await _memory_texts(client, fact) == [fact]
+    assert _tool_results(engines) == ["기억해 두었습니다."]
+
+    [record] = await _activities(client, conversation_id)
+    assert record["tool_name"] == "save_memory"
+    assert record["target"] == fact
+    assert (record["grade"], record["outcome"]) == (1, "succeeded")
+    assert record["request_channel"] == "screen"
+    assert record["request_text"] == "마감이 금요일인 거 기억해 줘"
+    assert record["approval_status"] is None
+
+
+async def test_saving_the_same_memory_twice_is_not_an_error(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    fact = f"커피는 디카페인만 마신다 {uuid.uuid4().hex[:8]}"
+    await _add_memory(client, fact)
+    arguments = json.dumps({"text": fact}, ensure_ascii=False)
+    engines.scripts.extend(
+        [tool_call_script("save_memory", arguments), text_script("이미 기억하고 있어요.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    await client.post(f"/conversations/{conversation_id}/turns", json={"text": "기억해 줘"})
+
+    assert _tool_results(engines) == ["이미 기억하고 있는 내용입니다."]
+    assert await _memory_texts(client, fact) == [fact]
+
+
+async def test_lookup_returns_memories_with_their_ids(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    marker = uuid.uuid4().hex[:8]
+    memory_id = await _add_memory(client, f"고양이 이름은 보리다 {marker}")
+    arguments = json.dumps({"query": marker})
+    engines.scripts.extend(
+        [tool_call_script("search_memories", arguments), text_script("보리예요.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    await client.post(f"/conversations/{conversation_id}/turns", json={"text": "고양이 이름?"})
+
+    assert _tool_results(engines) == [f"- [{memory_id}] 고양이 이름은 보리다 {marker}"]
+    [record] = await _activities(client, conversation_id)
+    assert (record["grade"], record["outcome"], record["result_summary"]) == (0, "succeeded", "1건")
+
+
+# ── 승인을 받는 도구 ──────────────────────────────────────────
+
+
+async def test_irreversible_change_waits_for_approval_on_the_screen(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    fact = f"지울 기억 {uuid.uuid4().hex[:8]}"
+    memory_id = await _add_memory(client, fact)
+    arguments = json.dumps({"memory_id": memory_id})
+    engines.scripts.extend(
+        [tool_call_script("delete_memory", arguments), text_script("지웠습니다.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    turn = asyncio.create_task(
+        client.post(f"/conversations/{conversation_id}/turns", json={"text": "그 기억 지워 줘"})
+    )
+    request = await _pending(client)
+
+    # 승인을 기다리는 동안에는 지우지 않습니다.
+    assert await _memory_texts(client, fact) == [fact]
+    assert (request["title"], request["target"]) == ("기억 지우기", fact)
+    assert request["impact"] == "지운 기억은 되돌릴 수 없습니다."
+    assert (request["grade"], request["status"]) == (3, "pending")
+    assert request["request_text"] == "그 기억 지워 줘"
+
+    decided = await client.post(
+        f"/approvals/{request['id']}/decision", json={"decision": "approve"}
+    )
+    response = await turn
+
+    assert decided.status_code == 200
+    assert (decided.json()["status"], decided.json()["decided_via"]) == ("approved", "screen")
+    assert _parse_events(response.text)[-1]["assistant_message"]["text"] == "지웠습니다."
+    assert await _memory_texts(client, fact) == []
+    assert (await client.get("/approvals/pending")).json()["items"] == []
+
+    [record] = await _activities(client, conversation_id)
+    assert (record["grade"], record["outcome"]) == (3, "succeeded")
+    assert (record["approval_status"], record["approval_channel"]) == ("approved", "screen")
+    resolved = (await client.get("/approvals/resolved", params={"limit": 100})).json()["items"]
+    assert request["id"] in [item["id"] for item in resolved]
+
+
+async def test_denied_change_is_not_done_and_the_model_is_told(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    fact = f"남길 기억 {uuid.uuid4().hex[:8]}"
+    memory_id = await _add_memory(client, fact)
+    arguments = json.dumps({"memory_id": memory_id})
+    engines.scripts.extend(
+        [tool_call_script("delete_memory", arguments), text_script("지우지 않았습니다.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    turn = asyncio.create_task(
+        client.post(f"/conversations/{conversation_id}/turns", json={"text": "그 기억 지워 줘"})
+    )
+    request = await _pending(client)
+    await client.post(f"/approvals/{request['id']}/decision", json={"decision": "deny"})
+    response = await turn
+
+    assert await _memory_texts(client, fact) == [fact]
+    [result] = _tool_results(engines)
+    assert "거부" in result
+    tool_events = [e for e in _parse_events(response.text) if e["type"] == "tool.finished"]
+    assert [event["is_error"] for event in tool_events] == [True]
+    [record] = await _activities(client, conversation_id)
+    assert (record["outcome"], record["approval_status"]) == ("denied", "denied")
+
+    # 끝난 요청에는 다시 답할 수 없습니다.
+    again = await client.post(f"/approvals/{request['id']}/decision", json={"decision": "approve"})
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "approval_already_resolved")
+    assert await _memory_texts(client, fact) == [fact]
+
+
+async def test_deleting_an_unknown_memory_fails_without_asking(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    for memory_id in (str(uuid.uuid4()), "번호가 아님"):
+        arguments = json.dumps({"memory_id": memory_id}, ensure_ascii=False)
+        engines.scripts.extend(
+            [tool_call_script("delete_memory", arguments), text_script("그런 기억이 없어요.")]
+        )
+    conversation_id = await _new_conversation(client)
+
+    for _ in range(2):
+        await client.post(f"/conversations/{conversation_id}/turns", json={"text": "지워 줘"})
+
+    records = await _activities(client, conversation_id)
+    assert [record["outcome"] for record in records] == ["failed", "failed"]
+    assert [record["approval_status"] for record in records] == [None, None]
+
+
+# ── API의 권한과 형식 ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/approvals/pending"),
+        ("GET", "/approvals/resolved"),
+        ("POST", f"/approvals/{uuid.uuid4()}/decision"),
+        ("GET", "/activities"),
+        ("GET", f"/activities/{uuid.uuid4()}"),
+    ],
+)
+async def test_requests_without_service_token_are_refused(
+    app: FastAPI, method: str, path: str
+) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as anonymous:
+        response = await anonymous.request(method, path, json={"decision": "approve"})
+
+    assert response.status_code == 401
+
+
+async def test_decision_and_activity_requests_are_validated(client: httpx.AsyncClient) -> None:
+    unknown = uuid.uuid4()
+
+    missing = await client.post(f"/approvals/{unknown}/decision", json={"decision": "approve"})
+    malformed = await client.post(f"/approvals/{unknown}/decision", json={"decision": "maybe"})
+    no_activity = await client.get(f"/activities/{unknown}")
+    bad_filter = await client.get("/activities", params={"outcome": "exploded"})
+    filtered = await client.get(
+        "/activities", params={"outcome": ["refused", "denied"], "grade": [2, 3], "limit": 5}
+    )
+
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "approval_not_found")
+    assert malformed.status_code == 422
+    assert (no_activity.status_code, no_activity.json()["error"]["code"]) == (
+        404,
+        "activity_not_found",
+    )
+    assert bad_filter.status_code == 422
+    assert filtered.status_code == 200
+    assert all(item["grade"] in (2, 3) for item in filtered.json()["items"])
+
+
+# ── 시각 도구 ──────────────────────────────────────────────
+
+
+def _context() -> ToolContext:
+    return ToolContext(
+        turn_id="t",
+        conversation_id=None,
+        channel=RequestChannel.SCREEN,
+        now=datetime(2026, 12, 1, 4, 31, tzinfo=UTC),
+    )
+
+
+async def test_clock_answers_in_the_users_timezone_by_default() -> None:
+    tool = CurrentTimeTool(default_timezone="Asia/Seoul")
+
+    output = await tool.run({}, _context())
+
+    assert output.text == "2026년 12월 1일 화요일 13시 31분 (Asia/Seoul)"
+
+
+async def test_clock_converts_to_another_timezone_and_refuses_unknown_ones() -> None:
+    tool = CurrentTimeTool(default_timezone="Asia/Seoul")
+
+    output = await tool.run({"timezone": "America/New_York"}, _context())
+
+    assert output.text == "2026년 11월 30일 월요일 23시 31분 (America/New_York)"
+    with pytest.raises(ToolError, match="알 수 없는 시간대"):
+        await tool.run({"timezone": "Mars/Olympus"}, _context())

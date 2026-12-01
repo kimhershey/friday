@@ -20,6 +20,8 @@ from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
+    activities,
+    approvals,
     conversations,
     display,
     health,
@@ -27,9 +29,12 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    ui_settings,
     voice_session,
     voice_status,
 )
+from backend.app.services.activity_service import ActivityService
+from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
@@ -41,8 +46,12 @@ from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.tool_gateway_service import ToolGatewayService
+from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
+from backend.app.tools.builtin import create_builtin_tools
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
@@ -85,9 +94,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # 앞선 실행에서 대답을 기다리다 남은 승인 요청은 취소로 닫습니다.
+        await approval_service.close_stale()
         yield
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
         await voice_turn_service.aclose()
+        # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
+        await approval_service.aclose()
         # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
         await conversation_service.drain()
         await engine_provider.aclose()
@@ -129,17 +142,42 @@ def create_app(
         host_connection_service=host_connection_service,
     )
     session_factory = create_session_factory(database_engine)
+    memory_service = MemoryService(session_factory=session_factory)
+    ui_settings_service = UiSettingsService(
+        session_factory=session_factory,
+        stream=status_stream_service,
+        default_locale=settings.app.locale,
+    )
+    # 도구: 모델이 요청한 호출은 게이트웨이가 검증, 등급 판정, 승인, 실행, 기록의 순서로 처리합니다.
+    approval_service = ApprovalService(
+        session_factory=session_factory,
+        stream=status_stream_service,
+        wait_seconds=settings.tools.approval_wait_seconds,
+        voice=voice_session_service,
+    )
+    activity_service = ActivityService(session_factory=session_factory)
+    tool_registry = ToolRegistry(
+        create_builtin_tools(memory=memory_service, timezone=settings.app.timezone)
+    )
+    tool_gateway_service = ToolGatewayService(
+        registry=tool_registry,
+        approvals=approval_service,
+        activities=activity_service,
+        settings=settings.tools,
+        voice=voice_session_service,
+    )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,
         engines=engine_provider,
         trace_sink=DatabaseTraceSink(session_factory),
+        tools=tool_gateway_service,
     )
-    memory_service = MemoryService(session_factory=session_factory)
     conversation_service = ConversationService(
         session_factory=session_factory,
         slot_runtime=slot_runtime_service,
         memory=memory_service,
         voice=voice_session_service,
+        tools=tool_gateway_service,
         timezone=settings.app.timezone,
     )
     # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
@@ -157,6 +195,7 @@ def create_app(
         recognizer=speech_recognizer,
         stream=status_stream_service,
         settings=settings.voice,
+        approvals=approval_service,
     )
 
     data_storage = (
@@ -177,6 +216,10 @@ def create_app(
     app.state.slot_runtime_service = slot_runtime_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
+    app.state.tool_registry = tool_registry
+    app.state.tool_gateway_service = tool_gateway_service
+    app.state.approval_service = approval_service
+    app.state.activity_service = activity_service
     app.state.model_service = model_service
     app.state.model_upload_service = model_upload_service
     app.state.slot_service = slot_service
@@ -185,6 +228,7 @@ def create_app(
     app.state.voice_session_service = voice_session_service
     app.state.voice_turn_service = voice_turn_service
     app.state.display_service = display_service
+    app.state.ui_settings_service = ui_settings_service
     app.state.health_service = health_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -202,9 +246,12 @@ def create_app(
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)
+    app.include_router(approvals.router)
+    app.include_router(activities.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)
     app.include_router(voice_session.router)
     app.include_router(display.router)
+    app.include_router(ui_settings.router)
     return app

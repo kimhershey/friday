@@ -1,0 +1,630 @@
+"""
+@file test_tool_gateway.py
+@description 도구 게이트웨이(SVC-TOOL)와 승인 서비스(SVC-APRV)를 실제 PostgreSQL과 시험용 도구로 확인합니다.
+@module backend.tests.test_tool_gateway
+
+확인하는 핵심: 승인 없이 2등급 이상의 동작이 수행되는 길이 없고, 모든 호출이 활동 기록에 남습니다.
+"""
+
+import asyncio
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from backend.app.core.errors import ApiError
+from backend.app.schemas.activities import ActivityView
+from backend.app.schemas.approvals import EVENT_APPROVALS, ApprovalView, PendingApprovals
+from backend.app.services.activity_service import ActivityQuery, ActivityService
+from backend.app.services.approval_service import ApprovalService
+from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.tool_arguments import MASK
+from backend.app.services.tool_gateway_service import ToolGatewayService
+from backend.app.services.tool_grading import EXTERNAL_CONTENT_REASON
+from backend.app.services.tool_registry import ToolRegistry
+from backend.app.tools.base import GradeRaise, Tool, ToolError
+from backend.tests.tool_fakes import FakeTool
+from harness.loop.modes import ExecutionMode
+from harness.loop.tools import ToolResult
+from harness.messages import Source, ToolCall, Trust
+from shared.config.settings import ToolGatewaySettings
+from shared.db.engine import create_session_factory
+from shared.domain.tools import (
+    ApprovalStatus,
+    DecisionChannel,
+    ExecutionLocation,
+    ExecutionOutcome,
+    PermissionGrade,
+    RequestChannel,
+)
+
+pytestmark = pytest.mark.db
+
+_WAIT_SECONDS = 5.0
+
+
+@dataclass
+class Kit:
+    """게이트웨이 하나와 그 주변."""
+
+    gateway: ToolGatewayService
+    approvals: ApprovalService
+    activities: ActivityService
+    stream: StatusStreamService
+    turn_id: str
+
+    async def call(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        mode: ExecutionMode = ExecutionMode.SCREEN_CHAT,
+    ) -> ToolResult:
+        """도구 호출 하나를 게이트웨이에 넘깁니다."""
+        call = ToolCall(id=f"call_{uuid.uuid4().hex[:8]}", name=name, arguments=arguments or {})
+        return await self.gateway.execute(call, turn_id=self.turn_id, mode=mode)
+
+    async def records(self) -> list[ActivityView]:
+        """이 턴이 남긴 활동 기록을 오래된 것부터 내줍니다."""
+        found = await self.activities.list_activities(ActivityQuery(), limit=200, offset=0)
+        mine = [item for item in found.items if item.request_text == self.turn_id]
+        return list(reversed(mine))
+
+    async def wait_for_pending(self) -> ApprovalView:
+        """승인 요청이 생길 때까지 기다렸다가 내줍니다."""
+        async with asyncio.timeout(_WAIT_SECONDS):
+            while not self.approvals.pending:
+                await asyncio.sleep(0.01)
+        return self.approvals.pending[0]
+
+
+def _build(
+    db_engine: AsyncEngine,
+    tools: list[Tool],
+    *,
+    approval_wait_seconds: float = _WAIT_SECONDS,
+    settings: ToolGatewaySettings | None = None,
+) -> Kit:
+    """시험용 도구를 넣은 게이트웨이를 만듭니다."""
+    session_factory = create_session_factory(db_engine)
+    stream = StatusStreamService()
+    approvals = ApprovalService(
+        session_factory=session_factory, stream=stream, wait_seconds=approval_wait_seconds
+    )
+    activities = ActivityService(session_factory=session_factory)
+    gateway = ToolGatewayService(
+        registry=ToolRegistry(tools),
+        approvals=approvals,
+        activities=activities,
+        settings=settings if settings is not None else ToolGatewaySettings(_env_file=None),
+    )
+    return Kit(
+        gateway=gateway,
+        approvals=approvals,
+        activities=activities,
+        stream=stream,
+        turn_id=f"turn-{uuid.uuid4().hex}",
+    )
+
+
+def _in_turn(kit: Kit) -> Any:
+    """
+    시험 턴을 엽니다. 사용자의 말 자리에 턴 번호를 적어, 테스트가 자기 기록만 골라 볼 수 있게 합니다.
+    """
+    return kit.gateway.turn(kit.turn_id, conversation_id=uuid.uuid4(), request_text=kit.turn_id)
+
+
+def _to_irreversible(arguments: dict[str, Any]) -> GradeRaise | None:
+    if arguments.get("permanent"):
+        return GradeRaise(PermissionGrade.IRREVERSIBLE, "영구 삭제는 되돌릴 수 없습니다.")
+    return None
+
+
+# ── 바로 수행하는 등급 ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("grade", [PermissionGrade.READ, PermissionGrade.LIGHT])
+async def test_low_grades_run_at_once_and_are_recorded(
+    db_engine: AsyncEngine, grade: PermissionGrade
+) -> None:
+    tool = FakeTool("open", grade, result="열었습니다.")
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("open", {"target": "메모장"})
+
+    assert (result.text, result.is_error) == ("열었습니다.", False)
+    assert (result.source, result.trust) == (Source.BUILTIN_TOOL, Trust.TRUSTED)
+    assert tool.calls == [{"target": "메모장"}]
+    assert tool.contexts[0].channel is RequestChannel.SCREEN
+    assert kit.approvals.pending == ()
+
+    [record] = await kit.records()
+    assert record.tool_name == "open"
+    assert record.title == "open 하기"
+    assert record.target == "메모장"
+    assert (record.base_grade, record.grade) == (int(grade), int(grade))
+    assert record.outcome is ExecutionOutcome.SUCCEEDED
+    assert record.approval_status is None
+    assert record.result_summary == "시험 결과"
+    assert record.duration_ms is not None
+    assert record.request_channel is RequestChannel.SCREEN
+
+
+async def test_get_activity_returns_one_record_and_refuses_unknown(
+    db_engine: AsyncEngine,
+) -> None:
+    kit = _build(db_engine, [FakeTool("look", PermissionGrade.READ)])
+    with _in_turn(kit):
+        await kit.call("look")
+    [record] = await kit.records()
+
+    assert (await kit.activities.get_activity(record.id)) == record
+    with pytest.raises(ApiError) as caught:
+        await kit.activities.get_activity(uuid.uuid4())
+    assert caught.value.code == "activity_not_found"
+
+
+# ── 실행하지 않는 호출 ────────────────────────────────────────
+
+
+async def test_unknown_tool_is_not_run_and_is_recorded(db_engine: AsyncEngine) -> None:
+    kit = _build(db_engine, [])
+
+    with _in_turn(kit):
+        result = await kit.call("format_disk", {"token": "abc"})
+
+    assert result.is_error
+    assert "format_disk" in result.text
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.INVALID
+    assert record.arguments == {"token": MASK}
+
+
+async def test_invalid_arguments_are_returned_to_the_model_without_running(
+    db_engine: AsyncEngine,
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"path": {"type": "string"}},
+        "required": ["path"],
+        "additionalProperties": False,
+    }
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE, parameters=schema)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("delete", {"file": "a.txt"})
+
+    assert result.is_error
+    assert "path" in result.text
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.INVALID
+
+
+async def test_forbidden_grade_is_refused_without_asking(db_engine: AsyncEngine) -> None:
+    tool = FakeTool(
+        "shell",
+        PermissionGrade.REVERSIBLE,
+        raise_to=lambda _a: GradeRaise(PermissionGrade.FORBIDDEN, "디스크 포맷은 금지입니다."),
+    )
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("shell", {"target": "format D:"})
+
+    assert result.is_error
+    assert "디스크 포맷은 금지입니다." in result.text
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.REFUSED
+    assert (record.base_grade, record.grade) == (2, 4)
+    assert record.grade_reasons == ["디스크 포맷은 금지입니다."]
+    assert record.approval_status is None
+
+
+async def test_unattended_mode_never_asks_and_never_runs_approval_grades(
+    db_engine: AsyncEngine,
+) -> None:
+    allowed = FakeTool("search", PermissionGrade.READ, unattended_allowed=True)
+    blocked = FakeTool("open", PermissionGrade.LIGHT)
+    asking = FakeTool("sleep", PermissionGrade.REVERSIBLE, unattended_allowed=True)
+    kit = _build(db_engine, [allowed, blocked, asking])
+
+    with _in_turn(kit):
+        results = [
+            await kit.call(name, mode=ExecutionMode.UNATTENDED)
+            for name in ("search", "open", "sleep")
+        ]
+
+    assert [result.is_error for result in results] == [False, True, True]
+    assert (len(allowed.calls), len(blocked.calls), len(asking.calls)) == (1, 0, 0)
+    assert kit.approvals.pending == ()
+    outcomes = [record.outcome for record in await kit.records()]
+    assert outcomes == [
+        ExecutionOutcome.SUCCEEDED,
+        ExecutionOutcome.REFUSED,
+        ExecutionOutcome.REFUSED,
+    ]
+    # 모델에도 무인 실행에서 쓸 수 있는 도구만 알려 줍니다.
+    listed = await kit.gateway.list_tools(ExecutionMode.UNATTENDED)
+    assert [definition.name for definition in listed] == ["search", "sleep"]
+    assert len(await kit.gateway.list_tools(ExecutionMode.SCREEN_CHAT)) == 3
+
+
+async def test_missing_target_fails_before_asking(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.IRREVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("delete", {"missing": True})
+
+    assert (result.text, result.is_error) == ("그런 대상이 없습니다.", True)
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.FAILED
+
+
+# ── 승인을 받는 등급 ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("grade", [PermissionGrade.REVERSIBLE, PermissionGrade.IRREVERSIBLE])
+async def test_approval_grades_wait_and_run_only_after_approval(
+    db_engine: AsyncEngine, grade: PermissionGrade
+) -> None:
+    tool = FakeTool("delete", grade, result="지웠습니다.")
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete", {"target": "보고서.docx"}))
+        request = await kit.wait_for_pending()
+
+        # 대답을 받기 전에는 수행하지 않습니다.
+        assert tool.calls == []
+        assert request.status is ApprovalStatus.PENDING
+        assert (request.title, request.target, request.impact) == (
+            "delete 하기",
+            "보고서.docx",
+            "시험용 영향",
+        )
+        assert request.grade == int(grade)
+        assert request.request_channel is RequestChannel.SCREEN
+        assert request.request_text == kit.turn_id
+        assert request.expires_at > request.created_at
+
+        decided = await kit.approvals.decide(
+            request.id, is_approved=True, via=DecisionChannel.SCREEN
+        )
+        result = await pending_call
+
+    assert decided.status is ApprovalStatus.APPROVED
+    assert decided.decided_via is DecisionChannel.SCREEN
+    assert (result.text, result.is_error) == ("지웠습니다.", False)
+    assert tool.calls == [{"target": "보고서.docx"}]
+    assert kit.approvals.pending == ()
+
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.SUCCEEDED
+    assert record.approval_status is ApprovalStatus.APPROVED
+    assert record.approval_channel is DecisionChannel.SCREEN
+    resolved = await kit.approvals.list_resolved(limit=100)
+    stored = next(item for item in resolved.items if item.id == request.id)
+    assert stored.status is ApprovalStatus.APPROVED
+    assert stored.resolved_at is not None
+
+
+async def test_denied_request_is_not_run(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        await kit.approvals.decide(request.id, is_approved=False, via=DecisionChannel.VOICE)
+        result = await pending_call
+
+    assert result.is_error
+    assert "거부" in result.text
+    assert tool.calls == []
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.DENIED
+    assert record.approval_status is ApprovalStatus.DENIED
+    assert record.approval_channel is DecisionChannel.VOICE
+    assert record.duration_ms is None
+
+
+async def test_unanswered_request_times_out_and_is_not_run(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.IRREVERSIBLE)
+    kit = _build(db_engine, [tool], approval_wait_seconds=0.05)
+
+    with _in_turn(kit):
+        result = await kit.call("delete")
+
+    assert result.is_error
+    assert "대답이 없어" in result.text
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.APPROVAL_TIMED_OUT
+    assert record.approval_status is ApprovalStatus.TIMED_OUT
+    assert record.approval_channel is None
+
+
+async def test_stopping_the_turn_cancels_the_request_and_records_it(
+    db_engine: AsyncEngine,
+) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        pending_call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending_call
+
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.CANCELLED
+    assert record.approval_status is ApprovalStatus.CANCELLED
+    # 멈춘 뒤에 온 대답은 받지 않습니다.
+    with pytest.raises(ApiError) as caught:
+        await kit.approvals.decide(request.id, is_approved=True, via=DecisionChannel.SCREEN)
+    assert caught.value.code == "approval_already_resolved"
+    assert tool.calls == []
+
+
+async def test_a_request_can_be_answered_only_once(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        await kit.approvals.decide(request.id, is_approved=False, via=DecisionChannel.SCREEN)
+        with pytest.raises(ApiError) as second:
+            await kit.approvals.decide(request.id, is_approved=True, via=DecisionChannel.SCREEN)
+        await pending_call
+
+    assert second.value.status_code == 409
+    assert tool.calls == []
+    with pytest.raises(ApiError) as unknown:
+        await kit.approvals.decide(uuid.uuid4(), is_approved=True, via=DecisionChannel.SCREEN)
+    assert (unknown.value.status_code, unknown.value.code) == (404, "approval_not_found")
+
+
+async def test_raised_grade_is_shown_with_its_reason(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE, raise_to=_to_irreversible)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete", {"permanent": True}))
+        request = await kit.wait_for_pending()
+        await kit.approvals.decide(request.id, is_approved=True, via=DecisionChannel.SCREEN)
+        await pending_call
+
+    assert request.grade == 3
+    assert request.grade_reason == "영구 삭제는 되돌릴 수 없습니다."
+    [record] = await kit.records()
+    assert (record.base_grade, record.grade) == (2, 3)
+    assert record.grade_reasons == ["영구 삭제는 되돌릴 수 없습니다."]
+
+
+async def test_pending_requests_are_published_to_the_screen(db_engine: AsyncEngine) -> None:
+    kit = _build(db_engine, [FakeTool("delete", PermissionGrade.REVERSIBLE)])
+    seen: list[int] = []
+
+    async def watch() -> None:
+        async for event in kit.stream.subscribe(heartbeat_seconds=_WAIT_SECONDS):
+            if event is not None and event.name == EVENT_APPROVALS:
+                assert isinstance(event.payload, PendingApprovals)
+                seen.append(len(event.payload.items))
+                if seen[-2:] == [1, 0]:
+                    return
+
+    watcher = asyncio.create_task(watch())
+    await asyncio.sleep(0)
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        await asyncio.sleep(0.05)
+        await kit.approvals.decide(request.id, is_approved=False, via=DecisionChannel.SCREEN)
+        await pending_call
+    async with asyncio.timeout(_WAIT_SECONDS):
+        await watcher
+
+    # 처음에는 기다리는 요청이 없고, 요청이 생겼다가, 대답하면 다시 없어집니다.
+    assert seen == [0, 1, 0]
+
+
+async def test_shutdown_closes_waiting_requests_without_running(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        await kit.approvals.aclose()
+        result = await pending_call
+
+    assert result.is_error
+    assert tool.calls == []
+    resolved = await kit.approvals.list_resolved(limit=100)
+    stored = next(item for item in resolved.items if item.id == request.id)
+    assert stored.status is ApprovalStatus.CANCELLED
+
+
+# ── 외부 내용 ─────────────────────────────────────────────
+
+
+async def test_external_content_is_untrusted_and_raises_later_light_changes(
+    db_engine: AsyncEngine,
+) -> None:
+    reader = FakeTool("read_page", PermissionGrade.READ, result="본문", reads_external=True)
+    saver = FakeTool("save", PermissionGrade.LIGHT)
+    kit = _build(db_engine, [reader, saver])
+
+    with _in_turn(kit):
+        # 읽기 전의 가벼운 변경은 바로 수행합니다.
+        before = await kit.call("save")
+        page = await kit.call("read_page")
+        after_call = asyncio.create_task(kit.call("save"))
+        request = await kit.wait_for_pending()
+        assert len(saver.calls) == 1
+        await kit.approvals.decide(request.id, is_approved=True, via=DecisionChannel.SCREEN)
+        after = await after_call
+
+    assert not before.is_error
+    assert (page.source, page.trust) == (Source.EXTERNAL, Trust.UNTRUSTED)
+    assert not after.is_error
+    assert request.grade == 2
+    assert request.grade_reason == EXTERNAL_CONTENT_REASON
+    assert len(saver.calls) == 2
+
+    # 다음 턴은 외부 내용을 읽지 않은 상태에서 다시 시작합니다.
+    kit.turn_id = f"turn-{uuid.uuid4().hex}"
+    with _in_turn(kit):
+        fresh = await kit.call("save")
+    assert not fresh.is_error
+    assert kit.approvals.pending == ()
+
+
+async def test_mcp_tool_results_are_untrusted(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("mcp_lookup", PermissionGrade.READ, location=ExecutionLocation.MCP)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("mcp_lookup")
+
+    assert (result.source, result.trust) == (Source.MCP_TOOL, Trust.UNTRUSTED)
+    [record] = await kit.records()
+    assert record.location is ExecutionLocation.MCP
+
+
+# ── 실행 중의 실패 ───────────────────────────────────────────
+
+
+async def test_tool_error_is_returned_as_a_failed_result(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("open", PermissionGrade.LIGHT, failure=ToolError("그런 프로그램이 없습니다."))
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("open")
+
+    assert (result.text, result.is_error) == ("그런 프로그램이 없습니다.", True)
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.FAILED
+    assert record.result_summary == "그런 프로그램이 없습니다."
+
+
+async def test_unexpected_error_does_not_leak_details_to_the_model(
+    db_engine: AsyncEngine,
+) -> None:
+    tool = FakeTool("open", PermissionGrade.LIGHT, failure=RuntimeError("secret-path C:\\x"))
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("open")
+
+    assert result.is_error
+    assert "secret-path" not in result.text
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.FAILED
+    assert record.result_summary is None
+
+
+async def test_slow_tool_is_stopped_at_its_time_limit(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("slow", PermissionGrade.READ, hold=asyncio.Event(), timeout_seconds=0.05)
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("slow")
+
+    assert result.is_error
+    assert "시간 제한" in result.text
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.TIMED_OUT
+
+
+async def test_stopping_a_running_tool_is_recorded_as_cancelled(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("slow", PermissionGrade.READ, hold=asyncio.Event())
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        running = asyncio.create_task(kit.call("slow"))
+        async with asyncio.timeout(_WAIT_SECONDS):
+            await tool.started.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.CANCELLED
+    assert record.duration_ms is not None
+
+
+# ── 기록과 결과의 모양 ────────────────────────────────────────
+
+
+async def test_secrets_are_masked_in_records_but_reach_the_tool(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("type_text", PermissionGrade.LIGHT, secret_fields=frozenset({"text"}))
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        await kit.call("type_text", {"text": "붙여 넣을 글", "password": "hunter2", "window": "a"})
+
+    assert tool.calls == [{"text": "붙여 넣을 글", "password": "hunter2", "window": "a"}]
+    [record] = await kit.records()
+    assert record.arguments == {"text": MASK, "password": MASK, "window": "a"}
+
+
+async def test_long_results_are_cut_for_the_model(db_engine: AsyncEngine) -> None:
+    tool = FakeTool("dump", PermissionGrade.READ, result="가" * 1000)
+    settings = ToolGatewaySettings(result_max_characters=200, _env_file=None)
+    kit = _build(db_engine, [tool], settings=settings)
+
+    with _in_turn(kit):
+        result = await kit.call("dump")
+
+    assert result.text.startswith("가" * 200)
+    assert "여기까지만" in result.text
+    assert len(result.text) < 300
+
+
+async def test_activity_list_filters(db_engine: AsyncEngine) -> None:
+    tools: list[Tool] = [
+        FakeTool("look", PermissionGrade.READ),
+        FakeTool("pay", PermissionGrade.FORBIDDEN),
+        FakeTool("delete", PermissionGrade.IRREVERSIBLE),
+    ]
+    kit = _build(db_engine, tools, approval_wait_seconds=0.05)
+    with _in_turn(kit):
+        await kit.call("look", {"target": "다운로드 폴더"})
+        await kit.call("pay")
+        await kit.call("delete")
+
+    async def names(query: ActivityQuery) -> list[str]:
+        found = await kit.activities.list_activities(query, limit=200, offset=0)
+        return [item.tool_name for item in found.items if item.request_text == kit.turn_id]
+
+    text: Callable[..., ActivityQuery] = ActivityQuery
+    assert await names(text(text=kit.turn_id)) == ["delete", "pay", "look"]
+    assert await names(text(text=kit.turn_id, outcomes=[ExecutionOutcome.REFUSED])) == ["pay"]
+    assert await names(text(text=kit.turn_id, grades=[PermissionGrade.IRREVERSIBLE])) == ["delete"]
+    assert await names(text(text=kit.turn_id, approval_statuses=[ApprovalStatus.TIMED_OUT])) == [
+        "delete"
+    ]
+    assert await names(text(text="다운로드 폴더")) == ["look"]
+    assert await names(text(text="100%_없는 글")) == []
+
+    page = await kit.activities.list_activities(text(text=kit.turn_id), limit=2, offset=1)
+    assert page.total == 3
+    assert [item.tool_name for item in page.items] == ["pay", "look"]

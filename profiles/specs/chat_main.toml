@@ -2,7 +2,7 @@
 # 내용을 바꾸면 version을 올리고 평가 하네스로 확인합니다
 # (고치려던 묶음이 나아지고, 다른 묶음이 1%p 넘게 나빠지지 않아야 함).
 slot = "chat_main"
-version = 2
+version = 3
 description = "주 대화 자리. 음성 대화와 화면 대화에 씁니다."
 
 # 적힌 순서대로 system 메시지에 들어갑니다. 값은 조각 파일의 버전입니다.
@@ -11,6 +11,7 @@ identity = "v1"
 behavior = "v1"
 input_reading = "v1"
 answer_rules = "v1"
+tool_rules = "v1"
 
 [generation]
 max_tokens = 4000
@@ -45,5 +46,5 @@ max_items = 5
 max_tokens = 2000
 
 [tools]
-bundle = "none"
+bundle = "core"
 descriptions = "v1"

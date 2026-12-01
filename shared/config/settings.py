@@ -321,6 +321,25 @@ class VoiceSettings(FridaySettings):
     playback_margin_seconds: Annotated[float, Field(gt=0)] = 10.0
     # 부르는 이름. 멈춤 명령 앞에 붙은 이름을 떼어 낼 때 씁니다("프라이데이, 그만").
     call_name: Annotated[str, Field(min_length=1, max_length=40)] = "프라이데이"
+    # 되돌릴 수 없는 동작(3등급)의 승인으로 받아들이는 음성 인식 확신도의 최저 값. 낮으면 다시 묻습니다.
+    approval_min_confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
+    # 승인의 대답을 가려내지 못했을 때 다시 묻는 횟수. 넘으면 말없이 기다립니다.
+    approval_reask_limit: Annotated[int, Field(ge=0, le=10)] = 2
+
+
+class ToolGatewaySettings(FridaySettings):
+    """도구 게이트웨이와 승인의 한도(SVC-TOOL, SVC-APRV)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_TOOLS_")
+
+    # 승인을 물은 뒤 대답을 기다리는 시간(초). 넘으면 취소하고 활동 기록에 남깁니다.
+    approval_wait_seconds: Annotated[float, Field(ge=5, le=600)] = 90.0
+    # 내장 도구 하나의 실행 시간 제한(초). 도구가 따로 정하지 않았을 때 씁니다.
+    builtin_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
+    # MCP 도구 하나의 실행 시간 제한(초).
+    mcp_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 600.0
+    # 모델에 돌려주는 도구 결과의 최대 글자 수. 넘는 부분은 잘라 내고 잘랐다고 알립니다.
+    result_max_characters: Annotated[int, Field(ge=200, le=200_000)] = 8000
 
 
 class UploadLinkSettings(FridaySettings):

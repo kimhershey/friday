@@ -208,25 +208,26 @@ class ListeningMachine:
             return [ReportState(ListeningState.STANDBY)]
         return []
 
-    def playback_ended(self, *, is_completed: bool) -> list[Effect]:
+    def playback_ended(
+        self, *, is_completed: bool, follow_up_seconds: float | None = None
+    ) -> list[Effect]:
         """
         음성 재생이 끝났음을 받습니다.
 
         @param is_completed: 끝까지 들려줬는지. 멈췄거나 음성을 만들지 못해 그친 것이면 False
+        @param follow_up_seconds: 이 말 뒤에만 쓸 후속 대기의 길이. 백엔드가 대답을 기다리는 말
+            (승인을 묻는 말)에 정해 줍니다. 없으면 설정 값을 씁니다.
         @returns: 해야 할 일. 끝까지 들려줬으면 후속 대기로 들어갑니다(VO-06).
         """
         self._is_playing = False
-        can_follow_up = (
-            is_completed
-            and self._state is ListeningState.STANDBY
-            and self._rules.follow_up_seconds > 0
-        )
+        seconds = self._rules.follow_up_seconds if follow_up_seconds is None else follow_up_seconds
+        can_follow_up = is_completed and self._state is ListeningState.STANDBY and seconds > 0
         if not can_follow_up:
             return []
         self._state = ListeningState.FOLLOW_UP
-        self._follow_up_left_seconds = self._rules.follow_up_seconds
+        self._follow_up_left_seconds = seconds
         self._restart_speech_watch()
-        return [ReportState(ListeningState.FOLLOW_UP, self._rules.follow_up_seconds)]
+        return [ReportState(ListeningState.FOLLOW_UP, seconds)]
 
     def set_muted(self, is_muted: bool) -> list[Effect]:
         """

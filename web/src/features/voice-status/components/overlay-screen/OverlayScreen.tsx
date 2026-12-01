@@ -8,10 +8,15 @@
 
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
+import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
+import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
 import { VoiceStage } from "@/features/voice-status/components/voice-stage/VoiceStage";
-import { useVoiceStatus } from "@/features/voice-status/hooks/useVoiceStatus";
+import {
+  useVoiceStatus,
+  type StatusStreamTaps,
+} from "@/features/voice-status/hooks/useVoiceStatus";
 
 import styles from "./OverlayScreen.module.css";
 
@@ -20,7 +25,13 @@ import styles from "./OverlayScreen.module.css";
  * @returns {ReactNode} 막과 마크
  */
 export function OverlayScreen(): ReactNode {
-  const presence = useVoiceStatus();
+  const receiveUiSettings = useUiSettingsReceiver();
+  // 설정 창에서 바꾼 테마와 표시 언어를 이 창에도 입힙니다. 이 창은 오래 떠 있어 다시 열리지 않습니다.
+  const streamTaps = useMemo<StatusStreamTaps>(
+    () => ({ events: { [UI_SETTINGS_EVENT]: receiveUiSettings } }),
+    [receiveUiSettings],
+  );
+  const presence = useVoiceStatus(streamTaps);
 
   return (
     <main className={styles.overlay}>

@@ -1,0 +1,159 @@
+"""
+@file base.py
+@description 내장 도구(SVC-BLT) — 도구 하나가 갖춰야 할 등록 항목과 실행 약속입니다.
+@module backend.app.tools.base
+
+도구 게이트웨이(SVC-TOOL)는 이 약속만 보고 등급을 정하고, 승인을 받고, 실행합니다.
+내장 도구와 MCP 도구가 같은 약속을 따르므로 등록부와 게이트웨이는 둘을 가리지 않습니다(PRE-01).
+"""
+
+import uuid
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from shared.domain.tools import (
+    ExecutionLocation,
+    PermissionGrade,
+    RequestChannel,
+    ToolCapability,
+)
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """
+    도구의 등록 항목.
+
+    @param name: 모델이 부르는 이름
+    @param title: 화면과 활동 기록에 보이는 이름
+    @param description: 언제 쓰는지 모델에 알려 주는 설명
+    @param parameters: 인자의 JSON 스키마
+    @param base_grade: 기본 등급. 인자에 따라 올라갈 수만 있습니다.
+    @param location: 실제로 도는 곳
+    @param unattended_allowed: 무인 실행에서 써도 되는지
+    @param capabilities: 쓰는 능력(네트워크, 파일 쓰기, 셸)
+    @param timeout_seconds: 실행 시간 제한. None이면 게이트웨이의 기본값을 씁니다.
+    @param reads_external: 결과가 외부에서 온 내용인지(웹, 파일, 화면에서 읽은 글).
+        그런 결과는 믿지 않는 자료로 넘기고, 그 뒤의 1등급 동작은 확인을 받습니다.
+    @param secret_fields: 활동 기록에 남길 때 가릴 인자의 이름
+    """
+
+    name: str
+    title: str
+    description: str
+    parameters: dict[str, Any]
+    base_grade: PermissionGrade
+    location: ExecutionLocation = ExecutionLocation.BACKEND
+    unattended_allowed: bool = False
+    capabilities: frozenset[ToolCapability] = frozenset()
+    timeout_seconds: float | None = None
+    reads_external: bool = False
+    secret_fields: frozenset[str] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True)
+class ActionSummary:
+    """
+    사람이 읽는 동작의 요약. 승인을 물을 때와 활동 기록에 씁니다.
+
+    @param title: 무엇을 하는지 한 줄(예: "기억 지우기")
+    @param target: 대상
+    @param impact: 수행하면 생기는 영향
+    @param detail: 그대로 보여 줄 내용(셸 명령 등)
+    """
+
+    title: str
+    target: str | None = None
+    impact: str | None = None
+    detail: str | None = None
+
+
+@dataclass(frozen=True)
+class GradeRaise:
+    """
+    인자 때문에 올린 등급.
+
+    @param grade: 올린 등급. 기본 등급보다 낮으면 게이트웨이가 무시합니다.
+    @param reason: 올린 까닭. 사용자에게 그대로 보입니다.
+    """
+
+    grade: PermissionGrade
+    reason: str
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """
+    도구가 실행될 때 받는 상황.
+
+    @param turn_id: 턴의 번호
+    @param conversation_id: 대화의 번호. 대화 밖에서 부르면 None
+    @param channel: 요청한 길
+    @param now: 지금 시각(UTC)
+    """
+
+    turn_id: str
+    conversation_id: uuid.UUID | None
+    channel: RequestChannel
+    now: datetime
+
+
+@dataclass(frozen=True)
+class ToolOutput:
+    """
+    도구 실행의 결과.
+
+    @param text: 모델에 돌려줄 글
+    @param is_error: 실패했는지
+    @param summary: 활동 기록에 남길 짧은 결과. 비우면 성공이나 실패만 남깁니다.
+    """
+
+    text: str
+    is_error: bool = False
+    summary: str | None = None
+
+
+class ToolError(Exception):
+    """도구가 할 일을 하지 못했을 때의 오류. 글은 모델에 그대로 돌려줍니다."""
+
+
+class Tool(ABC):
+    """도구 하나. 등록 항목과 실행을 함께 가집니다."""
+
+    @property
+    @abstractmethod
+    def spec(self) -> ToolSpec:
+        """도구의 등록 항목."""
+
+    def raise_grade(self, arguments: dict[str, Any]) -> GradeRaise | None:
+        """
+        인자를 보고 등급을 올려야 하면 알려 줍니다. 기본은 올리지 않습니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @returns: 올릴 등급과 까닭, 올리지 않으면 None
+        """
+        return None
+
+    async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
+        """
+        이 인자로 무엇을 하는지 사람이 읽는 말로 요약합니다. 기본은 도구의 이름만 씁니다.
+
+        대상을 알아보려고 읽기만 하는 조회는 해도 되지만, 아무것도 바꾸면 안 됩니다.
+        승인을 받기 전에 불립니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @raises ToolError: 대상이 없어 요약할 수 없을 때
+        """
+        return ActionSummary(title=self.spec.title)
+
+    @abstractmethod
+    async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
+        """
+        도구를 실행합니다. 권한 확인과 승인은 게이트웨이가 이미 마쳤습니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @param context: 실행 상황
+        @raises ToolError: 할 일을 하지 못했을 때
+        """

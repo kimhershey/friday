@@ -1,0 +1,61 @@
+/* 승인과 권한 창의 등급 표: 등급 84px, 수행하는 방식(시안 WPerms의 .rw, .th). */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.head {
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--frd-muted);
+}
+
+.row {
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.name {
+  width: 84px;
+  padding: 6px 10px 6px 0;
+  font-weight: 600;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.way {
+  padding: 6px 0;
+}
+
+.examples {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.ok {
+  color: var(--frd-ok);
+}
+
+.warn {
+  color: var(--frd-warn);
+}
+
+.danger {
+  color: var(--frd-danger);
+}
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}

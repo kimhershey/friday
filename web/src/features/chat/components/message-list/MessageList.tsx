@@ -1,6 +1,6 @@
 /**
  * @file MessageList.tsx
- * @description 대화 판의 메시지 목록 — 사용자의 말은 오른쪽, 프라이데이의 답은 왼쪽에 놓습니다.
+ * @description 대화 판의 메시지 목록 — 사용자의 말은 왼쪽, 프라이데이의 답은 오른쪽에 놓습니다.
  * @module features/chat/components/message-list/MessageList
  */
 
