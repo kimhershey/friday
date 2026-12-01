@@ -10,11 +10,14 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from harness.messages import StopReport
+from harness.messages import SourceRef, StopReport
 from shared.domain.tools import ExecutionOutcome
 
 # 보고 하나에서 갈래마다 이름을 드는 최대 수. 넘는 것은 수만 말합니다.
 MAX_REPORTED_TITLES = 3
+
+# 답 하나의 아래에 보이는 출처의 최대 수.
+MAX_TURN_SOURCES = 6
 
 # 모델에 남기는 알림의 문장.
 _NOTE_HEAD = "사용자가 이 요청을 도중에 멈췄습니다."
@@ -89,9 +92,25 @@ class TurnStep:
 
 @dataclass
 class TurnProgress:
-    """턴 하나가 도구로 한 일을 순서대로 적어 둔 것."""
+    """턴 하나가 도구로 한 일과 찾아본 자료를 순서대로 적어 둔 것."""
 
     steps: list[TurnStep] = field(default_factory=list)
+    sources: list[SourceRef] = field(default_factory=list)
+
+    def cite(self, sources: tuple[SourceRef, ...]) -> None:
+        """
+        도구가 찾아본 웹 자료를 적습니다. 같은 주소는 한 번만, 정해 둔 수까지만 적습니다.
+
+        @param sources: 도구의 결과가 나온 자료
+        """
+        known = {source.url for source in self.sources}
+        for source in sources:
+            if len(self.sources) >= MAX_TURN_SOURCES:
+                return
+            if source.url in known:
+                continue
+            known.add(source.url)
+            self.sources.append(source)
 
     def begin(self, title: str) -> TurnStep:
         """

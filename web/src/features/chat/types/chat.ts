@@ -17,6 +17,14 @@ export type StopReportKind = (typeof STOP_REPORT_KINDS)[number];
 /** 턴을 멈출 때까지 도구로 한 일의 이름(AG-03). */
 export type StopReport = Record<StopReportKind, string[]>;
 
+/** 답을 만들 때 찾아본 웹 자료 하나(WB-01). */
+export type SourceLink = {
+  /** 자료의 이름(페이지의 제목) */
+  title: string;
+  /** 자료의 주소 */
+  url: string;
+};
+
 /** 화면에 보이는 메시지 하나. */
 export type ChatMessage = {
   id: string;
@@ -29,6 +37,8 @@ export type ChatMessage = {
   isSpoken: boolean;
   /** 턴을 멈춘 알림이면, 그때까지 한 일. 그 밖의 메시지는 null */
   stopReport: StopReport | null;
+  /** 답을 만들 때 찾아본 웹 자료. 없으면 빈 목록 */
+  sources: SourceLink[];
   /** 만든 시각(ISO 8601) */
   createdAt: string;
 };

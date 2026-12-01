@@ -93,6 +93,9 @@ export const en: LocaleStrings = {
     inputPlaceholder: "Type to talk",
     send: "Send",
     stop: "Stop",
+    sources: {
+      caption: "Sources",
+    },
     stopNotice: {
       caption: "Stopped here · {time}",
       separator: ", ",

@@ -12,10 +12,12 @@
 """
 
 import re
+from collections.abc import Sequence
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 from backend.app.services.turn_progress import join_titles
-from harness.messages import StopReport
+from harness.messages import SourceRef, StopReport
 
 # 말을 글로 바꾸지 못했을 때.
 NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
@@ -259,3 +261,47 @@ def classify_approval_answer(text: str, *, call_name: str, is_strict: bool) -> A
     if starts_with_approval or is_approval_only:
         return ApprovalAnswer.APPROVE
     return ApprovalAnswer.UNCLEAR
+
+
+# 음성으로 이름을 드는 출처의 최대 수. 넘는 것은 수만 말합니다.
+MAX_SPOKEN_SOURCES = 2
+# 소리 내어 말하는 출처 이름의 최대 글자 수.
+_MAX_SOURCE_NAME_CHARACTERS = 30
+# 페이지 제목에서 글의 제목과 사이트의 이름을 가르는 표시.
+_TITLE_SEPARATORS = (" - ", " | ", " : ", " — ", " – ", " · ")
+_SOURCES = "출처는 {names}입니다."
+_SOURCES_MORE = "출처는 {names} 외 {rest}곳입니다."
+
+
+def source_name(source: SourceRef) -> str:
+    """
+    출처 하나를 소리 내어 말할 이름으로 줄입니다. 주소는 말하지 않습니다(WB-01).
+
+    페이지 제목이 "글의 제목 - 사이트 이름" 꼴이면 사이트 이름을, 아니면 주소의 사이트 이름을 씁니다.
+
+    @param source: 찾아본 웹 자료
+    @returns: 말할 이름
+    """
+    for separator in _TITLE_SEPARATORS:
+        if separator not in source.title:
+            continue
+        name = source.title.rsplit(separator, 1)[1].strip()
+        if 0 < len(name) <= _MAX_SOURCE_NAME_CHARACTERS:
+            return name
+    host = urlsplit(source.url).hostname or source.title
+    return host.removeprefix("www.")
+
+
+def sources_notice(sources: Sequence[SourceRef]) -> str:
+    """
+    답 뒤에 덧붙여 말하는 출처 안내를 만듭니다. 이름은 몇 개만 들고 나머지는 수로 말합니다.
+
+    @param sources: 답을 만들 때 찾아본 웹 자료. 하나 이상이어야 합니다.
+    @returns: 소리 내어 말할 글
+    """
+    names = list(dict.fromkeys(source_name(source) for source in sources))
+    spoken = ", ".join(names[:MAX_SPOKEN_SOURCES])
+    rest = len(names) - MAX_SPOKEN_SOURCES
+    if rest > 0:
+        return _SOURCES_MORE.format(names=spoken, rest=rest)
+    return _SOURCES.format(names=spoken)
