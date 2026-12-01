@@ -6,6 +6,7 @@
 턴은 두 걸음으로 나눕니다. `prepare_turn`이 대화, 자리, 추론 서버를 확인해 문제가 있으면
 스트림을 열기 전에 오류로 알리고, `run_turn`이 답을 조각으로 내보낸 뒤 저장합니다.
 받는 쪽이 도중에 그만두면(멈춤 단추, 창 닫기) 거기까지의 답을 끊긴 답으로 저장합니다.
+음성으로 답하는 턴은 실제로 소리 낸 데까지를 저장합니다(VR-19).
 """
 
 import asyncio
@@ -15,6 +16,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Protocol
 
 from fastapi import status
 
@@ -74,6 +76,38 @@ _TITLE_LIMIT = 60
 # 한 턴에 읽어 오는 지난 메시지 수. 실제로 모델에 넣을 양은 컨텍스트 조립기가 예산으로 정합니다.
 _HISTORY_MESSAGES = 400
 _VISIBLE_ROLES = (Role.USER, Role.ASSISTANT)
+
+
+@dataclass(frozen=True)
+class SpokenInput:
+    """
+    말로 들어온 입력의 부가 정보. 이것을 넘기면 턴을 음성 대화로 돌립니다.
+
+    @param stt_confidence: 음성 인식 신뢰도(0~1). 엔진이 알려 주지 않으면 None
+    """
+
+    stt_confidence: float | None = None
+
+
+class AnswerDelivery(Protocol):
+    """
+    답을 화면 말고 다른 길(음성)로 전하는 쪽의 약속.
+
+    대화 서비스는 이것으로 답이 실제로 어디까지 전해졌는지 알아 그만큼만 기록합니다(VR-19).
+    """
+
+    async def finish(self, *, has_answer: bool) -> bool:
+        """
+        답을 다 만들었을 때 불립니다. 전하는 일이 끝날 때까지 기다립니다.
+
+        @param has_answer: 전할 답이 있었는지. 없으면 전하는 쪽이 안내를 대신할 수 있습니다.
+        @returns: 끝까지 전했으면 True, 도중에 끊겼으면 False
+        """
+        ...
+
+    def delivered_text(self) -> str:
+        """지금까지 실제로 전한 답의 글."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -197,12 +231,32 @@ class ConversationService:
             if not await ConversationRepository(session).delete(conversation_id):
                 raise _not_found()
 
-    async def prepare_turn(self, conversation_id: uuid.UUID, body: TurnRequestBody) -> PreparedTurn:
+    async def latest_or_new_conversation_id(self) -> uuid.UUID:
+        """
+        가장 최근에 쓴 대화의 번호를 내줍니다. 대화가 하나도 없으면 새로 만듭니다.
+
+        말로 들어온 입력은 화면에서 고른 대화가 없으므로 이 대화에 이어 붙입니다(VO-10).
+        """
+        async with session_scope(self._session_factory) as session:
+            repository = ConversationRepository(session)
+            rows = await repository.list_recent(limit=1, offset=0)
+            if rows:
+                return rows[0].id
+            return (await repository.create()).id
+
+    async def prepare_turn(
+        self,
+        conversation_id: uuid.UUID,
+        body: TurnRequestBody,
+        *,
+        spoken: SpokenInput | None = None,
+    ) -> PreparedTurn:
         """
         턴을 돌리기 전에 대화, 자리, 추론 서버를 확인하고 입력을 조립합니다.
 
         @param conversation_id: 대화 번호
         @param body: 턴 요청
+        @param spoken: 말로 들어온 입력이면 그 부가 정보. 화면에서 온 입력이면 None
         @raises ApiError 대화가 없을 때(404), 답하는 중일 때(409),
             자리에 모델이 없을 때(409), 추론 서버가 준비되지 않았을 때(503)
         """
@@ -246,22 +300,28 @@ class ConversationService:
             max_tokens=runtime.spec.context.memory_summary,
         )
 
-        # 이번 입력을 상황 정보와 함께 메시지로 만듭니다.
+        # 이번 입력을 상황 정보와 함께 메시지로 만듭니다. 말로 온 입력은 답의 형식과 한도가 다릅니다.
         now = self._now()
+        is_spoken = spoken is not None
         situation = Situation(
             now=now,
             timezone=self._timezone,
-            channel=InputChannel(body.channel.value),
+            channel=InputChannel.VOICE if is_spoken else InputChannel(body.channel.value),
             pc_mode=OPERATING_MODE_LABELS[self._slot_runtime.operating_mode],
         )
-        turn_input = TurnInput(text=body.text, situation=situation, source=Source.SCREEN)
+        turn_input = TurnInput(
+            text=body.text,
+            situation=situation,
+            source=Source.VOICE if is_spoken else Source.SCREEN,
+            stt_confidence=spoken.stt_confidence if spoken is not None else None,
+        )
         input_message = runtime.assembler.build_input_message(
             turn_input, turn_index=turn_index, created_at=now
         )
         turn_id = uuid.uuid4().hex
         request = TurnRequest(
             turn_id=turn_id,
-            mode=ExecutionMode.SCREEN_CHAT,
+            mode=ExecutionMode.VOICE_CHAT if is_spoken else ExecutionMode.SCREEN_CHAT,
             input_message=input_message,
             state=ConversationState(
                 history=[item.message for item in stored],
@@ -293,15 +353,43 @@ class ConversationService:
             logger.info("답하는 사이에 대화가 지워져 저장하지 않았습니다")
             return []
 
-    async def _save_interrupted(self, turn: PreparedTurn, partial_answer: str) -> None:
+    def _cut_answer(self, turn: PreparedTurn, partial_answer: str, *, was_spoken: bool) -> Message:
+        """끊긴 답의 메시지를 만듭니다. 소리로 전하던 답이면 소리 낸 글자 수도 남깁니다."""
+        meta = MessageMeta(
+            created_at=self._now(),
+            turn_index=turn.turn_index,
+            was_interrupted=True,
+            spoken_chars=len(partial_answer) if was_spoken else None,
+        )
+        return assistant_message(partial_answer, meta=meta)
+
+    async def _save_interrupted(
+        self, turn: PreparedTurn, partial_answer: str, *, was_spoken: bool
+    ) -> None:
         """받는 쪽이 도중에 그만둔 턴을 저장합니다. 거기까지의 답은 끊긴 답으로 남깁니다."""
         messages: list[Message] = [turn.request.input_message]
         if partial_answer.strip():
-            meta = MessageMeta(
-                created_at=self._now(), turn_index=turn.turn_index, was_interrupted=True
-            )
-            messages.append(assistant_message(partial_answer, meta=meta))
+            messages.append(self._cut_answer(turn, partial_answer, was_spoken=was_spoken))
         await self._save_turn(turn, tuple(messages))
+
+    def _cut_to_delivered(
+        self, turn: PreparedTurn, result: TurnResult, delivered: str
+    ) -> tuple[Message, ...]:
+        """
+        다 만든 답이 전하는 도중에 끊겼을 때, 기록할 메시지에서 마지막 답을 전한 데까지로 줄입니다.
+
+        @param result: 턴의 결과
+        @param delivered: 실제로 전한 답의 글
+        @returns: 기록할 메시지. 전한 것이 없으면 마지막 답을 뺍니다.
+        """
+        messages = list(result.new_messages)
+        # 마지막 메시지가 사용자에게 전하던 답입니다. 그 앞의 도구 호출과 결과는 그대로 둡니다.
+        has_final_answer = bool(messages) and messages[-1].role is Role.ASSISTANT
+        if has_final_answer:
+            messages.pop()
+        if delivered.strip():
+            messages.append(self._cut_answer(turn, delivered, was_spoken=True))
+        return tuple(messages)
 
     async def _compress(self, conversation_id: uuid.UUID, runtime: SlotRuntime) -> None:
         """
@@ -397,9 +485,15 @@ class ConversationService:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _completed_event(self, turn: PreparedTurn, result: TurnResult) -> TurnCompletedEvent:
-        """턴의 결과를 저장하고 마지막 사건을 만듭니다."""
-        stored = await self._save_turn(turn, result.new_messages)
+    async def _completed_event(
+        self, turn: PreparedTurn, result: TurnResult, messages: tuple[Message, ...]
+    ) -> TurnCompletedEvent:
+        """
+        턴의 결과를 저장하고 마지막 사건을 만듭니다.
+
+        @param messages: 기록할 메시지. 답이 끝까지 전해졌으면 턴의 결과 그대로입니다.
+        """
+        stored = await self._save_turn(turn, messages)
         views = [view for view in map(_view, stored) if view is not None]
         user_view = next((view for view in views if view.role == "user"), None)
         assistant_view = next((view for view in reversed(views) if view.role == "assistant"), None)
@@ -410,11 +504,15 @@ class ConversationService:
             assistant_message=assistant_view,
         )
 
-    async def run_turn(self, turn: PreparedTurn) -> AsyncGenerator[TurnStreamEvent]:
+    async def run_turn(
+        self, turn: PreparedTurn, *, delivery: AnswerDelivery | None = None
+    ) -> AsyncGenerator[TurnStreamEvent]:
         """
         턴을 돌려 사건을 차례로 내줍니다. 마지막 사건은 `turn.completed`입니다.
 
         @param turn: `prepare_turn`이 만든 턴
+        @param delivery: 답을 음성으로 전하는 쪽. 넘기면 다 전할 때까지 기다렸다가,
+            실제로 전한 데까지만 기록합니다. 화면으로만 답하는 턴은 None
         """
         # 같은 대화에 두 턴이 겹치면 순서가 섞이므로, 뒤에 온 턴은 돌리지 않습니다.
         if turn.conversation_id in self._busy:
@@ -459,15 +557,32 @@ class ConversationService:
                             type="tool.finished", call_id=event.call_id, is_error=event.is_error
                         )
                     elif isinstance(event, TurnCompleted):
-                        final = await self._completed_event(turn, event.result)
+                        result = event.result
+                        messages = result.new_messages
+                        # 음성으로 전하는 답은 다 소리 낼 때까지 기다리고, 끊겼으면 소리 낸 데까지만 남깁니다.
+                        if delivery is not None:
+                            has_answer = bool(result.answer.strip())
+                            was_delivered = await delivery.finish(has_answer=has_answer)
+                            if not was_delivered:
+                                messages = self._cut_to_delivered(
+                                    turn, result, delivery.delivered_text()
+                                )
+                        final = await self._completed_event(turn, result, messages)
                         completed = True
-                        self._schedule_after_turn(turn, event.result)
+                        self._schedule_after_turn(turn, result)
                         yield final
         finally:
             thinking.close()
-            if not completed:
-                await asyncio.shield(self._save_interrupted(turn, "".join(answer_parts)))
-            self._busy.discard(turn.conversation_id)
+            try:
+                if not completed:
+                    was_spoken = delivery is not None
+                    partial = delivery.delivered_text() if delivery else "".join(answer_parts)
+                    await asyncio.shield(
+                        self._save_interrupted(turn, partial, was_spoken=was_spoken)
+                    )
+            finally:
+                # 저장을 기다리는 사이에 다시 취소돼도 대화가 답하는 중으로 남지 않게 합니다.
+                self._busy.discard(turn.conversation_id)
 
     def _thinking(self) -> AbstractContextManager[None]:
         """음성 세션에 생각하는 중임을 알리는 구간을 만듭니다. 음성 세션이 없으면 아무 일도 하지 않습니다."""

@@ -6,6 +6,9 @@
 상태는 부호로만 보내고, 화면에 보일 문구는 웹이 고릅니다.
 """
 
+import uuid
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict
 
 from shared.domain.display import ScreenMode
@@ -15,6 +18,7 @@ from shared.domain.voice import LevelSource, VoiceState
 EVENT_VOICE = "voice"
 EVENT_DISPLAY = "display"
 EVENT_LEVEL = "level"
+EVENT_TURN = "turn"
 
 
 class _Schema(BaseModel):
@@ -79,3 +83,32 @@ class ScreenModeBody(_Schema):
     """
 
     mode: ScreenMode
+
+
+class VoiceTurnPhase(StrEnum):
+    """말로 시작한 턴이 지금 어디까지 왔는지."""
+
+    # 말을 알아듣고 답을 만들기 시작했습니다.
+    HEARD = "heard"
+    # 답의 문장이 나오고 있습니다.
+    ANSWERING = "answering"
+    # 턴이 끝나 대화에 기록했습니다. 화면은 기록된 메시지를 다시 읽습니다.
+    DONE = "done"
+
+
+class VoiceTurnView(_Schema):
+    """
+    말로 시작한 턴의 지금 모습. 화면의 대화 판이 이것으로 음성 대화를 바로 보입니다(UI-01).
+
+    @param conversation_id: 턴을 붙인 대화의 번호
+    @param turn_index: 대화 안에서의 턴 번호
+    @param phase: 어디까지 왔는지
+    @param user_text: 알아들은 사용자의 말
+    @param answer_text: 지금까지 만든 답
+    """
+
+    conversation_id: uuid.UUID
+    turn_index: int
+    phase: VoiceTurnPhase
+    user_text: str
+    answer_text: str = ""

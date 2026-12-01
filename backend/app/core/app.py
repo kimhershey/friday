@@ -12,10 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.adapters.database_trace_sink import DatabaseTraceSink
+from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpSpeechSynthesizer
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
 from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
+from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     conversations,
@@ -25,6 +27,7 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    voice_session,
     voice_status,
 )
 from backend.app.services.conversation_service import ConversationService
@@ -36,8 +39,10 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
+from backend.app.services.speech_service import SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_session_service import VoiceSessionService
+from backend.app.services.voice_turn_service import VoiceTurnService
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
@@ -51,6 +56,8 @@ def create_app(
     engine: AsyncEngine | None = None,
     chat_engines: ChatEngineProvider | None = None,
     storage: DataStorage | None = None,
+    recognizer: SpeechRecognizer | None = None,
+    synthesizer: SpeechSynthesizer | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -59,6 +66,8 @@ def create_app(
     @param engine: 이미 만든 DB 엔진. 테스트에서 넣고, 비우면 설정으로 만듭니다.
     @param chat_engines: 자리별 추론 엔진을 내주는 어댑터. 테스트에서 넣고, 비우면 llama.cpp 서버를 씁니다.
     @param storage: Data Storage 어댑터. 테스트에서 넣고, 비우면 설정의 루트로 로컬 파일 저장소를 씁니다.
+    @param recognizer: 음성 인식 어댑터. 테스트에서 넣고, 비우면 음성 인식 서버를 씁니다.
+    @param synthesizer: 음성 합성 어댑터. 테스트에서 넣고, 비우면 음성 합성 서버를 씁니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -67,12 +76,23 @@ def create_app(
         chat_engines if chat_engines is not None else LlamaCppEngineProvider(settings.engine_link)
     )
 
+    speech_recognizer = (
+        recognizer if recognizer is not None else HttpSpeechRecognizer(settings.speech_link)
+    )
+    speech_synthesizer = (
+        synthesizer if synthesizer is not None else HttpSpeechSynthesizer(settings.speech_link)
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
+        await voice_turn_service.aclose()
         # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
         await conversation_service.drain()
         await engine_provider.aclose()
+        await speech_recognizer.aclose()
+        await speech_synthesizer.aclose()
         # 앱이 만든 엔진만 앱이 닫습니다.
         if owns_engine:
             await database_engine.dispose()
@@ -122,6 +142,22 @@ def create_app(
         voice=voice_session_service,
         timezone=settings.app.timezone,
     )
+    # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
+    speech_service = SpeechService(
+        host=host_connection_service,
+        voice=voice_session_service,
+        synthesizer=speech_synthesizer,
+        playback_margin_seconds=settings.voice.playback_margin_seconds,
+    )
+    voice_turn_service = VoiceTurnService(
+        host=host_connection_service,
+        voice=voice_session_service,
+        speech=speech_service,
+        conversations=conversation_service,
+        recognizer=speech_recognizer,
+        stream=status_stream_service,
+        settings=settings.voice,
+    )
 
     data_storage = (
         storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
@@ -147,6 +183,7 @@ def create_app(
     app.state.host_connection_service = host_connection_service
     app.state.status_stream_service = status_stream_service
     app.state.voice_session_service = voice_session_service
+    app.state.voice_turn_service = voice_turn_service
     app.state.display_service = display_service
     app.state.health_service = health_service
 
@@ -168,5 +205,6 @@ def create_app(
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)
+    app.include_router(voice_session.router)
     app.include_router(display.router)
     return app

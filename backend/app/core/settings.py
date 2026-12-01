@@ -14,8 +14,10 @@ from shared.config.settings import (
     EngineLinkSettings,
     GpuSettings,
     LoggingSettings,
+    SpeechLinkSettings,
     StorageSettings,
     UploadLinkSettings,
+    VoiceSettings,
     WebBackendLinkSettings,
     WebEndpointSettings,
 )
@@ -34,6 +36,8 @@ class BackendSettings:
     @param web_link: IF-02(웹 → 백엔드)의 서비스 토큰
     @param agent_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰
     @param engine_link: IF-06(백엔드 → 추론 서버)의 주소와 제한 시간
+    @param speech_link: IF-07(백엔드 → 음성 인식·합성 서버)의 주소와 제한 시간
+    @param voice: 음성 대화의 한도
     @param web_endpoint: 웹 서버의 주소. 화면이 직접 올리는 요청(IF-10)의 출처를 이 주소로만 받습니다.
     @param upload_link: IF-10(화면 → 백엔드 올리기)의 표와 크기 한도
     @param storage: Data Storage의 루트 위치
@@ -47,6 +51,8 @@ class BackendSettings:
     web_link: WebBackendLinkSettings
     agent_link: AgentBackendLinkSettings
     engine_link: EngineLinkSettings
+    speech_link: SpeechLinkSettings
+    voice: VoiceSettings
     web_endpoint: WebEndpointSettings
     upload_link: UploadLinkSettings
     storage: StorageSettings
@@ -74,6 +80,8 @@ def load_backend_settings() -> BackendSettings:
         web_link=WebBackendLinkSettings(),
         agent_link=AgentBackendLinkSettings(),
         engine_link=EngineLinkSettings(),
+        speech_link=SpeechLinkSettings(),
+        voice=VoiceSettings(),
         web_endpoint=WebEndpointSettings(),
         upload_link=UploadLinkSettings(),
         storage=StorageSettings(),

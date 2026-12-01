@@ -21,30 +21,20 @@ from backend.app.repositories.turn_trace_repository import TurnTraceRepository
 from backend.app.schemas.conversations import TurnRequestBody
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.voice_session_service import VoiceSessionService
-from backend.tests.chat_fakes import ScriptedEngines, assign_model
+from backend.tests.chat_fakes import ScriptedEngines, assign_model, clear_slot
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from harness.context.assembler import ContextAssembler
 from harness.engines.errors import EngineUnavailableError
 from harness.engines.scripted import text_script
 from harness.loop.trace import TurnOutcome
 from shared.db.engine import create_session_factory, session_scope
-from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.conversations import ConversationRow
-from shared.domain.operating_mode import OperatingMode
 from shared.domain.voice import VoiceState
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
-
-
-async def _clear_slot(db_engine: AsyncEngine) -> None:
-    session_factory = create_session_factory(db_engine)
-    async with session_scope(session_factory) as session:
-        await ModelsRepository(session).assign_slot(
-            OperatingMode.NORMAL, "chat_main", None, budget={}
-        )
 
 
 def _parse_events(body: str) -> list[dict[str, Any]]:
@@ -199,7 +189,7 @@ async def test_turn_is_refused_before_streaming_when_not_ready(
     missing = await client.post(f"/conversations/{uuid.uuid4()}/turns", json={"text": "안녕"})
     blank = await client.post(f"/conversations/{conversation_id}/turns", json={"text": "   "})
 
-    await _clear_slot(db_engine)
+    await clear_slot(db_engine)
     empty_slot = await client.post(f"/conversations/{conversation_id}/turns", json={"text": "안녕"})
 
     await assign_model(db_engine)

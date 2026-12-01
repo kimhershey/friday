@@ -9,8 +9,16 @@ import json
 import pytest
 from pydantic import BaseModel
 
+from shared.domain.voice import AUDIO_CHUNK_MAX_BYTES
 from shared.protocol.envelope import PROTOCOL_VERSION, Envelope, ProtocolError
-from shared.protocol.host_link import KIND_HOST_HELLO, HostHello
+from shared.protocol.host_link import (
+    KIND_HOST_HELLO,
+    KIND_SPEECH_AUDIO,
+    HostHello,
+    SpeechAudio,
+    UtteranceAudio,
+    pack_audio,
+)
 from shared.protocol.router import MessageRouter, UnknownMessageKindError
 from shared.protocol.service_token import (
     build_authorization_value,
@@ -110,3 +118,28 @@ def test_service_token_helpers() -> None:
 @pytest.mark.parametrize("value", [None, "", "Basic abc", "Bearer ", "bearer"])
 def test_extract_bearer_token_rejects_other_shapes(value: str | None) -> None:
     assert extract_bearer_token(value) is None
+
+
+def test_audio_travels_as_text_and_comes_back_as_bytes() -> None:
+    audio = bytes(range(256)) * 2
+    message = SpeechAudio(
+        speech_id="s1", segment=0, sample_rate=24000, audio=pack_audio(audio), is_segment_end=True
+    )
+
+    raw = Envelope.wrap(KIND_SPEECH_AUDIO, message).encode()
+
+    # 봉투는 JSON 글이라 소리를 base64로 적고, 받는 쪽에서 바이트로 풉니다.
+    json.loads(raw)
+    received = SpeechAudio.model_validate(Envelope.decode(raw).payload)
+    assert received.audio == audio
+
+
+@pytest.mark.parametrize("size", [0, AUDIO_CHUNK_MAX_BYTES + 1])
+def test_audio_outside_the_size_limit_is_refused(size: int) -> None:
+    with pytest.raises(ValueError, match="audio"):
+        UtteranceAudio(utterance_id="u1", audio=pack_audio(bytes(size)))
+
+
+def test_audio_that_is_not_base64_is_refused() -> None:
+    with pytest.raises(ValueError, match="audio"):
+        UtteranceAudio.model_validate({"utterance_id": "u1", "audio": "이것은 소리가 아님"})

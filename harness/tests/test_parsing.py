@@ -18,6 +18,7 @@ from harness.parsing.language_check import (
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.reasoning_splitter import ReasoningMarkerSplitter
 from harness.parsing.sentence_splitter import SentenceSplitter, split_sentences
+from harness.parsing.speech_text import speakable_text
 
 
 def _stream(splitter: SentenceSplitter, chunks: list[str]) -> list[str]:
@@ -149,3 +150,30 @@ def test_broken_tool_call_is_a_format_error(delta: ToolCallDelta) -> None:
 
     with pytest.raises(ToolCallFormatError):
         accumulator.build()
+
+
+@pytest.mark.parametrize(
+    ("sentence", "spoken"),
+    [
+        ("**오늘**은 *맑아요*. ", "오늘은 맑아요."),
+        ("- 첫째, `pip install`을 씁니다.\n", "첫째, pip install을 씁니다."),
+        ("## 오늘의 일정\n", "오늘의 일정"),
+        (
+            "자세한 것은 [문서](https://example.com/a)를 보세요. https://example.com",
+            "자세한 것은 문서를 보세요.",
+        ),
+        ("| 이름 | 값 |\n", "이름 값"),
+        ("3 * 4 = 12입니다.", "3 * 4 = 12입니다."),
+        ("snake_case 이름은 그대로 둡니다.", "snake_case 이름은 그대로 둡니다."),
+    ],
+)
+def test_speakable_text_drops_decorations_and_keeps_the_words(sentence: str, spoken: str) -> None:
+    assert speakable_text(sentence) == spoken
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["```python\nprint(1)\n```\n", "|---|:---:|\n", "https://example.com/a", "…", "  \n"],
+)
+def test_speakable_text_is_empty_when_there_is_nothing_to_read(sentence: str) -> None:
+    assert speakable_text(sentence) == ""

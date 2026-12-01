@@ -18,6 +18,14 @@ LEVEL_MAX = 255
 # 호스트 에이전트가 측정값을 보내는 간격(초). 화면은 이 간격의 몇 배 동안 값이 없으면 끊긴 것으로 봅니다.
 LEVEL_INTERVAL_SECONDS = 0.033
 
+# 연결을 오가는 소리의 모양: 16비트 정수, 한 채널, 리틀 엔디언(PCM).
+PCM_SAMPLE_BYTES = 2
+# 메시지 하나에 담는 소리의 최대 크기(바이트). 긴 문장은 여러 메시지로 나눠 보냅니다.
+AUDIO_CHUNK_MAX_BYTES = 32_000
+# 받아들이는 표본 주파수의 범위(Hz).
+SAMPLE_RATE_MIN = 8_000
+SAMPLE_RATE_MAX = 48_000
+
 
 class VoiceState(StrEnum):
     """화면에 알리는 음성 상태(UI-02)."""
@@ -112,3 +120,27 @@ def level_source_for(state: VoiceState) -> LevelSource | None:
     @returns: 듣는 중이면 마이크, 말하는 중이면 스피커, 그 밖에는 None
     """
     return _LEVEL_SOURCES.get(state)
+
+
+class UtteranceOutcome(StrEnum):
+    """백엔드가 들은 말을 어떻게 다뤘는지."""
+
+    # 말로 받아들였습니다. 곧 음성으로 답합니다(VR-01).
+    ACCEPTED = "accepted"
+    # 잡음이거나 알아들은 글이 없어 입력으로 세지 않았습니다.
+    IGNORED = "ignored"
+
+
+class SpeechEndReason(StrEnum):
+    """말하기가 어떻게 끝났는지."""
+
+    # 끝까지 소리 냈습니다.
+    COMPLETED = "completed"
+    # 말하는 중에 사용자가 말을 시작해 멈췄습니다(VO-05).
+    BARGE_IN = "barge_in"
+    # 정지 단추나 멈춤 명령으로 멈췄습니다.
+    STOPPED = "stopped"
+    # 호스트 에이전트와의 연결이 끊겼거나 재생이 끝났다는 알림이 오지 않았습니다. 백엔드만 씁니다.
+    DISCONNECTED = "disconnected"
+    # 음성을 만들지 못했습니다. 답은 화면에 남습니다(VR-18). 백엔드만 씁니다.
+    FAILED = "failed"
