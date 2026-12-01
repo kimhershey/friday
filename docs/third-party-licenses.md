@@ -17,6 +17,7 @@
 | HTTPX | 상태 점검, 추론 서버 호출 | BSD-3-Clause |
 | websockets | 호스트 에이전트의 연결 | BSD-3-Clause |
 | tzdata | 시간대 정보(Windows에는 따로 없음) | Apache-2.0 |
+| Playwright for Python | 웹 검색과 페이지 읽기에서 설치된 Chrome 제어 | Apache-2.0 |
 | Next.js | 웹 서버 | MIT |
 | React, React DOM | 화면 | MIT |
 | server-only | 서버 전용 코드 표시 | MIT |

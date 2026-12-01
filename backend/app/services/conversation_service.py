@@ -12,7 +12,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -40,6 +40,7 @@ from backend.app.schemas.conversations import (
     MessageList,
     MessageView,
     ReasoningDeltaEvent,
+    SourceView,
     StopReportView,
     ToolActivityEvent,
     TurnCompletedEvent,
@@ -78,6 +79,7 @@ from harness.messages import (
     MessageMeta,
     Role,
     Source,
+    SourceRef,
     StopReport,
     TextPart,
     Trust,
@@ -116,11 +118,12 @@ class AnswerDelivery(Protocol):
     대화 서비스는 이것으로 답이 실제로 어디까지 전해졌는지 알아 그만큼만 기록합니다(VR-19).
     """
 
-    async def finish(self, *, has_answer: bool) -> bool:
+    async def finish(self, *, has_answer: bool, sources: Sequence[SourceRef] = ()) -> bool:
         """
         답을 다 만들었을 때 불립니다. 전하는 일이 끝날 때까지 기다립니다.
 
         @param has_answer: 전할 답이 있었는지. 없으면 전하는 쪽이 안내를 대신할 수 있습니다.
+        @param sources: 답을 만들 때 찾아본 웹 자료. 전하는 쪽이 이름을 덧붙여 알릴 수 있습니다.
         @returns: 끝까지 전했으면 True, 도중에 끊겼으면 False
         """
         ...
@@ -179,6 +182,24 @@ def _stop_notice_view(stored: StoredMessage, report: StopReport) -> MessageView:
     )
 
 
+def _with_sources(
+    messages: tuple[Message, ...], sources: tuple[SourceRef, ...]
+) -> tuple[Message, ...]:
+    """
+    턴의 마지막 답에 찾아본 웹 자료를 붙입니다.
+
+    @param messages: 기록할 메시지
+    @param sources: 이 턴에서 도구가 찾아본 웹 자료
+    @returns: 마지막 답에 출처를 붙인 메시지. 출처나 답이 없으면 받은 그대로입니다.
+    """
+    has_final_answer = bool(messages) and messages[-1].role is Role.ASSISTANT
+    if not sources or not has_final_answer:
+        return messages
+    answer = messages[-1]
+    meta = answer.meta.model_copy(update={"sources": sources})
+    return (*messages[:-1], answer.model_copy(update={"meta": meta}))
+
+
 def _view(stored: StoredMessage) -> MessageView | None:
     """저장된 메시지를 화면용으로 바꿉니다. 화면에 보이지 않는 메시지는 None입니다."""
     message = stored.message
@@ -195,6 +216,7 @@ def _view(stored: StoredMessage) -> MessageView | None:
         source=message.source.value,
         turn_index=message.meta.turn_index or 0,
         interrupted=message.meta.was_interrupted,
+        sources=[SourceView(title=source.title, url=source.url) for source in message.meta.sources],
         created_at=stored.created_at,
     )
 
@@ -672,13 +694,18 @@ class ConversationService:
                         result = event.result
                         messages = result.new_messages
                         # 음성으로 전하는 답은 다 소리 낼 때까지 기다리고, 끊겼으면 소리 낸 데까지만 남깁니다.
+                        sources = tuple(steps.sources)
                         if delivery is not None:
                             has_answer = bool(result.answer.strip())
-                            was_delivered = await delivery.finish(has_answer=has_answer)
+                            was_delivered = await delivery.finish(
+                                has_answer=has_answer, sources=sources
+                            )
                             if not was_delivered:
                                 messages = self._cut_to_delivered(
                                     turn, result, delivery.delivered_text()
                                 )
+                        # 웹에서 찾아본 답에는 출처를 붙여, 답 아래에 보이게 합니다(WB-01).
+                        messages = _with_sources(messages, sources)
                         final = await self._completed_event(turn, result, messages)
                         completed = True
                         self._schedule_after_turn(turn, result)

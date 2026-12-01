@@ -1,0 +1,50 @@
+/* 대화 판의 출처 목록: 답 바로 아래에 작은 글씨로, 자료의 이름과 사이트 이름을 한 줄씩 적는다. */
+
+.sources {
+  margin-top: 4px;
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.45);
+}
+
+.caption {
+  color: var(--frd-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  min-width: 0;
+}
+
+.link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--frd-accent);
+  text-decoration: none;
+}
+
+.link:hover .title,
+.link:focus-visible .title {
+  text-decoration: underline;
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host {
+  flex: none;
+  color: var(--frd-muted);
+}

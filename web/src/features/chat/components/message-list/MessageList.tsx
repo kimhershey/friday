@@ -8,9 +8,10 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { SourceList } from "@/features/chat/components/source-list/SourceList";
 import { StopNotice } from "@/features/chat/components/stop-notice/StopNotice";
 import { formatClock } from "@/features/chat/lib/chatView";
-import type { ChatMessage } from "@/features/chat/types/chat";
+import type { ChatMessage, SourceLink } from "@/features/chat/types/chat";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./MessageList.module.css";
@@ -35,6 +36,8 @@ type BubbleProps = {
   /** 말한 쪽과 시각을 적은 줄 */
   caption: string;
   text: string;
+  /** 답을 만들 때 찾아본 웹 자료. 프라이데이의 답에만 씁니다. */
+  sources?: readonly SourceLink[];
 };
 
 /**
@@ -89,10 +92,10 @@ function SpokenIcon({ label }: { label: string }): ReactNode {
 
 /**
  * 말 하나를 그립니다.
- * @param {BubbleProps} props - 말한 쪽, 입력 방법, 설명 줄, 글
+ * @param {BubbleProps} props - 말한 쪽, 입력 방법, 설명 줄, 글, 출처
  * @returns {ReactNode} 말풍선
  */
-function Bubble({ isUser, isSpoken = false, caption, text }: BubbleProps): ReactNode {
+function Bubble({ isUser, isSpoken = false, caption, text, sources = [] }: BubbleProps): ReactNode {
   const { strings } = useLocale();
 
   if (isUser) {
@@ -111,6 +114,7 @@ function Bubble({ isUser, isSpoken = false, caption, text }: BubbleProps): React
     <li className={styles.assistantItem}>
       <div className={styles.assistantCaption}>{caption}</div>
       <div className={styles.assistantText}>{text}</div>
+      {sources.length > 0 && <SourceList sources={sources} />}
     </li>
   );
 }
@@ -173,6 +177,7 @@ export function MessageList({
             isSpoken={message.isSpoken}
             caption={captionOf(message)}
             text={message.text}
+            sources={message.sources}
           />
         );
       })}

@@ -4,20 +4,23 @@
 @module backend.app.tools.builtin
 
 목록의 순서가 모델에 알려 주는 순서입니다. 순서를 바꾸면 추론 서버의 캐시가 어긋나므로 새 도구는 뒤에 더합니다.
-PC 제어, 웹 검색, MCP 도구는 이후 묶음에서 여기에 더합니다.
+PC 제어, MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.web_service import WebService
 from backend.app.tools.base import Tool
 from backend.app.tools.clock_tools import CurrentTimeTool
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
+from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
 
 
-def create_builtin_tools(*, memory: MemoryService, timezone: str) -> list[Tool]:
+def create_builtin_tools(*, memory: MemoryService, web: WebService, timezone: str) -> list[Tool]:
     """
     내장 도구를 만들어 등록할 순서대로 내줍니다.
 
     @param memory: 장기 기억 서비스
+    @param web: 웹 검색과 페이지 읽기 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -26,4 +29,6 @@ def create_builtin_tools(*, memory: MemoryService, timezone: str) -> list[Tool]:
         SearchMemoriesTool(memory=memory),
         SaveMemoryTool(memory=memory),
         DeleteMemoryTool(memory=memory),
+        WebSearchTool(web=web, timezone=timezone),
+        ReadWebPageTool(web=web),
     ]

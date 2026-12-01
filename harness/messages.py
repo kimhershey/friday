@@ -118,6 +118,18 @@ class StopReport(_Frozen):
     skipped: tuple[str, ...] = ()
 
 
+class SourceRef(_Frozen):
+    """
+    답을 만들 때 찾아본 웹 자료 하나(WB-01).
+
+    @param title: 자료의 이름(페이지의 제목)
+    @param url: 자료의 주소
+    """
+
+    title: str
+    url: str
+
+
 class MessageMeta(_Frozen):
     """
     메시지의 부가 정보. 모델에는 보내지 않습니다.
@@ -129,6 +141,7 @@ class MessageMeta(_Frozen):
     @param spoken_chars: 실제로 소리 낸 글자 수(끼어들기로 끊겼을 때)
     @param token_count: 토큰 수(엔진이 알려 준 값이나 추정값)
     @param stop_report: 턴을 멈춘 알림이면, 그때까지 한 일
+    @param sources: 답을 만들 때 찾아본 웹 자료(assistant의 마지막 답에만)
     """
 
     created_at: datetime | None = None
@@ -138,6 +151,7 @@ class MessageMeta(_Frozen):
     spoken_chars: int | None = Field(default=None, ge=0)
     token_count: int | None = Field(default=None, ge=0)
     stop_report: StopReport | None = None
+    sources: tuple[SourceRef, ...] = ()
 
 
 class Message(_Frozen):

@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.adapters.database_trace_sink import DatabaseTraceSink
 from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpSpeechSynthesizer
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
+from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
 from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
+from backend.app.ports.web_browser import WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     activities,
@@ -51,6 +53,8 @@ from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
+from backend.app.services.web_address_guard import WebAddressGuard
+from backend.app.services.web_service import WebService
 from backend.app.tools.builtin import create_builtin_tools
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
@@ -67,6 +71,7 @@ def create_app(
     storage: DataStorage | None = None,
     recognizer: SpeechRecognizer | None = None,
     synthesizer: SpeechSynthesizer | None = None,
+    browser: WebBrowser | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -77,6 +82,7 @@ def create_app(
     @param storage: Data Storage 어댑터. 테스트에서 넣고, 비우면 설정의 루트로 로컬 파일 저장소를 씁니다.
     @param recognizer: 음성 인식 어댑터. 테스트에서 넣고, 비우면 음성 인식 서버를 씁니다.
     @param synthesizer: 음성 합성 어댑터. 테스트에서 넣고, 비우면 음성 합성 서버를 씁니다.
+    @param browser: 웹 페이지를 여는 브라우저 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -90,6 +96,11 @@ def create_app(
     )
     speech_synthesizer = (
         synthesizer if synthesizer is not None else HttpSpeechSynthesizer(settings.speech_link)
+    )
+
+    web_guard = WebAddressGuard(allowed_internal_hosts=settings.browser.allowed_internal_hosts)
+    web_browser = (
+        browser if browser is not None else PlaywrightWebBrowser(settings.browser, web_guard)
     )
 
     @asynccontextmanager
@@ -106,6 +117,7 @@ def create_app(
         await engine_provider.aclose()
         await speech_recognizer.aclose()
         await speech_synthesizer.aclose()
+        await web_browser.aclose()
         # 앱이 만든 엔진만 앱이 닫습니다.
         if owns_engine:
             await database_engine.dispose()
@@ -156,8 +168,13 @@ def create_app(
         voice=voice_session_service,
     )
     activity_service = ActivityService(session_factory=session_factory)
+    web_service = WebService(
+        browser=web_browser,
+        guard=web_guard,
+        settings=settings.browser,
+    )
     tool_registry = ToolRegistry(
-        create_builtin_tools(memory=memory_service, timezone=settings.app.timezone)
+        create_builtin_tools(memory=memory_service, web=web_service, timezone=settings.app.timezone)
     )
     tool_gateway_service = ToolGatewayService(
         registry=tool_registry,

@@ -60,6 +60,18 @@ class StopReportView(_Schema):
     skipped: list[str]
 
 
+class SourceView(_Schema):
+    """
+    답을 만들 때 찾아본 웹 자료 하나. 답 아래에 링크로 보입니다(WB-01).
+
+    @param title: 자료의 이름
+    @param url: 자료의 주소
+    """
+
+    title: str
+    url: str
+
+
 class MessageView(_Schema):
     """
     화면에 보이는 메시지 하나.
@@ -69,6 +81,7 @@ class MessageView(_Schema):
     @param reasoning: 추론 내용. 화면에는 접어서 보입니다.
     @param interrupted: 답하는 중에 멈췄는지
     @param stop_report: 턴을 멈춘 알림이면, 그때까지 한 일
+    @param sources: 답을 만들 때 찾아본 웹 자료
     """
 
     id: uuid.UUID
@@ -79,6 +92,7 @@ class MessageView(_Schema):
     turn_index: int
     interrupted: bool = False
     stop_report: StopReportView | None = None
+    sources: list[SourceView] = Field(default_factory=list)
     created_at: datetime
 
 

@@ -91,6 +91,9 @@ export const ko = {
     inputPlaceholder: "글로 말하기",
     send: "보내기",
     stop: "정지",
+    sources: {
+      caption: "출처",
+    },
     stopNotice: {
       caption: "여기서 멈췄습니다 · {time}",
       separator: ", ",

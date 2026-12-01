@@ -127,6 +127,8 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "search_memories",
         "save_memory",
         "delete_memory",
+        "web_search",
+        "read_web_page",
     ]
 
 

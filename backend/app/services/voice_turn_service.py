@@ -15,7 +15,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import ExitStack, aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,11 +50,12 @@ from backend.app.services.voice_phrases import (
     classify_approval_answer,
     is_stop_command,
     notice_for_error,
+    sources_notice,
     still_working_notice,
     stop_notice,
 )
 from backend.app.services.voice_session_service import VoiceSessionService
-from harness.messages import StopReport
+from harness.messages import SourceRef, StopReport
 from shared.config.settings import VoiceSettings
 from shared.domain.tools import DecisionChannel, PermissionGrade
 from shared.domain.voice import PCM_SAMPLE_BYTES, UtteranceOutcome, VoiceActivity
@@ -129,13 +130,16 @@ class _SpokenAnswer:
         self._parts.append(self._begin())
         return True
 
-    async def finish(self, *, has_answer: bool) -> bool:
+    async def finish(self, *, has_answer: bool, sources: Sequence[SourceRef] = ()) -> bool:
         """답을 다 만들었을 때 불립니다. 재생이 끝날 때까지 기다립니다."""
         self.is_generation_done = True
         # 소리 낼 것이 없으면 침묵하지 않고 안내를 말합니다(VR-01, VR-05).
         if not self._speech.has_audible_text:
             notice = NOTICE_ON_SCREEN if has_answer else NOTICE_NO_ANSWER
             self._speech.say(notice, is_recorded=False)
+        elif sources:
+            # 웹에서 찾아본 답이면 출처의 이름만 덧붙여 말합니다. 주소는 화면에 보입니다(WB-01).
+            self._speech.say(sources_notice(sources), is_recorded=False)
         self._speech.close()
         outcome = await self._speech.wait()
         return outcome.is_delivered

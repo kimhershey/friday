@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from harness.messages import SourceRef
 from shared.domain.tools import (
     ExecutionLocation,
     PermissionGrade,
@@ -108,11 +109,13 @@ class ToolOutput:
     @param text: 모델에 돌려줄 글
     @param is_error: 실패했는지
     @param summary: 활동 기록에 남길 짧은 결과. 비우면 성공이나 실패만 남깁니다.
+    @param sources: 결과가 나온 웹 자료. 답 아래에 출처로 보입니다(WB-01).
     """
 
     text: str
     is_error: bool = False
     summary: str | None = None
+    sources: tuple[SourceRef, ...] = ()
 
 
 class ToolError(Exception):

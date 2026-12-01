@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "@/common/lib/apiError";
+import { parseSources } from "@/features/chat/lib/sources";
 import { parseStopReport } from "@/features/chat/lib/stopReport";
 import {
   CHAT_ROLES,
@@ -66,6 +67,7 @@ export function parseMessage(data: unknown): ChatMessage | null {
     interrupted: data.interrupted === true,
     isSpoken: data.source === SPOKEN_SOURCE,
     stopReport,
+    sources: parseSources(data.sources),
   };
 }
 

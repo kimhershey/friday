@@ -30,6 +30,7 @@ from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.tool_fakes import FakeTool, tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink, FakeRecognizer, FakeSynthesizer
+from backend.tests.web_fakes import SEARCH_URL_PREFIX, FakeWebBrowser, result_page
 from harness.engines.scripted import text_script
 from shared.config.settings import ToolGatewaySettings, VoiceSettings
 from shared.domain.tools import PermissionGrade
@@ -91,12 +92,18 @@ def tools(request: pytest.FixtureRequest) -> ToolGatewaySettings:
 
 
 @pytest.fixture
+def browser() -> FakeWebBrowser:
+    return FakeWebBrowser()
+
+
+@pytest.fixture
 def app(
     db_engine: AsyncEngine,
     engines: ScriptedEngines,
     recognizer: FakeRecognizer,
     synthesizer: FakeSynthesizer,
     tools: ToolGatewaySettings,
+    browser: FakeWebBrowser,
 ) -> FastAPI:
     voice = VoiceSettings(approval_reask_limit=_REASK_LIMIT, _env_file=None)
     return create_app(
@@ -105,6 +112,7 @@ def app(
         chat_engines=engines,
         recognizer=recognizer,
         synthesizer=synthesizer,
+        browser=browser,
     )
 
 
@@ -523,6 +531,53 @@ async def test_stop_command_instead_of_an_answer_stops_the_turn_without_acting(
     assert await _pending_ids(client) == []
     activity = await _last_activity(client)
     assert (activity["outcome"], activity["approval_status"]) == ("cancelled", "cancelled")
+
+
+async def test_searched_answer_ends_with_the_names_of_its_sources(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    browser: FakeWebBrowser,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    search_url = f"{SEARCH_URL_PREFIX}%EC%84%9C%EC%9A%B8+%EB%82%A0%EC%94%A8"
+    browser.pages[search_url] = result_page(
+        search_url,
+        ("서울 날씨 - 예시 기상청", "https://www.weather.example.org/seoul", "맑음"),
+        ("내일 한파 | 예시뉴스", "https://news.example.net/a/1", "영하 9도"),
+    )
+    engines.scripts += [
+        tool_call_script("web_search", '{"query": "서울 날씨"}'),
+        text_script("오늘 서울은 맑아요."),
+    ]
+    recognizer.results.append(Transcript(text="오늘 서울 날씨 어때?"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _play(agent)
+    await _play(agent)
+    await _drain(app)
+
+    # 음성으로는 출처의 이름만 말하고 주소는 말하지 않습니다(WB-01).
+    assert synthesizer.texts == [
+        NOTICE_WILL_CHECK,
+        "오늘 서울은 맑아요.",
+        "출처는 예시 기상청, 예시뉴스입니다.",
+    ]
+    # 출처를 알린 말은 대화 기록에 남기지 않고, 주소는 답에 붙여 화면에 보입니다.
+    body = (await client.get(f"/conversations/{conversation_id}/messages")).json()
+    assert [(item["role"], item["text"]) for item in body["items"]] == [
+        ("user", "오늘 서울 날씨 어때?"),
+        ("assistant", "오늘 서울은 맑아요."),
+    ]
+    assert [source["url"] for source in body["items"][-1]["sources"]] == [
+        "https://www.weather.example.org/seoul",
+        "https://news.example.net/a/1",
+    ]
 
 
 @pytest.mark.parametrize(

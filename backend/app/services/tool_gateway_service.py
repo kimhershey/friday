@@ -346,6 +346,9 @@ class ToolGatewayService:
         output = await self._run(tool, attempt)
         if spec.reads_external and not output.is_error:
             attempt.state.has_external_content = True
+        # 찾아본 웹 자료는 답 아래에 출처로 보이도록 턴에 적어 둡니다.
+        if output.sources and not output.is_error:
+            attempt.state.progress.cite(output.sources)
         return self._result(tool, output)
 
     async def _wait_for_approval(self, attempt: _Attempt, draft: ApprovalDraft) -> ApprovalResult:

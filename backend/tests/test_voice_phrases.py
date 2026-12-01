@@ -1,6 +1,6 @@
 """
 @file test_voice_phrases.py
-@description 멈춤 명령을 가려내는 규칙, 오류별 안내 문구, 승인을 묻는 문구와 대답을 가려내는 규칙을 확인합니다.
+@description 멈춤 명령을 가려내는 규칙, 오류별 안내 문구, 승인을 묻는 문구와 대답을 가려내는 규칙, 출처를 말하는 문구를 확인합니다.
 @module backend.tests.test_voice_phrases
 """
 
@@ -13,7 +13,10 @@ from backend.app.services.voice_phrases import (
     classify_approval_answer,
     is_stop_command,
     notice_for_error,
+    source_name,
+    sources_notice,
 )
+from harness.messages import SourceRef
 
 _NAME = "프라이데이"
 
@@ -163,3 +166,37 @@ def test_question_reads_only_the_start_of_a_long_target() -> None:
 
     assert "가" * 80 + " 등." in question
     assert "가" * 81 not in question
+
+
+# ── 출처 안내(WB-01) ───────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("title", "url", "name"),
+    [
+        ("서울 날씨 - 기상청 날씨누리", "https://www.weather.go.kr/w/index.do", "기상청 날씨누리"),
+        ("내일 한파 | 연합뉴스", "https://www.yna.co.kr/view/1", "연합뉴스"),
+        # 제목에 사이트 이름이 없으면 주소의 사이트 이름을 말합니다.
+        ("12월 첫 주 날씨 전망", "https://www.example.org/a/1", "example.org"),
+        # 사이트 이름이라고 보기에 너무 길면 주소의 사이트 이름을 말합니다.
+        ("전망 - " + "가" * 40, "https://blog.example.net/2", "blog.example.net"),
+    ],
+)
+def test_source_is_spoken_by_its_site_name_never_by_its_address_path(
+    title: str, url: str, name: str
+) -> None:
+    assert source_name(SourceRef(title=title, url=url)) == name
+
+
+def test_sources_notice_names_a_few_and_counts_the_rest() -> None:
+    sources = [
+        SourceRef(title="서울 날씨 - 기상청", url="https://www.weather.go.kr/1"),
+        SourceRef(title="주간 예보 - 기상청", url="https://www.weather.go.kr/2"),
+        SourceRef(title="내일 한파 | 연합뉴스", url="https://www.yna.co.kr/1"),
+        SourceRef(title="한파 대비", url="https://www.example.org/3"),
+    ]
+
+    # 같은 이름은 한 번만 말합니다.
+    assert sources_notice(sources[:2]) == "출처는 기상청입니다."
+    assert sources_notice(sources[:3]) == "출처는 기상청, 연합뉴스입니다."
+    assert sources_notice(sources) == "출처는 기상청, 연합뉴스 외 1곳입니다."

@@ -346,6 +346,42 @@ class ToolGatewaySettings(FridaySettings):
     progress_repeat_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
 
 
+class BrowserSettings(FridaySettings):
+    """
+    웹 검색과 페이지 읽기에 쓰는 Chrome(EU-10)의 설정(SVC-BLT-09, SVC-BLT-13).
+
+    검색은 검색 엔진의 결과 페이지를 Chrome으로 열어 직접 읽습니다. 유료 검색 API는 쓰지 않습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_BROWSER_")
+
+    # 검색 결과 페이지의 주소. {query} 자리에 검색어가 들어갑니다.
+    search_url_template: str = "https://html.duckduckgo.com/html/?q={query}"
+    # 설치된 브라우저의 이름(Playwright의 channel). chrome_path를 주면 쓰지 않습니다.
+    chrome_channel: str = "chrome"
+    # 브라우저 실행 파일의 위치. 비우면 chrome_channel로 설치된 Chrome을 찾습니다.
+    chrome_path: Path | None = None
+    # 창을 띄우지 않고 읽을지. 사이트를 여는 조작(WB-06)은 창을 띄워서 합니다.
+    headless: bool = True
+    # 페이지 하나를 여는 시간 제한(초).
+    navigation_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 20.0
+    # 검색 한 번에 모델에 돌려주는 결과의 수.
+    search_result_limit: Annotated[int, Field(ge=1, le=20)] = 5
+    # 페이지 하나에서 모델에 돌려주는 본문의 최대 글자 수.
+    page_max_characters: Annotated[int, Field(ge=500, le=100_000)] = 6000
+    # 접속을 허용하는 내부 주소(호스트 이름이나 IP). 그 밖의 PC 내부 주소와 사설 대역은 막습니다.
+    allowed_internal_hosts: tuple[str, ...] = ()
+
+    @field_validator("search_url_template")
+    @classmethod
+    def _template_has_query(cls, value: str) -> str:
+        if "{query}" not in value:
+            raise ValueError("검색 주소에는 {query} 자리가 있어야 합니다")
+        if not value.startswith(("https://", "http://")):
+            raise ValueError("검색 주소는 http나 https로 시작해야 합니다")
+        return value
+
+
 class UploadLinkSettings(FridaySettings):
     """
     IF-10 화면 → 백엔드 대용량 올리기의 표와 크기 한도.

@@ -99,6 +99,7 @@ describe("parseTurnEvent", () => {
         interrupted: false,
         isSpoken: false,
         stopReport: null,
+        sources: [],
         createdAt: "2026-12-01T04:41:00Z",
       },
       assistantMessage: null,
@@ -224,6 +225,16 @@ describe("parseConversationMessages", () => {
 
     expect(parsed?.messages.map((message) => message.stopReport)).toEqual([null, stopReport]);
     expect(withoutReport).toBeNull();
+  });
+
+  it("답에 붙은 웹 출처를 읽고, 없으면 빈 목록으로 둔다", () => {
+    const conversation = { id: "c1", title: null, created_at: "t", updated_at: "2026-12-01T04:41:00Z" };
+    const sources = [{ title: "서울 날씨 - 기상청", url: "https://www.weather.go.kr/w/index.do" }];
+    const searched = { ...ASSISTANT_MESSAGE, id: "m4", sources };
+
+    const parsed = parseConversationMessages({ conversation, items: [USER_MESSAGE, searched] });
+
+    expect(parsed?.messages.map((message) => message.sources)).toEqual([[], sources]);
   });
 
   it("말로 한 입력과 글로 한 입력을 출처로 가린다", () => {
