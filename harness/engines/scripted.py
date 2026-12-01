@@ -36,7 +36,7 @@ class ScriptedEngine:
 
     def __init__(self, profile: ModelProfile, scripts: Sequence[Script]) -> None:
         self._profile = profile
-        self._scripts = list(scripts)
+        self.scripts = list(scripts)
         self.requests: list[ChatRequest] = []
 
     @property
@@ -47,10 +47,10 @@ class ScriptedEngine:
     async def stream_chat(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
         """다음 대본의 조각을 차례로 내줍니다."""
         self.requests.append(request)
-        if not self._scripts:
+        if not self.scripts:
             raise AssertionError("대본보다 많은 호출이 왔습니다")
 
-        script = self._scripts.pop(0)
+        script = self.scripts.pop(0)
         if isinstance(script, Exception):
             raise script
         for event in script:

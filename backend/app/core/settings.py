@@ -11,6 +11,7 @@ from shared.config.settings import (
     AppSettings,
     BackendEndpointSettings,
     DatabaseSettings,
+    EngineLinkSettings,
     LoggingSettings,
     WebBackendLinkSettings,
 )
@@ -28,6 +29,7 @@ class BackendSettings:
     @param database: PostgreSQL 접속 정보
     @param web_link: IF-02(웹 → 백엔드)의 서비스 토큰
     @param agent_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰
+    @param engine_link: IF-06(백엔드 → 추론 서버)의 주소와 제한 시간
     """
 
     app: AppSettings
@@ -36,6 +38,7 @@ class BackendSettings:
     database: DatabaseSettings
     web_link: WebBackendLinkSettings
     agent_link: AgentBackendLinkSettings
+    engine_link: EngineLinkSettings
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록해 로그에 남지 않게 합니다(규칙 8)."""
@@ -58,4 +61,5 @@ def load_backend_settings() -> BackendSettings:
         database=DatabaseSettings(),
         web_link=WebBackendLinkSettings(),
         agent_link=AgentBackendLinkSettings(),
+        engine_link=EngineLinkSettings(),
     )

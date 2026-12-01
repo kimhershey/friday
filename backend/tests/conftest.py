@@ -17,6 +17,7 @@ from shared.config.settings import (
     AppSettings,
     BackendEndpointSettings,
     DatabaseSettings,
+    EngineLinkSettings,
     Environment,
     LoggingSettings,
     WebBackendLinkSettings,
@@ -44,6 +45,7 @@ def build_test_settings(*, db_port: int = _UNUSED_DB_PORT) -> BackendSettings:
         database=DatabaseSettings(port=db_port, password="unused-in-tests", _env_file=None),
         web_link=WebBackendLinkSettings(token=WEB_TOKEN, _env_file=None),
         agent_link=AgentBackendLinkSettings(token=AGENT_TOKEN, _env_file=None),
+        engine_link=EngineLinkSettings(_env_file=None),
     )
 
 
