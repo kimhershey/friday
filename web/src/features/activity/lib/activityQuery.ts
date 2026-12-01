@@ -22,6 +22,8 @@ import {
 
 /** 한 번에 가져오는 건수. */
 export const ACTIVITY_PAGE_SIZE = 50;
+/** 주 화면의 최근 수행 판에 보이는 건수(시안 Hud). */
+export const RECENT_ACTIVITY_COUNT = 3;
 /** 백엔드가 받는 한 번의 최대 건수와 찾는 말의 최대 길이. */
 const MAX_LIMIT = 200;
 export const MAX_SEARCH_CHARACTERS = 200;
@@ -105,12 +107,14 @@ function periodRange(
  * @param {ActivityFilters} filters - 거르는 조건
  * @param {number} offset - 건너뛸 건수
  * @param {Date} now - 지금 시각. 기간을 셀 때 씁니다.
+ * @param {number} limit - 가져올 건수. 적지 않으면 한 쪽의 건수
  * @returns {URLSearchParams} API의 질의
  */
 export function buildActivityQuery(
   filters: ActivityFilters,
   offset: number,
   now: Date,
+  limit: number = ACTIVITY_PAGE_SIZE,
 ): URLSearchParams {
   const query = new URLSearchParams();
 
@@ -138,7 +142,7 @@ export function buildActivityQuery(
     query.append("grade", String(grade));
   }
 
-  query.set("limit", String(ACTIVITY_PAGE_SIZE));
+  query.set("limit", String(limit));
   query.set("offset", String(offset));
   return query;
 }

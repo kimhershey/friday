@@ -319,6 +319,12 @@ export const en: LocaleStrings = {
     },
   },
   activity: {
+    recent: {
+      title: "Recent",
+      done: "Done",
+      empty: "Nothing done yet today.",
+      failed: "Could not load the log.",
+    },
     searchLabel: "Search the log",
     periodLabel: "Period",
     periods: {

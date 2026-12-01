@@ -1,6 +1,6 @@
 /**
  * @file activityView.ts
- * @description 활동 기록 창에 보일 값의 계산 — 결과의 색, 승인을 받은 방식, 시각과 걸린 시간의 표기입니다.
+ * @description 활동 기록 창과 최근 수행 판에 보일 값의 계산 — 결과의 색, 승인을 받은 방식, 시각과 걸린 시간의 표기입니다.
  * @module features/activity/lib/activityView
  */
 
@@ -98,6 +98,21 @@ export function formatActivityTime(isoTime: string, locale: string, withDate: bo
   const options: Intl.DateTimeFormatOptions = withDate
     ? { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }
     : { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
+  return new Intl.DateTimeFormat(locale, options).format(date);
+}
+
+/**
+ * 기록한 때를 시와 분으로 적습니다. 주 화면의 최근 수행 판이 씁니다.
+ * @param {string} isoTime - ISO 8601 시각
+ * @param {string} locale - 표시 언어
+ * @returns {string} "14:05" 같은 글. 읽을 수 없으면 빈 글
+ */
+export function formatActivityMinute(isoTime: string, locale: string): string {
+  const date = new Date(isoTime);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
   return new Intl.DateTimeFormat(locale, options).format(date);
 }
 

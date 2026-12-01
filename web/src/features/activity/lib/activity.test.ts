@@ -10,11 +10,13 @@ import { parseActivity, parseActivityPage } from "@/features/activity/lib/activi
 import {
   ACTIVITY_PAGE_SIZE,
   buildActivityQuery,
+  RECENT_ACTIVITY_COUNT,
   sanitizeActivityQuery,
 } from "@/features/activity/lib/activityQuery";
 import {
   activityHeadline,
   approvalWay,
+  formatActivityMinute,
   formatActivityTime,
   formatSeconds,
   resultTone,
@@ -120,6 +122,14 @@ describe("buildActivityQuery", () => {
     expect(query.getAll("approval")).toEqual(["timed_out"]);
     expect(query.getAll("grade")).toEqual(["0", "1"]);
     expect(query.get("offset")).toBe("50");
+  });
+
+  it("asks for only as many as the recent panel shows when a count is given", () => {
+    const query = buildActivityQuery(DEFAULT_ACTIVITY_FILTERS, 0, NOW, RECENT_ACTIVITY_COUNT);
+
+    expect(query.get("limit")).toBe("3");
+    expect(query.get("since")).toBe(new Date(2026, 11, 1).toISOString());
+    expect(sanitizeActivityQuery(query)?.get("limit")).toBe("3");
   });
 });
 
@@ -244,6 +254,13 @@ describe("activity view", () => {
     expect(formatActivityTime(iso, "ko", true)).toContain("13:31");
     expect(formatActivityTime(iso, "ko", true)).toContain("12");
     expect(formatActivityTime("어제", "ko", false)).toBe("");
+  });
+
+  it("writes the hour and minute for the recent panel", () => {
+    const iso = new Date(2026, 11, 1, 9, 5, 59).toISOString();
+
+    expect(formatActivityMinute(iso, "ko")).toBe("09:05");
+    expect(formatActivityMinute("어제", "ko")).toBe("");
   });
 
   it("writes the duration in seconds with one decimal", () => {

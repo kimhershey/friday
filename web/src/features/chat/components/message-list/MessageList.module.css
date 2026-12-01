@@ -4,6 +4,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  /* 판의 자리가 좁으면 이 목록이 줄어들고, 넘치는 메시지는 굴려서 본다. */
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: min(42vh, 360px);
   margin: 10px 0 0;
   padding: 0;

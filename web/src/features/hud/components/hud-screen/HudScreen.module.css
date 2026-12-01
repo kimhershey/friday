@@ -1,4 +1,4 @@
-/* 주 화면의 틀: 화면 전체를 덮고, 네 귀퉁이에 꺾쇠를 그리고, 판들을 가장자리에 놓는다(시안 Shell: 왼쪽 24px, 위 84px, 시스템 판 250px, 대화 판 380px). */
+/* 주 화면의 틀: 화면 전체를 덮고, 네 귀퉁이에 꺾쇠를 그리고, 판들을 가장자리에 놓는다(시안 Shell: 왼쪽 24px, 위 84px, 시스템 판과 최근 수행 판 250px, 대화 판 380px). */
 
 .screen {
   position: relative;
@@ -50,19 +50,31 @@
   border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
 }
 
+/* 왼쪽 열은 화면의 높이를 넘지 않는다. 낮은 화면에서는 대화 판의 메시지 목록이 줄어 글을 적는 칸이 화면 안에 남는다. */
 .leftColumn {
   display: flex;
   flex-direction: column;
   gap: 14px;
   max-width: 100%;
+  max-height: calc(100vh - 108px);
 }
 
 .systemSlot {
+  flex: none;
+  width: 250px;
+  max-width: 100%;
+}
+
+.recentSlot {
+  flex: none;
   width: 250px;
   max-width: 100%;
 }
 
 .chatSlot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   width: 380px;
   max-width: 100%;
 }

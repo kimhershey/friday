@@ -1,0 +1,60 @@
+/* 주 화면의 최근 수행 판: 시각, 한 일, 결과를 한 줄씩(시안 Hud의 최근 수행). */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-muted);
+}
+
+.headline {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result {
+  flex: none;
+  font-size: 12px;
+}
+
+.ok {
+  color: var(--frd-ok);
+}
+
+.bad {
+  color: var(--frd-danger);
+}
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.failed {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--frd-danger);
+}

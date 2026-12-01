@@ -317,6 +317,12 @@ export const ko = {
     },
   },
   activity: {
+    recent: {
+      title: "최근 수행",
+      done: "완료",
+      empty: "오늘 한 일이 아직 없습니다.",
+      failed: "기록을 가져오지 못했습니다.",
+    },
     searchLabel: "기록 찾기",
     periodLabel: "기간",
     periods: {
