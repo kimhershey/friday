@@ -10,7 +10,13 @@
 from dataclasses import dataclass
 from urllib.parse import quote_plus
 
-from backend.app.ports.web_browser import WebBrowser, WebHostNotFoundError, WebOfflineError
+from backend.app.ports.web_browser import (
+    LoadedPage,
+    WebBrowser,
+    WebHostNotFoundError,
+    WebOfflineError,
+)
+from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_search_results import SearchHit, extract_results
 from shared.config.settings import BrowserSettings
@@ -43,16 +49,37 @@ class WebService:
     """웹 검색과 페이지 읽기를 맡는 서비스."""
 
     def __init__(
-        self, *, browser: WebBrowser, guard: WebAddressGuard, settings: BrowserSettings
+        self,
+        *,
+        browser: WebBrowser,
+        guard: WebAddressGuard,
+        settings: BrowserSettings,
+        connectivity: ConnectivityService | None = None,
     ) -> None:
         """
         @param browser: 페이지를 여는 브라우저 어댑터
         @param guard: 가도 되는 주소인지 확인하는 문지기
         @param settings: 검색 주소와 한도
+        @param connectivity: 인터넷에 닿았는지를 알려 둘 서비스. 비우면 알리지 않습니다.
         """
         self._browser = browser
         self._guard = guard
         self._settings = settings
+        self._connectivity = connectivity
+
+    async def _load(self, url: str) -> LoadedPage:
+        """페이지를 열고, 인터넷에 닿았는지를 알려 둡니다."""
+        try:
+            page = await self._browser.load(url)
+        except WebOfflineError:
+            self._note(is_online=False)
+            raise
+        self._note(is_online=True)
+        return page
+
+    def _note(self, *, is_online: bool) -> None:
+        if self._connectivity is not None:
+            self._connectivity.note(is_online=is_online)
 
     async def search(self, query: str) -> tuple[SearchHit, ...]:
         """
@@ -66,9 +93,10 @@ class WebService:
         engine_url = self._settings.search_url_template.replace("{query}", quote_plus(query))
         await self._guard.check(engine_url)
         try:
-            page = await self._browser.load(engine_url)
+            page = await self._load(engine_url)
         except WebHostNotFoundError as error:
             # 검색 엔진의 이름을 찾지 못하면 주소가 틀린 것이 아니라 인터넷이 끊긴 것입니다.
+            self._note(is_online=False)
             raise WebOfflineError(str(error)) from error
         return extract_results(
             page.links, engine_url=engine_url, limit=self._settings.search_result_limit
@@ -84,7 +112,7 @@ class WebService:
         @raises WebBrowserError: 페이지를 열지 못했을 때
         """
         await self._guard.check(url)
-        page = await self._browser.load(url)
+        page = await self._load(url)
         text = _tidy(page.text)
         limit = self._settings.page_max_characters
         is_truncated = len(text) > limit

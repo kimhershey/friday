@@ -26,6 +26,12 @@ export const en: LocaleStrings = {
         down: "Down",
         unknown: "Unknown",
       },
+      internetLabel: "Internet",
+      internet: {
+        online: "Online",
+        offline: "Offline",
+        unknown: "Unknown",
+      },
       summary: {
         loading: "Checking",
         allOk: "{count} OK",

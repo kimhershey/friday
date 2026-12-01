@@ -19,10 +19,17 @@ export type ComponentStatus = {
   state: ComponentState;
 };
 
+/** online은 인터넷에 닿음, offline은 끊김, unknown은 아직 알아보지 못했거나 물어볼 길이 끊김. */
+export const INTERNET_STATES = ["online", "offline", "unknown"] as const;
+
+export type InternetState = (typeof INTERNET_STATES)[number];
+
 /** GET /api/health 의 응답. */
 export type SystemStatus = {
   /** 확인한 시각(ISO 8601, UTC) */
   checkedAt: string;
+  /** 인터넷 연결의 상태. 끊겨도 검색 외 기능은 그대로 됩니다. */
+  internet: InternetState;
   /** 구성 요소별 상태. 화면에 보이는 순서입니다. */
   components: ComponentStatus[];
 };

@@ -375,6 +375,10 @@ class BrowserSettings(FridaySettings):
     operate_headless: bool = False
     # 조작하는 창이 쓰는 프라이데이 전용 Chrome 프로필의 위치. 사용자가 쓰는 Chrome의 프로필과 따로 둡니다.
     profile_dir: Path = Path("var/browser-profile")
+    # 인터넷에 닿는지 다시 알아보는 간격(초). 검색 주소에 접속만 해 봅니다. 0이면 알아보지 않습니다.
+    connectivity_check_seconds: Annotated[float, Field(ge=0, le=3600)] = 60.0
+    # 인터넷에 닿는지 알아볼 때 접속을 기다리는 시간(초).
+    connectivity_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 3.0
 
     @property
     def resolved_profile_dir(self) -> Path:

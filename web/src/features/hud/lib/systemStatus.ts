@@ -8,9 +8,11 @@ import type { BackendResult } from "@/common/types/backend";
 import {
   COMPONENT_IDS,
   COMPONENT_STATES,
+  INTERNET_STATES,
   type ComponentId,
   type ComponentState,
   type ComponentStatus,
+  type InternetState,
   type SystemStatus,
   type SystemStatusSummary,
 } from "@/features/hud/types/systemStatus";
@@ -18,6 +20,7 @@ import {
 type BackendReadiness = {
   database: ComponentState;
   hostAgent: ComponentState;
+  internet: InternetState;
 };
 
 /**
@@ -36,6 +39,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function isComponentState(value: unknown): value is ComponentState {
   return COMPONENT_STATES.some((state) => state === value);
+}
+
+/**
+ * 값을 인터넷 연결의 상태로 읽습니다.
+ * @param {unknown} value - 읽을 값
+ * @returns {InternetState} 읽은 상태. 모르는 값이면 unknown
+ */
+function readInternetState(value: unknown): InternetState {
+  return INTERNET_STATES.find((state) => state === value) ?? "unknown";
 }
 
 /**
@@ -61,7 +73,8 @@ function parseBackendReadiness(data: unknown): BackendReadiness | null {
   if (!isComponentState(database) || !isComponentState(hostAgent)) {
     return null;
   }
-  return { database, hostAgent };
+  // 인터넷 상태는 없거나 모르는 값이어도 나머지 답을 버리지 않습니다.
+  return { database, hostAgent, internet: readInternetState(data.internet) };
 }
 
 /**
@@ -80,6 +93,7 @@ export function buildSystemStatus(result: BackendResult, checkedAt: Date): Syste
     const backendState: ComponentState = result.kind === "unreachable" ? "down" : "unknown";
     return {
       checkedAt: checkedAt.toISOString(),
+      internet: "unknown",
       components: [
         web,
         { id: "backend", state: backendState },
@@ -91,6 +105,7 @@ export function buildSystemStatus(result: BackendResult, checkedAt: Date): Syste
 
   return {
     checkedAt: checkedAt.toISOString(),
+    internet: readiness.internet,
     components: [
       web,
       { id: "backend", state: "ok" },
@@ -117,7 +132,7 @@ export function parseSystemStatus(data: unknown): SystemStatus | null {
     }
     components.push({ id: item.id, state: item.state });
   }
-  return { checkedAt: data.checkedAt, components };
+  return { checkedAt: data.checkedAt, internet: readInternetState(data.internet), components };
 }
 
 /**

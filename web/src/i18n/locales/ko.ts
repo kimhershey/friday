@@ -24,6 +24,12 @@ export const ko = {
         down: "멈춤",
         unknown: "확인 안 됨",
       },
+      internetLabel: "인터넷",
+      internet: {
+        online: "온라인",
+        offline: "오프라인",
+        unknown: "확인 안 됨",
+      },
       summary: {
         loading: "확인 중",
         allOk: "{count}종 정상",

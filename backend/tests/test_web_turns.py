@@ -160,6 +160,9 @@ async def test_searched_answer_carries_its_sources_and_the_result_is_untrusted(
     ]
     assert "1. 서울 날씨 - 예시 기상청" in results[0].plain_text
 
+    # 웹을 읽었으므로 인터넷에 닿는 것으로 압니다.
+    assert (await client.get("/health/ready")).json()["internet"] == "online"
+
     # 활동 기록에는 무엇을 찾고 읽었는지 남습니다.
     activities = (await client.get("/activities", params={"limit": 10})).json()["items"]
     mine = [item for item in activities if item["conversation_id"] == conversation_id]
@@ -242,6 +245,8 @@ async def test_search_while_offline_is_reported_and_the_rest_keeps_working(
     # 인터넷이 필요 없는 일은 그대로 됩니다.
     clock = await client.post(f"/conversations/{conversation_id}/turns", json={"text": "몇 시야?"})
     assert _parse_events(clock.text)[-1]["assistant_message"]["text"] == "지금은 오후 3시예요."
+    # 시스템 판이 보여 줄 인터넷 상태도 오프라인으로 바뀝니다.
+    assert (await client.get("/health/ready")).json()["internet"] == "offline"
 
 
 _SHOP_URL = "https://shop.example.org/"

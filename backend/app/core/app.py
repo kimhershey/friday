@@ -17,9 +17,11 @@ from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpS
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
 from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
 from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
+from backend.app.adapters.tcp_internet_probe import TcpInternetProbe
 from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
+from backend.app.ports.internet_probe import InternetProbe
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
@@ -39,6 +41,7 @@ from backend.app.routers import (
 )
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
@@ -76,6 +79,7 @@ def create_app(
     synthesizer: SpeechSynthesizer | None = None,
     browser: WebBrowser | None = None,
     operated_browser: OperatedBrowser | None = None,
+    internet_probe: InternetProbe | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -88,6 +92,7 @@ def create_app(
     @param synthesizer: 음성 합성 어댑터. 테스트에서 넣고, 비우면 음성 합성 서버를 씁니다.
     @param browser: 웹 페이지를 여는 브라우저 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
     @param operated_browser: Chrome 창을 조작하는 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
+    @param internet_probe: 인터넷에 닿는지 알아보는 탐침. 테스트에서 넣고, 비우면 검색 주소에 접속해 봅니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -117,6 +122,15 @@ def create_app(
             settings.browser, web_proxy, settings.browser.resolved_profile_dir
         )
 
+    if internet_probe is None:
+        internet_probe = TcpInternetProbe(
+            url=settings.browser.search_url_template,
+            timeout_seconds=settings.browser.connectivity_timeout_seconds,
+        )
+    connectivity_service = ConnectivityService(
+        probe=internet_probe, check_seconds=settings.browser.connectivity_check_seconds
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # 앞선 실행에서 대답을 기다리다 남은 승인 요청은 취소로 닫습니다.
@@ -131,6 +145,7 @@ def create_app(
         await engine_provider.aclose()
         await speech_recognizer.aclose()
         await speech_synthesizer.aclose()
+        await connectivity_service.aclose()
         await web_browser.aclose()
         await web_operator.aclose()
         await web_proxy.aclose()
@@ -168,6 +183,7 @@ def create_app(
     health_service = HealthService(
         health_repository=HealthRepository(database_engine),
         host_connection_service=host_connection_service,
+        connectivity_service=connectivity_service,
     )
     session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
@@ -188,6 +204,7 @@ def create_app(
         browser=web_browser,
         guard=web_guard,
         settings=settings.browser,
+        connectivity=connectivity_service,
     )
     tool_registry = ToolRegistry(
         create_builtin_tools(
@@ -268,6 +285,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.health_service = health_service
+    app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
     # 다른 경로는 서비스 토큰이 없으면 어차피 거절됩니다.

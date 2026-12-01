@@ -68,7 +68,8 @@ def build_test_settings(
         speech_link=SpeechLinkSettings(_env_file=None),
         voice=voice if voice is not None else VoiceSettings(_env_file=None),
         tools=tools if tools is not None else ToolGatewaySettings(_env_file=None),
-        browser=BrowserSettings(_env_file=None),
+        # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
+        browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),
         web_endpoint=WebEndpointSettings(_env_file=None),
         upload_link=upload_link if upload_link is not None else UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),
