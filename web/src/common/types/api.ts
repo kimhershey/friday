@@ -21,3 +21,8 @@ export type ApiError = {
 export type ApiErrorBody = {
   error: ApiError;
 };
+
+/** 브라우저가 웹 서버(BFF)를 부른 결과. 실패하면 오류 코드와 딸린 값을 담습니다. */
+export type ApiResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; data?: ApiErrorData };
