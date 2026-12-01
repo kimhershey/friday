@@ -12,7 +12,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing
+from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -44,6 +44,7 @@ from backend.app.services.slot_runtime_service import (
     SlotRuntime,
     SlotRuntimeService,
 )
+from backend.app.services.voice_session_service import VoiceSessionService
 from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
 from harness.context.memory import format_facts
@@ -64,6 +65,7 @@ from harness.messages import Message, MessageMeta, Role, Source, Trust, assistan
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.tables.conversations import ConversationRow
 from shared.domain.operating_mode import OPERATING_MODE_LABELS
+from shared.domain.voice import VoiceActivity
 
 logger = logging.getLogger(__name__)
 
@@ -144,11 +146,13 @@ class ConversationService:
         slot_runtime: SlotRuntimeService,
         memory: MemoryService,
         timezone: str,
+        voice: VoiceSessionService | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._slot_runtime = slot_runtime
         self._memory = memory
+        self._voice = voice
         self._timezone = timezone
         self._now = now
         self._busy: set[uuid.UUID] = set()
@@ -422,7 +426,10 @@ class ConversationService:
 
         answer_parts: list[str] = []
         completed = False
+        # 답의 첫 글자가 나올 때까지 화면의 마크에 생각하는 중으로 보입니다.
+        thinking = ExitStack()
         try:
+            thinking.enter_context(self._thinking())
             yield TurnStartedEvent(
                 turn_id=turn.turn_id,
                 conversation_id=turn.conversation_id,
@@ -432,11 +439,15 @@ class ConversationService:
             async with aclosing(turn.runtime.runner.run(turn.request)) as events:
                 async for event in events:
                     if isinstance(event, AnswerDelta):
+                        thinking.close()
                         answer_parts.append(event.text)
                         yield AnswerDeltaEvent(text=event.text)
                     elif isinstance(event, ReasoningChunk):
                         yield ReasoningDeltaEvent(text=event.text)
                     elif isinstance(event, AnswerRestarted):
+                        # 답을 버리고 다시 만드는 동안은 다시 생각하는 중입니다.
+                        thinking.close()
+                        thinking.enter_context(self._thinking())
                         answer_parts.clear()
                         yield AnswerRestartedEvent()
                     elif isinstance(event, ToolStarted):
@@ -453,9 +464,16 @@ class ConversationService:
                         self._schedule_after_turn(turn, event.result)
                         yield final
         finally:
+            thinking.close()
             if not completed:
                 await asyncio.shield(self._save_interrupted(turn, "".join(answer_parts)))
             self._busy.discard(turn.conversation_id)
+
+    def _thinking(self) -> AbstractContextManager[None]:
+        """음성 세션에 생각하는 중임을 알리는 구간을 만듭니다. 음성 세션이 없으면 아무 일도 하지 않습니다."""
+        if self._voice is None:
+            return nullcontext()
+        return self._voice.activity(VoiceActivity.THINKING)
 
 
 def _not_found() -> ApiError:

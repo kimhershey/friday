@@ -20,6 +20,7 @@ from backend.app.ports.chat_engines import EngineState
 from backend.app.repositories.turn_trace_repository import TurnTraceRepository
 from backend.app.schemas.conversations import TurnRequestBody
 from backend.app.services.conversation_service import ConversationService
+from backend.app.services.voice_session_service import VoiceSessionService
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from harness.context.assembler import ContextAssembler
@@ -30,6 +31,7 @@ from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.conversations import ConversationRow
 from shared.domain.operating_mode import OperatingMode
+from shared.domain.voice import VoiceState
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
@@ -90,6 +92,31 @@ async def test_requests_without_service_token_are_refused(app: FastAPI) -> None:
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "service_token_invalid"
+
+
+async def test_turn_shows_thinking_on_the_mark_until_the_answer_starts(
+    app: FastAPI, client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend([text_script("네. ", "알겠습니다.")])
+    conversation_id = await _new_conversation(client)
+    service: ConversationService = app.state.conversation_service
+    voice: VoiceSessionService = app.state.voice_session_service
+    turn = await service.prepare_turn(uuid.UUID(conversation_id), TurnRequestBody(text="안녕"))
+
+    # 사건마다 그 순간의 음성 상태를 적습니다.
+    seen: list[tuple[str, VoiceState]] = []
+    async with aclosing(service.run_turn(turn)) as events:
+        async for event in events:
+            seen.append((event.type, voice.status.state))
+
+    # 호스트 에이전트가 없으므로 평소에는 쓸 수 없는 상태이고, 답의 첫 글자 전까지만 생각하는 중입니다.
+    assert seen == [
+        ("turn.started", VoiceState.THINKING),
+        ("answer.delta", VoiceState.UNAVAILABLE),
+        ("answer.delta", VoiceState.UNAVAILABLE),
+        ("turn.completed", VoiceState.UNAVAILABLE),
+    ]
 
 
 async def test_turn_streams_answer_and_saves_conversation(

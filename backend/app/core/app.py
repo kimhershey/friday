@@ -19,13 +19,16 @@ from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     conversations,
+    display,
     health,
     host_link,
     memories,
     model_uploads,
     models,
+    voice_status,
 )
 from backend.app.services.conversation_service import ConversationService
+from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.memory_service import MemoryService
@@ -33,8 +36,11 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
+from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.voice_session_service import VoiceSessionService
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
+from shared.domain.display import ScreenMode
 from shared.ports.data_storage import DataStorage
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -86,6 +92,18 @@ def create_app(
     host_connection_service = HostConnectionService(
         heartbeat_seconds=settings.agent_link.heartbeat_seconds,
     )
+    # 음성 상태와 화면 모드는 호스트 에이전트의 메시지를 받아 상태 전달 서비스로 화면에 알립니다.
+    status_stream_service = StatusStreamService()
+    voice_session_service = VoiceSessionService(
+        host=host_connection_service, stream=status_stream_service
+    )
+    # 트레이가 없으면 최소화한 화면을 다시 열 길이 없으므로 최대화로 시작합니다.
+    # 표시 창을 다루는 호스트 에이전트는 붙으면서 자신의 시작 모드를 알려 옵니다.
+    display_service = DisplayService(
+        host=host_connection_service,
+        stream=status_stream_service,
+        initial_mode=ScreenMode.MAXIMIZED,
+    )
     health_service = HealthService(
         health_repository=HealthRepository(database_engine),
         host_connection_service=host_connection_service,
@@ -101,6 +119,7 @@ def create_app(
         session_factory=session_factory,
         slot_runtime=slot_runtime_service,
         memory=memory_service,
+        voice=voice_session_service,
         timezone=settings.app.timezone,
     )
 
@@ -126,6 +145,9 @@ def create_app(
     app.state.model_upload_service = model_upload_service
     app.state.slot_service = slot_service
     app.state.host_connection_service = host_connection_service
+    app.state.status_stream_service = status_stream_service
+    app.state.voice_session_service = voice_session_service
+    app.state.display_service = display_service
     app.state.health_service = health_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -145,4 +167,6 @@ def create_app(
     app.include_router(memories.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
+    app.include_router(voice_status.router)
+    app.include_router(display.router)
     return app
