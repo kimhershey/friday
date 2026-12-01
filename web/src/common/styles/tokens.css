@@ -20,6 +20,13 @@
   --frd-on-accent: #1a1206;
   --frd-film-rgb: 11, 11, 11;
   --frd-shadow-rgb: 0, 0, 0;
+  /* 가운데 FRIDAY 마크와 전체 화면 오버레이. 화면 테마와 따로 둔다: 막은 어느 테마에서나 검은색이다. */
+  --frd-mark-film-rgb: 11, 11, 11;
+  --frd-mark-film-alpha: 0.8;
+  --frd-mark-accent: #f59a23;
+  --frd-mark-accent-rgb: 245, 154, 35;
+  --frd-mark-speak: #ff6a1a;
+  --frd-mark-text: #f2e8d5;
   --frd-font-body:
     "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
   --frd-font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
@@ -46,5 +53,10 @@
   --frd-on-accent: #ffffff;
   --frd-film-rgb: 255, 255, 255;
   --frd-shadow-rgb: 15, 31, 51;
+  /* 밝은 테마에서도 마크는 검은 막과 투명도를 그대로 두고 색만 파란색으로 바꾼다(막 값은 :root의 것을 물려받는다). */
+  --frd-mark-accent: #1a5fd0;
+  --frd-mark-accent-rgb: 26, 95, 208;
+  --frd-mark-speak: #0b3fa8;
+  --frd-mark-text: #f2e8d5;
   color-scheme: light;
 }
