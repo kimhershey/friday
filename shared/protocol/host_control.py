@@ -32,6 +32,11 @@ COMMAND_FILES_MOVE = "files.move"
 COMMAND_FILES_COPY = "files.copy"
 COMMAND_FILES_DELETE = "files.delete"
 COMMAND_SHELL_RUN = "shell.run"
+COMMAND_APPS_LIST = "apps.list"
+COMMAND_APPS_RUNNING = "apps.running"
+COMMAND_APPS_LAUNCH = "apps.launch"
+COMMAND_APPS_FOCUS = "apps.focus"
+COMMAND_APPS_CLOSE = "apps.close"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -354,3 +359,104 @@ class ShellRunData(_Message):
     is_output_cut: bool = False
     is_timed_out: bool = False
     seconds: Annotated[float, Field(ge=0)] = 0.0
+
+
+# ── apps.*: 프로그램 실행, 전환, 종료 (PC-01, HST-CTL-02) ───────
+#
+# 이름은 사용자가 말한 그대로 보냅니다. 호스트 에이전트가 설치 목록과 별칭에서 찾고,
+# 맞는 것이 여럿이면 고르지 않고 후보를 돌려줍니다.
+
+APP_NAME_MAX_CHARACTERS = 100
+_AppName = Annotated[str, Field(min_length=1, max_length=APP_NAME_MAX_CHARACTERS)]
+
+
+class AppActionStatus(StrEnum):
+    """프로그램 동작의 결과."""
+
+    DONE = "done"
+    # 맞는 프로그램이 여럿이라 하지 않았습니다. 후보를 함께 돌려줍니다.
+    AMBIGUOUS = "ambiguous"
+    # 맞는 프로그램이 없습니다(설치되지 않았거나 실행 중이 아님).
+    NOT_FOUND = "not_found"
+    # 닫으라고 했지만 창이 남아 있습니다(저장할지 묻는 중일 수 있음).
+    STILL_OPEN = "still_open"
+
+
+class AppListArguments(_Message):
+    """
+    @param query: 이름에 들어 있는 말. 비우면 모두
+    @param limit: 돌려줄 이름의 수
+    """
+
+    query: Annotated[str, Field(max_length=APP_NAME_MAX_CHARACTERS)] | None = None
+    limit: Annotated[int, Field(ge=1, le=200)] = 50
+
+
+class AppListData(_Message):
+    """
+    @param names: 설치된 프로그램의 이름(가나다순)
+    @param total: 맞는 프로그램의 전체 수
+    """
+
+    names: list[str] = Field(default_factory=list)
+    total: _Count = 0
+
+
+class RunningApp(_Message):
+    """
+    실행 중이고 창이 있는 프로그램 하나.
+
+    @param name: 프로그램의 이름(실행 파일의 이름이나 창의 이름)
+    @param title: 맨 앞에 있는 창의 제목
+    @param window_count: 창의 수
+    @param is_foreground: 지금 쓰고 있는(맨 앞의) 프로그램인지
+    """
+
+    name: str
+    title: str
+    window_count: Annotated[int, Field(ge=1)] = 1
+    is_foreground: bool = False
+
+
+class NoArguments(_Message):
+    """인자가 없는 명령의 인자."""
+
+
+class AppRunningData(_Message):
+    """
+    @param apps: 창이 있는 실행 중인 프로그램(앞에 있는 것부터)
+    """
+
+    apps: list[RunningApp] = Field(default_factory=list)
+
+
+class AppNameArguments(_Message):
+    """
+    @param name: 사용자가 말한 프로그램의 이름
+    """
+
+    name: _AppName
+
+
+class AppCloseArguments(_Message):
+    """
+    @param name: 사용자가 말한 프로그램의 이름
+    @param force: 저장을 묻지 않고 강제로 끝낼지
+    """
+
+    name: _AppName
+    force: bool = False
+
+
+class AppActionData(_Message):
+    """
+    @param status: 어떻게 끝났는지
+    @param name: 찾은 프로그램의 이름. 찾지 못했으면 None
+    @param candidates: 맞는 것이 여럿일 때의 후보
+    @param window_count: 동작한 창의 수(닫기에서 남아 있으면 남은 창의 수)
+    """
+
+    status: AppActionStatus
+    name: str | None = None
+    candidates: list[str] = Field(default_factory=list)
+    window_count: _Count = 0

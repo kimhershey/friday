@@ -46,6 +46,8 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
+      # 호스트 에이전트의 Windows 전용 갈래(창 다루기, 프로그램 실행)도 Windows 기준으로 검사합니다.
+      - run: uv run mypy --platform win32 agent
       - run: uv run pytest
 
   web:

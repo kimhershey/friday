@@ -4,6 +4,7 @@
 @module agent.control.ports
 """
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from shared.protocol.host_control import (
@@ -95,4 +96,70 @@ class ShellRunner(Protocol):
 
         @raises ControlError: 셸을 찾지 못했거나 폴더가 없어 시작하지 못했을 때
         """
+        ...
+
+
+@dataclass(frozen=True)
+class InstalledApp:
+    """
+    설치된 프로그램 하나.
+
+    @param name: 시작 메뉴에 보이는 이름
+    @param launch_id: 실행할 때 쓰는 식별 값(운영체제마다 다름)
+    """
+
+    name: str
+    launch_id: str
+
+
+@dataclass(frozen=True)
+class AppWindow:
+    """
+    화면에 떠 있는 창 하나.
+
+    @param handle: 창의 식별 값
+    @param pid: 창을 가진 프로세스의 번호
+    @param app_name: 같은 프로그램의 창을 묶는 이름(보통 실행 파일의 이름)
+    @param title: 창의 제목
+    @param is_foreground: 지금 맨 앞에 있는 창인지
+    @param can_kill: 강제로 끝내도 되는 프로세스인지(여러 앱의 창을 대신 띄우는 프로세스는 안 됨)
+    """
+
+    handle: int
+    pid: int
+    app_name: str
+    title: str
+    is_foreground: bool = False
+    can_kill: bool = True
+
+
+class AppController(Protocol):
+    """
+    프로그램과 창을 운영체제에서 다루는 쪽의 약속(HST-CTL-02).
+
+    모든 동작은 잠깐 막힐 수 있어, 부르는 쪽이 다른 스레드에서 부릅니다.
+    """
+
+    def installed(self) -> list[InstalledApp]:
+        """설치된 프로그램의 목록을 모읍니다."""
+        ...
+
+    def launch(self, app: InstalledApp) -> None:
+        """프로그램을 실행합니다."""
+        ...
+
+    def windows(self) -> list[AppWindow]:
+        """화면에 떠 있는 창을 앞에 있는 것부터 내줍니다."""
+        ...
+
+    def focus(self, window: AppWindow) -> bool:
+        """창을 맨 앞으로 가져옵니다. 가져왔으면 True."""
+        ...
+
+    def request_close(self, window: AppWindow) -> None:
+        """창에 닫으라고 알립니다. 프로그램은 저장할지 물을 수 있습니다."""
+        ...
+
+    def kill(self, pid: int) -> None:
+        """프로세스를 강제로 끝냅니다."""
         ...

@@ -154,6 +154,7 @@ uv run python scripts/verify.py
 | 파이썬 형식 | `uv run ruff format --check .` |
 | 파이썬 lint | `uv run ruff check .` |
 | 파이썬 type-check | `uv run mypy` |
+| 호스트 에이전트의 Windows 전용 코드 type-check | `uv run mypy --platform win32 agent` |
 | 파이썬 test | `uv run pytest` |
 | 웹 lint | `npm run lint` (`web/` 안에서) |
 | 웹 type-check | `npm run type-check` |

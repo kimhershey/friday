@@ -11,6 +11,12 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
+from backend.app.tools.app_tools import (
+    CloseProgramTool,
+    ListProgramsTool,
+    OpenProgramTool,
+    SwitchToProgramTool,
+)
 from backend.app.tools.base import Tool
 from backend.app.tools.browser_tools import (
     BrowserClickTool,
@@ -72,4 +78,8 @@ def create_builtin_tools(
         CopyPathTool(host=host),
         DeletePathTool(host=host),
         RunShellCommandTool(host=host),
+        ListProgramsTool(host=host),
+        OpenProgramTool(host=host),
+        SwitchToProgramTool(host=host),
+        CloseProgramTool(host=host),
     ]

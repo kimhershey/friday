@@ -142,6 +142,10 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "copy_path",
         "delete_path",
         "run_shell_command",
+        "list_programs",
+        "open_program",
+        "switch_to_program",
+        "close_program",
     ]
 
 

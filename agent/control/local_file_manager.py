@@ -105,18 +105,18 @@ def open_with_default_program(path: Path) -> None:
     """
     if sys.platform == "win32":
         os.startfile(path)  # noqa: S606 - 셸을 거치지 않고 Windows의 연결 프로그램으로 엽니다.
-        return
-    command = "open" if sys.platform == "darwin" else "xdg-open"
-    executable = shutil.which(command)
-    if executable is None:
-        raise OSError(_NO_OPENER)
-    subprocess.Popen(  # noqa: S603 - 실행 파일은 고정이고 인자는 경로 하나입니다.
-        [executable, str(path)],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    else:
+        command = "open" if sys.platform == "darwin" else "xdg-open"
+        executable = shutil.which(command)
+        if executable is None:
+            raise OSError(_NO_OPENER)
+        subprocess.Popen(  # noqa: S603 - 실행 파일은 고정이고 인자는 경로 하나입니다.
+            [executable, str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
 
 def move_to_trash(path: Path) -> None:

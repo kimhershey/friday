@@ -21,7 +21,9 @@ from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
 from agent.control.local_file_manager import LocalFileManager
+from agent.control.ports import AppWindow, InstalledApp
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
+from agent.control.windows_app_controller import build_app_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from backend.app.core.app import create_app
@@ -309,3 +311,91 @@ async def test_backend_runs_a_real_shell_command_through_the_agent(tmp_path: Pat
     assert output.text.endswith("종료 코드 4\n\n[출력]\n안녕\n\n[오류 출력]\n문제")
     assert output.summary is not None
     assert output.summary.startswith("종료 코드 4 · ")
+
+
+class _FakeDesktop:
+    """설치 목록과 떠 있는 창을 흉내 내는 가짜 운영체제. 실제 프로그램은 건드리지 않습니다."""
+
+    def __init__(self) -> None:
+        self.launched: list[str] = []
+        self.open = [AppWindow(11, 100, "Notepad.exe", "제목 없음 - 메모장", is_foreground=True)]
+
+    def installed(self) -> list[InstalledApp]:
+        return [InstalledApp("Google Chrome", "chrome"), InstalledApp("메모장", "notepad")]
+
+    def launch(self, app: InstalledApp) -> None:
+        self.launched.append(app.launch_id)
+
+    def windows(self) -> list[AppWindow]:
+        return list(self.open)
+
+    def focus(self, window: AppWindow) -> bool:
+        return True
+
+    def request_close(self, window: AppWindow) -> None:
+        self.open = [other for other in self.open if other.handle != window.handle]
+
+    def kill(self, pid: int) -> None:
+        self.open = [other for other in self.open if other.pid != pid]
+
+
+async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    desktop = _FakeDesktop()
+    executor = build_command_executor(link, apps=desktop)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 프로그램 관리에 닿습니다(PC-01).
+            opened = await registry.get("open_program").run({"name": "크롬"}, context)
+            listed = await registry.get("list_programs").run({}, context)
+            closed = await registry.get("close_program").run({"name": "메모장"}, context)
+            missing = await registry.get("switch_to_program").run({"name": "메모장"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert opened.text == "실행했습니다: Google Chrome"
+    assert desktop.launched == ["chrome"]
+    assert listed.text.endswith('1. Notepad.exe: "제목 없음 - 메모장" (지금 쓰는 창)')
+    assert closed.text == "닫았습니다: Notepad.exe (창 1개)"
+    assert missing.is_error
+    assert desktop.open == []
+
+
+async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:
+    if build_app_controller() is not None:
+        pytest.skip("이 운영체제에는 프로그램을 다루는 구현이 있습니다.")
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("open_program")
+
+            # 프로그램을 다루는 구현이 없는 운영체제에서는 한 척하지 않고 못 한다고 답합니다.
+            with pytest.raises(ToolError, match="호스트 에이전트가 할 수 없는 명령입니다"):
+                await tool.run({"name": "크롬"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
