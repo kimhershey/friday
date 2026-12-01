@@ -186,6 +186,7 @@ class ModelProfile(_ProfilePart):
     @param engines: 호환 엔진
     @param inputs: 입력 종류
     @param neutralize: 외부 글에서 바꿔야 하는 특수 토큰 문자열
+    @param match: 모델 이름에 이 글이 들어 있으면 이 프로필을 연결합니다(가져올 때, 소문자).
     """
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]*$")
@@ -203,6 +204,7 @@ class ModelProfile(_ProfilePart):
     context: ContextLength
     generation: GenerationDefaults = Field(default_factory=GenerationDefaults)
     neutralize: tuple[str, ...] = ()
+    match: tuple[str, ...] = ()
     overrides: ProfileOverrides = Field(default_factory=ProfileOverrides)
 
     @model_validator(mode="after")

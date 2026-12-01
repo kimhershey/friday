@@ -1,14 +1,32 @@
 """
 @file fakes.py
-@description 작업 실행기 테스트의 준비물 — 가짜 프로세스, 실행기, 상태 점검, GPU 재기, 시계입니다.
+@description 작업 실행기 테스트의 준비물 — 가짜 프로세스, 실행기, 상태 점검, GPU 재기, 시계, 시험용 설정과 GGUF입니다.
 @module scheduler.tests.fakes
 """
 
 import asyncio
+import struct
+from typing import Any
+
+from pydantic import SecretStr
 
 from scheduler.gpu.ports import GpuMemory, GpuProbe
+from scheduler.settings import SchedulerSettings
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
 from scheduler.watch.registry import ExecutionUnitSpec
+from shared.config.settings import (
+    AppSettings,
+    BackendEndpointSettings,
+    DatabaseSettings,
+    EngineLinkSettings,
+    GpuSettings,
+    InferenceServerSettings,
+    JobQueueSettings,
+    LoggingSettings,
+    StorageSettings,
+    WatchSettings,
+    WebEndpointSettings,
+)
 
 
 class FakeProcess(ManagedProcess):
@@ -107,3 +125,62 @@ class ManualClock:
     def advance(self, seconds: float) -> None:
         """시계를 앞으로 돌립니다."""
         self.now += seconds
+
+
+def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
+    """
+    환경변수와 .env를 읽지 않는 시험용 작업 실행기 설정을 만듭니다.
+
+    @param overrides: 바꿔 넣을 설정 묶음(이름은 SchedulerSettings의 항목)
+    """
+    values: dict[str, Any] = {
+        "app": AppSettings(_env_file=None),
+        "logging": LoggingSettings(_env_file=None),
+        "watch": WatchSettings(_env_file=None),
+        "web_endpoint": WebEndpointSettings(_env_file=None),
+        "backend_endpoint": BackendEndpointSettings(_env_file=None),
+        "database": DatabaseSettings(password=SecretStr("test-only"), _env_file=None),
+        "storage": StorageSettings(_env_file=None),
+        "jobs": JobQueueSettings(_env_file=None),
+        "inference_server": InferenceServerSettings(_env_file=None),
+        "engine_link": EngineLinkSettings(_env_file=None),
+        "gpu": GpuSettings(_env_file=None),
+    }
+    values.update(overrides)
+    return SchedulerSettings(**values)
+
+
+def _gguf_string(text: str) -> bytes:
+    encoded = text.encode()
+    return struct.pack("<Q", len(encoded)) + encoded
+
+
+def _gguf_value(value: Any) -> bytes:
+    """값 하나를 GGUF의 종류 번호와 함께 바이트로 만듭니다."""
+    if isinstance(value, bool):
+        return struct.pack("<I?", 7, value)
+    if isinstance(value, int):
+        return struct.pack("<II", 4, value)
+    if isinstance(value, float):
+        return struct.pack("<If", 6, value)
+    if isinstance(value, str):
+        return struct.pack("<I", 8) + _gguf_string(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        items = b"".join(_gguf_string(item) for item in value)
+        return struct.pack("<IIQ", 9, 8, len(value)) + items
+    if isinstance(value, list):
+        items = b"".join(struct.pack("<i", item) for item in value)
+        return struct.pack("<IIQ", 9, 5, len(value)) + items
+    raise TypeError(f"시험용 GGUF에 넣을 수 없는 값입니다: {type(value).__name__}")
+
+
+def build_gguf(metadata: dict[str, Any], *, version: int = 3, tail: bytes = b"") -> bytes:
+    """
+    시험용 GGUF 파일의 바이트를 만듭니다.
+
+    @param metadata: 머리에 넣을 키와 값(글, 정수, 실수, 참거짓, 글이나 정수의 목록)
+    @param version: GGUF 형식의 버전
+    @param tail: 머리 뒤에 붙일 바이트(텐서 자리)
+    """
+    body = b"".join(_gguf_string(key) + _gguf_value(value) for key, value in metadata.items())
+    return b"GGUF" + struct.pack("<IQQ", version, 0, len(metadata)) + body + tail

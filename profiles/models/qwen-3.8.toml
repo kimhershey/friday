@@ -4,6 +4,8 @@
 id = "qwen-3.8"
 display_name = "Qwen 3.8"
 verified = false
+# 가져온 모델의 이름에 이 글이 들어 있으면 이 프로필을 연결합니다.
+match = ["qwen3.8", "qwen-3.8", "qwen 3.8"]
 engines = ["llama_cpp", "openai_compatible"]
 inputs = ["text"]
 system_role = "native"

@@ -4,6 +4,8 @@
 id = "gemma-4"
 display_name = "Gemma 4"
 verified = false
+# 가져온 모델의 이름에 이 글이 들어 있으면 이 프로필을 연결합니다.
+match = ["gemma-4", "gemma4", "gemma 4"]
 engines = ["llama_cpp", "openai_compatible"]
 inputs = ["text", "image"]
 # 내장 템플릿이 system 메시지를 받아 첫 user 차례 앞에 넣는다고 보고 시작합니다.

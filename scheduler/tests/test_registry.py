@@ -9,16 +9,10 @@ from pathlib import Path
 import pytest
 
 from scheduler.modes import OperatingMode
-from scheduler.settings import SchedulerSettings
+from scheduler.tests.fakes import build_scheduler_settings
 from scheduler.watch.registry import ExecutionUnitSpec, ModeAction, UnitRegistry
 from scheduler.watch.units import build_default_registry
-from shared.config.settings import (
-    AppSettings,
-    BackendEndpointSettings,
-    LoggingSettings,
-    WatchSettings,
-    WebEndpointSettings,
-)
+from shared.config.settings import BackendEndpointSettings, WatchSettings, WebEndpointSettings
 
 
 def _spec(unit_id: str, start_order: int) -> ExecutionUnitSpec:
@@ -77,9 +71,7 @@ def test_should_run_follows_condition_and_mode() -> None:
 
 
 def test_default_registry_uses_settings() -> None:
-    settings = SchedulerSettings(
-        app=AppSettings(_env_file=None),
-        logging=LoggingSettings(_env_file=None),
+    settings = build_scheduler_settings(
         watch=WatchSettings(web_command=["node", "server.js"], _env_file=None),
         web_endpoint=WebEndpointSettings(port=3100, _env_file=None),
         backend_endpoint=BackendEndpointSettings(port=8100, _env_file=None),
