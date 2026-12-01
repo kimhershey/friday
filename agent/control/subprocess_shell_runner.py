@@ -42,6 +42,8 @@ _READ_BYTES = 16 * 1024
 _HEAD_SHARE = 3
 # 명령이 끝난 뒤 출력이 마저 오기를 기다리는 시간(초). 뒤에 남긴 프로세스가 출력을 쥐고 있을 수 있습니다.
 _DRAIN_SECONDS = 2.0
+# 명령이 끝났는지 살펴보는 간격(초).
+_EXIT_POLL_SECONDS = 0.05
 _CUT_MARK = "\n…(가운데 {count}자 생략)…\n"
 _HOME_MARK = "~"
 _SEPARATORS = ("/", "\\")
@@ -90,10 +92,11 @@ def find_shell() -> Shell | None:
             return None
         prefix = (executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command")
         return Shell(name="powershell", prefix=prefix, preamble=_POWERSHELL_PREAMBLE)
-    executable = shutil.which("sh")
-    if executable is None:
-        return None
-    return Shell(name="sh", prefix=(executable, "-c"))
+    else:
+        executable = shutil.which("sh")
+        if executable is None:
+            return None
+        return Shell(name="sh", prefix=(executable, "-c"))
 
 
 class _Capture:
@@ -152,6 +155,18 @@ def _clip(text: str) -> tuple[str, bool]:
     return cut, True
 
 
+async def _wait_exit(process: asyncio.subprocess.Process) -> None:
+    """
+    명령의 프로세스가 끝나기를 기다립니다.
+
+    `process.wait()`는 Python 3.12에서 출력의 길이 모두 닫혀야 돌아옵니다. 명령이 뒤에 남긴 프로세스가
+    출력을 쥐고 있으면 그 프로세스가 끝날 때까지 붙잡히므로, 종료 코드가 생겼는지를 직접 살펴봅니다.
+    """
+    # asyncio에는 프로세스가 끝났을 때만 알려 주는 공개된 신호가 없어 짧은 간격으로 살펴봅니다.
+    while process.returncode is None:  # noqa: ASYNC110
+        await asyncio.sleep(_EXIT_POLL_SECONDS)
+
+
 async def _collect(stream: asyncio.StreamReader, capture: _Capture) -> None:
     """출력이 끝날 때까지 읽어 그릇에 넣습니다."""
     while chunk := await stream.read(_READ_BYTES):
@@ -183,7 +198,8 @@ def _spawn_options() -> dict[str, int | bool]:
     """명령을 따로 묶어 띄우는 운영체제별 선택. Windows에서는 창을 띄우지 않습니다."""
     if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NO_WINDOW}
-    return {"start_new_session": True}
+    else:
+        return {"start_new_session": True}
 
 
 class SubprocessShellRunner:
@@ -248,11 +264,11 @@ class SubprocessShellRunner:
         try:
             try:
                 async with asyncio.timeout(arguments.seconds):
-                    await process.wait()
+                    await _wait_exit(process)
             except TimeoutError:
                 is_timed_out = True
                 _kill_tree(process.pid)
-                await process.wait()
+                await _wait_exit(process)
             # 3) 남은 출력을 마저 읽습니다. 뒤에 남긴 프로세스가 출력을 쥐고 있으면 기다리지 않습니다.
             await asyncio.wait(readers, timeout=_DRAIN_SECONDS)
         finally:
