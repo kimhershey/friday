@@ -11,40 +11,76 @@
   --frd-panel-rgb: 13, 12, 11;
   --frd-panel-alpha: 0.92;
   --frd-panel-alpha-strong: 0.98;
+  /* 떠 있는 창(메뉴와 기능 창)의 불투명도. 승인 판과 알림 판은 panel-alpha-strong을 쓴다. */
+  --frd-window-alpha: 0.98;
   --frd-ok: #56c2c9;
   --frd-warn: #ffb020;
   --frd-warn-rgb: 255, 176, 32;
   --frd-danger: #ff8a75;
   --frd-danger-rgb: 255, 107, 82;
   --frd-speak: #ff6a1a;
+  /* 대화 판에서 프라이데이의 이름 줄에 쓰는 색. */
+  --frd-speaker: #ff8a3d;
+  /* 고르기 칸과 입력란의 바탕. 판이 비쳐도 글자가 또렷하도록 불투명하게 둔다. */
+  --frd-select: #14120f;
   --frd-on-accent: #1a1206;
-  --frd-film-rgb: 11, 11, 11;
   --frd-shadow-rgb: 0, 0, 0;
+  /* 막: 어느 테마에서나 검은색이다. 최대화 모드는 film, 최소화·음성 모드는 mark-film(투명도 80%). */
+  --frd-film-rgb: 11, 11, 11;
+  --frd-film-alpha: 0.14;
+  --frd-mark-film-rgb: 0, 0, 0;
+  --frd-mark-film-alpha: 0.2;
+  /* 가운데 FRIDAY 마크. 화면 테마의 강조색과 따로 둔다: 바탕 원은 어느 테마에서나 검은 반투명이고 색만 바뀐다. */
+  --frd-mark-disc-rgb: 11, 11, 11;
+  --frd-mark-disc-alpha: 0.38;
+  --frd-mark-disc-alpha-strong: 0.5;
+  --frd-mark-accent: #f59a23;
+  --frd-mark-accent-rgb: 245, 154, 35;
+  --frd-mark-listen: #ffb020;
+  --frd-mark-think: #ffb020;
+  --frd-mark-speak: #ff6a1a;
+  --frd-mark-approve: #ffb020;
+  --frd-mark-muted: #8a8a8a;
+  --frd-mark-arc: #56c2c9;
+  --frd-mark-text: #f2e8d5;
   --frd-font-body:
-    "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR",
+    system-ui, sans-serif;
   --frd-font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --frd-accent: #1a5fd0;
-  --frd-accent-rgb: 26, 95, 208;
+  --frd-accent: #1753b6;
+  --frd-accent-rgb: 23, 83, 182;
   --frd-text: #0f1f33;
   --frd-text-rgb: 15, 31, 51;
   --frd-muted: #46586e;
   --frd-muted-rgb: 70, 88, 110;
   --frd-base: #e9eff8;
   --frd-panel-rgb: 246, 249, 253;
-  --frd-panel-alpha: 0.93;
+  --frd-panel-alpha: 0.86;
   --frd-panel-alpha-strong: 0.98;
-  --frd-ok: #08727a;
-  --frd-warn: #9a5b00;
-  --frd-warn-rgb: 154, 91, 0;
-  --frd-danger: #b3261e;
-  --frd-danger-rgb: 179, 38, 30;
+  /* 밝은 테마의 판과 떠 있는 창은 뒤가 비쳐 화면 위에 떠 있는 것처럼 보인다. 비쳐도 글자 대비가 유지되도록 색을 조금 어둡게 둔다. */
+  --frd-window-alpha: 0.86;
+  --frd-ok: #076269;
+  --frd-warn: #814c00;
+  --frd-warn-rgb: 129, 76, 0;
+  --frd-danger: #aa241c;
+  --frd-danger-rgb: 170, 36, 28;
   --frd-speak: #0b3fa8;
+  --frd-speaker: #0b3fa8;
+  --frd-select: #ffffff;
   --frd-on-accent: #ffffff;
-  --frd-film-rgb: 255, 255, 255;
   --frd-shadow-rgb: 15, 31, 51;
+  /* 밝은 테마에서도 막과 마크의 바탕 원은 검은 반투명 그대로이고(:root의 값을 물려받는다) 마크의 색만 파란색이다.
+     검은 바탕에서 보이도록 화면의 강조색보다 밝은 파랑을 쓴다. */
+  --frd-mark-accent: #6fb1ff;
+  --frd-mark-accent-rgb: 111, 177, 255;
+  --frd-mark-listen: #9ccbff;
+  --frd-mark-think: #9ccbff;
+  --frd-mark-speak: #3d8bff;
+  --frd-mark-muted: #9aa3ae;
+  --frd-mark-text: #eaf2ff;
   color-scheme: light;
 }

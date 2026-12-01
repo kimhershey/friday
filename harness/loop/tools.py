@@ -1,0 +1,57 @@
+"""
+@file tools.py
+@description 실행 루프(HRN-LOOP-06) — 턴 실행기가 도구를 부를 때 기대는 인터페이스입니다.
+@module harness.loop.tools
+
+실제 구현은 백엔드의 도구 게이트웨이(SVC-TOOL)가 맡고, 작업자는 같은 약속을 HTTP로 부릅니다(IF-05).
+권한 확인과 승인은 게이트웨이의 일이라 하네스는 결과만 받습니다. 평가 하네스는 모의 제공자를 꽂습니다.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+from harness.engines.ports import ToolDefinition
+from harness.loop.modes import ExecutionMode
+from harness.messages import Source, ToolCall, Trust
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """
+    도구 실행의 결과.
+
+    @param text: 모델에 돌려줄 글
+    @param is_error: 실행이 실패했는지
+    @param source: 출처(내장 도구, MCP 도구, 외부 자료)
+    @param trust: 신뢰 여부. MCP 도구와 외부 자료는 신뢰하지 않습니다.
+    """
+
+    text: str
+    is_error: bool = False
+    source: Source = Source.BUILTIN_TOOL
+    trust: Trust = Trust.TRUSTED
+
+
+class ToolProvider(Protocol):
+    """도구 제공자의 인터페이스."""
+
+    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+        """이 모드에서 모델에 알려 줄 도구를 내줍니다. 순서는 늘 같아야 합니다."""
+        ...
+
+    async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
+        """도구 하나를 실행합니다. 실패는 예외가 아니라 `is_error`인 결과로 돌려줍니다."""
+        ...
+
+
+class NullToolProvider:
+    """도구가 없는 제공자. 대화만 하는 자리와 도구 단계 전의 구성에 씁니다."""
+
+    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+        """도구가 없습니다."""
+        return ()
+
+    async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
+        """없는 도구를 불렀다고 알려 줍니다."""
+        return ToolResult(text=f"'{call.name}' 도구는 지금 쓸 수 없습니다.", is_error=True)

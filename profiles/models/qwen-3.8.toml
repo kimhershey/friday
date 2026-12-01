@@ -1,0 +1,43 @@
+# Qwen 3.8 계열의 프로필.
+# verified = false: 아래 값은 이전 세대(Qwen 3)의 공개 값에서 가져온 출발점입니다.
+# 실제 모델 파일로 검증(V7)한 뒤에 값을 고치고 verified를 true로 바꿉니다.
+id = "qwen-3.8"
+display_name = "Qwen 3.8"
+verified = false
+# 가져온 모델의 이름에 이 글이 들어 있으면 이 프로필을 연결합니다.
+match = ["qwen3.8", "qwen-3.8", "qwen 3.8"]
+engines = ["llama_cpp", "openai_compatible"]
+inputs = ["text"]
+system_role = "native"
+role_order = "free"
+tool_delivery = "engine"
+tool_result_role = "tool"
+neutralize = [
+    "<|im_start|>",
+    "<|im_end|>",
+    "<|endoftext|>",
+    "<tool_call>",
+    "</tool_call>",
+    "<tool_response>",
+    "</tool_response>",
+    "<think>",
+    "</think>",
+]
+
+[template]
+source = "builtin"
+
+[reasoning]
+supported = true
+# 엔진이 추론 내용을 따로 나눠 주므로 표시 문자열은 적지 않습니다.
+template_option = "enable_thinking"
+
+[context]
+maximum = 131072
+operating = 32768
+
+[generation]
+temperature = 0.7
+top_p = 0.8
+top_k = 20
+repeat_penalty = 1.05

@@ -1,0 +1,43 @@
+# chat_fast 자리의 기본 실행 명세. 모델용 명세가 따로 없을 때 씁니다.
+# 내용을 바꾸면 version을 올리고 평가 하네스로 확인합니다
+# (고치려던 묶음이 나아지고, 다른 묶음이 1%p 넘게 나빠지지 않아야 함).
+slot = "chat_fast"
+version = 1
+description = "빠른 대화 자리. 짧은 대답과 양보 모드에 씁니다."
+
+# 적힌 순서대로 system 메시지에 들어갑니다. 값은 조각 파일의 버전입니다.
+[prompt_pieces]
+identity = "v1"
+behavior = "v1"
+input_reading = "v1"
+answer_rules = "v1"
+
+[generation]
+max_tokens = 4000
+
+[context]
+system = 1500
+tools = 4000
+memory_summary = 1000
+conversation_summary = 2000
+recent = 16000
+input = 500
+answer = 4000
+
+[limits]
+chat_model_calls = 6
+task_model_calls = 15
+same_call_repeats = 3
+chat_turn_seconds = 60.0
+format_retries = 1
+repeat_window = 6
+progress_queries = 5
+language_retries = 1
+
+[memory]
+max_items = 5
+max_tokens = 2000
+
+[tools]
+bundle = "none"
+descriptions = "v1"

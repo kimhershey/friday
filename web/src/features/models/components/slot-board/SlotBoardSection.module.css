@@ -1,0 +1,159 @@
+/* 자리 배정 탭: GPU 메모리 카드, 자리 줄(이름 140px, 모델 고르기, 메모리 64px), 저장 단추(시안 WModels). */
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.gpuCard {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+}
+
+.gpuHeader,
+.gpuFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.gpuTitle {
+  font-weight: 600;
+}
+
+.bar {
+  height: 8px;
+  margin: 8px 0;
+  background: rgba(var(--frd-text-rgb), 0.1);
+}
+
+.barFill {
+  height: 100%;
+  background: var(--frd-accent);
+}
+
+.barOver {
+  background: var(--frd-danger);
+}
+
+.gpuFooter {
+  font-variant-numeric: tabular-nums;
+}
+
+.balanceOk {
+  color: var(--frd-ok);
+}
+
+.balanceOver {
+  color: var(--frd-danger);
+}
+
+.columns,
+.row {
+  display: grid;
+  grid-template-columns: 140px 1fr 64px;
+  align-items: center;
+  gap: 10px;
+}
+
+.columns {
+  margin-top: 12px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  min-height: 56px;
+  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.12);
+}
+
+.slotCode {
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.memory {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.notice,
+.saved {
+  margin: 8px 0 0;
+}
+
+.notice {
+  color: var(--frd-danger);
+}
+
+.saved {
+  color: var(--frd-ok);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.button,
+.primaryButton {
+  height: 44px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.primaryButton {
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+}
+
+.button:disabled,
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.select:focus-visible,
+.button:focus-visible,
+.primaryButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

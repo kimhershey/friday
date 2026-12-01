@@ -1,0 +1,61 @@
+/* 메뉴의 목록: 이름 104px, 설명, 오른쪽 표시. 한 줄의 높이는 44px 이상(시안 hud.css의 .mi, .tg). */
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--frd-text);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.12);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  background: rgba(var(--frd-accent-rgb), 0.1);
+}
+
+.item:disabled {
+  cursor: default;
+}
+
+.item:disabled .name {
+  color: var(--frd-muted);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: -2px;
+}
+
+.name {
+  flex: none;
+  width: 104px;
+  font-weight: 600;
+}
+
+.description {
+  flex: 1;
+  min-width: 0;
+  color: var(--frd-muted);
+}
+
+.tag {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border: 1px solid rgba(var(--frd-muted-rgb), 0.6);
+}

@@ -13,10 +13,12 @@ class ErrorBody(BaseModel):
 
     @param code: 웹이 문구를 고를 때 쓰는 오류 코드
     @param detail: 개발자용 설명
+    @param data: 문구에 끼워 넣을 값(예: 예산을 넘은 양). 없으면 None
     """
 
     code: str
     detail: str
+    data: dict[str, int | str] | None = None
 
 
 class ErrorResponse(BaseModel):

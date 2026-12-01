@@ -26,23 +26,34 @@ class ApiError(Exception):
     @param status_code: HTTP 상태 코드
     @param code: 웹이 문구를 고를 때 쓰는 오류 코드
     @param detail: 개발자용 설명. 비밀 값은 넣지 않습니다.
+    @param data: 웹이 문구에 끼워 넣을 값. 비밀 값은 넣지 않습니다.
     """
 
-    def __init__(self, status_code: int, code: str, detail: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        detail: str,
+        *,
+        data: dict[str, int | str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.code = code
         self.detail = detail
+        self.data = data
 
 
-def _error_response(status_code: int, code: str, detail: str) -> JSONResponse:
-    body = ErrorResponse(error=ErrorBody(code=code, detail=detail))
-    return JSONResponse(status_code=status_code, content=body.model_dump())
+def _error_response(
+    status_code: int, code: str, detail: str, data: dict[str, int | str] | None = None
+) -> JSONResponse:
+    body = ErrorResponse(error=ErrorBody(code=code, detail=detail, data=data))
+    return JSONResponse(status_code=status_code, content=body.model_dump(exclude_none=True))
 
 
 async def _handle_api_error(_request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, ApiError)  # noqa: S101
-    return _error_response(error.status_code, error.code, error.detail)
+    return _error_response(error.status_code, error.code, error.detail, error.data)
 
 
 async def _handle_http_error(_request: Request, error: Exception) -> JSONResponse:

@@ -6,14 +6,20 @@ P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙�
 
 ```
 브라우저 ──▶ 웹 서버(Next.js BFF) ──IF-02──▶ 백엔드(FastAPI) ──▶ PostgreSQL
-                                              ▲
-                              IF-03(양방향)   │
-                         호스트 에이전트 ─────┘
+    │                                         ▲   │                  ▲
+    └── IF-10(모델 파일 올리기만) ────────────┤   └─IF-06─▶ 추론 서버 │ IF-04(작업 테이블)
+                              IF-03(양방향)   │                      │
+                         호스트 에이전트 ─────┘      작업 실행기 ─────┘
 
-작업 실행기 ── 띄우고 지켜봄 ──▶ 백엔드, 웹 서버, 호스트 에이전트
+작업 실행기 ── 띄우고 지켜봄 ──▶ 백엔드, 웹 서버, 호스트 에이전트, 추론 서버(자리마다 하나)
 ```
 
-- 브라우저는 웹 서버에만 붙습니다. 백엔드, PostgreSQL, 파일 저장소에 직접 붙지 않습니다.
+- 브라우저는 웹 서버에만 붙습니다. PostgreSQL, 파일 저장소에 직접 붙지 않습니다.
+- 브라우저가 백엔드에 직접 닿는 길은 모델 파일 올리기(IF-10) 하나입니다. 웹 서버가 권한을 확인하고 받아 준, 한 번 쓰는 짧은 표가 있어야 하고, 백엔드는 웹 서버의 출처와 PUT만 엽니다.
+- 가져오기처럼 오래 걸리는 일은 백엔드가 작업 테이블에 등록만 하고, 작업 실행기가 집어 가 처리합니다(IF-04).
+- 추론 서버(llama.cpp 서버)는 작업 실행기의 GPU 관리자가 자리 테이블을 읽어 올리고 내립니다. 자리 배정을 저장하면 다음 살핌(기본 2초)에 맞춰지므로 "모델 바꾸기"라는 작업이 따로 없습니다. 실행 파일의 위치는 환경변수(`FRIDAY_ENGINE_LLAMA_SERVER_PATH`)로 받고, 어느 GPU를 쓸지는 코드가 정하지 않습니다.
+- 모델 가져오기는 일곱 단계(받기, 확인, 라이선스 기록, 프로필 연결, 시험 적재, 측정, 등록)의 작업 하나입니다. 시험 적재 동안에는 GPU 관리자가 자리의 서버를 내려 GPU를 비워 주고, 끝나면 다시 올립니다. 한국어로 답하지 못하는 대화 모델은 등록되지 않습니다.
+- 자리 배정이 GPU 메모리 예산 안에 드는지는 `shared/domain/gpu_budget.py`의 한 가지 셈으로 백엔드(저장 전)와 작업 실행기(올리기 전)가 함께 확인합니다.
 - IF-02(웹 서버 → 백엔드)와 IF-03(호스트 에이전트 ↔ 백엔드)은 연결마다 다른 서비스 토큰을 씁니다.
 - 로그인은 없습니다. 모든 포트는 127.0.0.1에만 열고, 웹 서버는 Host와 출처를 확인합니다. 호스트 에이전트가 화면을 띄울 때 쓰는 화면 토큰은 P2에서 더합니다.
 
@@ -23,7 +29,8 @@ P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙�
 | --- | --- |
 | 실행 프로그램(`backend`, `scheduler`, `agent`)은 서로를 import하지 않고 통신으로만 만납니다. | `tests/architecture` |
 | `agent`는 DB를 쓰지 않습니다. | `tests/architecture` |
-| `shared`는 실행 프로그램을 import하지 않습니다. | `tests/architecture` |
+| `shared`, `harness`, `eval`은 실행 프로그램을 import하지 않습니다. `shared`는 `harness`를, `harness`는 `eval`을 import하지 않습니다. | `tests/architecture` |
+| `harness`와 `eval`은 DB를 쓰지 않습니다. 도구, 실행 기록, 추론 엔진은 인터페이스로 넘겨받습니다. | `tests/architecture` |
 | 백엔드의 router는 DB와 repository를 직접 쓰지 않습니다(router → service → repository/adapter). | `tests/architecture` |
 | 파이썬 파일의 맨 위에 파일 헤더 주석(`@file`, `@description`, `@module`)을 둡니다. | `tests/architecture` |
 | 웹의 `common`과 `i18n`은 `features`와 `app`을 import하지 않고, `features`는 `app`을 import하지 않습니다. | 웹 lint |
@@ -43,19 +50,42 @@ backend/app/
   ports/         adapter가 따르는 약속
   schemas/       API 요청과 응답의 모양
 scheduler/
+  assembly.py    본체의 세 부분(감시, GPU 관리자, 작업 큐)을 설정으로 조립하고 함께 돌림
   watch/         프로세스 감시(등록부, 재시작 정책, 감시기)
+  gpu/           GPU 관리자(자리 배정에 맞춰 추론 서버를 올리고 내림, 시험 적재, GPU 메모리 재기)
+  jobs/          작업 큐(집어 가기, 살아 있다는 알림, 취소, 멈춘 작업 되돌리기)
+    model_import/  모델 가져오기 처리기(내려받기, GGUF 머리 읽기, 프로필 고르기, 대화 시험)
 agent/
   link/          백엔드와의 연결
+harness/
+  messages.py    표준 메시지(모델과 주고받는 말의 한 가지 모양)
+  spec.py        자리별 실행 명세의 모양
+  engines/       추론 엔진 인터페이스, llama.cpp와 OpenAI 호환 어댑터, 프로필 읽기, 입력 변환
+  prompts/       지시문 조각(pieces/<이름>.<버전>.md)과 읽기
+  context/       컨텍스트 조립, 상황 정보 블록, 토큰 어림
+  parsing/       문장 분할, 한국어 점검, 추론 내용 분리, 도구 호출 수집
+  loop/          턴 실행기, 실행 모드, 한계, 도구 제공자 인터페이스, 실행 기록
+profiles/
+  models/        모델 프로필(모델마다 파일 하나)
+  specs/         자리별 실행 명세(<자리>.toml, 모델용은 <자리>.<프로필>.toml)
+eval/
+  sets/          평가 세트(한국어 대화, 음성 대답)
+  *.py           평가 실행기, 채점 규칙, 변경 판정, 모의 도구 제공자
 shared/
   config/        설정 묶음
   logging/       로그와 비밀 값 가리기
-  db/            테이블 묶음, 마이그레이션, 공용 저장소
+  db/            테이블 묶음, 마이그레이션, 공용 저장소(설정, 모델, 작업)
+  domain/        공용 낱말(운영 모드, 자리, 모델 상태, 작업 단계)과 GPU 예산 셈
   protocol/      메시지 봉투, 처리기 등록부, 서비스 토큰
   ports/, storage/  파일 저장소의 약속과 로컬 구현
 web/src/
   app/           페이지 진입, 라우팅, API route
   features/<domain>/{components,hooks,lib,services,types}
+                 hud(주 화면의 틀, 시스템 판, 메뉴), chat(대화 판), models(모델 창)
   common/        여러 feature가 함께 쓰는 코드
+    components/  판, 떠 있는 창의 틀
+    server/      웹 서버 전용: 백엔드 호출(서비스 토큰), API 경로의 공통 처리, 요청 출처 확인
+    hooks/, lib/, styles/, types/
   i18n/          표시 언어와 문구
 ```
 
@@ -68,9 +98,17 @@ web/src/
 | 설정 | `shared/config/settings.py`에 설정 묶음을 더하고 `.env.example`에 같은 묶음을 더합니다. |
 | 테이블 | `shared/db/bundles.py`에 테이블 묶음을 등록합니다. 묶음마다 마이그레이션이 따로 갑니다. |
 | 연결의 메시지 종류 | 연결의 `router`에 종류, 내용 모델, 처리기를 등록합니다(`shared/protocol/router.py`). |
+| 긴 작업 | `shared/domain/jobs.py`에 작업의 종류를 더하고, `scheduler/jobs/`에 그 종류의 처리기를 만들어 `scheduler/assembly.py`에서 등록합니다. 백엔드는 `JobsRepository.create`로 등록만 합니다. |
+| 자리 | `shared/domain/models.py`의 자리 정의에 한 줄을 더합니다. 예산 셈과 자리판이 그 정의를 따릅니다. |
 | 지켜볼 프로세스 | `scheduler/watch/units.py`의 등록부에 실행 방법, 띄우는 조건, 운영 모드별 동작을 더합니다. |
+| 모델 | `profiles/models/<이름>.toml` 하나를 더합니다. `match`에 이름의 조각을 적어 두면 가져올 때 자동으로 연결됩니다. 코드를 고치지 않습니다(EX-06). |
+| 추론 엔진 | `harness/engines/`에 `ChatEngine` 인터페이스를 따르는 어댑터를 더합니다. |
+| 지시문 | `harness/prompts/pieces/`에 새 버전 파일을 더하고, 실행 명세에서 버전을 바꿉니다. |
+| 평가 항목 | `eval/sets/<세트>.toml`에 항목을 더하고 세트의 version을 올립니다. |
 | 화면 문구 | `web/src/i18n/locales/ko.ts`와 `en.ts`에 같은 키로 더합니다. |
 | 화면 기능 | `web/src/features/<domain>/`을 만들고, 진입점만 `web/src/app/`에 둡니다. |
+| 기능 창 | 창의 내용을 `web/src/features/<domain>/components/`에 만들고, `web/src/features/hud/types/windows.ts`의 `AVAILABLE_WINDOWS`에 이름을 더한 뒤 `HudWindows`에서 떠 있는 창의 틀에 넣습니다. |
+| 화면이 부르는 API | `web/src/app/api/`의 경로를 `withLocalApi`로 감싸고, 백엔드 호출은 feature의 `services/*Server.ts`에서 `common/server/backendClient`로 합니다. 브라우저는 백엔드를 직접 부르지 않습니다(모델 파일 올리기만 한 번 쓰는 표로 직접 올립니다). |
 
 ## 저장하는 곳
 

@@ -103,3 +103,53 @@ async def test_delete(tmp_path: Path) -> None:
 
     assert await storage.delete(key) is True
     assert await storage.stat(key) is None
+
+
+async def test_append_stream_keeps_what_arrived_before_a_break(tmp_path: Path) -> None:
+    storage = LocalFileStorage(tmp_path)
+    key = StorageKey("models", "m1/model.gguf.part")
+
+    async def broken() -> AsyncIterator[bytes]:
+        yield b"first-"
+        raise RuntimeError("연결 끊김")
+
+    async def rest() -> AsyncIterator[bytes]:
+        yield b"second"
+
+    with pytest.raises(RuntimeError):
+        await storage.append_stream(key, broken())
+    partial = await storage.stat(key)
+    stored = await storage.append_stream(key, rest())
+
+    assert partial is not None
+    assert partial.size_bytes == 6
+    assert stored.size_bytes == 12
+    assert await storage.read_bytes(key) == b"first-second"
+
+
+async def test_move_renames_and_overwrites(tmp_path: Path) -> None:
+    storage = LocalFileStorage(tmp_path)
+    source = StorageKey("models", "m1/model.gguf.part")
+    target = StorageKey("models", "m1/model.gguf")
+    await storage.write_bytes(target, b"old")
+    await storage.write_bytes(source, b"new-content")
+
+    moved = await storage.move(source, target)
+
+    assert moved.key == target
+    assert await storage.read_bytes(target) == b"new-content"
+    assert await storage.stat(source) is None
+    with pytest.raises(StorageObjectNotFoundError):
+        await storage.move(source, target)
+
+
+async def test_local_path_stays_under_root(tmp_path: Path) -> None:
+    storage = LocalFileStorage(tmp_path)
+    key = StorageKey("models", "m1/model.gguf")
+    await storage.write_bytes(key, b"x")
+
+    path = storage.local_path(key)
+
+    assert path.is_file()
+    assert path.parts[-3:] == ("models", "m1", "model.gguf")
+    assert str(path).startswith(str(tmp_path))

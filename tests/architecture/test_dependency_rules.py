@@ -10,6 +10,8 @@
 3. 공용 기반(shared)은 실행 프로그램을 import하지 않습니다.
 4. 백엔드의 router는 DB 처리와 저장소를 직접 쓰지 않습니다(router → service → repository/adapter).
 5. 새 파이썬 파일의 맨 위에는 파일 헤더 주석이 있습니다.
+6. 하네스(harness)와 평가 하네스(eval)는 DB를 쓰지 않습니다. 저장은 인터페이스로 넘겨받습니다.
+7. 하네스는 평가 하네스를 import하지 않습니다(평가 하네스가 하네스를 가져다 씁니다).
 """
 
 import ast
@@ -21,8 +23,8 @@ import pytest
 from shared.config.paths import PROJECT_ROOT
 
 _PROGRAMS = ("backend", "scheduler", "agent", "engines")
-_LIBRARIES = ("shared", "harness")
-_NO_DATABASE = ("agent", "engines")
+_LIBRARIES = ("shared", "harness", "eval")
+_NO_DATABASE = ("agent", "engines", "harness", "eval")
 _DATABASE_MODULES = ("shared.db", "sqlalchemy", "asyncpg", "alembic")
 _ROUTER_FORBIDDEN = ("sqlalchemy", "asyncpg", "shared.db", "backend.app.repositories")
 _HEADER_TAGS = ("@file", "@description", "@module")
@@ -83,6 +85,11 @@ def test_units_without_database_account_do_not_use_database(program: str) -> Non
 @pytest.mark.parametrize("library", _LIBRARIES)
 def test_libraries_do_not_import_programs(library: str) -> None:
     assert _violations(library, _PROGRAMS) == []
+
+
+def test_shared_and_harness_do_not_import_upper_libraries() -> None:
+    assert _violations("shared", ("harness", "eval")) == []
+    assert _violations("harness", ("eval",)) == []
 
 
 def test_routers_do_not_touch_database_or_repositories() -> None:

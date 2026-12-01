@@ -12,12 +12,14 @@ import ipaddress
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.domain.operating_mode import OperatingMode
 
 # 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
 MIN_SERVICE_TOKEN_LENGTH = 32
@@ -80,6 +82,16 @@ class AppSettings(FridaySettings):
 
     env: Environment = Environment.DEVELOPMENT
     locale: Locale = Locale.KO
+    timezone: str = "Asia/Seoul"
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_exists(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"알 수 없는 시간대입니다: {value}") from error
+        return value
 
 
 class LoggingSettings(FridaySettings):
@@ -205,6 +217,123 @@ class AgentBackendLinkSettings(FridaySettings):
     heartbeat_seconds: Annotated[float, Field(gt=0)] = 10.0
     reconnect_min_seconds: Annotated[float, Field(gt=0)] = 1.0
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
+
+
+class EngineLinkSettings(FridaySettings):
+    """
+    IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
+
+    추론 서버는 자리마다 하나씩 뜨고, 이 PC 안에서만 접속을 받습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF06_ENGINE_")
+
+    host: str = "127.0.0.1"
+    chat_main_port: PortNumber = 8101
+    chat_fast_port: PortNumber = 8102
+    trial_port: PortNumber = 8109
+    connect_timeout_seconds: Annotated[float, Field(gt=0)] = 3.0
+    read_timeout_seconds: Annotated[float, Field(gt=0)] = 120.0
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_loopback(cls, value: str) -> str:
+        return ensure_loopback_host(value)
+
+    @property
+    def slot_ports(self) -> dict[str, int]:
+        """자리 이름과 그 자리의 추론 서버 포트."""
+        return {"chat_main": self.chat_main_port, "chat_fast": self.chat_fast_port}
+
+    def base_url(self, slot: str) -> str:
+        """
+        자리의 추론 서버 주소를 만듭니다.
+
+        @param slot: 자리 이름
+        @raises KeyError 추론 서버가 없는 자리일 때
+        """
+        return f"http://{self.host}:{self.slot_ports[slot]}"
+
+
+class UploadLinkSettings(FridaySettings):
+    """
+    IF-10 화면 → 백엔드 대용량 올리기의 표와 크기 한도.
+
+    화면이 백엔드에 직접 닿는 길은 이것 하나입니다. 웹 서버가 권한을 확인한 요청에만
+    한 번 쓰고 버리는 짧은 표를 내줍니다(규칙 1).
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF10_UPLOAD_")
+
+    ticket_seconds: Annotated[int, Field(ge=30, le=3600)] = 600
+    max_bytes: Annotated[int, Field(ge=1)] = 64 * 1024 * 1024 * 1024
+    chunk_bytes: Annotated[int, Field(ge=4096)] = 1024 * 1024
+
+
+class GpuSettings(FridaySettings):
+    """
+    GPU 메모리의 전체 크기와 운영 모드별 예산(MB).
+
+    어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5). 자리 배정이 예산 안에 드는지 셈할 때만 씁니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_GPU_")
+
+    total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
+    budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
+    budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+
+    def budget_for(self, mode: OperatingMode) -> int:
+        """
+        운영 모드의 예산을 내줍니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
+
+        @param mode: GPU 운영 모드
+        @returns 예산(MB). 전체 크기를 넘지 않습니다.
+        """
+        budgets = {
+            OperatingMode.NORMAL: self.budget_normal_mb,
+            OperatingMode.YIELD: self.budget_yield_mb,
+            OperatingMode.MINIMAL: 0,
+        }
+        return min(budgets[mode], self.total_memory_mb)
+
+
+class JobQueueSettings(FridaySettings):
+    """작업 큐(SCH-QUEUE)를 살피는 간격과, 멈춘 작업을 되돌리는 기준."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_JOBS_")
+
+    poll_seconds: Annotated[float, Field(gt=0, le=60)] = 2.0
+    heartbeat_seconds: Annotated[float, Field(gt=0, le=300)] = 10.0
+    stale_seconds: Annotated[float, Field(gt=0)] = 120.0
+    max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
+    download_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
+    download_retries: Annotated[int, Field(ge=0, le=20)] = 5
+
+
+class InferenceServerSettings(FridaySettings):
+    """
+    대화·시각 추론 서버(EU-08, llama.cpp 서버)를 띄우는 방법.
+
+    실행 파일의 위치는 PC마다 다르므로 환경변수로 받습니다. 비워 두면 추론 서버를 띄우지 않고,
+    대화 모델의 가져오기는 시험 적재에서 멈춥니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5).
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_ENGINE_")
+
+    llama_server_path: Path | None = None
+    llama_server_args: list[str] = ["--n-gpu-layers", "999", "--jinja"]
+    load_timeout_seconds: Annotated[float, Field(gt=0)] = 300.0
+    reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 2.0
+    nvidia_smi_path: Path | None = None
+
+    @field_validator("llama_server_path", "nvidia_smi_path", mode="before")
+    @classmethod
+    def _empty_path_is_none(cls, value: object) -> object:
+        # 비워 둔 환경변수가 현재 디렉터리로 읽히지 않게 합니다.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class WatchSettings(FridaySettings):

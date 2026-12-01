@@ -1,0 +1,22 @@
+# 기본 프로필 — 연결된 프로필이 없는 모델에 씁니다.
+# 모델 파일에 내장된 템플릿으로 대화만 하고, 도구 호출은 검증(V7) 뒤에 모델의 프로필에서 켭니다.
+id = "default"
+display_name = "기본 프로필"
+verified = false
+engines = ["llama_cpp", "openai_compatible"]
+inputs = ["text"]
+system_role = "native"
+role_order = "free"
+tool_delivery = "none"
+tool_result_role = "tool"
+
+[template]
+source = "builtin"
+
+[context]
+maximum = 8192
+operating = 8192
+
+[generation]
+temperature = 0.7
+top_p = 0.9

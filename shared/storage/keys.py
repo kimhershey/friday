@@ -75,3 +75,14 @@ class StorageKey:
 
     def __str__(self) -> str:
         return f"{self.kind}/{self.name}"
+
+
+def model_file_key(model_id: str, extension: str) -> StorageKey:
+    """
+    모델 파일의 저장 키를 만듭니다. 백엔드(올리기)와 작업 실행기(내려받기)가 같은 규칙을 씁니다.
+
+    @param model_id: 모델 번호(글)
+    @param extension: 파일 형식의 확장자(예: gguf)
+    @returns "models/<모델 번호>/model.<확장자>" 꼴의 저장 키
+    """
+    return StorageKey(kind="models", name=f"{model_id}/model.{extension}")

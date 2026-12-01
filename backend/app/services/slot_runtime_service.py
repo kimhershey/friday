@@ -1,0 +1,150 @@
+"""
+@file slot_runtime_service.py
+@description 모델 관리(SVC-MODEL) — 자리 이름으로 턴 실행기를 내줍니다. 대화 서비스는 모델을 모르고 자리만 압니다.
+@module backend.app.services.slot_runtime_service
+
+자리에 꽂힌 모델과 프로필을 DB에서 읽어, 그에 맞는 실행 명세와 지시문으로 턴 실행기를 조립합니다.
+자리 배정이 바뀌면 다음 요청에서 새로 조립합니다(EX-05).
+"""
+
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from backend.app.ports.chat_engines import ChatEngineProvider, EngineState
+from harness.context.assembler import ContextAssembler
+from harness.context.tokens import HeuristicTokenCounter
+from harness.engines.profile import ModelProfile
+from harness.engines.profile_loader import load_profile_or_default, load_spec
+from harness.loop.tools import NullToolProvider, ToolProvider
+from harness.loop.trace import TraceSink
+from harness.loop.turn_runner import TurnRunner
+from harness.prompts.loader import build_system_prompt
+from harness.spec import RunSpec
+from shared.db.engine import SessionFactory, session_scope
+from shared.db.repositories.models_repository import ModelsRepository
+from shared.domain.models import ModelStatus
+from shared.domain.operating_mode import OperatingMode
+
+
+class SlotEmptyError(Exception):
+    """자리에 쓸 수 있는 모델이 꽂혀 있지 않을 때의 오류."""
+
+    def __init__(self, slot: str) -> None:
+        super().__init__(f"{slot} 자리에 쓸 수 있는 모델이 없습니다")
+        self.slot = slot
+
+
+@dataclass(frozen=True)
+class SlotRuntime:
+    """
+    자리 하나의 실행 구성.
+
+    @param slot: 자리 이름
+    @param model_id: 꽂힌 모델의 번호
+    @param model_name: 꽂힌 모델의 이름
+    @param profile: 모델의 프로필
+    @param spec: 자리별 실행 명세
+    @param assembler: 컨텍스트 조립기
+    @param runner: 턴 실행기
+    """
+
+    slot: str
+    model_id: uuid.UUID
+    model_name: str
+    profile: ModelProfile
+    spec: RunSpec
+    assembler: ContextAssembler
+    runner: TurnRunner
+
+
+class SlotRuntimeService:
+    """
+    자리별 실행 구성을 만들고 간직하는 서비스.
+
+    @param session_factory: DB 세션을 만드는 공장
+    @param engines: 자리별 추론 엔진을 내주는 어댑터
+    @param trace_sink: 실행 기록을 남기는 곳
+    @param tools: 도구 제공자. 도구 단계 전에는 빈 제공자를 씁니다.
+    @param clock: 흐른 시간을 재는 시계(초)
+    """
+
+    def __init__(
+        self,
+        *,
+        session_factory: SessionFactory,
+        engines: ChatEngineProvider,
+        trace_sink: TraceSink,
+        tools: ToolProvider | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._session_factory = session_factory
+        self._engines = engines
+        self._trace_sink = trace_sink
+        self._tools = tools if tools is not None else NullToolProvider()
+        self._clock = clock
+        self._cache: dict[str, tuple[tuple[uuid.UUID, str | None], SlotRuntime]] = {}
+        # GPU 운영 모드의 전환은 이후 단계에서 작업 실행기가 알려 줍니다. 그 전에는 일반 모드입니다.
+        self.operating_mode = OperatingMode.NORMAL
+
+    def _build(
+        self, slot: str, model_id: uuid.UUID, model_name: str, profile_id: str | None
+    ) -> SlotRuntime:
+        """자리의 실행 구성을 조립합니다."""
+        profile = load_profile_or_default(profile_id)
+        spec = load_spec(slot, profile.id)
+        system_prompt = build_system_prompt(spec, profile)
+        assembler = ContextAssembler(
+            spec=spec,
+            profile=profile,
+            system_prompt=system_prompt,
+            counter=HeuristicTokenCounter(),
+        )
+        runner = TurnRunner(
+            slot=slot,
+            engine=self._engines.create(slot, profile, str(model_id)),
+            spec=spec,
+            system_prompt=system_prompt,
+            assembler=assembler,
+            tools=self._tools,
+            trace_sink=self._trace_sink,
+            clock=self._clock,
+        )
+        return SlotRuntime(
+            slot=slot,
+            model_id=model_id,
+            model_name=model_name,
+            profile=profile,
+            spec=spec,
+            assembler=assembler,
+            runner=runner,
+        )
+
+    async def get(self, slot: str) -> SlotRuntime:
+        """
+        자리의 실행 구성을 내줍니다.
+
+        @param slot: 자리 이름
+        @raises SlotEmptyError 자리에 쓸 수 있는 모델이 없을 때
+        """
+        async with session_scope(self._session_factory) as session:
+            assignment = await ModelsRepository(session).get_slot(self.operating_mode, slot)
+
+        model = assignment.model
+        if model is None or model.status != ModelStatus.AVAILABLE.value:
+            raise SlotEmptyError(slot)
+
+        # 배정이 그대로면 앞서 조립한 구성을 다시 씁니다.
+        key = (model.id, assignment.profile_id)
+        cached = self._cache.get(slot)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+
+        runtime = self._build(slot, model.id, model.name, assignment.profile_id)
+        self._cache[slot] = (key, runtime)
+        return runtime
+
+    async def engine_state(self, runtime: SlotRuntime) -> EngineState:
+        """자리의 추론 서버에 배정된 모델이 올라가 있는지 봅니다."""
+        return await self._engines.state(runtime.slot, str(runtime.model_id))

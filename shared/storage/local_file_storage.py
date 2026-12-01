@@ -10,13 +10,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from shared.ports.data_storage import DataStorage, StorageObjectNotFoundError, StoredObject
+from shared.ports.data_storage import (
+    DataStorage,
+    LocalPathStorage,
+    StorageObjectNotFoundError,
+    StoredObject,
+)
 from shared.storage.keys import StorageKey
 
 _TEMP_DIR_NAME = ".incoming"
 
 
-class LocalFileStorage(DataStorage):
+class LocalFileStorage(DataStorage, LocalPathStorage):
     """
     루트 디렉터리 아래에 저장 키대로 파일을 두는 Data Storage.
 
@@ -75,6 +80,28 @@ class LocalFileStorage(DataStorage):
             return await asyncio.to_thread(self._commit, temp_path, key)
         finally:
             await asyncio.to_thread(temp_path.unlink, True)
+
+    async def append_stream(self, key: StorageKey, chunks: AsyncIterator[bytes]) -> StoredObject:
+        path = self._path_for(key)
+        await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
+        # 받은 만큼은 남겨야 이어받을 수 있으므로, 임시 파일을 거치지 않고 제자리에 덧붙입니다.
+        with path.open("ab") as target_file:
+            async for chunk in chunks:
+                await asyncio.to_thread(target_file.write, chunk)
+        return await asyncio.to_thread(self._stat_path, key, path)
+
+    async def move(self, source: StorageKey, target: StorageKey) -> StoredObject:
+        source_path = self._path_for(source)
+
+        def _move() -> StoredObject:
+            if not source_path.is_file():
+                raise StorageObjectNotFoundError(source)
+            return self._commit(source_path, target)
+
+        return await asyncio.to_thread(_move)
+
+    def local_path(self, key: StorageKey) -> Path:
+        return self._path_for(key)
 
     async def read_bytes(self, key: StorageKey) -> bytes:
         path = self._path_for(key)

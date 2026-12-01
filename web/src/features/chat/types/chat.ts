@@ -1,0 +1,68 @@
+/**
+ * @file chat.ts
+ * @description 대화 판이 다루는 대화, 메시지, 답의 스트림 사건의 타입입니다.
+ * @module features/chat/types/chat
+ */
+
+export const CHAT_ROLES = ["user", "assistant"] as const;
+
+export type ChatRole = (typeof CHAT_ROLES)[number];
+
+/** 화면에 보이는 메시지 하나. */
+export type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  /** 사용자의 말이나 모델의 답 */
+  text: string;
+  /** 답하는 중에 멈춘 메시지인지 */
+  interrupted: boolean;
+  /** 만든 시각(ISO 8601) */
+  createdAt: string;
+};
+
+/** 대화 목록의 한 줄. */
+export type ConversationSummary = {
+  id: string;
+  title: string | null;
+  updatedAt: string;
+};
+
+/** 대화 하나와 그 메시지. */
+export type ConversationMessages = {
+  conversation: ConversationSummary;
+  messages: ChatMessage[];
+};
+
+/** 답을 보내는 스트림의 사건 가운데 화면이 쓰는 것. */
+export type TurnEvent =
+  | { type: "turn.started"; modelName: string }
+  | { type: "answer.delta"; text: string }
+  | { type: "answer.restarted" }
+  | {
+      type: "turn.completed";
+      /** 어떻게 끝났는지(completed, limit_reached, failed) */
+      outcome: string;
+      /** 한도나 오류로 멈췄으면 그 까닭의 코드 */
+      stopReason: string | null;
+      userMessage: ChatMessage | null;
+      assistantMessage: ChatMessage | null;
+    };
+
+/** 대화 판의 진행 상태. */
+export type ChatPhase = "loading" | "idle" | "sending" | "streaming";
+
+/** 대화 판이 그리는 상태 전체. */
+export type ChatState = {
+  phase: ChatPhase;
+  conversationId: string | null;
+  messages: ChatMessage[];
+  /** 보냈지만 아직 저장되었다는 답을 받지 못한 사용자의 말 */
+  pendingText: string | null;
+  /** 지금 받고 있는 답 */
+  draftAnswer: string;
+  /** 화면에 알릴 오류나 멈춘 까닭의 코드 */
+  noticeCode: string | null;
+};
+
+/** 브라우저가 웹 서버를 부른 결과. 실패하면 오류 코드를 담습니다. */
+export type ChatResult<T> = { ok: true; value: T } | { ok: false; code: string };

@@ -10,6 +10,7 @@ Data Storage에 두고, DB에는 저장 키만 남깁니다(규칙 6, NF-16).
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from shared.storage.keys import StorageKey
@@ -61,6 +62,28 @@ class DataStorage(Protocol):
         """
         ...
 
+    async def append_stream(self, key: StorageKey, chunks: AsyncIterator[bytes]) -> StoredObject:
+        """
+        있는 파일의 끝에 조각을 덧붙입니다. 없으면 새로 만듭니다. 끊긴 내려받기를 이어받을 때 씁니다.
+        중간에 끊겨도 그때까지 받은 내용은 남습니다.
+
+        @param key: 저장 키
+        @param chunks: 덧붙일 조각
+        @returns: 덧붙인 뒤의 파일 정보
+        """
+        ...
+
+    async def move(self, source: StorageKey, target: StorageKey) -> StoredObject:
+        """
+        파일의 키를 바꿉니다. 같은 키가 이미 있으면 덮어씁니다.
+
+        @param source: 지금 키
+        @param target: 새 키
+        @returns: 옮긴 뒤의 파일 정보
+        @raises StorageObjectNotFoundError: 지금 키가 없을 때
+        """
+        ...
+
     async def read_bytes(self, key: StorageKey) -> bytes:
         """
         내용을 한 번에 읽습니다.
@@ -97,5 +120,23 @@ class DataStorage(Protocol):
 
         @param key: 저장 키
         @returns: 지운 것이 있으면 True
+        """
+        ...
+
+
+class LocalPathStorage(Protocol):
+    """
+    파일을 이 PC의 디스크에 두는 저장소가 더 따르는 약속.
+
+    추론 서버처럼 파일의 위치를 받아야 하는 바깥 프로그램에 넘길 때만 씁니다.
+    여기서 얻은 위치는 그때그때 풀어 쓰고, DB나 설정에 남기지 않습니다(규칙 6).
+    """
+
+    def local_path(self, key: StorageKey) -> Path:
+        """
+        저장 키를 디스크의 위치로 풉니다.
+
+        @param key: 저장 키
+        @returns: 파일의 위치. 파일이 있는지는 확인하지 않습니다.
         """
         ...

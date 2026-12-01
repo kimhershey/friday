@@ -9,7 +9,13 @@ from dataclasses import dataclass
 from shared.config.settings import (
     AppSettings,
     BackendEndpointSettings,
+    DatabaseSettings,
+    EngineLinkSettings,
+    GpuSettings,
+    InferenceServerSettings,
+    JobQueueSettings,
     LoggingSettings,
+    StorageSettings,
     WatchSettings,
     WebEndpointSettings,
 )
@@ -25,6 +31,12 @@ class SchedulerSettings:
     @param watch: 프로세스 감시의 주기와 재시작 정책
     @param web_endpoint: 웹 서버(EU-01)의 주소
     @param backend_endpoint: 백엔드(EU-02)의 주소
+    @param database: PostgreSQL 접속 정보(IF-12). 작업 큐와 자리 배정을 읽습니다.
+    @param storage: Data Storage의 루트 위치
+    @param jobs: 작업 큐를 살피는 간격과 내려받기의 제한
+    @param inference_server: 대화·시각 추론 서버를 띄우는 방법
+    @param engine_link: 추론 서버의 주소와 포트(IF-06)
+    @param gpu: GPU 메모리 예산
     """
 
     app: AppSettings
@@ -32,6 +44,12 @@ class SchedulerSettings:
     watch: WatchSettings
     web_endpoint: WebEndpointSettings
     backend_endpoint: BackendEndpointSettings
+    database: DatabaseSettings
+    storage: StorageSettings
+    jobs: JobQueueSettings
+    inference_server: InferenceServerSettings
+    engine_link: EngineLinkSettings
+    gpu: GpuSettings
 
 
 def load_scheduler_settings() -> SchedulerSettings:
@@ -46,4 +64,10 @@ def load_scheduler_settings() -> SchedulerSettings:
         watch=WatchSettings(),
         web_endpoint=WebEndpointSettings(),
         backend_endpoint=BackendEndpointSettings(),
+        database=DatabaseSettings(),
+        storage=StorageSettings(),
+        jobs=JobQueueSettings(),
+        inference_server=InferenceServerSettings(),
+        engine_link=EngineLinkSettings(),
+        gpu=GpuSettings(),
     )

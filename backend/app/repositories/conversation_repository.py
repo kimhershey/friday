@@ -1,0 +1,159 @@
+"""
+@file conversation_repository.py
+@description 대화(SVC-CONV-03) — 대화 저장소. conversations와 messages에 닿는 코드는 여기에만 둡니다.
+@module backend.app.repositories.conversation_repository
+
+메시지는 하네스의 표준 메시지를 그대로 담고 꺼냅니다. 한 턴의 메시지는 한 번에 더해
+대화 안의 순서와 다음 턴 번호가 어긋나지 않게 합니다.
+"""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from harness.messages import Message
+from shared.db.tables.conversations import ConversationRow, MessageRow
+
+
+@dataclass(frozen=True)
+class StoredMessage:
+    """
+    저장된 메시지 하나.
+
+    @param id: 메시지 번호
+    @param message: 표준 메시지
+    @param created_at: 저장한 시각
+    """
+
+    id: uuid.UUID
+    message: Message
+    created_at: datetime
+
+
+def _to_stored(row: MessageRow) -> StoredMessage:
+    """테이블의 줄을 표준 메시지로 되돌립니다."""
+    return StoredMessage(
+        id=row.id, message=Message.model_validate(row.content), created_at=row.created_at
+    )
+
+
+class ConversationRepository:
+    """대화와 메시지의 읽기와 쓰기."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self) -> ConversationRow:
+        """빈 대화를 만듭니다."""
+        conversation = ConversationRow()
+        self._session.add(conversation)
+        await self._session.flush()
+        await self._session.refresh(conversation)
+        return conversation
+
+    async def get(self, conversation_id: uuid.UUID) -> ConversationRow | None:
+        """대화 하나를 읽습니다."""
+        return await self._session.get(ConversationRow, conversation_id)
+
+    async def list_recent(self, *, limit: int, offset: int) -> Sequence[ConversationRow]:
+        """
+        대화를 최근에 쓴 것부터 내줍니다.
+
+        @param limit: 한 번에 읽을 수
+        @param offset: 건너뛸 수
+        """
+        statement = (
+            select(ConversationRow)
+            .order_by(ConversationRow.updated_at.desc(), ConversationRow.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return (await self._session.execute(statement)).scalars().all()
+
+    async def delete(self, conversation_id: uuid.UUID) -> bool:
+        """
+        대화와 그 메시지를 지웁니다.
+
+        @returns 지운 것이 있으면 True
+        """
+        result = await self._session.execute(
+            delete(ConversationRow)
+            .where(ConversationRow.id == conversation_id)
+            .returning(ConversationRow.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def list_messages(
+        self, conversation_id: uuid.UUID, *, last: int | None = None
+    ) -> list[StoredMessage]:
+        """
+        대화의 메시지를 오래된 것부터 내줍니다.
+
+        @param conversation_id: 대화 번호
+        @param last: 마지막 몇 개만 읽을지. None이면 모두 읽습니다.
+        """
+        statement = select(MessageRow).where(MessageRow.conversation_id == conversation_id)
+        if last is None:
+            rows = (await self._session.execute(statement.order_by(MessageRow.position))).scalars()
+            return [_to_stored(row) for row in rows]
+
+        # 마지막 몇 개: 뒤에서부터 읽은 다음 순서를 되돌립니다.
+        newest_first = statement.order_by(MessageRow.position.desc()).limit(last)
+        rows_desc = (await self._session.execute(newest_first)).scalars().all()
+        return [_to_stored(row) for row in reversed(rows_desc)]
+
+    async def append_turn(
+        self,
+        conversation_id: uuid.UUID,
+        messages: Sequence[Message],
+        *,
+        turn_index: int,
+        title: str | None,
+    ) -> list[StoredMessage]:
+        """
+        턴 하나의 메시지를 대화 끝에 더하고 다음 턴 번호를 올립니다.
+
+        @param conversation_id: 대화 번호
+        @param messages: 더할 메시지(이번 입력, 모델의 답, 도구 결과 순서)
+        @param turn_index: 이 턴의 번호
+        @param title: 대화에 제목이 없을 때 붙일 제목
+        @returns 저장된 메시지
+        @raises LookupError 대화가 없을 때(도중에 지워진 경우)
+        """
+        # 대화 줄을 잠가 같은 대화에 두 턴이 동시에 더해지지 않게 합니다.
+        locked = select(ConversationRow).where(ConversationRow.id == conversation_id)
+        conversation = (await self._session.execute(locked.with_for_update())).scalar_one_or_none()
+        if conversation is None:
+            raise LookupError("대화가 없습니다")
+
+        count_statement = select(func.count()).where(MessageRow.conversation_id == conversation_id)
+        next_position = (await self._session.execute(count_statement)).scalar_one()
+
+        rows: list[MessageRow] = []
+        for offset, message in enumerate(messages):
+            row = MessageRow(
+                conversation_id=conversation_id,
+                position=next_position + offset,
+                turn_index=turn_index,
+                role=message.role.value,
+                source=message.source.value,
+                trust=message.trust.value,
+                plain_text=message.plain_text,
+                content=message.model_dump(mode="json"),
+            )
+            self._session.add(row)
+            rows.append(row)
+
+        conversation.next_turn_index = max(conversation.next_turn_index, turn_index + 1)
+        conversation.updated_at = func.now()
+        if conversation.title is None and title:
+            conversation.title = title
+
+        await self._session.flush()
+        for row in rows:
+            await self._session.refresh(row)
+        return [_to_stored(row) for row in rows]

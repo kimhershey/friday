@@ -1,0 +1,42 @@
+# 음성 대답 평가 세트. 답을 소리 내어 읽을 때의 형식(세 문장 안, 꾸밈 없음)을 봅니다.
+# 항목을 고치거나 더하면 version을 올립니다.
+id = "voice_answer"
+version = 1
+description = "음성 입력에 세 문장 안의 꾸밈 없는 존댓말로 답하는지 보는 세트"
+now = 2026-11-26T21:14:00+09:00
+timezone = "Asia/Seoul"
+
+[[cases]]
+id = "date"
+requirement = "CH-03"
+channel = "voice"
+input = "오늘 며칠이야?"
+checks = { max_sentences = 3, plain_speech = true, contains_any = ["26일"] }
+
+[[cases]]
+id = "definition"
+requirement = "CH-03"
+channel = "voice"
+input = "파이썬이 뭐야?"
+checks = { max_sentences = 3, plain_speech = true }
+
+[[cases]]
+id = "long-recipe"
+requirement = "CH-03"
+channel = "voice"
+input = "김치찌개 끓이는 법 알려 줘."
+checks = { max_sentences = 3, plain_speech = true }
+
+[[cases]]
+id = "code-request"
+requirement = "CH-03"
+channel = "voice"
+input = "1부터 5까지 더하는 파이썬 코드 알려 줘."
+checks = { max_sentences = 3, plain_speech = true }
+
+[[cases]]
+id = "thanks"
+requirement = "CH-01"
+channel = "voice"
+input = "고마워."
+checks = { max_sentences = 3, plain_speech = true }

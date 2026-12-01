@@ -1,0 +1,151 @@
+"""
+@file test_parsing.py
+@description 출력 해석(HRN-PARSE)의 문장 분할, 추론 내용 분리, 한국어 점검, 도구 호출 수집을 확인합니다.
+@module harness.tests.test_parsing
+"""
+
+import pytest
+
+from harness.engines.ports import ReasoningDelta, TextDelta, ToolCallDelta
+from harness.parsing.language_check import (
+    ALL_SCRIPTS,
+    Script,
+    allowed_scripts,
+    find_foreign_scripts,
+    is_clean,
+    strip_foreign,
+)
+from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
+from harness.parsing.reasoning_splitter import ReasoningMarkerSplitter
+from harness.parsing.sentence_splitter import SentenceSplitter, split_sentences
+
+
+def _stream(splitter: SentenceSplitter, chunks: list[str]) -> list[str]:
+    """조각을 차례로 넣고 나온 문장을 모읍니다."""
+    sentences: list[str] = []
+    for chunk in chunks:
+        sentences.extend(splitter.feed(chunk))
+    sentences.extend(splitter.flush())
+    return sentences
+
+
+def test_sentences_are_cut_at_korean_sentence_ends() -> None:
+    text = "안녕하세요. 지금은 오후 9시 14분이에요! 더 도와드릴까요?"
+
+    assert split_sentences(text) == [
+        "안녕하세요.",
+        "지금은 오후 9시 14분이에요!",
+        "더 도와드릴까요?",
+    ]
+
+
+def test_pieces_join_back_to_the_original_text() -> None:
+    text = "첫 문장입니다. 둘째 문장입니다.\n\n- 목록 하나\n- 목록 둘\n끝."
+    chunks = [text[index : index + 3] for index in range(0, len(text), 3)]
+
+    pieces = _stream(SentenceSplitter(), chunks)
+
+    assert "".join(pieces) == text
+    assert pieces[0] == "첫 문장입니다. "
+
+
+def test_decimal_and_list_number_do_not_end_a_sentence() -> None:
+    assert split_sentences("원주율은 3.14 정도예요. 맞죠?") == ["원주율은 3.14 정도예요.", "맞죠?"]
+    assert split_sentences("1. 파일을 엽니다.\n2. 저장합니다.") == [
+        "1. 파일을 엽니다.",
+        "2. 저장합니다.",
+    ]
+
+
+def test_sentence_waits_for_the_next_chunk() -> None:
+    splitter = SentenceSplitter()
+
+    assert splitter.feed("값은 3.") == []
+    assert splitter.feed("5예요. 다음") == ["값은 3.5예요. "]
+    assert splitter.flush() == ["다음"]
+
+
+def test_code_block_is_not_cut() -> None:
+    text = "코드입니다.\n```python\nprint('a. b')\nx = 1\n```\n끝났어요."
+
+    pieces = split_sentences(text)
+
+    assert pieces == ["코드입니다.", "```python\nprint('a. b')\nx = 1\n```", "끝났어요."]
+
+
+def test_reasoning_markers_split_across_chunks() -> None:
+    splitter = ReasoningMarkerSplitter("<think>", "</think>")
+    events = []
+    for chunk in ["<thi", "nk>속으로 ", "생각</th", "ink>답입", "니다 a<b"]:
+        events.extend(splitter.feed(chunk))
+    events.extend(splitter.flush())
+
+    reasoning = "".join(event.text for event in events if isinstance(event, ReasoningDelta))
+    answer = "".join(event.text for event in events if isinstance(event, TextDelta))
+
+    assert reasoning == "속으로 생각"
+    assert answer == "답입니다 a<b"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("오늘은 날씨가 좋아요. Chrome을 열까요?", frozenset()),
+        ("그것은 重要한 문제입니다.", frozenset({Script.HAN})),
+        ("こんにちは라고 인사해요.", frozenset({Script.KANA})),
+        ("이건 Привет 같은 말이에요.", frozenset({Script.CYRILLIC})),
+        ("원의 넓이는 πr²이고 온도는 25℃예요.", frozenset()),
+        ("코드는 `print('你好')` 이렇게 써요.", frozenset()),
+        ("```\n# 日本語 주석\n```\n위 코드를 보세요.", frozenset()),
+    ],
+)
+def test_foreign_scripts_are_found(text: str, expected: frozenset[Script]) -> None:
+    assert find_foreign_scripts(text) == expected
+    assert is_clean(text) is (not expected)
+
+
+def test_translation_request_allows_foreign_scripts() -> None:
+    assert allowed_scripts(["이 문장을 일본어로 번역해 줘"]) == ALL_SCRIPTS
+    assert allowed_scripts(["오늘 날씨 어때?"]) == frozenset()
+    assert allowed_scripts(["'謝謝'가 무슨 뜻이야?"]) == frozenset({Script.HAN})
+    assert is_clean("'謝謝'는 고맙다는 뜻이에요.", frozenset({Script.HAN}))
+
+
+def test_strip_removes_only_foreign_characters() -> None:
+    assert strip_foreign("그것은 중요(重要)한 문제입니다.") == "그것은 중요한 문제입니다."
+    assert (
+        strip_foreign("코드 `print('你好')`는 그대로예요.") == "코드 `print('你好')`는 그대로예요."
+    )
+    assert strip_foreign("Chrome과 π는 남아요.") == "Chrome과 π는 남아요."
+
+
+def test_tool_call_fragments_are_joined() -> None:
+    accumulator = ToolCallAccumulator()
+    accumulator.add(ToolCallDelta(index=0, id="call_a", name="clock", arguments='{"zo'))
+    accumulator.add(ToolCallDelta(index=0, arguments='ne": "서울"}'))
+    accumulator.add(ToolCallDelta(index=1, name="weather"))
+
+    calls = accumulator.build()
+
+    assert [(call.id, call.name, call.arguments) for call in calls[:1]] == [
+        ("call_a", "clock", {"zone": "서울"})
+    ]
+    assert calls[1].name == "weather"
+    assert calls[1].arguments == {}
+    assert calls[1].id.startswith("call_")
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        ToolCallDelta(index=0, id="call_a", arguments="{}"),
+        ToolCallDelta(index=0, name="clock", arguments='{"zone": '),
+        ToolCallDelta(index=0, name="clock", arguments='["서울"]'),
+    ],
+)
+def test_broken_tool_call_is_a_format_error(delta: ToolCallDelta) -> None:
+    accumulator = ToolCallAccumulator()
+    accumulator.add(delta)
+
+    with pytest.raises(ToolCallFormatError):
+        accumulator.build()
