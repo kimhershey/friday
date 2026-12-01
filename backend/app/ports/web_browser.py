@@ -87,3 +87,111 @@ class WebBrowser(Protocol):
     async def aclose(self) -> None:
         """브라우저를 닫습니다."""
         ...
+
+
+@dataclass(frozen=True)
+class PageElement:
+    """
+    조작할 수 있는 페이지의 요소 하나(링크, 단추, 입력 칸).
+
+    @param ref: 이번에 본 페이지 안에서의 번호. 클릭과 입력에서 이 번호로 가리킵니다.
+    @param kind: 요소의 종류(link, button, field, select, checkbox)
+    @param label: 화면에 보이는 이름(글, 자리 표시, 이름표)
+    @param is_password: 비밀번호를 넣는 칸인지
+    @param is_search: 검색어를 넣는 칸이거나 검색 양식의 단추인지
+    @param is_payment: 카드 번호처럼 결제 정보를 넣는 칸인지
+    @param submits: 누르면 양식을 제출하는 단추인지
+    @param in_login_form: 비밀번호 칸이 있는 양식 안에 있는지
+    @param navigates: 누르면 다른 주소로 옮겨 가기만 하는 링크인지(http나 https 주소를 가진 링크)
+    """
+
+    ref: int
+    kind: str
+    label: str
+    is_password: bool = False
+    is_search: bool = False
+    is_payment: bool = False
+    submits: bool = False
+    in_login_form: bool = False
+    navigates: bool = False
+
+
+@dataclass(frozen=True)
+class PageView:
+    """
+    조작하는 창에 지금 떠 있는 페이지.
+
+    @param url: 페이지의 주소
+    @param title: 페이지의 제목
+    @param text: 화면에 보이는 본문의 글
+    @param elements: 조작할 수 있는 요소(화면에 나온 순서)
+    @param has_payment_form: 결제 정보를 넣는 칸이 있는 페이지인지
+    """
+
+    url: str
+    title: str
+    text: str
+    elements: tuple[PageElement, ...] = ()
+    has_payment_form: bool = False
+
+
+class OperatedBrowser(Protocol):
+    """
+    사용자가 보는 Chrome 창 하나를 조작하는 쪽의 인터페이스(WB-06).
+
+    읽기만 하는 `WebBrowser`와 달리 창과 로그인 상태가 이어집니다. 구현은 모든 접속이
+    PC 내부 주소나 사설 대역으로 가지 못하게 막아야 합니다.
+    """
+
+    async def open(self, url: str) -> PageView:
+        """
+        조작하는 창에서 주소를 엽니다.
+
+        @param url: 열 주소
+        @returns: 연 페이지
+        @raises WebBrowserError: 열지 못했을 때(종류는 `WebBrowser.load`와 같습니다)
+        """
+        ...
+
+    async def look(self) -> PageView:
+        """
+        지금 떠 있는 페이지를 다시 읽습니다. 요소의 번호를 새로 매깁니다.
+
+        @raises WebBrowserError: 연 페이지가 없을 때
+        """
+        ...
+
+    async def describe(self, ref: int) -> PageElement | None:
+        """
+        번호를 매겨 둔 요소의 지금 모습을 읽습니다. 본 뒤에 페이지가 요소를 바꿨는지 확인하는 데 씁니다.
+
+        @param ref: 요소의 번호
+        @returns: 요소의 지금 모습. 페이지에 없으면 None
+        """
+        ...
+
+    async def click(self, ref: int) -> PageView:
+        """
+        마지막으로 본 페이지의 요소를 누릅니다.
+
+        @param ref: 요소의 번호
+        @returns: 누른 뒤의 페이지
+        @raises WebBrowserError: 그런 요소가 없거나 누르지 못했을 때
+        """
+        ...
+
+    async def fill(self, ref: int, text: str, *, submit: bool) -> PageView:
+        """
+        마지막으로 본 페이지의 입력 칸에 글을 넣습니다.
+
+        @param ref: 입력 칸의 번호
+        @param text: 넣을 글
+        @param submit: 넣은 뒤 Enter를 눌러 제출할지
+        @returns: 넣은 뒤의 페이지
+        @raises WebBrowserError: 그런 칸이 없거나 넣지 못했을 때
+        """
+        ...
+
+    async def aclose(self) -> None:
+        """조작하는 창을 닫습니다."""
+        ...

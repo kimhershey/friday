@@ -7,8 +7,6 @@
 실행 파일은 환경변수 FRIDAY_TEST_CHROME_PATH로 줄 수 있습니다.
 """
 
-import os
-import shutil
 import threading
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.app.adapters.guarded_http_proxy import GuardedHttpProxy
 from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
 from backend.app.ports.web_browser import (
     WebBlockedError,
@@ -24,13 +23,12 @@ from backend.app.ports.web_browser import (
 )
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_search_results import extract_results
+from backend.tests.chrome_support import find_chrome
 from shared.config.settings import BrowserSettings
 
 pytestmark = pytest.mark.chrome
 
 _LOOPBACK = "127.0.0.1"
-_CHROME_NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
-_PRELOADED_CHROMIUM = Path("/opt/pw-browsers/chromium")
 
 _PAGE = """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>서울 날씨 - 시험 기상청</title></head>
@@ -103,20 +101,6 @@ class _Server(ThreadingHTTPServer):
         return f"http://{_LOOPBACK}:{self.server_port}{path}"
 
 
-def _find_chrome() -> Path | None:
-    """시험에 쓸 Chrome이나 Chromium의 실행 파일을 찾습니다."""
-    configured = os.environ.get("FRIDAY_TEST_CHROME_PATH")
-    if configured:
-        return Path(configured)
-    for name in _CHROME_NAMES:
-        found = shutil.which(name)
-        if found:
-            return Path(found)
-    if _PRELOADED_CHROMIUM.exists():
-        return _PRELOADED_CHROMIUM
-    return None
-
-
 @pytest.fixture
 def server() -> Iterator[_Server]:
     web_server = _Server()
@@ -130,15 +114,17 @@ def server() -> Iterator[_Server]:
 
 @pytest.fixture
 async def browser() -> AsyncIterator[PlaywrightWebBrowser]:
-    chrome = _find_chrome()
+    chrome = find_chrome()
     if chrome is None:
         pytest.skip("Chrome이나 Chromium을 찾지 못했습니다")
     settings = BrowserSettings(chrome_path=chrome, navigation_timeout_seconds=15, _env_file=None)
     # 시험용 서버의 주소(127.0.0.1)만 허용합니다. 같은 서버라도 localhost라는 이름으로는 갈 수 없습니다.
     guard = WebAddressGuard(allowed_internal_hosts=(_LOOPBACK,))
-    adapter = PlaywrightWebBrowser(settings, guard)
+    proxy = GuardedHttpProxy(guard, connect_timeout_seconds=settings.navigation_timeout_seconds)
+    adapter = PlaywrightWebBrowser(settings, proxy)
     yield adapter
     await adapter.aclose()
+    await proxy.aclose()
 
 
 async def test_page_is_read_as_the_user_would_see_it(
@@ -223,8 +209,13 @@ async def test_secure_address_inside_the_pc_is_blocked_at_the_tunnel(
 
 async def test_browser_that_cannot_start_is_reported() -> None:
     settings = BrowserSettings(chrome_path=Path("/no/such/chrome"), _env_file=None)
-    adapter = PlaywrightWebBrowser(settings, WebAddressGuard(allowed_internal_hosts=()))
+    proxy = GuardedHttpProxy(
+        WebAddressGuard(allowed_internal_hosts=()),
+        connect_timeout_seconds=settings.navigation_timeout_seconds,
+    )
+    adapter = PlaywrightWebBrowser(settings, proxy)
 
     with pytest.raises(WebBrowserUnavailableError):
         await adapter.load("https://example.org/")
     await adapter.aclose()
+    await proxy.aclose()

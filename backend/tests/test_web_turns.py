@@ -1,9 +1,9 @@
 """
 @file test_web_turns.py
-@description 웹을 검색하는 턴을 대화 API부터 웹 도구, 승인, 활동 기록까지 이어서 확인합니다(WB-01, 04, 05).
+@description 웹을 검색하고 Chrome을 조작하는 턴을 대화 API부터 웹 도구, 승인, 활동 기록까지 이어서 확인합니다(WB-01, 04~06).
 @module backend.tests.test_web_turns
 
-실제 PostgreSQL과 대본대로 답하는 엔진, 정해 둔 페이지만 돌려주는 시험용 브라우저를 씁니다.
+실제 PostgreSQL과 대본대로 답하는 엔진, 정해 둔 페이지만 돌려주는 시험용 브라우저(읽기용, 조작용)를 씁니다.
 """
 
 import asyncio
@@ -18,11 +18,16 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
-from backend.app.ports.web_browser import LoadedPage, WebOfflineError
+from backend.app.ports.web_browser import LoadedPage, PageElement, PageView, WebOfflineError
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.tool_fakes import tool_call_script
-from backend.tests.web_fakes import SEARCH_URL_PREFIX, FakeWebBrowser, result_page
+from backend.tests.web_fakes import (
+    SEARCH_URL_PREFIX,
+    FakeOperatedBrowser,
+    FakeWebBrowser,
+    result_page,
+)
 from harness.engines.scripted import text_script
 from harness.messages import Role, Source, Trust
 from shared.protocol.service_token import build_authorization_value
@@ -56,9 +61,23 @@ def browser() -> FakeWebBrowser:
 
 
 @pytest.fixture
-def app(db_engine: AsyncEngine, engines: ScriptedEngines, browser: FakeWebBrowser) -> FastAPI:
+def operated() -> FakeOperatedBrowser:
+    return FakeOperatedBrowser()
+
+
+@pytest.fixture
+def app(
+    db_engine: AsyncEngine,
+    engines: ScriptedEngines,
+    browser: FakeWebBrowser,
+    operated: FakeOperatedBrowser,
+) -> FastAPI:
     return create_app(
-        build_test_settings(), engine=db_engine, chat_engines=engines, browser=browser
+        build_test_settings(),
+        engine=db_engine,
+        chat_engines=engines,
+        browser=browser,
+        operated_browser=operated,
     )
 
 
@@ -223,3 +242,105 @@ async def test_search_while_offline_is_reported_and_the_rest_keeps_working(
     # 인터넷이 필요 없는 일은 그대로 됩니다.
     clock = await client.post(f"/conversations/{conversation_id}/turns", json={"text": "몇 시야?"})
     assert _parse_events(clock.text)[-1]["assistant_message"]["text"] == "지금은 오후 3시예요."
+
+
+_SHOP_URL = "https://shop.example.org/"
+_RESULT_URL = "https://shop.example.org/search?q=%EA%B7%A4"
+_ITEM_URL = "https://shop.example.org/item/7"
+_SHOP_PAGE = PageView(
+    url=_SHOP_URL,
+    title="예시 가게",
+    text="예시 가게",
+    elements=(
+        PageElement(ref=1, kind="field", label="검색어", is_search=True),
+        PageElement(ref=2, kind="button", label="검색", is_search=True, submits=True),
+    ),
+)
+_RESULT_PAGE = PageView(
+    url=_RESULT_URL,
+    title="귤 검색 결과",
+    text="제주 귤 3kg",
+    elements=(PageElement(ref=1, kind="link", label="제주 귤 3kg", navigates=True),),
+)
+_ITEM_PAGE = PageView(
+    url=_ITEM_URL,
+    title="제주 귤 3kg",
+    text="제주 귤 3kg 19,000원",
+    elements=(
+        PageElement(ref=1, kind="button", label="장바구니 담기", submits=True),
+        PageElement(ref=2, kind="button", label="바로 구매", submits=True),
+    ),
+)
+
+
+async def test_site_is_browsed_freely_but_submitting_asks_and_paying_is_refused(
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    operated: FakeOperatedBrowser,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    operated.pages[_SHOP_URL] = _SHOP_PAGE
+    operated.after[(_SHOP_URL, 1)] = _RESULT_PAGE
+    operated.after[(_RESULT_URL, 1)] = _ITEM_PAGE
+    search_arguments = json.dumps({"element": 1, "text": "귤", "submit": True}, ensure_ascii=False)
+    engines.scripts.extend(
+        [
+            tool_call_script("browser_open", json.dumps({"url": _SHOP_URL})),
+            tool_call_script("browser_type", search_arguments),
+            tool_call_script("browser_click", json.dumps({"element": 1})),
+            tool_call_script("browser_click", json.dumps({"element": 1})),
+            tool_call_script("browser_click", json.dumps({"element": 2})),
+            text_script("장바구니에 담았어요. 결제는 직접 해 주세요."),
+        ]
+    )
+    conversation_id = await _new_conversation(client)
+
+    turn = asyncio.create_task(
+        client.post(
+            f"/conversations/{conversation_id}/turns",
+            json={"text": "예시 가게에서 귤 찾아서 장바구니에 담고 결제해 줘"},
+        )
+    )
+    # 열고, 검색하고, 링크로 옮겨 가는 데까지는 묻지 않습니다. 양식을 제출하는 단추에서 처음 묻습니다(WB-06).
+    approval = await _pending(client)
+    assert (approval["tool_name"], approval["grade"]) == ("browser_click", 2)
+    assert approval["target"] == '단추 "장바구니 담기"'
+    assert operated.actions == [
+        ("open", _SHOP_URL),
+        ("fill", "1", "귤", "submit"),
+        ("click", "1"),
+    ]
+    approved = await client.post(
+        f"/approvals/{approval['id']}/decision", json={"decision": "approve"}
+    )
+    assert approved.status_code == 200
+    response = await turn
+
+    final = _parse_events(response.text)[-1]
+    assert final["assistant_message"]["text"] == "장바구니에 담았어요. 결제는 직접 해 주세요."
+    # 승인받은 단추는 눌렀고, 결제 단추는 묻지도 누르지도 않았습니다.
+    assert operated.actions[3:] == [("click", "1")]
+
+    # 페이지의 글은 믿지 않는 자료로 넘기고, 결제는 하지 않는다는 까닭을 모델에 돌려줍니다.
+    request = engines.engines[-1].requests[-1]
+    results = [message for message in request.messages if message.role is Role.TOOL]
+    assert all(result.trust is Trust.UNTRUSTED for result in results[:4])
+    assert "결제는 프라이데이가 대신 하지 않습니다" in results[4].plain_text
+
+    activities = (await client.get("/activities", params={"limit": 10})).json()["items"]
+    mine = [item for item in activities if item["conversation_id"] == conversation_id]
+    assert [
+        (item["tool_name"], item["target"], item["grade"], item["outcome"])
+        for item in reversed(mine)
+    ] == [
+        ("browser_open", _SHOP_URL, 1, "succeeded"),
+        ("browser_type", '입력 칸 "검색어"', 1, "succeeded"),
+        ("browser_click", '링크 "제주 귤 3kg"', 1, "succeeded"),
+        ("browser_click", '단추 "장바구니 담기"', 2, "succeeded"),
+        ("browser_click", '단추 "바로 구매"', 4, "refused"),
+    ]
+    # 넣은 글은 인자에서 가리고, 요약에만 남깁니다(비밀번호는 요약에도 남기지 않습니다).
+    typed = next(item for item in mine if item["tool_name"] == "browser_type")
+    assert typed["arguments"]["text"] != "귤"
+    assert typed["detail"] == "귤"

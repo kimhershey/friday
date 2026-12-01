@@ -371,6 +371,15 @@ class BrowserSettings(FridaySettings):
     page_max_characters: Annotated[int, Field(ge=500, le=100_000)] = 6000
     # 접속을 허용하는 내부 주소(호스트 이름이나 IP). 그 밖의 PC 내부 주소와 사설 대역은 막습니다.
     allowed_internal_hosts: tuple[str, ...] = ()
+    # 사이트를 열고 누르고 입력하는 조작(WB-06)을 창 없이 할지. 기본은 사용자가 보도록 창을 띄웁니다.
+    operate_headless: bool = False
+    # 조작하는 창이 쓰는 프라이데이 전용 Chrome 프로필의 위치. 사용자가 쓰는 Chrome의 프로필과 따로 둡니다.
+    profile_dir: Path = Path("var/browser-profile")
+
+    @property
+    def resolved_profile_dir(self) -> Path:
+        """저장소 루트 기준으로 푼 프로필의 위치."""
+        return resolve_project_path(self.profile_dir)
 
     @field_validator("search_url_template")
     @classmethod

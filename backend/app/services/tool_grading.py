@@ -58,7 +58,9 @@ def decide_grade(
         reasons.append(raised.reason)
 
     # 외부 내용을 읽은 뒤의 가벼운 변경은 확인을 받습니다. 읽은 글 속의 지시로 움직이는 일을 막습니다.
-    if after_external_content and grade is PermissionGrade.LIGHT:
+    # 보는 화면을 옮기기만 하는 동작(링크 이동, 검색)은 읽기와 같아서 올리지 않습니다.
+    is_light_change = grade is PermissionGrade.LIGHT and not tool.only_moves_view(arguments)
+    if after_external_content and is_light_change:
         grade = PermissionGrade.REVERSIBLE
         reasons.append(EXTERNAL_CONTENT_REASON)
 
