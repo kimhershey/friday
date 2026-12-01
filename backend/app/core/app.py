@@ -56,6 +56,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
+        await conversation_service.drain()
         await engine_provider.aclose()
         # 앱이 만든 엔진만 앱이 닫습니다.
         if owns_engine:

@@ -21,6 +21,7 @@ from backend.app.repositories.turn_trace_repository import TurnTraceRepository
 from backend.app.schemas.conversations import TurnRequestBody
 from backend.app.services.conversation_service import ConversationService
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
+from harness.context.assembler import ContextAssembler
 from harness.engines.errors import EngineUnavailableError
 from harness.engines.ports import ChatEngine
 from harness.engines.profile import ModelProfile
@@ -28,6 +29,7 @@ from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.loop.trace import TurnOutcome
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.tables.conversations import ConversationRow
 from shared.db.tables.models import ModelRow
 from shared.domain.models import ModelFormat, ModelKind, ModelStatus, OriginKind
 from shared.domain.operating_mode import OperatingMode
@@ -327,3 +329,96 @@ async def test_conversations_are_listed_and_deleted(client: httpx.AsyncClient) -
     assert deleted.status_code == 204
     assert again.status_code == 404
     assert messages.status_code == 404
+
+
+def _shrink_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    """최근 대화의 자리를 30토큰, 메시지 하나를 10토큰으로 바꿔, 두 턴만에 자리가 넘치게 합니다."""
+    monkeypatch.setattr(ContextAssembler, "recent_capacity", lambda _self: 30)
+    monkeypatch.setattr(ContextAssembler, "message_tokens", lambda _self, _message: 10)
+
+
+async def _say(client: httpx.AsyncClient, app: FastAPI, conversation_id: str, text: str) -> None:
+    """한 턴을 돌리고, 답 뒤에 도는 요약 작업이 끝나기를 기다립니다."""
+    response = await client.post(f"/conversations/{conversation_id}/turns", json={"text": text})
+    assert _parse_events(response.text)[-1]["outcome"] == "completed"
+    service: ConversationService = app.state.conversation_service
+    await service.drain()
+
+
+async def _summary_state(db_engine: AsyncEngine, conversation_id: str) -> tuple[str | None, int]:
+    session_factory = create_session_factory(db_engine)
+    async with session_scope(session_factory) as session:
+        row = await session.get(ConversationRow, uuid.UUID(conversation_id))
+        assert row is not None
+        return row.summary, row.summarized_turns
+
+
+async def test_old_turns_are_folded_into_a_summary_after_the_answer(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    engines: _ScriptedEngines,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _shrink_context(monkeypatch)
+    await _assign_model(db_engine)
+    engines.scripts.extend(
+        [
+            text_script("네, 일곱 시로 맞췄습니다."),
+            text_script("네, 꺼 두었습니다."),
+            text_script("- 알람을 아침 일곱 시로 맞춤"),
+            text_script("일곱 시입니다."),
+        ]
+    )
+    conversation_id = await _new_conversation(client)
+
+    # 첫 턴 뒤에는 자리가 남아 요약하지 않습니다.
+    await _say(client, app, conversation_id, "알람을 아침 일곱 시로 맞춰 줘")
+    assert await _summary_state(db_engine, conversation_id) == (None, 0)
+
+    # 둘째 턴 뒤에 자리가 넘쳐, 첫 턴을 요약으로 접습니다.
+    await _say(client, app, conversation_id, "거실 불도 꺼 줘")
+    assert await _summary_state(db_engine, conversation_id) == ("- 알람을 아침 일곱 시로 맞춤", 1)
+    summary_request = engines.engines[0].requests[2]
+    assert "사용자: 알람을 아침 일곱 시로 맞춰 줘" in summary_request.messages[1].text
+    assert "거실 불도 꺼 줘" not in summary_request.messages[1].text
+
+    # 셋째 턴에는 요약과, 접지 않은 둘째 턴만 보냅니다.
+    await _say(client, app, conversation_id, "알람이 몇 시였지?")
+    request = engines.engines[0].requests[3]
+    system_text = request.messages[0].text
+    assert "## 지금까지의 대화 요약\n- 알람을 아침 일곱 시로 맞춤" in system_text
+    sent = "\n".join(message.plain_text for message in request.messages[1:])
+    assert "거실 불도 꺼 줘" in sent
+    assert "알람을 아침 일곱 시로 맞춰 줘" not in sent
+
+    # 화면에는 접은 턴도 그대로 보입니다.
+    messages = (await client.get(f"/conversations/{conversation_id}/messages")).json()
+    assert len(messages["items"]) == 6
+
+
+async def test_failed_summary_keeps_the_conversation_going(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    engines: _ScriptedEngines,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _shrink_context(monkeypatch)
+    await _assign_model(db_engine)
+    engines.scripts.extend(
+        [
+            text_script("네."),
+            text_script("네, 알겠습니다."),
+            EngineUnavailableError("연결 실패"),
+            text_script("네, 말씀하세요."),
+        ]
+    )
+    conversation_id = await _new_conversation(client)
+
+    await _say(client, app, conversation_id, "첫 말")
+    await _say(client, app, conversation_id, "둘째 말")
+
+    # 요약에 실패하면 접지 않고, 다음 턴은 그대로 돕니다.
+    assert await _summary_state(db_engine, conversation_id) == (None, 0)
+    await _say(client, app, conversation_id, "셋째 말")

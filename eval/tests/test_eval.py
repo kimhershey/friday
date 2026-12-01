@@ -111,7 +111,7 @@ async def test_good_answers_pass_the_korean_chat_set() -> None:
         (result.case_id, result.failures) for result in report.results if not result.passed
     ] == []
     assert report.score == 1.0
-    assert report.spec_label == "chat_main/default@v1"
+    assert report.spec_label == "chat_main/default@v2"
 
 
 @pytest.mark.parametrize(

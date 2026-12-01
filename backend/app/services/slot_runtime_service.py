@@ -14,18 +14,22 @@ from dataclasses import dataclass
 
 from backend.app.ports.chat_engines import ChatEngineProvider, EngineState
 from harness.context.assembler import ContextAssembler
+from harness.context.compressor import ConversationSummarizer
 from harness.context.tokens import HeuristicTokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
 from harness.loop.tools import NullToolProvider, ToolProvider
 from harness.loop.trace import TraceSink
 from harness.loop.turn_runner import TurnRunner
-from harness.prompts.loader import build_system_prompt
+from harness.prompts.loader import build_system_prompt, load_piece
 from harness.spec import RunSpec
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.domain.models import ModelStatus
 from shared.domain.operating_mode import OperatingMode
+
+# 요약 지시문 조각의 이름. 버전은 실행 명세의 압축 설정이 정합니다.
+_SUMMARY_PIECE = "conversation_summary"
 
 
 class SlotEmptyError(Exception):
@@ -48,6 +52,7 @@ class SlotRuntime:
     @param spec: 자리별 실행 명세
     @param assembler: 컨텍스트 조립기
     @param runner: 턴 실행기
+    @param summarizer: 오래된 턴을 요약으로 접는 요약기
     """
 
     slot: str
@@ -57,6 +62,7 @@ class SlotRuntime:
     spec: RunSpec
     assembler: ContextAssembler
     runner: TurnRunner
+    summarizer: ConversationSummarizer
 
 
 class SlotRuntimeService:
@@ -101,15 +107,22 @@ class SlotRuntimeService:
             system_prompt=system_prompt,
             counter=HeuristicTokenCounter(),
         )
+        engine = self._engines.create(slot, profile, str(model_id))
         runner = TurnRunner(
             slot=slot,
-            engine=self._engines.create(slot, profile, str(model_id)),
+            engine=engine,
             spec=spec,
             system_prompt=system_prompt,
             assembler=assembler,
             tools=self._tools,
             trace_sink=self._trace_sink,
             clock=self._clock,
+        )
+        # 요약은 같은 자리의 모델로 만듭니다. 요약의 길이는 컨텍스트의 대화 요약 예산을 따릅니다.
+        summarizer = ConversationSummarizer(
+            engine=engine,
+            prompt=load_piece(_SUMMARY_PIECE, spec.compression.prompt),
+            max_tokens=spec.context.conversation_summary,
         )
         return SlotRuntime(
             slot=slot,
@@ -119,6 +132,7 @@ class SlotRuntimeService:
             spec=spec,
             assembler=assembler,
             runner=runner,
+            summarizer=summarizer,
         )
 
     async def get(self, slot: str) -> SlotRuntime:

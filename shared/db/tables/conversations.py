@@ -24,6 +24,8 @@ class ConversationRow(Base):
 
     @param title: 화면 목록에 보이는 제목. 첫 말에서 만듭니다.
     @param next_turn_index: 다음 턴이 받을 번호
+    @param summary: 컨텍스트에서 밀려난 앞부분의 요약. 아직 접은 턴이 없으면 None
+    @param summarized_turns: 요약에 들어간 턴의 수. 이 번호보다 앞의 턴은 모델에 다시 보내지 않습니다.
     """
 
     __tablename__ = "conversations"
@@ -31,6 +33,8 @@ class ConversationRow(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
     next_turn_index: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summarized_turns: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
