@@ -43,7 +43,15 @@ export type VoiceStatusStreamHandlers = {
   onTurn: (turn: VoiceTurn) => void;
   /** 스트림이 끊겼을 때. 다시 이어지면 onVoice가 먼저 불립니다. */
   onDown: () => void;
+  /**
+   * 같은 스트림으로 오는 다른 기능의 사건. 사건 이름마다 내용(JSON)을 그대로 넘깁니다.
+   * 모양은 받는 기능이 확인합니다.
+   */
+  extraEvents?: StatusEventHandlers;
 };
+
+/** 사건 이름과, 그 사건의 내용을 받는 함수. */
+export type StatusEventHandlers = Readonly<Record<string, (data: unknown) => void>>;
 
 /**
  * 사건의 내용을 JSON으로 읽어 정해진 모양으로 바꿉니다.
@@ -103,6 +111,16 @@ export function openVoiceStatusStream(handlers: VoiceStatusStreamHandlers): () =
         handlers.onTurn(turn);
       }
     });
+
+    // 다른 기능의 사건은 내용을 읽기만 해서 그대로 넘깁니다.
+    for (const [name, handle] of Object.entries(handlers.extraEvents ?? {})) {
+      stream.addEventListener(name, (event) => {
+        const data = readEvent<{ value: unknown }>(event, (value) => ({ value }));
+        if (data !== null) {
+          handle(data.value);
+        }
+      });
+    }
 
     // 끊기면 알리고, 브라우저가 스스로 다시 잇지 않는 경우(오류 상태의 답)에는 직접 다시 엽니다.
     stream.addEventListener("error", () => {

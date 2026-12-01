@@ -67,6 +67,16 @@
   max-width: 100%;
 }
 
+/* 승인 판의 자리: 가운데 마크의 오른쪽(시안 Approve: 1600px 화면에서 왼쪽 1040px, 위 228px, 너비 500px). 좁은 화면에서는 화면 안으로 줄어든다. */
+.approvalSlot {
+  position: absolute;
+  top: 228px;
+  right: 60px;
+  z-index: 1;
+  width: 500px;
+  max-width: calc(100% - 48px);
+}
+
 /* 최소화·음성 모드에서 화면을 다시 여는 단추. 트레이 아이콘이 없는 곳(브라우저로 연 화면)에서 쓴다. */
 .restore {
   position: absolute;
