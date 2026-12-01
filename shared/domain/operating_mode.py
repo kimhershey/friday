@@ -26,3 +26,18 @@ OPERATING_MODE_LABELS: dict[OperatingMode, str] = {
     OperatingMode.YIELD: "양보",
     OperatingMode.MINIMAL: "최소",
 }
+
+# 지금의 운영 모드를 적어 두는 설정 키(settings 테이블). 없으면 일반 모드입니다.
+OPERATING_MODE_SETTING_KEY = "gpu.operating_mode"
+
+
+def parse_operating_mode(value: object) -> OperatingMode:
+    """
+    저장된 값을 운영 모드로 풉니다.
+
+    @param value: settings 테이블에서 읽은 값
+    @returns 운영 모드. 값이 없거나 모르는 값이면 일반 모드
+    """
+    if isinstance(value, str) and value in OperatingMode:
+        return OperatingMode(value)
+    return OperatingMode.NORMAL
