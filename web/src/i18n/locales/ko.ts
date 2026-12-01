@@ -32,6 +32,8 @@ export const ko = {
       },
     },
     menuButton: "메뉴",
+    minimizeButton: "최소화",
+    maximizeButton: "최대화",
     window: {
       move: "창 옮기기. 끌거나 화살표 키로 옮깁니다",
       menu: "메뉴",
@@ -56,6 +58,19 @@ export const ko = {
         settings: { name: "설정", description: "음성, 화면, 운영 모드, 백업" },
         gesture: { name: "손짓 제어", description: "웹캠으로 화면을 조작" },
       },
+    },
+  },
+  voiceStatus: {
+    markLabel: "프라이데이 마크 · {state}",
+    state: {
+      idle: "대기 중",
+      listening: "인식 중",
+      thinking: "생각 중",
+      speaking: "발화 중",
+      working: "수행 중",
+      approval: "승인 대기",
+      muted: "음소거",
+      unavailable: "연결 끊김",
     },
   },
   chat: {

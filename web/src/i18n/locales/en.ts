@@ -34,6 +34,8 @@ export const en: LocaleStrings = {
       },
     },
     menuButton: "Menu",
+    minimizeButton: "Minimize",
+    maximizeButton: "Maximize",
     window: {
       move: "Move window. Drag it or use the arrow keys",
       menu: "Menu",
@@ -58,6 +60,19 @@ export const en: LocaleStrings = {
         settings: { name: "Settings", description: "Voice, display, operating mode, backup" },
         gesture: { name: "Gesture control", description: "Control the screen with a webcam" },
       },
+    },
+  },
+  voiceStatus: {
+    markLabel: "FRIDAY mark · {state}",
+    state: {
+      idle: "Standby",
+      listening: "Listening",
+      thinking: "Thinking",
+      speaking: "Speaking",
+      working: "Working",
+      approval: "Awaiting approval",
+      muted: "Muted",
+      unavailable: "Disconnected",
     },
   },
   chat: {

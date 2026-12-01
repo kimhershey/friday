@@ -1,0 +1,10 @@
+/* 상태 표시 화면: 뒤의 창이 그대로 보이도록 문서의 바탕을 비운다. */
+
+.overlay {
+  min-height: 100vh;
+  pointer-events: none;
+}
+
+:global(body):has(.overlay) {
+  background: transparent;
+}

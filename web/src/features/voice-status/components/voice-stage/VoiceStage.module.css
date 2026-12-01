@@ -1,0 +1,62 @@
+/* 막과 마크의 자리: 화면 전체를 덮되 입력은 받지 않는다(시안 Shell과 Mini: 마크 340px, 최대화는 화면의 40% 높이, 최소화는 한가운데). */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  animation: appear 0.12s ease-out;
+}
+
+.film,
+.filmMinimized {
+  position: absolute;
+  inset: 0;
+}
+
+.film {
+  background: rgba(var(--frd-film-rgb), var(--frd-film-alpha));
+}
+
+.filmMinimized {
+  background: rgba(var(--frd-mark-film-rgb), var(--frd-mark-film-alpha));
+}
+
+.markRaised,
+.markCentered {
+  position: absolute;
+  left: 50%;
+  width: 340px;
+  height: 340px;
+  margin-left: -170px;
+  margin-top: -170px;
+}
+
+.markRaised {
+  top: 40%;
+}
+
+.markCentered {
+  top: 50%;
+}
+
+.labelSlot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 8px);
+  display: flex;
+  justify-content: center;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage {
+    animation: none;
+  }
+}

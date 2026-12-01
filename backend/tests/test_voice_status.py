@@ -241,6 +241,20 @@ async def test_quiet_stream_sends_heartbeats() -> None:
     assert events == [None]
 
 
+async def test_closing_the_service_ends_every_subscription() -> None:
+    stream = StatusStreamService()
+    subscription = stream.subscribe(heartbeat_seconds=5.0)
+    waiting = asyncio.ensure_future(anext(subscription, "ended"))
+    await asyncio.sleep(0)
+
+    stream.close()
+
+    assert await asyncio.wait_for(waiting, 1.0) == "ended"
+    assert stream.subscriber_count == 0
+    # 닫힌 뒤에 여는 구독도 바로 끝납니다.
+    assert [event async for event in stream.subscribe(heartbeat_seconds=5.0)] == []
+
+
 def test_levels_reach_the_screen_only_in_the_matching_state(
     app: FastAPI, client: TestClient, agent_headers: dict[str, str]
 ) -> None:

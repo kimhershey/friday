@@ -1,0 +1,127 @@
+/**
+ * @file voiceStatusClient.ts
+ * @description 브라우저가 웹 서버(BFF)의 상태 스트림을 받고, 화면 모드를 바꿉니다.
+ * @module features/voice-status/services/voiceStatusClient
+ */
+
+import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
+import type { ApiResult } from "@/common/types/api";
+import {
+  parseLevelSample,
+  parseScreenMode,
+  parseVoiceStatus,
+} from "@/features/voice-status/lib/voiceStatusParse";
+import type {
+  LevelSample,
+  ScreenMode,
+  VoiceStatus,
+} from "@/features/voice-status/types/voiceStatus";
+
+const STREAM_API_PATH = "/api/voice-status/stream";
+const SCREEN_MODE_API_PATH = "/api/display/mode";
+
+/** 스트림이 닫혔을 때 다시 열기까지 기다리는 시간(ms). */
+const RECONNECT_DELAY_MS = 3000;
+
+/** 스트림의 사건 이름. 백엔드(backend/app/schemas/voice_status.py)와 같습니다. */
+const EVENT_VOICE = "voice";
+const EVENT_DISPLAY = "display";
+const EVENT_LEVEL = "level";
+
+export type VoiceStatusStreamHandlers = {
+  /** 음성 상태가 왔을 때 */
+  onVoice: (status: VoiceStatus) => void;
+  /** 화면 모드가 왔을 때 */
+  onScreenMode: (mode: ScreenMode) => void;
+  /** 소리 크기 측정값이 왔을 때(초당 30번까지) */
+  onLevel: (sample: LevelSample) => void;
+  /** 스트림이 끊겼을 때. 다시 이어지면 onVoice가 먼저 불립니다. */
+  onDown: () => void;
+};
+
+/**
+ * 사건의 내용을 JSON으로 읽어 정해진 모양으로 바꿉니다.
+ * @param {Event} event - 스트림에서 받은 사건
+ * @param {(data: unknown) => T | null} parse - 모양을 확인해 읽는 함수
+ * @returns {T | null} 읽은 값. 읽지 못하면 null
+ */
+function readEvent<T>(event: Event, parse: (data: unknown) => T | null): T | null {
+  const raw: unknown = (event as MessageEvent).data;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  try {
+    return parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 상태 스트림을 열고, 끊기면 다시 엽니다.
+ * @param {VoiceStatusStreamHandlers} handlers - 사건마다 불릴 함수
+ * @returns {() => void} 스트림을 닫는 함수
+ */
+export function openVoiceStatusStream(handlers: VoiceStatusStreamHandlers): () => void {
+  let source: EventSource | null = null;
+  let retryTimer: number | null = null;
+  let isClosed = false;
+
+  const connect = (): void => {
+    const stream = new EventSource(STREAM_API_PATH);
+    source = stream;
+
+    // 사건마다 모양을 확인하고, 읽은 것만 넘깁니다.
+    stream.addEventListener(EVENT_VOICE, (event) => {
+      const status = readEvent(event, parseVoiceStatus);
+      if (status !== null) {
+        handlers.onVoice(status);
+      }
+    });
+    stream.addEventListener(EVENT_DISPLAY, (event) => {
+      const mode = readEvent(event, parseScreenMode);
+      if (mode !== null) {
+        handlers.onScreenMode(mode);
+      }
+    });
+    stream.addEventListener(EVENT_LEVEL, (event) => {
+      const sample = readEvent(event, parseLevelSample);
+      if (sample !== null) {
+        handlers.onLevel(sample);
+      }
+    });
+
+    // 끊기면 알리고, 브라우저가 스스로 다시 잇지 않는 경우(오류 상태의 답)에는 직접 다시 엽니다.
+    stream.addEventListener("error", () => {
+      handlers.onDown();
+      if (stream.readyState !== EventSource.CLOSED || isClosed) {
+        return;
+      }
+      retryTimer = window.setTimeout(connect, RECONNECT_DELAY_MS);
+    });
+  };
+
+  connect();
+
+  return () => {
+    isClosed = true;
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+    }
+    source?.close();
+  };
+}
+
+/**
+ * 화면 모드를 바꿉니다. 바뀐 모드는 상태 스트림으로도 옵니다.
+ * @param {ScreenMode} mode - 바꿀 화면 모드
+ * @returns {Promise<ApiResult<ScreenMode>>} 바꾼 뒤의 모드 또는 오류 코드
+ */
+export async function requestScreenMode(mode: ScreenMode): Promise<ApiResult<ScreenMode>> {
+  const result = await requestJson(SCREEN_MODE_API_PATH, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ mode }),
+  });
+  return parseResult(result, parseScreenMode);
+}

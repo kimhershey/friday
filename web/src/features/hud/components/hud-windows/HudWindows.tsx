@@ -1,6 +1,6 @@
 /**
  * @file HudWindows.tsx
- * @description 주 화면의 메뉴 단추와 그 위에 떠 있는 창(메뉴, 기능 창) — 한 번에 창 하나를 엽니다.
+ * @description 주 화면의 메뉴 단추, 최소화 단추와 그 위에 떠 있는 창(메뉴, 기능 창) — 한 번에 창 하나를 엽니다.
  * @module features/hud/components/hud-windows/HudWindows
  */
 
@@ -20,11 +20,17 @@ import styles from "./HudWindows.module.css";
 const MENU_TITLE_ID = "hud-menu-window-title";
 const FEATURE_TITLE_ID = "hud-feature-window-title";
 
+type HudWindowsProps = {
+  /** 최소화 단추를 눌렀을 때. 화면을 최소화·음성 모드로 바꿉니다. */
+  onMinimize: () => void;
+};
+
 /**
- * 메뉴 단추와 열린 창을 그립니다.
- * @returns {ReactNode} 메뉴 단추와 떠 있는 창
+ * 메뉴 단추, 최소화 단추와 열린 창을 그립니다.
+ * @param {HudWindowsProps} props - 최소화 단추의 동작
+ * @returns {ReactNode} 단추 줄과 떠 있는 창
  */
-export function HudWindows(): ReactNode {
+export function HudWindows({ onMinimize }: HudWindowsProps): ReactNode {
   const { strings } = useLocale();
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const labels = strings.hud;
@@ -45,6 +51,9 @@ export function HudWindows(): ReactNode {
           onClick={toggleMenu}
         >
           {labels.menuButton}
+        </button>
+        <button type="button" className={styles.menuButton} onClick={onMinimize}>
+          {labels.minimizeButton}
         </button>
       </div>
 

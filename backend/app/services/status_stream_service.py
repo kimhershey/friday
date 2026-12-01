@@ -36,6 +36,10 @@ class _Mailbox:
         if self._pending:
             self._arrived.set()
 
+    def wake(self) -> None:
+        """기다리는 쪽을 깨웁니다. 서비스가 닫혔음을 알릴 때 씁니다."""
+        self._arrived.set()
+
     def put(self, name: str, payload: BaseModel) -> None:
         # 같은 이름의 지난 값은 버리고, 새 값을 맨 뒤에 둡니다.
         self._pending.pop(name, None)
@@ -61,6 +65,7 @@ class StatusStreamService:
         # 새 구독자에게 처음에 알려 줄, 이름별 지금 값.
         self._current: dict[str, BaseModel] = {}
         self._mailboxes: set[_Mailbox] = set()
+        self._is_closed = False
 
     @property
     def subscriber_count(self) -> int:
@@ -81,9 +86,19 @@ class StatusStreamService:
         for mailbox in self._mailboxes:
             mailbox.put(name, payload)
 
+    def close(self) -> None:
+        """
+        모든 구독을 끝냅니다. 백엔드가 내려갈 때 부릅니다.
+
+        상태 스트림은 끝이 없는 연결이라, 닫아 주지 않으면 서버가 그 연결을 기다리느라 늦게 내려갑니다.
+        """
+        self._is_closed = True
+        for mailbox in self._mailboxes:
+            mailbox.wake()
+
     async def subscribe(self, *, heartbeat_seconds: float) -> AsyncGenerator[StatusEvent | None]:
         """
-        사건을 받는 대로 내줍니다. 처음에는 남겨 둔 지금 값들을 내줍니다.
+        사건을 받는 대로 내줍니다. 처음에는 남겨 둔 지금 값들을 내줍니다. 서비스가 닫히면 끝납니다.
 
         @param heartbeat_seconds: 이 시간 동안 사건이 없으면 None을 한 번 내줍니다.
             받는 쪽은 이것으로 연결이 살아 있음을 알립니다.
@@ -92,7 +107,10 @@ class StatusStreamService:
         self._mailboxes.add(mailbox)
         try:
             while True:
-                events = await mailbox.take(heartbeat_seconds)
+                # 닫힌 뒤에는 기다리지 않고 끝냅니다. 기다리던 중에 닫혀도 깨어나 끝냅니다.
+                events = [] if self._is_closed else await mailbox.take(heartbeat_seconds)
+                if self._is_closed:
+                    return
                 if not events:
                     yield None
                     continue
