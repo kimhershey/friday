@@ -32,6 +32,7 @@ const SENDING_STATE: ChatState = {
   conversationId: "c1",
   messages: [],
   pendingText: "안녕",
+  isPendingSpoken: false,
   draftAnswer: "",
   noticeCode: null,
 };
@@ -96,6 +97,7 @@ describe("parseTurnEvent", () => {
         role: "user",
         text: "안녕",
         interrupted: false,
+        isSpoken: false,
         createdAt: "2026-12-01T04:41:00Z",
       },
       assistantMessage: null,
@@ -198,5 +200,14 @@ describe("parseConversationMessages", () => {
     expect(parsed?.conversation).toEqual({ id: "c1", title: null, updatedAt: "2026-12-01T04:41:00Z" });
     expect(parsed?.messages).toHaveLength(2);
     expect(malformed).toBeNull();
+  });
+
+  it("말로 한 입력과 글로 한 입력을 출처로 가린다", () => {
+    const conversation = { id: "c1", title: null, created_at: "t", updated_at: "2026-12-01T04:41:00Z" };
+    const spoken = { ...USER_MESSAGE, id: "m3", source: "voice" };
+
+    const parsed = parseConversationMessages({ conversation, items: [USER_MESSAGE, spoken] });
+
+    expect(parsed?.messages.map((message) => message.isSpoken)).toEqual([false, true]);
   });
 });

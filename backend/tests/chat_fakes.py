@@ -4,13 +4,14 @@
 @module backend.tests.chat_fakes
 """
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.ports.chat_engines import EngineState
-from harness.engines.ports import ChatEngine, ChatRequest, EngineEvent
+from harness.engines.ports import ChatEngine, ChatRequest, EngineEvent, TextDelta
 from harness.engines.profile import ModelProfile
 from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.prompts.loader import load_piece
@@ -32,18 +33,31 @@ class _RoutingEngine(ScriptedEngine):
     """
 
     def __init__(
-        self, profile: ModelProfile, scripts: list[Script], fact_scripts: list[Script]
+        self,
+        profile: ModelProfile,
+        scripts: list[Script],
+        fact_scripts: list[Script],
+        holds: list["AnswerHold"],
     ) -> None:
         super().__init__(profile, scripts)
         # 목록을 함께 써서, 엔진을 새로 만들어도 남은 대본을 이어 씁니다.
         self.scripts = scripts
         self.fact_scripts = fact_scripts
         self.fact_requests: list[ChatRequest] = []
+        self._holds = holds
 
     async def stream_chat(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
         is_fact_request = request.messages[0].plain_text == _FACT_PROMPT
         if not is_fact_request:
+            hold = self._holds.pop(0) if self._holds else None
+            sent_chunks = 0
             async for event in super().stream_chat(request):
+                # 정한 수만큼 글 조각을 보낸 뒤에는 풀어 줄 때까지 멈춥니다.
+                if hold is not None and sent_chunks == hold.after_chunks:
+                    hold.reached.set()
+                    await hold.release.wait()
+                if isinstance(event, TextDelta):
+                    sent_chunks += 1
                 yield event
             return
 
@@ -56,19 +70,36 @@ class _RoutingEngine(ScriptedEngine):
             yield event
 
 
+class AnswerHold:
+    """
+    답을 만드는 도중에 멈춰 세우는 장치. 답하는 중에 일어나는 일(끼어들기, 정지)을 시험할 때 씁니다.
+
+    @param after_chunks: 글 조각을 이만큼 보낸 뒤에 멈춥니다.
+    """
+
+    def __init__(self, after_chunks: int) -> None:
+        self.after_chunks = after_chunks
+        # 멈춘 자리에 닿으면 켜집니다.
+        self.reached = asyncio.Event()
+        # 켜면 나머지 답을 이어 보냅니다.
+        self.release = asyncio.Event()
+
+
 class ScriptedEngines:
     """대본대로 답하는 엔진을 내주는 시험용 어댑터."""
 
     def __init__(self, scripts: Sequence[Script] = ()) -> None:
         self.scripts = list(scripts)
         self.fact_scripts: list[Script] = []
+        # 대화 호출 순서대로 쓰는 멈춤 장치.
+        self.holds: list[AnswerHold] = []
         self.engine_state = EngineState.READY
         self.created: list[tuple[str, str, str]] = []
         self.engines: list[_RoutingEngine] = []
 
     def create(self, slot: str, profile: ModelProfile, model_alias: str) -> ChatEngine:
         self.created.append((slot, profile.id, model_alias))
-        engine = _RoutingEngine(profile, self.scripts, self.fact_scripts)
+        engine = _RoutingEngine(profile, self.scripts, self.fact_scripts, self.holds)
         self.engines.append(engine)
         return engine
 
@@ -101,3 +132,10 @@ async def assign_model(
             await repository.link_profile(model.id, profile_id)
         await repository.assign_slot(OperatingMode.NORMAL, slot, model.id, budget={})
         return model.id
+
+
+async def clear_slot(db_engine: AsyncEngine, *, slot: str = "chat_main") -> None:
+    """자리를 비웁니다. 모델이 정해지지 않은 상황을 만들 때 씁니다."""
+    session_factory = create_session_factory(db_engine)
+    async with session_scope(session_factory) as session:
+        await ModelsRepository(session).assign_slot(OperatingMode.NORMAL, slot, None, budget={})

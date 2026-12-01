@@ -32,6 +32,8 @@ export const ko = {
       },
     },
     menuButton: "메뉴",
+    minimizeButton: "최소화",
+    maximizeButton: "최대화",
     window: {
       move: "창 옮기기. 끌거나 화살표 키로 옮깁니다",
       menu: "메뉴",
@@ -58,6 +60,19 @@ export const ko = {
       },
     },
   },
+  voiceStatus: {
+    markLabel: "프라이데이 마크 · {state}",
+    state: {
+      idle: "대기 중",
+      listening: "인식 중",
+      thinking: "생각 중",
+      speaking: "발화 중",
+      working: "수행 중",
+      approval: "승인 대기",
+      muted: "음소거",
+      unavailable: "연결 끊김",
+    },
+  },
   chat: {
     title: "대화",
     newConversation: "새 대화",
@@ -66,6 +81,7 @@ export const ko = {
     you: "나",
     assistant: "프라이데이",
     typedInput: "글로 입력함",
+    spokenInput: "말로 입력함",
     waiting: "…",
     caption: "{speaker} · {time}",
     captionInterrupted: "{speaker} · {time} · 중단됨",

@@ -9,6 +9,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -38,6 +39,9 @@ CLOSE_CODE_PROTOCOL = 4002
 
 # 연결 하나가 규약 오류를 이만큼 내면 끊습니다.
 _MAX_PROTOCOL_ERRORS = 5
+
+# 호스트 에이전트가 붙거나 떨어졌을 때 불리는 함수. 붙었으면 True를 받습니다.
+type ConnectionListener = Callable[[bool], None]
 
 
 @dataclass
@@ -77,6 +81,7 @@ class HostConnectionService:
         """
         self._heartbeat_seconds = heartbeat_seconds
         self._current: HostConnection | None = None
+        self._listeners: list[ConnectionListener] = []
         self._router: MessageRouter[HostConnection] = MessageRouter()
         self._router.register(KIND_HOST_HELLO, HostHello, self._on_hello)
         self._router.register(KIND_LINK_PING, LinkPing, self._on_ping)
@@ -93,6 +98,42 @@ class HostConnectionService:
         """자기소개까지 마친 호스트 에이전트가 붙어 있는지."""
         return self._current is not None and self._current.hello is not None
 
+    def add_connection_listener(self, listener: ConnectionListener) -> None:
+        """
+        호스트 에이전트가 붙거나 떨어질 때 불릴 함수를 등록합니다.
+
+        @param listener: 자기소개를 마치면 True, 연결이 사라지면 False를 받는 함수
+        """
+        self._listeners.append(listener)
+
+    def has_capability(self, capability: str) -> bool:
+        """
+        붙어 있는 호스트 에이전트가 그 기능을 할 수 있다고 알렸는지 봅니다.
+
+        @param capability: 기능 이름(`shared.protocol.host_link`의 CAPABILITY_ 값)
+        @returns: 붙어 있고 그 기능을 알렸으면 True
+        """
+        if self._current is None or self._current.hello is None:
+            return False
+        return capability in self._current.hello.capabilities
+
+    async def send(self, kind: str, payload: BaseModel) -> bool:
+        """
+        붙어 있는 호스트 에이전트에 메시지를 보냅니다.
+
+        @param kind: 메시지 종류
+        @param payload: 내용 모델
+        @returns: 보냈으면 True. 붙어 있지 않거나 보내는 중에 끊겼으면 False
+        """
+        connection = self._current
+        if connection is None or connection.hello is None:
+            return False
+        try:
+            await connection.send(kind, payload)
+        except HostLinkClosedError:
+            return False
+        return True
+
     async def serve(self, transport: HostLinkTransport) -> None:
         """
         연결 하나를 끝날 때까지 맡습니다. 새 연결이 오면 앞선 연결을 닫습니다.
@@ -105,6 +146,8 @@ class HostConnectionService:
         previous = self._current
         self._current = connection
         if previous is not None:
+            if previous.hello is not None:
+                self._notify(is_connected=False)
             await previous.transport.close(CLOSE_CODE_REPLACED, "replaced by a new connection")
 
         # 2) 닫힐 때까지 메시지를 받아 처리기로 넘깁니다.
@@ -115,6 +158,12 @@ class HostConnectionService:
         finally:
             if self._current is connection:
                 self._current = None
+                if connection.hello is not None:
+                    self._notify(is_connected=False)
+
+    def _notify(self, *, is_connected: bool) -> None:
+        for listener in self._listeners:
+            listener(is_connected)
 
     async def _receive_loop(self, connection: HostConnection) -> None:
         while True:
@@ -138,6 +187,7 @@ class HostConnectionService:
     async def _on_hello(
         self, payload: HostHello, envelope: Envelope, connection: HostConnection
     ) -> None:
+        is_first_hello = connection.hello is None
         connection.hello = payload
         logger.info(
             "호스트 에이전트 연결됨: 버전 %s, 운영체제 %s",
@@ -149,6 +199,8 @@ class HostConnectionService:
             heartbeat_seconds=self._heartbeat_seconds,
         )
         await connection.send(KIND_HOST_WELCOME, welcome, reply_to=envelope.id)
+        if is_first_hello and self._current is connection:
+            self._notify(is_connected=True)
 
     async def _on_ping(
         self, _payload: LinkPing, envelope: Envelope, connection: HostConnection

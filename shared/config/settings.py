@@ -219,6 +219,29 @@ class AgentBackendLinkSettings(FridaySettings):
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
 
 
+class AgentVoiceSettings(FridaySettings):
+    """호스트 에이전트가 듣기 상태를 정할 때 쓰는 시간 값(HST-WAKE). 단위는 초입니다."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_VOICE_")
+
+    # 답을 다 들려준 뒤 호출어 없이 말을 기다리는 시간(VO-06). 0이면 기다리지 않습니다.
+    follow_up_seconds: Annotated[float, Field(ge=0, le=600)] = 8.0
+    # 말소리가 이만큼 이어지면 말이 시작된 것으로 봅니다.
+    speech_start_seconds: Annotated[float, Field(gt=0, le=2)] = 0.15
+    # 조용함이 이만큼 이어지면 말이 끝난 것으로 봅니다(VO-03).
+    speech_end_seconds: Annotated[float, Field(gt=0, le=10)] = 0.8
+    # 호출된 뒤 이만큼 말이 없으면 듣기를 그만둡니다.
+    no_speech_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+    # 말 하나의 가장 긴 길이. FRIDAY_VOICE_MAX_UTTERANCE_SECONDS보다 길게 두면 넘는 부분은 백엔드가 버립니다.
+    max_utterance_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
+    # 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
+    pre_roll_seconds: Annotated[float, Field(ge=0, le=5)] = 0.5
+    # 프라이데이가 말하는 중에 호출어가 아닌 말소리로도 끼어들 수 있는지(VO-05).
+    barge_in_on_speech: bool = True
+    # 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간.
+    device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
@@ -253,6 +276,51 @@ class EngineLinkSettings(FridaySettings):
         @raises KeyError 추론 서버가 없는 자리일 때
         """
         return f"http://{self.host}:{self.slot_ports[slot]}"
+
+
+class SpeechLinkSettings(FridaySettings):
+    """
+    IF-07 백엔드 → 음성 인식 서버(EU-06)·음성 합성 서버(EU-07) 연결의 주소와 제한 시간.
+
+    두 서버는 이 PC 안에서만 접속을 받습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF07_SPEECH_")
+
+    host: str = "127.0.0.1"
+    stt_port: PortNumber = 8111
+    tts_port: PortNumber = 8112
+    connect_timeout_seconds: Annotated[float, Field(gt=0)] = 3.0
+    # 말 하나를 글로 바꾸거나 문장 하나를 음성으로 만드는 데 기다리는 시간입니다.
+    read_timeout_seconds: Annotated[float, Field(gt=0)] = 30.0
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_loopback(cls, value: str) -> str:
+        return ensure_loopback_host(value)
+
+    @property
+    def stt_base_url(self) -> str:
+        """음성 인식 서버의 주소."""
+        return f"http://{self.host}:{self.stt_port}"
+
+    @property
+    def tts_base_url(self) -> str:
+        """음성 합성 서버의 주소."""
+        return f"http://{self.host}:{self.tts_port}"
+
+
+class VoiceSettings(FridaySettings):
+    """음성 대화의 한도(SVC-VOICE)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_VOICE_")
+
+    # 말 하나로 받는 소리의 최대 길이(초). 넘는 부분은 버립니다.
+    max_utterance_seconds: Annotated[float, Field(gt=0, le=600)] = 60.0
+    # 재생이 끝났다는 알림을, 보낸 음성의 길이보다 이만큼 더 기다립니다(초).
+    playback_margin_seconds: Annotated[float, Field(gt=0)] = 10.0
+    # 부르는 이름. 멈춤 명령 앞에 붙은 이름을 떼어 낼 때 씁니다("프라이데이, 그만").
+    call_name: Annotated[str, Field(min_length=1, max_length=40)] = "프라이데이"
 
 
 class UploadLinkSettings(FridaySettings):

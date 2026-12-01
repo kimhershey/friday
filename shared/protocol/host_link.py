@@ -3,18 +3,52 @@
 @description 내부 통신 규약(CMN-PROTO-01) — 백엔드와 호스트 에이전트 사이(IF-03)의 메시지입니다.
 @module shared.protocol.host_link
 
-지금은 연결을 맺고 유지하는 메시지만 있습니다. 음성, 명령, 상태, 소리 크기
-메시지는 해당 구현 단계에서 종류를 더합니다.
+연결을 맺고 유지하는 메시지, 듣기 상태와 소리 크기 측정값, 화면 모드 메시지,
+사용자의 말을 넘기고 프라이데이의 음성을 재생시키는 메시지가 있습니다.
+명령 메시지는 해당 구현 단계에서 종류를 더합니다.
+
+소리는 16비트 정수, 한 채널의 PCM을 base64로 적어 보냅니다. 메시지 하나의 소리는
+`AUDIO_CHUNK_MAX_BYTES`를 넘지 않게 나눕니다.
 """
 
+import base64
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Base64Bytes, BaseModel, ConfigDict, Field
+
+from shared.domain.display import ScreenMode
+from shared.domain.voice import (
+    AUDIO_CHUNK_MAX_BYTES,
+    LEVEL_BAND_COUNT,
+    LEVEL_MAX,
+    LEVEL_MIN,
+    SAMPLE_RATE_MAX,
+    SAMPLE_RATE_MIN,
+    LevelSource,
+    ListeningState,
+    SpeechEndReason,
+    UtteranceOutcome,
+)
 
 # 호스트 에이전트 → 백엔드
 KIND_HOST_HELLO = "host.hello"
+KIND_VOICE_LISTENING = "voice.listening"
+KIND_AUDIO_LEVELS = "audio.levels"
+KIND_DISPLAY_MODE = "display.mode"
+KIND_UTTERANCE_START = "voice.utterance.start"
+KIND_UTTERANCE_AUDIO = "voice.utterance.audio"
+KIND_UTTERANCE_END = "voice.utterance.end"
+KIND_UTTERANCE_CANCEL = "voice.utterance.cancel"
+KIND_SPEECH_SEGMENT_STARTED = "speech.segment.started"
+KIND_SPEECH_FINISHED = "speech.finished"
 # 백엔드 → 호스트 에이전트
 KIND_HOST_WELCOME = "host.welcome"
+KIND_DISPLAY_SET_MODE = "display.set_mode"
+KIND_UTTERANCE_RESULT = "voice.utterance.result"
+KIND_SPEECH_AUDIO = "speech.audio"
+KIND_SPEECH_END = "speech.end"
+KIND_SPEECH_STOP = "speech.stop"
 # 양방향
 KIND_LINK_PING = "link.ping"
 KIND_LINK_PONG = "link.pong"
@@ -22,6 +56,27 @@ KIND_LINK_ERROR = "link.error"
 
 # 연결 경로. 서버와 클라이언트가 같은 값을 쓰도록 규약에 둡니다.
 HOST_LINK_PATH = "/links/host"
+
+# 자기소개에 적는 기능 이름. 백엔드는 이 기능이 있는 호스트 에이전트에만 해당 요청을 보냅니다.
+# 표시 창(막과 마크 창, 프라이데이 화면 창)과 트레이를 다룰 수 있음(HST-STAT-04).
+CAPABILITY_DISPLAY = "display"
+
+_Level = Annotated[int, Field(ge=LEVEL_MIN, le=LEVEL_MAX)]
+_Identifier = Annotated[str, Field(min_length=1, max_length=64)]
+_SampleRate = Annotated[int, Field(ge=SAMPLE_RATE_MIN, le=SAMPLE_RATE_MAX)]
+# 소리 한 조각. 메시지에는 base64 글로 실리고, 읽으면 바이트로 풀립니다.
+_Audio = Annotated[Base64Bytes, Field(min_length=1, max_length=AUDIO_CHUNK_MAX_BYTES)]
+_SegmentIndex = Annotated[int, Field(ge=0)]
+
+
+def pack_audio(audio: bytes) -> bytes:
+    """
+    소리 조각을 메시지에 넣을 모양(base64)으로 바꿉니다.
+
+    @param audio: PCM 바이트. `AUDIO_CHUNK_MAX_BYTES` 이하여야 합니다.
+    @returns: 메시지의 소리 칸에 넣을 값
+    """
+    return base64.b64encode(audio)
 
 
 class _Message(BaseModel):
@@ -72,3 +127,163 @@ class LinkError(_Message):
 
     code: str
     detail: str
+
+
+class VoiceListening(_Message):
+    """
+    호스트 에이전트의 듣기 상태가 바뀌었음을 알리는 메시지(HST-WAKE-03).
+
+    연결한 뒤 소리 장치가 준비되면 한 번 보내고, 그 뒤로는 바뀔 때마다 보냅니다.
+
+    @param state: 지금의 듣기 상태
+    @param follow_up_seconds: 후속 대기일 때, 호출어 없이 기다리는 시간(초). 그 밖에는 None
+    """
+
+    state: ListeningState
+    follow_up_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
+
+
+class AudioLevels(_Message):
+    """
+    소리 크기 측정값 하나(HST-AUD-06). 화면의 막대를 움직이는 데만 쓰고 저장하지 않습니다.
+
+    듣는 중에는 마이크 입력을, 말하는 중에는 스피커로 내보내는 음성을 잽니다.
+    호출 전의 소리는 재지도 보내지도 않습니다(NF-07).
+
+    @param source: 잰 곳
+    @param overall: 전체 크기(0~255)
+    @param bands: 낮은 대역부터 높은 대역까지의 크기(0~255)
+    """
+
+    source: LevelSource
+    overall: _Level
+    bands: Annotated[list[_Level], Field(min_length=LEVEL_BAND_COUNT, max_length=LEVEL_BAND_COUNT)]
+
+
+class DisplayMode(_Message):
+    """
+    화면 모드. 호스트 에이전트가 지금 모드를 알릴 때(`display.mode`)와
+    백엔드가 모드를 바꾸라고 할 때(`display.set_mode`) 함께 씁니다.
+
+    @param mode: 화면 모드
+    """
+
+    mode: ScreenMode
+
+
+class UtteranceStart(_Message):
+    """
+    사용자의 말을 넘기기 시작한다는 메시지. 호출어 뒤의 말이나 후속 대기 중의 말에 보냅니다.
+
+    말하는 중이나 생각하는 중에 이 메시지가 오면 백엔드는 하던 답을 그만둡니다(VO-05).
+
+    @param utterance_id: 이 말의 식별 값
+    @param sample_rate: 이어서 보낼 소리의 표본 주파수(Hz)
+    """
+
+    utterance_id: _Identifier
+    sample_rate: _SampleRate
+
+
+class UtteranceAudio(_Message):
+    """
+    말의 소리 한 조각. 말하는 도중에 차례대로 보냅니다.
+
+    @param utterance_id: 말의 식별 값
+    @param audio: 반향을 없앤 뒤의 마이크 소리
+    """
+
+    utterance_id: _Identifier
+    audio: _Audio
+
+
+class UtteranceEnd(_Message):
+    """말이 끝났다는 메시지(VO-03). 백엔드는 이때부터 답을 만듭니다."""
+
+    utterance_id: _Identifier
+
+
+class UtteranceCancel(_Message):
+    """넘기던 말을 버리라는 메시지. 호출된 뒤 아무 말도 없을 때 보냅니다."""
+
+    utterance_id: _Identifier
+
+
+class UtteranceResult(_Message):
+    """
+    백엔드가 말을 어떻게 다뤘는지 알리는 답.
+
+    받아들였으면 곧 `speech.audio`가 이어지고, 무시했으면 호스트 에이전트는 기다리던 상태로 돌아갑니다.
+
+    @param utterance_id: 말의 식별 값
+    @param outcome: 다룬 결과
+    """
+
+    utterance_id: _Identifier
+    outcome: UtteranceOutcome
+
+
+class SpeechAudio(_Message):
+    """
+    프라이데이의 음성 한 조각. 호스트 에이전트는 받은 순서대로 이어서 재생합니다.
+
+    문장 하나가 조각 하나(segment)이고, 긴 문장은 같은 조각 번호로 여러 번 나눠 옵니다.
+
+    @param speech_id: 말하기 하나의 식별 값
+    @param segment: 문장의 번호. 번호가 건너뛸 수 있습니다(소리 내지 않는 문장).
+    @param sample_rate: 소리의 표본 주파수(Hz)
+    @param audio: 소리
+    @param is_segment_end: 이 문장의 마지막 조각인지
+    """
+
+    speech_id: _Identifier
+    segment: _SegmentIndex
+    sample_rate: _SampleRate
+    audio: _Audio
+    is_segment_end: bool
+
+
+class SpeechEnd(_Message):
+    """
+    이 말하기에 더 보낼 음성이 없다는 메시지. 호스트 에이전트는 받은 것을 다 재생한 뒤 `speech.finished`를 보냅니다.
+
+    @param speech_id: 말하기의 식별 값
+    @param has_failed: 음성을 만들지 못해 도중에 그쳤는지. 그렇다면 안내음을 냅니다(VR-18).
+    """
+
+    speech_id: _Identifier
+    has_failed: bool = False
+
+
+class SpeechStop(_Message):
+    """
+    재생을 바로 멈추라는 메시지(정지 단추, 멈춤 명령).
+
+    @param speech_id: 멈출 말하기의 식별 값
+    """
+
+    speech_id: _Identifier
+
+
+class SpeechSegmentStarted(_Message):
+    """
+    문장 하나의 소리를 내기 시작했다는 알림. 백엔드는 이것으로 실제로 말한 데까지를 압니다(VR-19).
+
+    @param speech_id: 말하기의 식별 값
+    @param segment: 문장의 번호
+    """
+
+    speech_id: _Identifier
+    segment: _SegmentIndex
+
+
+class SpeechFinished(_Message):
+    """
+    재생이 끝났거나 멈췄다는 알림.
+
+    @param speech_id: 말하기의 식별 값
+    @param reason: 끝난 까닭. 호스트 에이전트는 completed, barge_in, stopped만 보냅니다.
+    """
+
+    speech_id: _Identifier
+    reason: SpeechEndReason

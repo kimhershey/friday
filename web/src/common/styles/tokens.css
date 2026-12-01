@@ -19,6 +19,8 @@
   --frd-danger: #ff8a75;
   --frd-danger-rgb: 255, 107, 82;
   --frd-speak: #ff6a1a;
+  /* 마크 아래의 상태 이름표에서 인식 중과 생각 중에 쓰는 색. */
+  --frd-state-label: #ffb020;
   /* 대화 판에서 프라이데이의 이름 줄에 쓰는 색. */
   --frd-speaker: #ff8a3d;
   /* 고르기 칸과 입력란의 바탕. 판이 비쳐도 글자가 또렷하도록 불투명하게 둔다. */
@@ -47,6 +49,8 @@
     "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR",
     system-ui, sans-serif;
   --frd-font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  /* 가운데 마크의 글자. 글꼴이 없으면 본문 글꼴로 그린다. */
+  --frd-font-mark: "Space Grotesk", var(--frd-font-body);
   color-scheme: dark;
 }
 
@@ -69,6 +73,7 @@
   --frd-danger: #aa241c;
   --frd-danger-rgb: 170, 36, 28;
   --frd-speak: #0b3fa8;
+  --frd-state-label: #1753b6;
   --frd-speaker: #0b3fa8;
   --frd-select: #ffffff;
   --frd-on-accent: #ffffff;

@@ -5,6 +5,14 @@
   min-height: 100vh;
   padding: 84px 24px 24px;
   overflow: hidden;
+  /* 막과 마크를 판 아래에 깔 수 있도록 쌓는 순서를 이 화면 안에서만 따진다. */
+  isolation: isolate;
+}
+
+/* 막과 마크는 화면의 바탕 위, 판과 단추 아래에 놓인다(시안 Shell의 순서). */
+.stageLayer {
+  position: relative;
+  z-index: -1;
 }
 
 .corner {
@@ -57,4 +65,29 @@
 .chatSlot {
   width: 380px;
   max-width: 100%;
+}
+
+/* 최소화·음성 모드에서 화면을 다시 여는 단추. 트레이 아이콘이 없는 곳(브라우저로 연 화면)에서 쓴다. */
+.restore {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 1;
+}
+
+.restoreButton {
+  height: 44px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--frd-text);
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.restoreButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
 }

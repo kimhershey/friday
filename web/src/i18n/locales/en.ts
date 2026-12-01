@@ -34,6 +34,8 @@ export const en: LocaleStrings = {
       },
     },
     menuButton: "Menu",
+    minimizeButton: "Minimize",
+    maximizeButton: "Maximize",
     window: {
       move: "Move window. Drag it or use the arrow keys",
       menu: "Menu",
@@ -60,6 +62,19 @@ export const en: LocaleStrings = {
       },
     },
   },
+  voiceStatus: {
+    markLabel: "FRIDAY mark · {state}",
+    state: {
+      idle: "Standby",
+      listening: "Listening",
+      thinking: "Thinking",
+      speaking: "Speaking",
+      working: "Working",
+      approval: "Awaiting approval",
+      muted: "Muted",
+      unavailable: "Disconnected",
+    },
+  },
   chat: {
     title: "CHAT",
     newConversation: "New chat",
@@ -68,6 +83,7 @@ export const en: LocaleStrings = {
     you: "Me",
     assistant: "FRIDAY",
     typedInput: "Typed",
+    spokenInput: "Spoken",
     waiting: "…",
     caption: "{speaker} · {time}",
     captionInterrupted: "{speaker} · {time} · stopped",

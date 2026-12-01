@@ -7,6 +7,7 @@
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AgentVoiceSettings,
     AppSettings,
     BackendEndpointSettings,
     DatabaseSettings,
@@ -20,6 +21,7 @@ from shared.config.settings import (
 __all__ = [
     "PROJECT_ROOT",
     "AgentBackendLinkSettings",
+    "AgentVoiceSettings",
     "AppSettings",
     "BackendEndpointSettings",
     "DatabaseSettings",

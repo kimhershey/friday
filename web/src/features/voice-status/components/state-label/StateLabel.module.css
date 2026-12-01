@@ -1,0 +1,42 @@
+/* 상태 이름표: 마크 아래의 작은 판. 글자와 테두리, 점이 상태의 색을 함께 쓴다(시안 Hud의 이름표). */
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 140px;
+  padding: 2px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha-strong));
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.toneAccent {
+  color: var(--frd-accent);
+}
+
+.toneAttention {
+  color: var(--frd-state-label);
+}
+
+.toneSpeaking {
+  color: var(--frd-speak);
+}
+
+.toneApproval {
+  color: var(--frd-warn);
+}
+
+.toneQuiet {
+  color: var(--frd-muted);
+}

@@ -114,6 +114,28 @@ export async function getBackendJson(
 }
 
 /**
+ * 열린 요청의 답을 사건 스트림의 결과로 바꿉니다.
+ * @param {Promise<Response>} pending - 백엔드에 보낸 요청
+ * @returns {Promise<BackendStreamResult>} 스트림, 거절, 닿지 못함 가운데 하나
+ */
+async function readStreamResponse(pending: Promise<Response>): Promise<BackendStreamResult> {
+  let response: Response;
+  try {
+    response = await pending;
+  } catch {
+    return { kind: "unreachable" };
+  }
+
+  if (!response.ok) {
+    return { kind: "rejected", status: response.status, error: await readRejection(response) };
+  }
+  if (response.body === null) {
+    return { kind: "unreachable" };
+  }
+  return { kind: "stream", body: response.body };
+}
+
+/**
  * 백엔드에 요청을 보내고 답을 사건 스트림으로 받습니다. 받는 쪽이 끊으면 백엔드로 가는 연결도 끊습니다.
  * @param {string} path - 백엔드 경로
  * @param {unknown} body - JSON으로 보낼 내용
@@ -129,26 +151,38 @@ export async function openBackendStream(
   const connection = readBackendConnection();
 
   // 답이 길게 이어지므로 전체 시간 제한은 두지 않고, 끊는 신호만 넘깁니다.
-  let response: Response;
-  try {
-    response = await fetch(`${connection.baseUrl}${path}`, {
+  return readStreamResponse(
+    fetch(`${connection.baseUrl}${path}`, {
       method: "POST",
       headers: buildHeaders(connection.serviceToken, true),
       body: JSON.stringify(body),
       cache: "no-store",
       signal,
-    });
-  } catch {
-    return { kind: "unreachable" };
-  }
+    }),
+  );
+}
 
-  if (!response.ok) {
-    return { kind: "rejected", status: response.status, error: await readRejection(response) };
-  }
-  if (response.body === null) {
-    return { kind: "unreachable" };
-  }
-  return { kind: "stream", body: response.body };
+/**
+ * 백엔드가 끝없이 내보내는 사건 스트림(상태 스트림)을 엽니다. 받는 쪽이 끊으면 백엔드로 가는 연결도 끊습니다.
+ * @param {string} path - 백엔드 경로
+ * @param {AbortSignal} signal - 브라우저가 연결을 끊었을 때 켜지는 신호
+ * @returns {Promise<BackendStreamResult>} 스트림, 거절, 닿지 못함 가운데 하나
+ * @throws {ServerConfigError} 백엔드 연결 설정이 올바르지 않을 때
+ */
+export async function openBackendEventStream(
+  path: string,
+  signal: AbortSignal,
+): Promise<BackendStreamResult> {
+  const connection = readBackendConnection();
+
+  return readStreamResponse(
+    fetch(`${connection.baseUrl}${path}`, {
+      method: "GET",
+      headers: buildHeaders(connection.serviceToken, false),
+      cache: "no-store",
+      signal,
+    }),
+  );
 }
 
 /**
