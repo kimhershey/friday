@@ -242,6 +242,16 @@ class AgentVoiceSettings(FridaySettings):
     device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
 
 
+class AgentPowerSettings(FridaySettings):
+    """호스트 에이전트가 전원 동작을 할 때 쓰는 값(HST-CTL-05). 단위는 초입니다."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_POWER_")
+
+    # 절전, 최대 절전, 종료, 재시작을 받아들인 뒤 실제로 하기까지 두는 틈.
+    # 답을 보내고 "PC를 끕니다" 같은 말을 마칠 시간입니다. 화면 잠금은 바로 합니다.
+    grace_seconds: Annotated[float, Field(ge=0, le=120)] = 8.0
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.

@@ -18,6 +18,7 @@ from shared.protocol.host_control import (
     FileSearchData,
     FileTransferArguments,
     MediaAction,
+    PowerAction,
     ScreenRect,
     ShellRunArguments,
     ShellRunData,
@@ -246,4 +247,20 @@ class MediaController(Protocol):
 
     def press(self, action: MediaAction) -> None:
         """미디어 키를 한 번 누릅니다."""
+        ...
+
+
+class PowerController(Protocol):
+    """전원 동작을 운영체제에 시키는 쪽의 약속(HST-CTL-05, PW-01)."""
+
+    def supports(self, action: PowerAction) -> bool:
+        """이 PC에서 할 수 있는 동작인지(예: 최대 절전이 꺼져 있으면 False)."""
+        ...
+
+    def perform(self, action: PowerAction) -> None:
+        """
+        전원 동작을 합니다. 프로그램을 강제로 닫지 않습니다.
+
+        @raises OSError: 운영체제가 하지 못하게 했을 때
+        """
         ...

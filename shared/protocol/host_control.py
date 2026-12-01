@@ -41,6 +41,7 @@ COMMAND_WINDOWS_ARRANGE = "windows.arrange"
 COMMAND_MEDIA_CONTROL = "media.control"
 COMMAND_SETTINGS_GET = "settings.get"
 COMMAND_SETTINGS_SET = "settings.set"
+COMMAND_POWER_RUN = "power.run"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -623,3 +624,35 @@ class SystemSettingChangeData(_Message):
     on: bool | None = None
     previous_on: bool | None = None
     unmuted: bool = False
+
+
+class PowerAction(StrEnum):
+    """전원 동작(PW-01)."""
+
+    LOCK = "lock"
+    SLEEP = "sleep"
+    HIBERNATE = "hibernate"
+    SHUTDOWN = "shutdown"
+    RESTART = "restart"
+
+
+class PowerArguments(_Message):
+    """
+    @param action: 할 전원 동작
+    """
+
+    action: PowerAction
+
+
+class PowerData(_Message):
+    """
+    전원 동작을 받아들인 결과.
+
+    화면 잠금은 바로 하고, 그 밖의 동작은 답을 보내고 말을 마칠 틈을 둔 뒤에 합니다.
+
+    @param action: 받아들인 동작
+    @param delay_seconds: 이만큼 뒤에 합니다(초). 0이면 이미 했습니다.
+    """
+
+    action: PowerAction
+    delay_seconds: Annotated[float, Field(ge=0)] = 0.0

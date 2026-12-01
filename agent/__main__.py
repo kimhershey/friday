@@ -23,14 +23,17 @@ from agent.control.ports import (
     AppController,
     FileManager,
     MediaController,
+    PowerController,
     SettingsController,
     ShellRunner,
 )
+from agent.control.power_control import PowerControl
 from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
 from agent.control.windows_app_controller import build_app_controller
 from agent.control.windows_media_keys import build_media_controller
+from agent.control.windows_power_controller import build_power_controller
 from agent.control.windows_settings_controller import build_settings_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
@@ -51,6 +54,7 @@ from shared.protocol.host_control import (
     COMMAND_FILES_OPEN,
     COMMAND_FILES_SEARCH,
     COMMAND_MEDIA_CONTROL,
+    COMMAND_POWER_RUN,
     COMMAND_SETTINGS_GET,
     COMMAND_SETTINGS_SET,
     COMMAND_SHELL_RUN,
@@ -68,6 +72,7 @@ from shared.protocol.host_control import (
     FileTransferArguments,
     MediaControlArguments,
     NoArguments,
+    PowerArguments,
     ShellRunArguments,
     SystemSettingArguments,
     SystemStatusArguments,
@@ -100,6 +105,8 @@ def build_command_executor(
     apps: AppController | None = None,
     media: MediaController | None = None,
     settings: SettingsController | None = None,
+    power: PowerController | None = None,
+    power_grace_seconds: float = 0.0,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -110,6 +117,8 @@ def build_command_executor(
     @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
     @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
     @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
+    @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
+    @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -159,6 +168,10 @@ def build_command_executor(
         system_settings = SystemSettings(settings_controller)
         executor.register(COMMAND_SETTINGS_GET, NoArguments, system_settings.get)
         executor.register(COMMAND_SETTINGS_SET, SystemSettingArguments, system_settings.change)
+    power_controller = power or build_power_controller()
+    if power_controller is not None:
+        power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
+        executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
     executor.attach(backend_link.router)
     return executor
 
@@ -179,7 +192,9 @@ async def run(settings: AgentSettings) -> None:
         reconnect_max_seconds=link_settings.reconnect_max_seconds,
         capabilities=[CAPABILITY_CONTROL],
     )
-    executor = build_command_executor(backend_link)
+    executor = build_command_executor(
+        backend_link, power_grace_seconds=settings.power.grace_seconds
+    )
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

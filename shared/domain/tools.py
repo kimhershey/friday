@@ -61,6 +61,7 @@ class ToolGroup(StrEnum):
     APPS = "apps"
     FILES = "files"
     SYSTEM_SETTINGS = "system_settings"
+    POWER = "power"
     SHELL = "shell"
 
 

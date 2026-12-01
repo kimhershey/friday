@@ -37,6 +37,7 @@ from backend.app.tools.file_tools import (
     OpenPathTool,
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
+from backend.app.tools.power_tools import ControlPowerTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
@@ -89,4 +90,5 @@ def create_builtin_tools(
         ControlMediaTool(host=host),
         GetSystemSettingsTool(host=host),
         ChangeSystemSettingTool(host=host),
+        ControlPowerTool(host=host),
     ]

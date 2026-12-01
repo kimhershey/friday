@@ -27,6 +27,7 @@ from agent.control.windows_app_controller import build_app_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.tests.app_fakes import FakeDesktop
+from agent.tests.power_fakes import FakePower
 from agent.tests.settings_fakes import FakeSettings
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
@@ -50,7 +51,12 @@ from shared.config.settings import (
     WebEndpointSettings,
 )
 from shared.domain.tools import RequestChannel
-from shared.protocol.host_control import CAPABILITY_CONTROL, MediaAction, ScreenRect
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    MediaAction,
+    PowerAction,
+    ScreenRect,
+)
 from shared.protocol.service_token import build_authorization_value
 
 _WEB_TOKEN = "w" * 43
@@ -408,6 +414,53 @@ async def test_backend_reads_and_changes_system_settings_through_the_agent() -> 
     assert (system.level, system.muted) == (55, False)
     assert wifi_off.text == "Wi-Fi를 껐습니다."
     assert system.radio_writes == [(RadioKind.WIFI, False)]
+
+
+async def test_backend_locks_and_shuts_down_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    system = FakePower()
+    system.unsupported = {PowerAction.HIBERNATE}
+    executor = build_command_executor(
+        link, apps=FakeDesktop(), power=system, power_grace_seconds=0.2
+    )
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("control_power")
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 전원 제어에 닿습니다(PW-01).
+            locked = await tool.run({"action": "lock"}, context)
+            # 끄기 전에 열려 있는 프로그램을 알아봐 승인 내용에 적습니다(PW-06).
+            asked = await tool.summarize({"action": "shutdown"})
+            accepted = await tool.run({"action": "shutdown"}, context)
+            # 답이 먼저 오고, 틈이 지난 뒤에 실제로 합니다.
+            done_at_answer = list(system.performed)
+            await _until(lambda: PowerAction.SHUTDOWN in system.performed)
+            # 최대 절전이 꺼진 PC에서는 한 척하지 않고 까닭을 알립니다.
+            with pytest.raises(ToolError, match="최대 절전을 쓸 수 없습니다"):
+                await tool.run({"action": "hibernate"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert locked.text == "화면을 잠갔습니다."
+    assert asked.title == "PC 종료"
+    assert asked.impact is not None
+    assert asked.impact.startswith(
+        "열려 있는 프로그램 5개(뉴스 - Chrome, 보고서.docx - Word, 제목 없음 - 메모장 외 2개)"
+    )
+    assert accepted.text.startswith("곧 PC를 끕니다.")
+    assert done_at_answer == [PowerAction.LOCK]
+    assert system.performed == [PowerAction.LOCK, PowerAction.SHUTDOWN]
 
 
 async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:

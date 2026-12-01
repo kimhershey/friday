@@ -12,6 +12,7 @@ export const TOOL_GROUPS = [
   "apps",
   "files",
   "system_settings",
+  "power",
   "shell",
   "browser",
 ] as const;
