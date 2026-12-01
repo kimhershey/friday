@@ -1,0 +1,359 @@
+"""
+@file test_listening_state.py
+@description 듣기 상태 기계(HST-WAKE-03)가 호출, 말의 끝, 후속 대기, 끼어들기, 음소거를 제대로 정하는지 확인합니다.
+@module agent.tests.test_listening_state
+"""
+
+import itertools
+from dataclasses import replace
+
+from agent.wake.listening_state import (
+    BeginUtterance,
+    CancelUtterance,
+    Effect,
+    EndUtterance,
+    ListeningMachine,
+    ListeningRules,
+    ReportState,
+    SendAudio,
+    StopPlayback,
+)
+from shared.domain.voice import ListeningState
+
+# 토막 하나의 길이(초). 아래 시간 값은 모두 이 배수입니다.
+_FRAME = 0.25
+_RULES = ListeningRules(
+    follow_up_seconds=2.5,  # 10토막
+    speech_start_seconds=0.5,  # 2토막
+    speech_end_seconds=0.75,  # 3토막
+    no_speech_seconds=2.5,  # 10토막
+    max_utterance_seconds=5.0,  # 20토막
+    pre_roll_seconds=0.5,  # 2토막
+    barge_in_on_speech=True,
+)
+_WAKE = b"wake"
+_QUIET = b"quiet"
+
+_LISTENING = ReportState(ListeningState.LISTENING)
+_STANDBY = ReportState(ListeningState.STANDBY)
+_FOLLOW_UP = ReportState(ListeningState.FOLLOW_UP, 2.5)
+
+
+def _machine(rules: ListeningRules = _RULES) -> ListeningMachine:
+    counter = itertools.count(1)
+    return ListeningMachine(rules, new_id=lambda: f"u{next(counter)}")
+
+
+def _wake(machine: ListeningMachine) -> list[Effect]:
+    return machine.hear(_WAKE, _FRAME, is_wake_word=True, is_speech=True)
+
+
+def _speech(machine: ListeningMachine, audio: bytes = b"speech") -> list[Effect]:
+    return machine.hear(audio, _FRAME, is_wake_word=False, is_speech=True)
+
+
+def _quiet(machine: ListeningMachine, count: int = 1) -> list[Effect]:
+    effects: list[Effect] = []
+    for _ in range(count):
+        effects += machine.hear(_QUIET, _FRAME, is_wake_word=False, is_speech=False)
+    return effects
+
+
+def _follow_up(machine: ListeningMachine) -> None:
+    """답을 끝까지 들려준 직후의 상태로 만듭니다."""
+    machine.playback_began()
+    assert machine.playback_ended(is_completed=True) == [_FOLLOW_UP]
+
+
+def test_nothing_is_sent_before_the_wake_word() -> None:
+    machine = _machine()
+
+    effects = [*_speech(machine), *_speech(machine), *_speech(machine), *_quiet(machine, 4)]
+
+    assert effects == []
+    assert machine.state is ListeningState.STANDBY
+    assert not machine.is_capturing
+
+
+def test_wake_word_starts_listening_from_the_next_frame() -> None:
+    machine = _machine()
+
+    started = _wake(machine)
+    first = _quiet(machine)
+
+    # 호출어 토막 자체는 넘기지 않습니다.
+    assert started == [_LISTENING, BeginUtterance("u1")]
+    assert first == [SendAudio("u1", _QUIET)]
+    assert machine.is_capturing
+
+
+def test_utterance_ends_when_speech_goes_quiet() -> None:
+    machine = _machine()
+    _wake(machine)
+    _quiet(machine, 2)
+    _speech(machine)
+    _speech(machine)
+
+    still_listening = _quiet(machine, 2)
+    ended = _quiet(machine)
+
+    assert still_listening == [SendAudio("u1", _QUIET), SendAudio("u1", _QUIET)]
+    assert ended == [SendAudio("u1", _QUIET), EndUtterance("u1"), _STANDBY]
+    assert machine.state is ListeningState.STANDBY
+
+
+def test_speech_right_after_the_wake_word_is_one_utterance() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    # 쉬지 않고 이어 말해도, 호출어 뒤의 말이 시작된 것으로 셉니다.
+    _speech(machine)
+    _speech(machine)
+    ended = _quiet(machine, 3)
+
+    assert ended[-2:] == [EndUtterance("u1"), _STANDBY]
+
+
+def test_wake_word_alone_is_not_taken_as_speech() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    # 호출어의 끝자락이 한 토막 더 들리고 조용해져도 말이 끝난 것으로 보지 않습니다.
+    _speech(machine)
+    effects = _quiet(machine, 5)
+
+    assert all(isinstance(effect, SendAudio) for effect in effects)
+    assert machine.is_capturing
+
+
+def test_utterance_is_cancelled_when_nothing_is_said() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    before = _quiet(machine, 9)
+    cancelled = _quiet(machine)
+
+    assert all(isinstance(effect, SendAudio) for effect in before)
+    assert cancelled == [SendAudio("u1", _QUIET), CancelUtterance("u1"), _STANDBY]
+
+
+def test_utterance_is_cut_at_the_longest_length() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    effects: list[Effect] = []
+    for _ in range(20):
+        effects += _speech(machine)
+
+    assert effects[-2:] == [EndUtterance("u1"), _STANDBY]
+    assert sum(isinstance(effect, SendAudio) for effect in effects) == 20
+
+
+def test_wake_word_while_listening_changes_nothing() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    effects = _wake(machine)
+
+    assert effects == [SendAudio("u1", _WAKE)]
+
+
+def test_completed_playback_opens_follow_up() -> None:
+    machine = _machine()
+
+    began = machine.playback_began()
+    ended = machine.playback_ended(is_completed=True)
+
+    assert began == []
+    assert ended == [_FOLLOW_UP]
+    assert machine.state is ListeningState.FOLLOW_UP
+
+
+def test_speech_in_follow_up_starts_listening_with_the_audio_just_before() -> None:
+    machine = _machine()
+    _follow_up(machine)
+    _quiet(machine, 3)
+
+    first = _speech(machine, b"s1")
+    second = _speech(machine, b"s2")
+    ended = _quiet(machine, 3)
+
+    # 말의 첫머리(시작을 알아채기 전의 토막)부터 넘깁니다. 그보다 앞의 조용한 토막은 버립니다.
+    assert first == []
+    assert second == [
+        _LISTENING,
+        BeginUtterance("u1"),
+        SendAudio("u1", b"s1"),
+        SendAudio("u1", b"s2"),
+    ]
+    assert ended[-2:] == [EndUtterance("u1"), _STANDBY]
+
+
+def test_follow_up_closes_after_its_time() -> None:
+    machine = _machine()
+    _follow_up(machine)
+
+    before = _quiet(machine, 9)
+    closed = _quiet(machine)
+    after = [*_speech(machine), *_speech(machine), *_speech(machine)]
+
+    assert before == []
+    assert closed == [_STANDBY]
+    assert after == []
+
+
+def test_wake_word_in_follow_up_starts_listening() -> None:
+    machine = _machine()
+    _follow_up(machine)
+
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u1")]
+
+
+def test_sound_ongoing_when_follow_up_opens_must_start_again() -> None:
+    machine = _machine(replace(_RULES, barge_in_on_speech=False))
+    machine.playback_began()
+    # 재생이 끝나기 전부터 이어지던 소리(말소리 끼어들기를 꺼 둔 경우)입니다.
+    _speech(machine)
+    _speech(machine)
+    machine.playback_ended(is_completed=True)
+
+    # 후속 대기가 열린 뒤에 다시 말의 시작으로 세어져야 듣기 시작합니다.
+    first = _speech(machine, b"s1")
+    second = _speech(machine, b"s2")
+
+    assert first == []
+    assert second[:2] == [_LISTENING, BeginUtterance("u1")]
+
+
+def test_playback_that_did_not_complete_opens_no_follow_up() -> None:
+    machine = _machine()
+    machine.playback_began()
+
+    assert machine.playback_ended(is_completed=False) == []
+    assert machine.state is ListeningState.STANDBY
+
+
+def test_follow_up_can_be_turned_off() -> None:
+    machine = _machine(replace(_RULES, follow_up_seconds=0.0))
+    machine.playback_began()
+
+    assert machine.playback_ended(is_completed=True) == []
+    assert machine.state is ListeningState.STANDBY
+
+
+def test_new_playback_during_follow_up_returns_to_standby() -> None:
+    machine = _machine()
+    _follow_up(machine)
+
+    assert machine.playback_began() == [_STANDBY]
+
+
+def test_speech_during_playback_barges_in() -> None:
+    machine = _machine()
+    machine.playback_began()
+
+    first = _speech(machine, b"s1")
+    second = _speech(machine, b"s2")
+
+    # 재생을 먼저 멈추고 듣기 시작합니다.
+    assert first == []
+    assert second == [
+        StopPlayback(),
+        _LISTENING,
+        BeginUtterance("u1"),
+        SendAudio("u1", b"s1"),
+        SendAudio("u1", b"s2"),
+    ]
+    # 멈춘 뒤에는 재생이 끝났다는 알림이 와도 후속 대기로 가지 않습니다.
+    assert machine.playback_ended(is_completed=False) == []
+    assert machine.is_capturing
+
+
+def test_wake_word_during_playback_barges_in() -> None:
+    machine = _machine()
+    machine.playback_began()
+
+    assert _wake(machine) == [StopPlayback(), _LISTENING, BeginUtterance("u1")]
+
+
+def test_speech_barge_in_can_be_turned_off() -> None:
+    machine = _machine(replace(_RULES, barge_in_on_speech=False))
+    machine.playback_began()
+
+    by_speech = [*_speech(machine), *_speech(machine), *_speech(machine)]
+    by_wake_word = _wake(machine)
+
+    assert by_speech == []
+    assert by_wake_word == [StopPlayback(), _LISTENING, BeginUtterance("u1")]
+
+
+def test_playback_ending_while_listening_keeps_listening() -> None:
+    machine = _machine()
+    _wake(machine)
+    machine.playback_began()
+
+    assert machine.playback_ended(is_completed=True) == []
+    assert machine.is_capturing
+
+
+def test_pre_roll_keeps_only_the_latest_audio() -> None:
+    machine = _machine(replace(_RULES, speech_start_seconds=1.25))
+    _follow_up(machine)
+
+    effects: list[Effect] = []
+    for mark in range(1, 6):
+        effects += _speech(machine, bytes([mark]))
+
+    # 다섯 토막째에 시작을 알아채고, 직전 두 토막만 넘깁니다.
+    assert effects == [
+        _LISTENING,
+        BeginUtterance("u1"),
+        SendAudio("u1", bytes([4])),
+        SendAudio("u1", bytes([5])),
+    ]
+
+
+def test_muting_cancels_the_utterance_and_ignores_the_microphone() -> None:
+    machine = _machine()
+    _wake(machine)
+
+    muted = machine.set_muted(True)
+    while_muted = [*_wake(machine), *_speech(machine), *_quiet(machine)]
+    again = machine.set_muted(True)
+    unmuted = machine.set_muted(False)
+
+    assert muted == [CancelUtterance("u1"), ReportState(ListeningState.MUTED)]
+    assert while_muted == []
+    assert again == []
+    assert unmuted == [_STANDBY]
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u2")]
+
+
+def test_reset_forgets_the_utterance_and_playback() -> None:
+    machine = _machine()
+    machine.playback_began()
+    _wake(machine)
+
+    machine.reset()
+
+    assert machine.state is ListeningState.STANDBY
+    assert machine.report() == _STANDBY
+    # 재생도 잊었으므로 말소리만으로는 시작하지 않습니다.
+    assert [*_speech(machine), *_speech(machine)] == []
+
+
+def test_reset_keeps_mute() -> None:
+    machine = _machine()
+    machine.set_muted(True)
+
+    machine.reset()
+
+    assert machine.report() == ReportState(ListeningState.MUTED)
+
+
+def test_report_carries_the_time_left_in_follow_up() -> None:
+    machine = _machine()
+    _follow_up(machine)
+    _quiet(machine, 4)
+
+    assert machine.report() == ReportState(ListeningState.FOLLOW_UP, 1.5)

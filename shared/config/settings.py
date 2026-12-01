@@ -219,6 +219,29 @@ class AgentBackendLinkSettings(FridaySettings):
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
 
 
+class AgentVoiceSettings(FridaySettings):
+    """호스트 에이전트가 듣기 상태를 정할 때 쓰는 시간 값(HST-WAKE). 단위는 초입니다."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_VOICE_")
+
+    # 답을 다 들려준 뒤 호출어 없이 말을 기다리는 시간(VO-06). 0이면 기다리지 않습니다.
+    follow_up_seconds: Annotated[float, Field(ge=0, le=600)] = 8.0
+    # 말소리가 이만큼 이어지면 말이 시작된 것으로 봅니다.
+    speech_start_seconds: Annotated[float, Field(gt=0, le=2)] = 0.15
+    # 조용함이 이만큼 이어지면 말이 끝난 것으로 봅니다(VO-03).
+    speech_end_seconds: Annotated[float, Field(gt=0, le=10)] = 0.8
+    # 호출된 뒤 이만큼 말이 없으면 듣기를 그만둡니다.
+    no_speech_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+    # 말 하나의 가장 긴 길이. FRIDAY_VOICE_MAX_UTTERANCE_SECONDS보다 길게 두면 넘는 부분은 백엔드가 버립니다.
+    max_utterance_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
+    # 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
+    pre_roll_seconds: Annotated[float, Field(ge=0, le=5)] = 0.5
+    # 프라이데이가 말하는 중에 호출어가 아닌 말소리로도 끼어들 수 있는지(VO-05).
+    barge_in_on_speech: bool = True
+    # 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간.
+    device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.

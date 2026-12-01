@@ -144,6 +144,8 @@ class VoiceTurnService:
         self._current: _Utterance | None = None
         # 가장 늦게 시작한 말의 일. 다음 말은 이 일이 기록을 마친 뒤에 턴을 시작합니다.
         self._last_task: asyncio.Task[None] | None = None
+        # 아직 끝나지 않은 말의 일. 뒤의 말이 먼저 끝날 수 있어(알아듣지 못한 말) 모두 들고 있습니다.
+        self._running: set[asyncio.Task[None]] = set()
 
         host.router.register(KIND_UTTERANCE_START, UtteranceStart, self._on_start)
         host.router.register(KIND_UTTERANCE_AUDIO, UtteranceAudio, self._on_audio)
@@ -157,9 +159,9 @@ class VoiceTurnService:
 
     async def drain(self) -> None:
         """하던 말의 일이 기록까지 마치기를 기다립니다. 앱을 끝낼 때와 테스트에서 씁니다."""
-        task = self._last_task
-        if task is not None and not task.done():
-            await asyncio.wait([task])
+        running = [task for task in self._running if not task.done()]
+        if running:
+            await asyncio.wait(running)
 
     async def aclose(self) -> None:
         """하던 일을 모두 그만두고 끝나기를 기다립니다. 백엔드가 내려갈 때 부릅니다."""
@@ -185,6 +187,8 @@ class VoiceTurnService:
         self._current = utterance
         utterance.task = asyncio.create_task(self._run(utterance, self._last_task))
         self._last_task = utterance.task
+        self._running.add(utterance.task)
+        utterance.task.add_done_callback(self._running.discard)
 
     async def _on_audio(
         self, payload: UtteranceAudio, _envelope: Envelope, _connection: HostConnection

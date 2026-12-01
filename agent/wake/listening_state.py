@@ -1,0 +1,334 @@
+"""
+@file listening_state.py
+@description 호출과 듣기(HST-WAKE-03) — 듣기 상태(대기, 듣는 중, 후속 대기, 음소거)를 정하고 할 일을 알려 줍니다.
+@module agent.wake.listening_state
+
+장치도 연결도 모르는 계산입니다. 마이크의 토막과 감지 결과, 재생의 시작과 끝을 받아
+상태를 바꾸고, 그 결과로 해야 할 일(말 넘기기, 상태 알리기, 재생 멈추기)을 차례대로 돌려줍니다.
+시간은 받은 소리의 길이로 셉니다.
+
+- 대기: 호출어를 기다립니다. 호출어 전의 소리는 어디에도 남기지 않습니다(NF-07).
+- 듣는 중: 말을 넘깁니다. 말이 끝나면 끝을 알리고 대기로 돌아갑니다(VO-03).
+- 후속 대기: 답을 다 들려준 뒤 한동안은 호출어 없이 말소리만으로 듣기 시작합니다(VO-06).
+- 재생 중: 호출어나 말소리가 들리면 재생을 멈추고 듣기 시작합니다(끼어들기, VO-05).
+- 음소거: 마이크의 소리를 처리하지 않습니다(VO-08).
+"""
+
+import uuid
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from agent.wake.speech_gate import GateChange, SpeechGate
+from shared.domain.voice import ListeningState
+
+
+@dataclass(frozen=True)
+class ListeningRules:
+    """
+    듣기 상태를 정하는 시간 값(초)과 선택.
+
+    @param follow_up_seconds: 후속 대기의 길이. 0이면 후속 대기를 하지 않습니다.
+    @param speech_start_seconds: 말소리가 이만큼 이어지면 말이 시작된 것으로 봅니다.
+    @param speech_end_seconds: 조용함이 이만큼 이어지면 말이 끝난 것으로 봅니다.
+    @param no_speech_seconds: 호출된 뒤 이만큼 말이 없으면 듣기를 그만둡니다.
+    @param max_utterance_seconds: 말 하나의 가장 긴 길이. 넘으면 거기서 끝난 것으로 봅니다.
+    @param pre_roll_seconds: 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
+    @param barge_in_on_speech: 재생 중에 호출어가 아닌 말소리로도 끼어들 수 있는지
+    """
+
+    follow_up_seconds: float
+    speech_start_seconds: float
+    speech_end_seconds: float
+    no_speech_seconds: float
+    max_utterance_seconds: float
+    pre_roll_seconds: float
+    barge_in_on_speech: bool
+
+
+@dataclass(frozen=True)
+class ReportState:
+    """듣기 상태를 백엔드에 알립니다(`voice.listening`)."""
+
+    state: ListeningState
+    follow_up_seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class BeginUtterance:
+    """말을 넘기기 시작합니다(`voice.utterance.start`)."""
+
+    utterance_id: str
+
+
+@dataclass(frozen=True)
+class SendAudio:
+    """말의 소리 한 토막을 넘깁니다(`voice.utterance.audio`)."""
+
+    utterance_id: str
+    audio: bytes
+
+
+@dataclass(frozen=True)
+class EndUtterance:
+    """말이 끝났음을 알립니다(`voice.utterance.end`)."""
+
+    utterance_id: str
+
+
+@dataclass(frozen=True)
+class CancelUtterance:
+    """넘기던 말을 버리게 합니다(`voice.utterance.cancel`)."""
+
+    utterance_id: str
+
+
+@dataclass(frozen=True)
+class StopPlayback:
+    """끼어들었으니 재생을 멈추고 그 사실을 알립니다(`speech.finished`의 barge_in)."""
+
+
+type Effect = (
+    ReportState | BeginUtterance | SendAudio | EndUtterance | CancelUtterance | StopPlayback
+)
+
+
+@dataclass
+class _Utterance:
+    """넘기고 있는 말 하나."""
+
+    utterance_id: str
+    # 넘긴 소리의 길이(초).
+    elapsed_seconds: float
+    # 말소리가 한 번이라도 시작됐는지. 호출어만 부르고 아직 말하지 않았으면 False.
+    has_speech: bool
+
+
+def _new_utterance_id() -> str:
+    return uuid.uuid4().hex
+
+
+class ListeningMachine:
+    """듣기 상태 기계."""
+
+    def __init__(
+        self, rules: ListeningRules, *, new_id: Callable[[], str] = _new_utterance_id
+    ) -> None:
+        """
+        @param rules: 시간 값과 선택
+        @param new_id: 말의 식별 값을 만드는 함수
+        """
+        self._rules = rules
+        self._new_id = new_id
+        self._state = ListeningState.STANDBY
+        self._gate = SpeechGate(
+            start_seconds=rules.speech_start_seconds, end_seconds=rules.speech_end_seconds
+        )
+        self._utterance: _Utterance | None = None
+        self._is_playing = False
+        self._follow_up_left_seconds = 0.0
+        # 말소리로 듣기 시작할 수 있을 때만 채우는 직전 소리(토막, 길이).
+        self._pre_roll: deque[tuple[bytes, float]] = deque()
+        self._pre_roll_seconds = 0.0
+
+    @property
+    def state(self) -> ListeningState:
+        """지금의 듣기 상태."""
+        return self._state
+
+    @property
+    def is_capturing(self) -> bool:
+        """말을 넘기는 중인지. 이때만 마이크의 소리 크기를 잽니다."""
+        return self._state is ListeningState.LISTENING
+
+    def report(self) -> ReportState:
+        """
+        지금 상태를 알리는 일을 만듭니다. 백엔드에 연결했을 때 한 번 보냅니다.
+
+        @returns: 지금 상태. 후속 대기면 남은 시간도 담습니다.
+        """
+        if self._state is ListeningState.FOLLOW_UP:
+            return ReportState(self._state, self._follow_up_left_seconds)
+        return ReportState(self._state)
+
+    def hear(
+        self, frame: bytes, seconds: float, *, is_wake_word: bool, is_speech: bool
+    ) -> list[Effect]:
+        """
+        마이크의 토막 하나를 받습니다.
+
+        @param frame: PCM 토막
+        @param seconds: 토막의 길이(초)
+        @param is_wake_word: 이 토막에서 호출어를 들었는지
+        @param is_speech: 이 토막이 말소리인지
+        @returns: 해야 할 일(차례대로)
+        """
+        if self._state is ListeningState.MUTED:
+            return []
+        change = self._gate.update(is_speech, seconds)
+        if self._utterance is not None:
+            return self._hear_utterance(self._utterance, frame, seconds, change)
+
+        # 1) 말소리만으로 시작할 수 있는 때에만 직전 소리를 잠깐 들고 있습니다.
+        can_start_on_speech = self._can_start_on_speech()
+        if can_start_on_speech:
+            self._keep_pre_roll(frame, seconds)
+        else:
+            self._drop_pre_roll()
+
+        # 2) 호출어: 호출어 다음 소리부터 넘깁니다.
+        if is_wake_word:
+            return self._begin(with_pre_roll=False)
+
+        # 3) 후속 대기나 재생 중의 말소리: 말의 첫머리가 잘리지 않게 직전 소리부터 넘깁니다.
+        if can_start_on_speech and change is GateChange.OPENED:
+            return self._begin(with_pre_roll=True)
+
+        # 4) 후속 대기가 끝나면 대기로 돌아갑니다.
+        if self._state is ListeningState.FOLLOW_UP:
+            self._follow_up_left_seconds -= seconds
+            if self._follow_up_left_seconds <= 0:
+                self._state = ListeningState.STANDBY
+                self._drop_pre_roll()
+                return [ReportState(ListeningState.STANDBY)]
+        return []
+
+    def playback_began(self) -> list[Effect]:
+        """
+        프라이데이의 음성을 내기 시작했음을 받습니다.
+
+        @returns: 해야 할 일. 후속 대기 중이었으면 대기로 돌아갑니다.
+        """
+        if self._is_playing:
+            return []
+        self._is_playing = True
+        self._restart_speech_watch()
+        if self._state is ListeningState.FOLLOW_UP:
+            self._state = ListeningState.STANDBY
+            return [ReportState(ListeningState.STANDBY)]
+        return []
+
+    def playback_ended(self, *, is_completed: bool) -> list[Effect]:
+        """
+        음성 재생이 끝났음을 받습니다.
+
+        @param is_completed: 끝까지 들려줬는지. 멈췄거나 음성을 만들지 못해 그친 것이면 False
+        @returns: 해야 할 일. 끝까지 들려줬으면 후속 대기로 들어갑니다(VO-06).
+        """
+        self._is_playing = False
+        can_follow_up = (
+            is_completed
+            and self._state is ListeningState.STANDBY
+            and self._rules.follow_up_seconds > 0
+        )
+        if not can_follow_up:
+            return []
+        self._state = ListeningState.FOLLOW_UP
+        self._follow_up_left_seconds = self._rules.follow_up_seconds
+        self._restart_speech_watch()
+        return [ReportState(ListeningState.FOLLOW_UP, self._rules.follow_up_seconds)]
+
+    def set_muted(self, is_muted: bool) -> list[Effect]:
+        """
+        음소거를 켜거나 끕니다(VO-08).
+
+        @param is_muted: 켜면 True
+        @returns: 해야 할 일. 듣던 말은 버립니다.
+        """
+        if is_muted == (self._state is ListeningState.MUTED):
+            return []
+        effects: list[Effect] = []
+        if self._utterance is not None:
+            effects.append(CancelUtterance(self._utterance.utterance_id))
+            self._utterance = None
+        self._restart_speech_watch()
+        self._state = ListeningState.MUTED if is_muted else ListeningState.STANDBY
+        effects.append(ReportState(self._state))
+        return effects
+
+    def reset(self) -> None:
+        """백엔드와의 연결이 끊겼을 때 부릅니다. 넘기던 말과 재생을 잊고 대기로 돌아갑니다."""
+        self._utterance = None
+        self._is_playing = False
+        self._restart_speech_watch()
+        if self._state is not ListeningState.MUTED:
+            self._state = ListeningState.STANDBY
+
+    def _can_start_on_speech(self) -> bool:
+        """호출어 없이 말소리만으로 듣기 시작할 수 있는 때인지."""
+        if self._state is ListeningState.FOLLOW_UP:
+            return True
+        return self._is_playing and self._rules.barge_in_on_speech
+
+    def _begin(self, *, with_pre_roll: bool) -> list[Effect]:
+        """말을 넘기기 시작합니다. 재생 중이었으면 먼저 멈춥니다."""
+        effects: list[Effect] = []
+        if self._is_playing:
+            self._is_playing = False
+            effects.append(StopPlayback())
+
+        utterance = _Utterance(self._new_id(), elapsed_seconds=0.0, has_speech=with_pre_roll)
+        self._utterance = utterance
+        self._state = ListeningState.LISTENING
+        effects.append(ReportState(ListeningState.LISTENING))
+        effects.append(BeginUtterance(utterance.utterance_id))
+
+        if with_pre_roll:
+            for audio, seconds in self._pre_roll:
+                utterance.elapsed_seconds += seconds
+                effects.append(SendAudio(utterance.utterance_id, audio))
+        else:
+            # 호출어 자체는 말로 세지 않습니다. 그 뒤에 시작되는 말부터 셉니다.
+            self._gate.reset()
+        self._drop_pre_roll()
+        return effects
+
+    def _hear_utterance(
+        self, utterance: _Utterance, frame: bytes, seconds: float, change: GateChange | None
+    ) -> list[Effect]:
+        """듣는 중의 토막 하나를 넘기고, 말이 끝났는지 봅니다."""
+        utterance.elapsed_seconds += seconds
+        effects: list[Effect] = [SendAudio(utterance.utterance_id, frame)]
+        if change is GateChange.OPENED:
+            utterance.has_speech = True
+
+        # 1) 말하다가 조용해졌으면 끝입니다.
+        if change is GateChange.CLOSED and utterance.has_speech:
+            return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
+
+        # 2) 호출만 하고 말이 없으면 버립니다.
+        is_silent_too_long = (
+            not utterance.has_speech and utterance.elapsed_seconds >= self._rules.no_speech_seconds
+        )
+        if is_silent_too_long:
+            return [*effects, *self._finish(CancelUtterance(utterance.utterance_id))]
+
+        # 3) 너무 길면 거기까지만 받습니다.
+        if utterance.elapsed_seconds >= self._rules.max_utterance_seconds:
+            return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
+        return effects
+
+    def _finish(self, last: EndUtterance | CancelUtterance) -> list[Effect]:
+        """말 넘기기를 마치고 대기로 돌아갑니다. 답을 기다리는 동안의 표시는 백엔드가 맡습니다."""
+        self._utterance = None
+        self._state = ListeningState.STANDBY
+        return [last, ReportState(ListeningState.STANDBY)]
+
+    def _restart_speech_watch(self) -> None:
+        """말의 시작을 처음부터 다시 살핍니다. 이어지던 소리로 곧바로 시작되지 않게 합니다."""
+        self._gate.reset()
+        self._drop_pre_roll()
+
+    def _keep_pre_roll(self, frame: bytes, seconds: float) -> None:
+        self._pre_roll.append((frame, seconds))
+        self._pre_roll_seconds += seconds
+        # 가장 오래된 토막을 빼도 정한 길이가 남을 때만 뺍니다. 지금 토막은 늘 남깁니다.
+        while len(self._pre_roll) > 1 and (
+            self._pre_roll_seconds - self._pre_roll[0][1] >= self._rules.pre_roll_seconds
+        ):
+            _audio, oldest_seconds = self._pre_roll.popleft()
+            self._pre_roll_seconds -= oldest_seconds
+
+    def _drop_pre_roll(self) -> None:
+        self._pre_roll.clear()
+        self._pre_roll_seconds = 0.0
