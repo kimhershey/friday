@@ -9,15 +9,24 @@
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from backend.app.schemas.voice_status import EVENT_LEVEL, EVENT_VOICE, LevelSample, VoiceStatus
+from backend.app.schemas.voice_status import (
+    EVENT_LEVEL,
+    EVENT_VOICE,
+    LevelSample,
+    VoiceStatus,
+    WorkStatus,
+)
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
 from backend.app.services.status_stream_service import StatusStreamService
 from shared.domain.voice import (
     ListeningState,
     VoiceActivity,
+    VoiceState,
     level_source_for,
     resolve_voice_state,
 )
@@ -32,20 +41,41 @@ from shared.protocol.host_link import (
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class _Activity:
+    """
+    프라이데이가 하고 있는 일 하나.
+
+    @param kind: 일의 종류
+    @param work: 수행하는 일의 이름과 시작한 시각. 이름을 넘기지 않았으면 None
+    """
+
+    kind: VoiceActivity
+    work: WorkStatus | None = None
+
+
 class VoiceSessionService:
     """음성 세션 서비스. 호스트 에이전트가 하나뿐이므로 세션도 하나입니다."""
 
-    def __init__(self, *, host: HostConnectionService, stream: StatusStreamService) -> None:
+    def __init__(
+        self,
+        *,
+        host: HostConnectionService,
+        stream: StatusStreamService,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         """
         @param host: 호스트 에이전트 연결. 듣기 상태와 측정값 메시지의 처리기를 여기에 등록합니다.
         @param stream: 상태를 화면으로 넘기는 상태 전달 서비스
+        @param now: 지금 시각(UTC)을 주는 함수. 수행을 시작한 시각을 적습니다.
         """
         self._stream = stream
+        self._now = now
         # 호스트 에이전트가 알린 듣기 상태. 연결이 없거나 아직 알리지 않았으면 None입니다.
         self._listening: ListeningState | None = None
         self._follow_up_seconds: float | None = None
         # 지금 하고 있는 일들. 가장 늦게 시작한 일을 화면에 보입니다.
-        self._activities: dict[int, VoiceActivity] = {}
+        self._activities: dict[int, _Activity] = {}
         self._next_activity_id = 0
         self._status = self._resolve()
 
@@ -60,19 +90,21 @@ class VoiceSessionService:
         return self._status
 
     @contextmanager
-    def activity(self, activity: VoiceActivity) -> Iterator[None]:
+    def activity(self, activity: VoiceActivity, *, title: str | None = None) -> Iterator[None]:
         """
         프라이데이가 일하는 동안을 감쌉니다. 감싼 동안 화면에 그 일을 보입니다.
 
         @param activity: 하고 있는 일
+        @param title: 수행하는 일의 이름. 넘기면 화면이 무엇을 얼마나 오래 하는지 보입니다(AG-02).
         """
-        activity_id = self._begin_activity(activity)
+        work = WorkStatus(title=title, started_at=self._now()) if title is not None else None
+        activity_id = self._begin_activity(_Activity(kind=activity, work=work))
         try:
             yield
         finally:
             self._end_activity(activity_id)
 
-    def _begin_activity(self, activity: VoiceActivity) -> int:
+    def _begin_activity(self, activity: _Activity) -> int:
         activity_id = self._next_activity_id
         self._next_activity_id += 1
         self._activities[activity_id] = activity
@@ -84,13 +116,17 @@ class VoiceSessionService:
             self._refresh()
 
     def _resolve(self) -> VoiceStatus:
-        current_activity = next(reversed(self._activities.values()), None)
-        state = resolve_voice_state(listening=self._listening, activity=current_activity)
+        current = next(reversed(self._activities.values()), None)
+        current_kind = current.kind if current is not None else None
+        state = resolve_voice_state(listening=self._listening, activity=current_kind)
 
         # 후속 대기의 남은 시간 표시는 듣는 중으로 보일 때만 붙입니다.
-        is_follow_up = current_activity is None and self._listening is ListeningState.FOLLOW_UP
+        is_follow_up = current is None and self._listening is ListeningState.FOLLOW_UP
         follow_up_seconds = self._follow_up_seconds if is_follow_up else None
-        return VoiceStatus(state=state, follow_up_seconds=follow_up_seconds)
+        # 하는 일의 이름은 화면에 수행 중으로 보일 때만 붙입니다.
+        is_working = current is not None and state is VoiceState.WORKING
+        work = current.work if current is not None and is_working else None
+        return VoiceStatus(state=state, follow_up_seconds=follow_up_seconds, work=work)
 
     def _refresh(self) -> None:
         """상태를 다시 정하고, 바뀌었으면 화면에 알립니다."""

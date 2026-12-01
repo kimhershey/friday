@@ -50,6 +50,7 @@ from backend.app.services.voice_phrases import (
     classify_approval_answer,
     is_stop_command,
     notice_for_error,
+    still_working_notice,
     stop_notice,
 )
 from backend.app.services.voice_session_service import VoiceSessionService
@@ -237,6 +238,10 @@ class _VoiceDialog:
             notice = NOTICE_WILL_CHECK if grade is PermissionGrade.READ else NOTICE_WILL_DO
             self._delivery.say(notice, is_recorded=False)
         return await self._delivery.flush()
+
+    def still_working(self, title: str) -> None:
+        """수행이 길어지면 아직 하는 중이라고 말합니다(AG-02). 대화 기록에는 남기지 않습니다."""
+        self._delivery.say(still_working_notice(title), is_recorded=False)
 
 
 def _report_of(progress: TurnProgress | None) -> StopReport | None:

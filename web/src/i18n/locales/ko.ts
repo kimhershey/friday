@@ -62,6 +62,7 @@ export const ko = {
   },
   voiceStatus: {
     markLabel: "프라이데이 마크 · {state}",
+    workElapsed: "{title} · {seconds}초",
     state: {
       idle: "대기 중",
       listening: "인식 중",

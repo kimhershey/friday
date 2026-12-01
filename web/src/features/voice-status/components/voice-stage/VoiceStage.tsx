@@ -54,7 +54,7 @@ export function VoiceStage({ mode, status, levels }: VoiceStageProps): ReactNode
         <FridayMark status={status} levels={levels} />
         {!isMinimized && (
           <div className={styles.labelSlot}>
-            <StateLabel state={status.state} />
+            <StateLabel state={status.state} work={status.work} />
           </div>
         )}
       </div>

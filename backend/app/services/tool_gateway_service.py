@@ -114,6 +114,14 @@ class ActionDialog(Protocol):
         """
         ...
 
+    def still_working(self, title: str) -> None:
+        """
+        수행이 길어질 때 불립니다. 아직 하는 중이라고 알립니다(AG-02).
+
+        @param title: 하고 있는 일의 이름
+        """
+        ...
+
 
 @dataclass
 class _TurnState:
@@ -376,8 +384,9 @@ class ToolGatewayService:
         started = self._clock()
         if attempt.step is not None:
             attempt.step.start()
+        announcer = self._start_announcer(attempt)
         try:
-            with self._working():
+            with self._working(attempt.title):
                 async with asyncio.timeout(timeout_seconds):
                     output = await tool.run(attempt.call.arguments, context)
         except TimeoutError:
@@ -397,6 +406,8 @@ class ToolGatewayService:
             is_failure = output.is_error
             attempt.outcome = ExecutionOutcome.FAILED if is_failure else ExecutionOutcome.SUCCEEDED
         finally:
+            if announcer is not None:
+                announcer.cancel()
             attempt.duration_ms = int((self._clock() - started) * _MILLISECONDS)
 
         attempt.result_summary = output.summary
@@ -408,11 +419,29 @@ class ToolGatewayService:
             return self._settings.mcp_timeout_seconds
         return self._settings.builtin_timeout_seconds
 
-    def _working(self) -> AbstractContextManager[None]:
-        """음성 세션에 수행 중임을 알리는 구간을 만듭니다."""
+    def _working(self, title: str) -> AbstractContextManager[None]:
+        """음성 세션에 수행 중임과 하는 일의 이름을 알리는 구간을 만듭니다."""
         if self._voice is None:
             return nullcontext()
-        return self._voice.activity(VoiceActivity.WORKING)
+        return self._voice.activity(VoiceActivity.WORKING, title=title)
+
+    def _start_announcer(self, attempt: _Attempt) -> asyncio.Task[None] | None:
+        """
+        음성 턴이면, 수행이 길어질 때 아직 하는 중이라고 말하는 일을 띄웁니다(AG-02).
+
+        @returns: 띄운 일. 수행이 끝나면 부른 쪽이 그만두게 합니다. 음성 턴이 아니면 None
+        """
+        dialog = attempt.state.dialog
+        if dialog is None:
+            return None
+        return asyncio.create_task(self._announce_progress(dialog, attempt.title))
+
+    async def _announce_progress(self, dialog: ActionDialog, title: str) -> None:
+        """정한 시간이 지나면 아직 하는 중이라고 말하고, 이어지면 정한 간격으로 다시 말합니다."""
+        await asyncio.sleep(self._settings.progress_notice_seconds)
+        while True:
+            dialog.still_working(title)
+            await asyncio.sleep(self._settings.progress_repeat_seconds)
 
     def _result(self, tool: Tool, output: ToolOutput) -> ToolResult:
         """도구의 결과를 턴 실행기에 돌려줄 모양으로 바꿉니다. 긴 결과는 잘라 냅니다."""

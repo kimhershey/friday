@@ -36,11 +36,21 @@ export const SCREEN_MODES = ["minimized", "maximized"] as const;
 
 export type ScreenMode = (typeof SCREEN_MODES)[number];
 
+/** 지금 수행하는 일(AG-02). */
+export type WorkStatus = {
+  /** 사용자에게 보이는 일의 이름 */
+  title: string;
+  /** 수행을 시작한 시각(ISO 8601) */
+  startedAt: string;
+};
+
 export type VoiceStatus = {
   /** 지금의 음성 상태 */
   state: VoiceState;
   /** 후속 대기 중이면 호출어 없이 기다리는 시간(초). 그 밖에는 null */
   followUpSeconds: number | null;
+  /** 수행 중이면 지금 하는 일. 그 밖에는 null */
+  work: WorkStatus | null;
 };
 
 export type LevelSample = {
@@ -65,7 +75,11 @@ export type VoiceStatusSnapshot = {
 };
 
 /** 상태 스트림이 닿지 않을 때 화면에 보이는 상태. */
-export const UNAVAILABLE_STATUS: VoiceStatus = { state: "unavailable", followUpSeconds: null };
+export const UNAVAILABLE_STATUS: VoiceStatus = {
+  state: "unavailable",
+  followUpSeconds: null,
+  work: null,
+};
 
 /** 호출 전이라 최소화·음성 모드에서 마크를 띄우지 않는 상태(대기, 음소거, 연결 끊김). */
 export const QUIET_STATES: readonly VoiceState[] = ["idle", "muted", "unavailable"];

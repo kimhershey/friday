@@ -64,6 +64,7 @@ export const en: LocaleStrings = {
   },
   voiceStatus: {
     markLabel: "FRIDAY mark · {state}",
+    workElapsed: "{title} · {seconds}s",
     state: {
       idle: "Standby",
       listening: "Listening",

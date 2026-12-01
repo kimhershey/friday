@@ -36,6 +36,8 @@ NOTICE_WILL_CHECK = "네, 확인해 볼게요."
 NOTICE_WILL_DO = "네, 바로 할게요."
 # 승인을 받은 뒤 수행하기 전에 하는 말.
 NOTICE_PROCEEDING = "네, 진행할게요."
+# 수행이 길어질 때 하는 말(AG-02). 앞에 하는 일의 이름을 붙입니다.
+_STILL_WORKING = "{title}, 아직 하는 중이에요. 조금만 기다려 주세요."
 # 승인의 대답을 가려내지 못했을 때 다시 묻는 말.
 NOTICE_ANSWER_UNCLEAR = "진행하려면 네, 그만두려면 아니요라고 답해 주세요."
 NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대답이 필요해요. 진행하려면 네, 그만두려면 아니요라고만 답해 주세요."
@@ -78,6 +80,16 @@ def notice_for_error(code: str) -> str:
     @returns: 소리 내어 말할 문구
     """
     return _NOTICES_BY_ERROR_CODE.get(code, NOTICE_NO_ANSWER)
+
+
+def still_working_notice(title: str) -> str:
+    """
+    수행이 길어질 때, 아직 하는 중이라고 알리는 말을 만듭니다(AG-02).
+
+    @param title: 하고 있는 일의 이름
+    @returns: 소리 내어 말할 글
+    """
+    return _STILL_WORKING.format(title=title)
 
 
 def _with_topic_particle(words: str) -> str:
