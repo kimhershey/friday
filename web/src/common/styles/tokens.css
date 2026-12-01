@@ -1,0 +1,50 @@
+/* 테마 색과 글꼴의 기준 값. 시안(2판, hud.css)의 값을 그대로 옮겼다. 기본은 어두운 주황, data-theme="light"는 밝은 파랑. */
+
+:root {
+  --frd-accent: #f59a23;
+  --frd-accent-rgb: 245, 154, 35;
+  --frd-text: #f2e8d5;
+  --frd-text-rgb: 242, 232, 213;
+  --frd-muted: #b9ae9c;
+  --frd-muted-rgb: 185, 174, 156;
+  --frd-base: #0d0c0b;
+  --frd-panel-rgb: 13, 12, 11;
+  --frd-panel-alpha: 0.92;
+  --frd-panel-alpha-strong: 0.98;
+  --frd-ok: #56c2c9;
+  --frd-warn: #ffb020;
+  --frd-warn-rgb: 255, 176, 32;
+  --frd-danger: #ff8a75;
+  --frd-danger-rgb: 255, 107, 82;
+  --frd-speak: #ff6a1a;
+  --frd-on-accent: #1a1206;
+  --frd-film-rgb: 11, 11, 11;
+  --frd-shadow-rgb: 0, 0, 0;
+  --frd-font-body:
+    "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --frd-font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --frd-accent: #1a5fd0;
+  --frd-accent-rgb: 26, 95, 208;
+  --frd-text: #0f1f33;
+  --frd-text-rgb: 15, 31, 51;
+  --frd-muted: #46586e;
+  --frd-muted-rgb: 70, 88, 110;
+  --frd-base: #e9eff8;
+  --frd-panel-rgb: 246, 249, 253;
+  --frd-panel-alpha: 0.93;
+  --frd-panel-alpha-strong: 0.98;
+  --frd-ok: #08727a;
+  --frd-warn: #9a5b00;
+  --frd-warn-rgb: 154, 91, 0;
+  --frd-danger: #b3261e;
+  --frd-danger-rgb: 179, 38, 30;
+  --frd-speak: #0b3fa8;
+  --frd-on-accent: #ffffff;
+  --frd-film-rgb: 255, 255, 255;
+  --frd-shadow-rgb: 15, 31, 51;
+  color-scheme: light;
+}

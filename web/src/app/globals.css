@@ -1,0 +1,24 @@
+/* 문서 전체의 기본 모양: 여백 초기화, 바탕과 글자 색, 글꼴. 색 값은 common/styles/tokens.css에 있다. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--frd-base);
+  color: var(--frd-text);
+  font-family: var(--frd-font-body);
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
