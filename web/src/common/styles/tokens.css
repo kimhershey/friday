@@ -18,17 +18,28 @@
   --frd-danger-rgb: 255, 107, 82;
   --frd-speak: #ff6a1a;
   --frd-on-accent: #1a1206;
-  --frd-film-rgb: 11, 11, 11;
   --frd-shadow-rgb: 0, 0, 0;
-  /* 가운데 FRIDAY 마크와 전체 화면 오버레이. 화면 테마와 따로 둔다: 막은 어느 테마에서나 검은색이다. */
-  --frd-mark-film-rgb: 11, 11, 11;
-  --frd-mark-film-alpha: 0.8;
+  /* 막: 어느 테마에서나 검은색이다. 최대화 모드는 film, 최소화·음성 모드는 mark-film(투명도 80%). */
+  --frd-film-rgb: 11, 11, 11;
+  --frd-film-alpha: 0.14;
+  --frd-mark-film-rgb: 0, 0, 0;
+  --frd-mark-film-alpha: 0.2;
+  /* 가운데 FRIDAY 마크. 화면 테마의 강조색과 따로 둔다: 바탕 원은 어느 테마에서나 검은 반투명이고 색만 바뀐다. */
+  --frd-mark-disc-rgb: 11, 11, 11;
+  --frd-mark-disc-alpha: 0.38;
+  --frd-mark-disc-alpha-strong: 0.5;
   --frd-mark-accent: #f59a23;
   --frd-mark-accent-rgb: 245, 154, 35;
+  --frd-mark-listen: #ffb020;
+  --frd-mark-think: #ffb020;
   --frd-mark-speak: #ff6a1a;
+  --frd-mark-approve: #ffb020;
+  --frd-mark-muted: #8a8a8a;
+  --frd-mark-arc: #56c2c9;
   --frd-mark-text: #f2e8d5;
   --frd-font-body:
-    "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR",
+    system-ui, sans-serif;
   --frd-font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
@@ -51,12 +62,15 @@
   --frd-danger-rgb: 179, 38, 30;
   --frd-speak: #0b3fa8;
   --frd-on-accent: #ffffff;
-  --frd-film-rgb: 255, 255, 255;
   --frd-shadow-rgb: 15, 31, 51;
-  /* 밝은 테마에서도 마크는 검은 막과 투명도를 그대로 두고 색만 파란색으로 바꾼다(막 값은 :root의 것을 물려받는다). */
-  --frd-mark-accent: #1a5fd0;
-  --frd-mark-accent-rgb: 26, 95, 208;
-  --frd-mark-speak: #0b3fa8;
-  --frd-mark-text: #f2e8d5;
+  /* 밝은 테마에서도 막과 마크의 바탕 원은 검은 반투명 그대로이고(:root의 값을 물려받는다) 마크의 색만 파란색이다.
+     검은 바탕에서 보이도록 화면의 강조색보다 밝은 파랑을 쓴다. */
+  --frd-mark-accent: #6fb1ff;
+  --frd-mark-accent-rgb: 111, 177, 255;
+  --frd-mark-listen: #9ccbff;
+  --frd-mark-think: #9ccbff;
+  --frd-mark-speak: #3d8bff;
+  --frd-mark-muted: #9aa3ae;
+  --frd-mark-text: #eaf2ff;
   color-scheme: light;
 }
