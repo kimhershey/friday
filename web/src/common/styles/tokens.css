@@ -85,6 +85,8 @@
   --frd-mark-listen: #9ccbff;
   --frd-mark-think: #9ccbff;
   --frd-mark-speak: #3d8bff;
+  /* 승인 대기도 파란색 계열로 둔다. 어두운 테마에서 승인 대기가 인식·생각과 같은 색인 것과 같게 맞춘다. */
+  --frd-mark-approve: #9ccbff;
   --frd-mark-muted: #9aa3ae;
   --frd-mark-text: #eaf2ff;
   color-scheme: light;

@@ -1,4 +1,4 @@
-/* 승인과 권한 창의 기다리는 요청 카드: 2등급은 경고 색, 3등급은 위험 색(시안 WPerms의 .cd, .tg). */
+/* 승인과 권한 창의 기다리는 요청 카드: 틀은 테마의 색이고, 꼬리표는 2등급이 경고 색, 3등급이 위험 색이다(시안 WPerms의 .cd, .tg에서 틀의 색만 바꿈). */
 
 .empty {
   margin: 0;
@@ -18,13 +18,13 @@
   --approval-tone: var(--frd-warn);
   --approval-tone-rgb: var(--frd-warn-rgb);
   padding: 10px 12px;
-  border: 1px solid rgba(var(--approval-tone-rgb), 0.6);
+  /* 틀은 테마의 색을 쓴다. 등급은 꼬리표와 승인 단추의 색으로 알린다. */
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.6);
 }
 
 .irreversible {
   --approval-tone: var(--frd-danger);
   --approval-tone-rgb: var(--frd-danger-rgb);
-  border-color: rgba(var(--approval-tone-rgb), 0.7);
 }
 
 .header {
