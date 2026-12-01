@@ -11,6 +11,8 @@
   --frd-panel-rgb: 13, 12, 11;
   --frd-panel-alpha: 0.92;
   --frd-panel-alpha-strong: 0.98;
+  /* 떠 있는 창(메뉴와 기능 창)의 불투명도. 승인 판과 알림 판은 panel-alpha-strong을 쓴다. */
+  --frd-window-alpha: 0.98;
   --frd-ok: #56c2c9;
   --frd-warn: #ffb020;
   --frd-warn-rgb: 255, 176, 32;
@@ -45,21 +47,23 @@
 }
 
 :root[data-theme="light"] {
-  --frd-accent: #1a5fd0;
-  --frd-accent-rgb: 26, 95, 208;
+  --frd-accent: #1753b6;
+  --frd-accent-rgb: 23, 83, 182;
   --frd-text: #0f1f33;
   --frd-text-rgb: 15, 31, 51;
   --frd-muted: #46586e;
   --frd-muted-rgb: 70, 88, 110;
   --frd-base: #e9eff8;
   --frd-panel-rgb: 246, 249, 253;
-  --frd-panel-alpha: 0.93;
+  --frd-panel-alpha: 0.86;
   --frd-panel-alpha-strong: 0.98;
-  --frd-ok: #08727a;
-  --frd-warn: #9a5b00;
-  --frd-warn-rgb: 154, 91, 0;
-  --frd-danger: #b3261e;
-  --frd-danger-rgb: 179, 38, 30;
+  /* 밝은 테마의 판과 떠 있는 창은 뒤가 비쳐 화면 위에 떠 있는 것처럼 보인다. 비쳐도 글자 대비가 유지되도록 색을 조금 어둡게 둔다. */
+  --frd-window-alpha: 0.86;
+  --frd-ok: #076269;
+  --frd-warn: #814c00;
+  --frd-warn-rgb: 129, 76, 0;
+  --frd-danger: #aa241c;
+  --frd-danger-rgb: 170, 36, 28;
   --frd-speak: #0b3fa8;
   --frd-on-accent: #ffffff;
   --frd-shadow-rgb: 15, 31, 51;
