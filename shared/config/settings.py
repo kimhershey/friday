@@ -12,6 +12,7 @@ import ipaddress
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -80,6 +81,16 @@ class AppSettings(FridaySettings):
 
     env: Environment = Environment.DEVELOPMENT
     locale: Locale = Locale.KO
+    timezone: str = "Asia/Seoul"
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_exists(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"알 수 없는 시간대입니다: {value}") from error
+        return value
 
 
 class LoggingSettings(FridaySettings):
@@ -205,6 +216,41 @@ class AgentBackendLinkSettings(FridaySettings):
     heartbeat_seconds: Annotated[float, Field(gt=0)] = 10.0
     reconnect_min_seconds: Annotated[float, Field(gt=0)] = 1.0
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
+
+
+class EngineLinkSettings(FridaySettings):
+    """
+    IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
+
+    추론 서버는 자리마다 하나씩 뜨고, 이 PC 안에서만 접속을 받습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF06_ENGINE_")
+
+    host: str = "127.0.0.1"
+    chat_main_port: PortNumber = 8101
+    chat_fast_port: PortNumber = 8102
+    connect_timeout_seconds: Annotated[float, Field(gt=0)] = 3.0
+    read_timeout_seconds: Annotated[float, Field(gt=0)] = 120.0
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_loopback(cls, value: str) -> str:
+        return ensure_loopback_host(value)
+
+    @property
+    def slot_ports(self) -> dict[str, int]:
+        """자리 이름과 그 자리의 추론 서버 포트."""
+        return {"chat_main": self.chat_main_port, "chat_fast": self.chat_fast_port}
+
+    def base_url(self, slot: str) -> str:
+        """
+        자리의 추론 서버 주소를 만듭니다.
+
+        @param slot: 자리 이름
+        @raises KeyError 추론 서버가 없는 자리일 때
+        """
+        return f"http://{self.host}:{self.slot_ports[slot]}"
 
 
 class WatchSettings(FridaySettings):
