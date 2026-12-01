@@ -26,8 +26,12 @@ from shared.config.settings import (
     DatabaseSettings,
     EngineLinkSettings,
     Environment,
+    GpuSettings,
     LoggingSettings,
+    StorageSettings,
+    UploadLinkSettings,
     WebBackendLinkSettings,
+    WebEndpointSettings,
 )
 from shared.protocol.service_token import build_authorization_value
 
@@ -54,6 +58,10 @@ def _build_settings(port: int) -> BackendSettings:
         web_link=WebBackendLinkSettings(token=_WEB_TOKEN, _env_file=None),
         agent_link=AgentBackendLinkSettings(token=_AGENT_TOKEN, _env_file=None),
         engine_link=EngineLinkSettings(_env_file=None),
+        web_endpoint=WebEndpointSettings(_env_file=None),
+        upload_link=UploadLinkSettings(_env_file=None),
+        storage=StorageSettings(_env_file=None),
+        gpu=GpuSettings(_env_file=None),
     )
 
 

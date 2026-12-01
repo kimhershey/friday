@@ -34,3 +34,31 @@ class JobEventKind(StrEnum):
     STEP = "step"
     LOG = "log"
     FINISHED = "finished"
+
+
+class ModelImportStep(StrEnum):
+    """모델 가져오기 작업의 단계(EX-04). 화면의 "검증 중 5 / 7"은 이 순서로 셉니다."""
+
+    RECEIVE = "receive"  # 받기: 주소에서 내려받거나 올린 파일을 확인
+    VERIFY_FILE = "verify_file"  # 확인: 체크섬, 형식, 양자화, 크기
+    RECORD_LICENSE = "record_license"  # 라이선스 기록
+    LINK_PROFILE = "link_profile"  # 프로필 연결(없으면 기본 프로필)
+    TRIAL_LOAD = "trial_load"  # 시험 적재: 한국어 대화, 도구 호출, 입력 형태 점검
+    MEASURE = "measure"  # 측정: GPU 메모리, 초당 토큰, 적재 시간
+    REGISTER = "register"  # 등록: 사용 가능으로 바꾸고 알림
+
+
+MODEL_IMPORT_STEPS: tuple[ModelImportStep, ...] = tuple(ModelImportStep)
+
+
+def model_import_step_number(step: str | None) -> int:
+    """
+    가져오기 단계의 이름을 1부터 세는 순번으로 바꿉니다.
+
+    @param step: 단계 이름. 아직 시작 전이면 None
+    @returns 순번. 시작 전이거나 모르는 이름이면 0
+    """
+    for number, known in enumerate(MODEL_IMPORT_STEPS, start=1):
+        if known.value == step:
+            return number
+    return 0

@@ -19,8 +19,12 @@ from shared.config.settings import (
     DatabaseSettings,
     EngineLinkSettings,
     Environment,
+    GpuSettings,
     LoggingSettings,
+    StorageSettings,
+    UploadLinkSettings,
     WebBackendLinkSettings,
+    WebEndpointSettings,
 )
 from shared.protocol.service_token import build_authorization_value
 
@@ -31,11 +35,18 @@ AGENT_TOKEN = "a" * 43
 _UNUSED_DB_PORT = 1
 
 
-def build_test_settings(*, db_port: int = _UNUSED_DB_PORT) -> BackendSettings:
+def build_test_settings(
+    *,
+    db_port: int = _UNUSED_DB_PORT,
+    gpu: GpuSettings | None = None,
+    upload_link: UploadLinkSettings | None = None,
+) -> BackendSettings:
     """
     환경변수와 .env를 읽지 않는 테스트용 백엔드 설정을 만듭니다.
 
     @param db_port: DB 포트. 기본값은 접속이 거절되는 포트입니다.
+    @param gpu: GPU 메모리 예산. 비우면 기본값
+    @param upload_link: 올리기 표와 크기 한도. 비우면 기본값
     @returns: 테스트용 설정
     """
     return BackendSettings(
@@ -46,6 +57,10 @@ def build_test_settings(*, db_port: int = _UNUSED_DB_PORT) -> BackendSettings:
         web_link=WebBackendLinkSettings(token=WEB_TOKEN, _env_file=None),
         agent_link=AgentBackendLinkSettings(token=AGENT_TOKEN, _env_file=None),
         engine_link=EngineLinkSettings(_env_file=None),
+        web_endpoint=WebEndpointSettings(_env_file=None),
+        upload_link=upload_link if upload_link is not None else UploadLinkSettings(_env_file=None),
+        storage=StorageSettings(_env_file=None),
+        gpu=gpu if gpu is not None else GpuSettings(_env_file=None),
     )
 
 

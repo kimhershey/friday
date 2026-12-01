@@ -19,6 +19,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.domain.operating_mode import OperatingMode
 
 # 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
 MIN_SERVICE_TOKEN_LENGTH = 32
@@ -251,6 +252,49 @@ class EngineLinkSettings(FridaySettings):
         @raises KeyError 추론 서버가 없는 자리일 때
         """
         return f"http://{self.host}:{self.slot_ports[slot]}"
+
+
+class UploadLinkSettings(FridaySettings):
+    """
+    IF-10 화면 → 백엔드 대용량 올리기의 표와 크기 한도.
+
+    화면이 백엔드에 직접 닿는 길은 이것 하나입니다. 웹 서버가 권한을 확인한 요청에만
+    한 번 쓰고 버리는 짧은 표를 내줍니다(규칙 1).
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF10_UPLOAD_")
+
+    ticket_seconds: Annotated[int, Field(ge=30, le=3600)] = 600
+    max_bytes: Annotated[int, Field(ge=1)] = 64 * 1024 * 1024 * 1024
+    chunk_bytes: Annotated[int, Field(ge=4096)] = 1024 * 1024
+
+
+class GpuSettings(FridaySettings):
+    """
+    GPU 메모리의 전체 크기와 운영 모드별 예산(MB).
+
+    어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5). 자리 배정이 예산 안에 드는지 셈할 때만 씁니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_GPU_")
+
+    total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
+    budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
+    budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+
+    def budget_for(self, mode: OperatingMode) -> int:
+        """
+        운영 모드의 예산을 내줍니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
+
+        @param mode: GPU 운영 모드
+        @returns 예산(MB). 전체 크기를 넘지 않습니다.
+        """
+        budgets = {
+            OperatingMode.NORMAL: self.budget_normal_mb,
+            OperatingMode.YIELD: self.budget_yield_mb,
+            OperatingMode.MINIMAL: 0,
+        }
+        return min(budgets[mode], self.total_memory_mb)
 
 
 class WatchSettings(FridaySettings):

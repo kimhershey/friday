@@ -182,6 +182,23 @@ class ModelsRepository:
         await self._session.flush()
         return deployment
 
+    async def find_slot_usage(self) -> dict[uuid.UUID, list[tuple[str, str]]]:
+        """
+        모델이 꽂혀 있는 자리를 모델별로 모읍니다.
+
+        @returns 모델 번호와 (운영 모드, 자리 이름)의 목록. 어디에도 꽂히지 않은 모델은 빠져 있습니다.
+        """
+        statement = (
+            select(SlotRow.model_id, SlotRow.operating_mode, SlotRow.name)
+            .where(SlotRow.model_id.is_not(None))
+            .order_by(SlotRow.operating_mode, SlotRow.name)
+        )
+        usage: dict[uuid.UUID, list[tuple[str, str]]] = {}
+        for model_id, operating_mode, name in await self._session.execute(statement):
+            if model_id is not None:
+                usage.setdefault(model_id, []).append((operating_mode, name))
+        return usage
+
     async def list_deployments(self, limit: int = 20) -> Sequence[DeploymentRow]:
         """배치 기록을 새것부터 내줍니다."""
         statement = select(DeploymentRow).order_by(DeploymentRow.created_at.desc()).limit(limit)
