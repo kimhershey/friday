@@ -1,0 +1,62 @@
+/* 활동 기록 창의 거르기 줄: 찾기와 기간, 결과·승인·등급(시안 WActivity의 .rc, .in, .sl). */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row + .row {
+  margin-top: 8px;
+}
+
+.search,
+.select,
+.date {
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+}
+
+.select {
+  flex: none;
+}
+
+.wide {
+  flex: 1;
+  min-width: 0;
+}
+
+.dateField {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dateLabel {
+  flex: none;
+  color: var(--frd-muted);
+}
+
+.date {
+  flex: 1;
+  min-width: 0;
+}
+
+.search:focus-visible,
+.select:focus-visible,
+.date:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

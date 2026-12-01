@@ -9,6 +9,7 @@
 import { useState, type ReactNode } from "react";
 
 import { FloatingWindow, type FloatingWindowLabels } from "@/common/components/floating-window/FloatingWindow";
+import { ActivityWindowBody } from "@/features/activity/components/activity-window/ActivityWindowBody";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
@@ -90,6 +91,18 @@ export function HudWindows({ onMinimize }: HudWindowsProps): ReactNode {
           onClose={close}
         >
           <MemoryWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "activity" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.activity.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <ActivityWindowBody />
         </FloatingWindow>
       )}
     </>

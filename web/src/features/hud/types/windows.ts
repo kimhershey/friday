@@ -21,7 +21,7 @@ export const FEATURE_WINDOWS = [
 export type FeatureWindowId = (typeof FEATURE_WINDOWS)[number];
 
 /** 지금 구현되어 열 수 있는 기능 창. 구현 단계마다 여기에 더합니다. */
-export const AVAILABLE_WINDOWS: readonly FeatureWindowId[] = ["models", "memory"];
+export const AVAILABLE_WINDOWS: readonly FeatureWindowId[] = ["models", "memory", "activity"];
 
 /** 2단계(웹캠)에서 여는 기능 창. */
 export const STAGE_TWO_WINDOWS: readonly FeatureWindowId[] = ["gesture"];
