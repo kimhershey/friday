@@ -67,11 +67,14 @@
   --frd-panel-alpha-strong: 0.98;
   /* 밝은 테마의 판과 떠 있는 창은 뒤가 비쳐 화면 위에 떠 있는 것처럼 보인다. 비쳐도 글자 대비가 유지되도록 색을 조금 어둡게 둔다. */
   --frd-window-alpha: 0.86;
-  --frd-ok: #076269;
-  --frd-warn: #814c00;
-  --frd-warn-rgb: 129, 76, 0;
-  --frd-danger: #aa241c;
-  --frd-danger-rgb: 170, 36, 28;
+  /* 밝은 테마는 상태의 색도 모두 파란색 계열이다. 정상, 주의, 위험을 색상이 아니라 짙기로 나누고(위험이 가장 짙다),
+     뜻은 글자("실패", "거부", "3등급 · 되돌릴 수 없음")로 알린다. */
+  /* 정상은 강조색과 같은 값이다. 더 밝은 파랑은 비치는 판 아래가 어두울 때 글자 대비(4.5:1)에 못 미친다. */
+  --frd-ok: #1753b6;
+  --frd-warn: #1753b6;
+  --frd-warn-rgb: 23, 83, 182;
+  --frd-danger: #0c3690;
+  --frd-danger-rgb: 12, 54, 144;
   --frd-speak: #0b3fa8;
   --frd-state-label: #1753b6;
   --frd-speaker: #0b3fa8;
@@ -88,6 +91,8 @@
   /* 승인 대기도 파란색 계열로 둔다. 어두운 테마에서 승인 대기가 인식·생각과 같은 색인 것과 같게 맞춘다. */
   --frd-mark-approve: #9ccbff;
   --frd-mark-muted: #9aa3ae;
+  /* 마크 바깥의 호도 파란색 계열로 둔다(어두운 테마의 청록을 물려받지 않는다). */
+  --frd-mark-arc: #bcdcff;
   --frd-mark-text: #eaf2ff;
   color-scheme: light;
 }
