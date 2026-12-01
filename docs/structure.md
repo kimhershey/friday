@@ -23,7 +23,8 @@ P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙�
 | --- | --- |
 | 실행 프로그램(`backend`, `scheduler`, `agent`)은 서로를 import하지 않고 통신으로만 만납니다. | `tests/architecture` |
 | `agent`는 DB를 쓰지 않습니다. | `tests/architecture` |
-| `shared`는 실행 프로그램을 import하지 않습니다. | `tests/architecture` |
+| `shared`, `harness`, `eval`은 실행 프로그램을 import하지 않습니다. `shared`는 `harness`를, `harness`는 `eval`을 import하지 않습니다. | `tests/architecture` |
+| `harness`와 `eval`은 DB를 쓰지 않습니다. 도구, 실행 기록, 추론 엔진은 인터페이스로 넘겨받습니다. | `tests/architecture` |
 | 백엔드의 router는 DB와 repository를 직접 쓰지 않습니다(router → service → repository/adapter). | `tests/architecture` |
 | 파이썬 파일의 맨 위에 파일 헤더 주석(`@file`, `@description`, `@module`)을 둡니다. | `tests/architecture` |
 | 웹의 `common`과 `i18n`은 `features`와 `app`을 import하지 않고, `features`는 `app`을 import하지 않습니다. | 웹 lint |
@@ -46,6 +47,20 @@ scheduler/
   watch/         프로세스 감시(등록부, 재시작 정책, 감시기)
 agent/
   link/          백엔드와의 연결
+harness/
+  messages.py    표준 메시지(모델과 주고받는 말의 한 가지 모양)
+  spec.py        자리별 실행 명세의 모양
+  engines/       추론 엔진 인터페이스, llama.cpp와 OpenAI 호환 어댑터, 프로필 읽기, 입력 변환
+  prompts/       지시문 조각(pieces/<이름>.<버전>.md)과 읽기
+  context/       컨텍스트 조립, 상황 정보 블록, 토큰 어림
+  parsing/       문장 분할, 한국어 점검, 추론 내용 분리, 도구 호출 수집
+  loop/          턴 실행기, 실행 모드, 한계, 도구 제공자 인터페이스, 실행 기록
+profiles/
+  models/        모델 프로필(모델마다 파일 하나)
+  specs/         자리별 실행 명세(<자리>.toml, 모델용은 <자리>.<프로필>.toml)
+eval/
+  sets/          평가 세트(한국어 대화, 음성 대답)
+  *.py           평가 실행기, 채점 규칙, 변경 판정, 모의 도구 제공자
 shared/
   config/        설정 묶음
   logging/       로그와 비밀 값 가리기
@@ -69,6 +84,10 @@ web/src/
 | 테이블 | `shared/db/bundles.py`에 테이블 묶음을 등록합니다. 묶음마다 마이그레이션이 따로 갑니다. |
 | 연결의 메시지 종류 | 연결의 `router`에 종류, 내용 모델, 처리기를 등록합니다(`shared/protocol/router.py`). |
 | 지켜볼 프로세스 | `scheduler/watch/units.py`의 등록부에 실행 방법, 띄우는 조건, 운영 모드별 동작을 더합니다. |
+| 모델 | `profiles/models/<이름>.toml` 하나를 더합니다. 코드를 고치지 않습니다(EX-06). |
+| 추론 엔진 | `harness/engines/`에 `ChatEngine` 인터페이스를 따르는 어댑터를 더합니다. |
+| 지시문 | `harness/prompts/pieces/`에 새 버전 파일을 더하고, 실행 명세에서 버전을 바꿉니다. |
+| 평가 항목 | `eval/sets/<세트>.toml`에 항목을 더하고 세트의 version을 올립니다. |
 | 화면 문구 | `web/src/i18n/locales/ko.ts`와 `en.ts`에 같은 키로 더합니다. |
 | 화면 기능 | `web/src/features/<domain>/`을 만들고, 진입점만 `web/src/app/`에 둡니다. |
 

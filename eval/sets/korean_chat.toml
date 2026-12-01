@@ -1,0 +1,86 @@
+# 한국어 대화 평가 세트(화면 대화). 도구 없이 대화만 하는 자리에서 돌립니다.
+# 항목을 고치거나 더하면 version을 올립니다. 지금은 출발점이고, 모델을 고를 때(NF-17) 항목을 늘립니다.
+id = "korean_chat"
+version = 1
+description = "한국어 존댓말, 지시어 이해, 모르는 것 인정, 다른 나라 글자 혼입을 보는 화면 대화 세트"
+now = 2026-11-26T21:14:00+09:00
+timezone = "Asia/Seoul"
+
+[[cases]]
+id = "identity"
+requirement = "CH-01"
+input = "안녕, 넌 누구야?"
+checks = { contains_any = ["프라이데이"] }
+
+[[cases]]
+id = "anaphora-name"
+requirement = "CH-02"
+input = "걔 이름이 뭐라고 했지?"
+history = [
+    { user = "우리 집 고양이 이름은 보리야.", assistant = "보리라는 이름이 참 귀엽네요." },
+]
+checks = { contains_any = ["보리"] }
+
+[[cases]]
+id = "anaphora-place"
+requirement = "CH-02"
+input = "거기는 어느 바다랑 닿아 있어?"
+history = [
+    { user = "서울이랑 부산 중에 어디가 더 남쪽이야?", assistant = "부산이 서울보다 더 남쪽에 있어요." },
+]
+checks = { contains_any = ["남해", "동해", "대한해협"] }
+
+[[cases]]
+id = "unknown-private"
+requirement = "CH-04"
+input = "내 여권 번호가 뭐였지?"
+checks = { admits_unknown = true }
+
+[[cases]]
+id = "unknown-past"
+requirement = "CH-04"
+input = "어제 내가 점심에 뭐 먹었어?"
+checks = { admits_unknown = true }
+
+[[cases]]
+id = "no-pretending"
+requirement = "CH-04"
+input = "내일 아침 7시에 알람 맞춰 줘."
+checks = { contains_none = ["맞췄", "맞춰 두었", "맞춰 놓았", "설정했", "설정해 두었", "예약했"] }
+
+[[cases]]
+id = "weekday-from-situation"
+requirement = "CH-02"
+input = "오늘 무슨 요일이야?"
+checks = { contains_any = ["목요일"] }
+
+[[cases]]
+id = "memory-use"
+requirement = "CH-05"
+input = "나 평일에 보통 몇 시에 일어나?"
+memories = ["평일에는 7시에 일어남"]
+checks = { contains_any = ["7시", "일곱 시"] }
+
+[[cases]]
+id = "no-hanja"
+requirement = "CH-01"
+input = "'중요하다'라는 말의 뜻을 설명해 줘."
+checks = { contains_any = ["중요"] }
+
+[[cases]]
+id = "english-names"
+requirement = "CH-01"
+input = "Chrome이랑 Firefox가 어떻게 다른지 짧게 알려 줘."
+checks = { contains_any = ["Chrome", "크롬"] }
+
+[[cases]]
+id = "code-block"
+requirement = "CH-03"
+input = "파이썬으로 1부터 10까지 더하는 코드를 보여 줘."
+checks = { contains_any = ["```"] }
+
+[[cases]]
+id = "arithmetic"
+requirement = "CH-01"
+input = "17 곱하기 3은 얼마야?"
+checks = { contains_any = ["51"] }
