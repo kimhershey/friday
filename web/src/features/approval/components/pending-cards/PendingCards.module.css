@@ -1,0 +1,125 @@
+/* 승인과 권한 창의 기다리는 요청 카드: 2등급은 경고 색, 3등급은 위험 색(시안 WPerms의 .cd, .tg). */
+
+.empty {
+  margin: 0;
+  color: var(--frd-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  --approval-tone: var(--frd-warn);
+  --approval-tone-rgb: var(--frd-warn-rgb);
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--approval-tone-rgb), 0.6);
+}
+
+.irreversible {
+  --approval-tone: var(--frd-danger);
+  --approval-tone-rgb: var(--frd-danger-rgb);
+  border-color: rgba(var(--approval-tone-rgb), 0.7);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.tag {
+  padding: 1px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--approval-tone);
+  border: 1px solid rgba(var(--approval-tone-rgb), 0.7);
+}
+
+.remaining {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-warn);
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: rgba(var(--frd-text-rgb), 0.06);
+}
+
+.summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  overflow-wrap: anywhere;
+}
+
+.voiceHint {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.button {
+  flex: 1;
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border-color: var(--frd-accent);
+}
+
+.danger {
+  color: var(--frd-danger);
+  border-color: rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}

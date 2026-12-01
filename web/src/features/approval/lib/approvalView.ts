@@ -4,6 +4,8 @@
  * @module features/approval/lib/approvalView
  */
 
+import type { Approval, ResolvedApproval } from "@/features/approval/types/approval";
+
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 
@@ -28,6 +30,41 @@ export function formatRemaining(seconds: number): string {
   const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
   const rest = seconds % SECONDS_PER_MINUTE;
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+/** 지난 결정을 어떻게 내렸는지. 문구를 고를 때 씁니다. */
+export type DecisionKind =
+  | "approvedVoice"
+  | "approvedScreen"
+  | "deniedVoice"
+  | "deniedScreen"
+  | "timedOut"
+  | "cancelled";
+
+/**
+ * 끝난 승인 요청이 어떻게 끝났는지 정합니다.
+ * @param {ResolvedApproval} approval - 끝난 요청
+ * @returns {DecisionKind} 음성·화면의 승인과 거부, 시간 초과, 취소 가운데 하나
+ */
+export function decisionKind(approval: ResolvedApproval): DecisionKind {
+  const isVoice = approval.decidedVia === "voice";
+  if (approval.status === "approved") {
+    return isVoice ? "approvedVoice" : "approvedScreen";
+  }
+  if (approval.status === "denied") {
+    return isVoice ? "deniedVoice" : "deniedScreen";
+  }
+  return approval.status === "timed_out" ? "timedOut" : "cancelled";
+}
+
+/**
+ * 승인 요청의 대상과 영향을 한 줄로 잇습니다.
+ * @param {Approval} approval - 기다리는 요청
+ * @returns {string | null} "대상 · 영향" 같은 글. 둘 다 없으면 null
+ */
+export function approvalSummary(approval: Approval): string | null {
+  const parts = [approval.target, approval.impact].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(" · ");
 }
 
 /**

@@ -1,15 +1,17 @@
 /**
  * @file HudWindows.tsx
- * @description 주 화면의 메뉴 단추, 최소화 단추와 그 위에 떠 있는 창(메뉴, 기능 창) — 한 번에 창 하나를 엽니다.
+ * @description 주 화면의 메뉴 단추, 최소화 단추와 그 위에 떠 있는 창(메뉴, 기능 창) — 한 번에 창 하나를 엽니다. 어느 창이 열렸는지는 주 화면이 쥡니다.
  * @module features/hud/components/hud-windows/HudWindows
  */
 
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { FloatingWindow, type FloatingWindowLabels } from "@/common/components/floating-window/FloatingWindow";
 import { ActivityWindowBody } from "@/features/activity/components/activity-window/ActivityWindowBody";
+import { ApprovalsWindowBody } from "@/features/approval/components/approvals-window/ApprovalsWindowBody";
+import type { ApprovalsView } from "@/features/approval/hooks/useApprovals";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
@@ -22,25 +24,42 @@ const MENU_TITLE_ID = "hud-menu-window-title";
 const FEATURE_TITLE_ID = "hud-feature-window-title";
 
 type HudWindowsProps = {
+  /** 지금 열린 창. 없으면 null */
+  openWindow: OpenWindow;
+  /** 여는 창을 바꿉니다. null이면 닫습니다. */
+  onChangeWindow: (next: OpenWindow) => void;
+  /** 기다리는 승인 요청과 그것에 답하는 동작. 승인과 권한 창에 넘깁니다. */
+  approvals: ApprovalsView;
   /** 최소화 단추를 눌렀을 때. 화면을 최소화·음성 모드로 바꿉니다. */
   onMinimize: () => void;
 };
 
 /**
  * 메뉴 단추, 최소화 단추와 열린 창을 그립니다.
- * @param {HudWindowsProps} props - 최소화 단추의 동작
+ * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 최소화 단추의 동작
  * @returns {ReactNode} 단추 줄과 떠 있는 창
  */
-export function HudWindows({ onMinimize }: HudWindowsProps): ReactNode {
+export function HudWindows({
+  openWindow,
+  onChangeWindow,
+  approvals,
+  onMinimize,
+}: HudWindowsProps): ReactNode {
   const { strings } = useLocale();
-  const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const labels = strings.hud;
   const windowLabels: FloatingWindowLabels = labels.window;
 
-  const close = (): void => setOpenWindow(null);
-  const openMenu = (): void => setOpenWindow("menu");
+  const close = (): void => onChangeWindow(null);
+  const openMenu = (): void => onChangeWindow("menu");
+  const openActivity = (): void => onChangeWindow("activity");
   /** 메뉴 단추: 메뉴가 열려 있으면 닫고, 아니면 엽니다. */
-  const toggleMenu = (): void => setOpenWindow((current) => (current === "menu" ? null : "menu"));
+  const toggleMenu = (): void => {
+    if (openWindow === "menu") {
+      onChangeWindow(null);
+      return;
+    }
+    onChangeWindow("menu");
+  };
 
   return (
     <>
@@ -66,7 +85,7 @@ export function HudWindows({ onMinimize }: HudWindowsProps): ReactNode {
           isAutoHeight
           onClose={close}
         >
-          <MenuWindow onOpen={setOpenWindow} />
+          <MenuWindow onOpen={onChangeWindow} />
         </FloatingWindow>
       )}
 
@@ -91,6 +110,18 @@ export function HudWindows({ onMinimize }: HudWindowsProps): ReactNode {
           onClose={close}
         >
           <MemoryWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "approvals" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.approvals.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <ApprovalsWindowBody approvals={approvals} onOpenActivity={openActivity} />
         </FloatingWindow>
       )}
 

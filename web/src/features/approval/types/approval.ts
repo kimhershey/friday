@@ -48,3 +48,32 @@ export type PendingApprovals = {
 
 /** 기다리는 요청이 없을 때의 값. */
 export const NO_PENDING_APPROVALS: PendingApprovals = { items: [], clockOffsetMs: 0 };
+
+/** 승인이나 거부를 받은 길. */
+export const DECISION_CHANNELS = ["voice", "screen"] as const;
+
+export type DecisionChannel = (typeof DECISION_CHANNELS)[number];
+
+/** 끝난 승인 요청의 상태. */
+export const RESOLVED_STATUSES = ["approved", "denied", "timed_out", "cancelled"] as const;
+
+export type ResolvedStatus = (typeof RESOLVED_STATUSES)[number];
+
+export type ResolvedApproval = {
+  id: string;
+  /** 무엇을 하려 했는지 한 줄 */
+  title: string;
+  /** 판정한 등급 */
+  grade: number;
+  /** 어떻게 끝났는지 */
+  status: ResolvedStatus;
+  /** 승인이나 거부를 받은 길. 대답 없이 끝났으면 null */
+  decidedVia: DecisionChannel | null;
+  /** 끝난 때(ISO 8601) */
+  resolvedAt: string;
+};
+
+/** 승인과 권한 창의 등급 표에 놓는 줄. 놓인 순서가 표의 순서입니다. */
+export const GRADE_ROWS = ["direct", "grade2", "grade3", "grade4"] as const;
+
+export type GradeRowId = (typeof GRADE_ROWS)[number];

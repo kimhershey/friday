@@ -1,0 +1,86 @@
+/* 승인과 권한 창의 지난 결정: 시각 48px, 요청, 등급 44px, 결정 132px(시안 WPerms의 .rw, .lk). */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.head {
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--frd-muted);
+}
+
+.head:nth-child(1) {
+  width: 58px;
+}
+
+.head:nth-child(3) {
+  width: 44px;
+}
+
+.head:nth-child(4) {
+  width: 132px;
+}
+
+.row {
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.row td {
+  padding: 6px 10px 6px 0;
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-muted);
+}
+
+.request {
+  overflow-wrap: anywhere;
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+}
+
+.ok {
+  color: var(--frd-ok);
+}
+
+.bad {
+  color: var(--frd-danger);
+}
+
+.muted {
+  margin: 0;
+  color: var(--frd-muted);
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-danger);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0;
+  font: inherit;
+  color: var(--frd-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

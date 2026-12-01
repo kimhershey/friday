@@ -432,6 +432,67 @@ export const en: LocaleStrings = {
     approve: "Approve",
     deny: "Deny",
     more: "{count} more requests are waiting.",
+    window: {
+      tabsLabel: "Tabs of the approvals window",
+      tabs: {
+        pending: "Waiting {count}",
+        grades: "Grades",
+        resolved: "Past decisions",
+      },
+      pending: {
+        empty: "No requests are waiting.",
+        voiceHint: "You can answer by voice: “yes” or “no”.",
+        note: "With no answer the request is cancelled and logged.",
+      },
+      grades: {
+        columns: {
+          grade: "Grade",
+          way: "How it runs",
+        },
+        rows: {
+          direct: {
+            name: "Grade 0 · 1",
+            way: "Runs right away.",
+            examples: "Lookups, opening programs, setting alarms",
+          },
+          grade2: {
+            name: "Grade 2",
+            way: "Asks aloud and runs after your answer.",
+            examples: "Reversible changes · move to the recycle bin, sleep, form submission",
+          },
+          grade3: {
+            name: "Grade 3",
+            way: "Asks aloud and runs after your answer.",
+            examples: "Irreversible changes · permanent deletion, sending outside",
+          },
+          grade4: {
+            name: "Grade 4",
+            way: "Always refused.",
+            examples: "Forbidden list · cannot be unlocked in settings",
+          },
+        },
+        note: "A grade only goes up with the arguments. The model cannot lower it.",
+      },
+      resolved: {
+        columns: {
+          time: "Time",
+          request: "Request",
+          grade: "Grade",
+          decision: "Decision",
+        },
+        loading: "Loading.",
+        empty: "No past decisions.",
+        decisions: {
+          approvedVoice: "Approved · voice",
+          approvedScreen: "Approved · screen",
+          deniedVoice: "Denied · voice",
+          deniedScreen: "Denied · screen",
+          timedOut: "Cancelled on timeout",
+          cancelled: "Cancelled",
+        },
+        openActivity: "See everything in the activity log",
+      },
+    },
     notices: {
       request_failed: "Could not reach the web server. Try again in a moment.",
       backend_unreachable: "Could not reach the backend. Check that it is running.",

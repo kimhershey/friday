@@ -430,6 +430,67 @@ export const ko = {
     approve: "승인",
     deny: "거부",
     more: "기다리는 요청이 {count}건 더 있습니다.",
+    window: {
+      tabsLabel: "승인과 권한 창의 탭",
+      tabs: {
+        pending: "기다리는 요청 {count}",
+        grades: "등급",
+        resolved: "지난 결정",
+      },
+      pending: {
+        empty: "기다리는 요청이 없습니다.",
+        voiceHint: "말로 답해도 됩니다. “네” 또는 “아니요”",
+        note: "대답이 없으면 취소하고 활동 기록에 남깁니다.",
+      },
+      grades: {
+        columns: {
+          grade: "등급",
+          way: "수행하는 방식",
+        },
+        rows: {
+          direct: {
+            name: "0 · 1등급",
+            way: "바로 수행합니다.",
+            examples: "조회, 프로그램 열기, 알람 맞추기",
+          },
+          grade2: {
+            name: "2등급",
+            way: "말로 묻고, 대답을 들은 뒤 수행합니다.",
+            examples: "되돌릴 수 있는 변경 · 휴지통으로 이동, 절전, 양식 제출",
+          },
+          grade3: {
+            name: "3등급",
+            way: "말로 묻고, 대답을 들은 뒤 수행합니다.",
+            examples: "되돌릴 수 없는 변경 · 영구 삭제, 외부 발송",
+          },
+          grade4: {
+            name: "4등급",
+            way: "항상 거부합니다.",
+            examples: "금지 목록 · 설정으로 풀 수 없음",
+          },
+        },
+        note: "등급은 인자에 따라 올라가기만 합니다. 모델이 낮출 수 없습니다.",
+      },
+      resolved: {
+        columns: {
+          time: "시각",
+          request: "요청",
+          grade: "등급",
+          decision: "결정",
+        },
+        loading: "가져오는 중입니다.",
+        empty: "지난 결정이 없습니다.",
+        decisions: {
+          approvedVoice: "승인 · 음성",
+          approvedScreen: "승인 · 화면",
+          deniedVoice: "거부 · 음성",
+          deniedScreen: "거부 · 화면",
+          timedOut: "시간 초과로 취소",
+          cancelled: "취소",
+        },
+        openActivity: "활동 기록에서 모두 보기",
+      },
+    },
     notices: {
       request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
       backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",

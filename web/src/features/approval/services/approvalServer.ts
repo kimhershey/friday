@@ -23,3 +23,12 @@ export function sendApprovalDecision(
 ): Promise<BackendResult> {
   return requestBackendJson("POST", `${APPROVALS_PATH}/${approvalId}/decision`, { body });
 }
+
+/**
+ * 끝난 승인 요청을 새것부터 묻습니다.
+ * @param {number} limit - 가져올 건수
+ * @returns {Promise<BackendResult>} 끝난 요청의 목록
+ */
+export function fetchResolvedApprovals(limit: number): Promise<BackendResult> {
+  return requestBackendJson("GET", `${APPROVALS_PATH}/resolved?limit=${limit}`);
+}

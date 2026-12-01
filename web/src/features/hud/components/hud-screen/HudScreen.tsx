@@ -5,13 +5,14 @@
  *
  * 왼쪽에 시스템 판과 대화 판, 오른쪽 위에 메뉴와 최소화 단추가 있습니다. 최소화·음성 모드에서는 판을
  * 감추고 호출된 동안에만 막과 마크를 보입니다(UI-13). 판은 감추기만 하므로 하던 대화는 끊기지 않습니다.
- * 승인을 기다리는 요청이 있으면 마크의 오른쪽에 승인 판(HD-05)을 띄웁니다.
+ * 승인을 기다리는 요청이 있으면 마크의 오른쪽에 승인 판(HD-05)을 띄웁니다. 승인 판은 기능 창보다 위에
+ * 놓여 가려지지 않고, 같은 요청을 보이는 승인과 권한 창이 열려 있는 동안에는 띄우지 않습니다.
  * 최근 수행, 알림, 작업 단계는 해당 구현 단계에서 이 틀에 더합니다.
  */
 
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { ApprovalPanel } from "@/features/approval/components/approval-panel/ApprovalPanel";
 import { useApprovals } from "@/features/approval/hooks/useApprovals";
@@ -19,6 +20,7 @@ import type { ApprovalDecision } from "@/features/approval/types/approval";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
+import type { OpenWindow } from "@/features/hud/types/windows";
 import { SystemPanel } from "@/features/hud/components/system-panel/SystemPanel";
 import { VoiceStage } from "@/features/voice-status/components/voice-stage/VoiceStage";
 import {
@@ -35,6 +37,7 @@ import styles from "./HudScreen.module.css";
  */
 export function HudScreen(): ReactNode {
   const { strings } = useLocale();
+  const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const approvals = useApprovals();
   const { receive: receiveApprovals, reset: resetApprovals } = approvals;
   // 승인 요청의 목록은 음성 상태와 같은 스트림으로 옵니다.
@@ -44,6 +47,8 @@ export function HudScreen(): ReactNode {
   );
   const presence = useVoiceStatus(streamTaps);
   const isMinimized = presence.screenMode === "minimized";
+  // 승인과 권한 창이 같은 요청을 카드로 보이므로, 그 창이 열려 있으면 승인 판은 겹쳐 띄우지 않습니다.
+  const showsApprovalPanel = openWindow !== "approvals";
 
   const minimize = (): void => presence.changeScreenMode("minimized");
   const maximize = (): void => presence.changeScreenMode("maximized");
@@ -70,16 +75,23 @@ export function HudScreen(): ReactNode {
             <ChatPanel spokenTurn={presence.voiceTurn} onStopSpoken={presence.stopVoice} />
           </div>
         </div>
-        <div className={styles.approvalSlot}>
-          <ApprovalPanel
-            pending={approvals.pending}
-            nowMs={approvals.nowMs}
-            busyId={approvals.busyId}
-            noticeCode={approvals.noticeCode}
-            onDecide={decideApproval}
-          />
-        </div>
-        <HudWindows onMinimize={minimize} />
+        {showsApprovalPanel && (
+          <div className={styles.approvalSlot}>
+            <ApprovalPanel
+              pending={approvals.pending}
+              nowMs={approvals.nowMs}
+              busyId={approvals.busyId}
+              noticeCode={approvals.noticeCode}
+              onDecide={decideApproval}
+            />
+          </div>
+        )}
+        <HudWindows
+          openWindow={openWindow}
+          onChangeWindow={setOpenWindow}
+          approvals={approvals}
+          onMinimize={minimize}
+        />
       </div>
 
       {isMinimized && (

@@ -4,9 +4,15 @@
  * @module features/approval/services/approvalClient
  */
 
-import { JSON_HEADERS, discardValue, requestJson } from "@/common/services/bffClient";
+import {
+  JSON_HEADERS,
+  discardValue,
+  parseResult,
+  requestJson,
+} from "@/common/services/bffClient";
 import type { ApiResult } from "@/common/types/api";
-import type { ApprovalDecision } from "@/features/approval/types/approval";
+import { parseResolvedApprovals } from "@/features/approval/lib/approvalParse";
+import type { ApprovalDecision, ResolvedApproval } from "@/features/approval/types/approval";
 
 const APPROVALS_API_PATH = "/api/approvals";
 
@@ -26,4 +32,13 @@ export async function requestApprovalDecision(
   const path = `${APPROVALS_API_PATH}/${encodeURIComponent(approvalId)}/decision`;
   const init = { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ decision }) };
   return discardValue(await requestJson(path, init));
+}
+
+/**
+ * 지난 결정을 새것부터 가져옵니다.
+ * @returns {Promise<ApiResult<ResolvedApproval[]>>} 끝난 승인 요청의 목록
+ */
+export async function requestResolvedApprovals(): Promise<ApiResult<ResolvedApproval[]>> {
+  const result = await requestJson(`${APPROVALS_API_PATH}/resolved`);
+  return parseResult(result, parseResolvedApprovals);
 }
