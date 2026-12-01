@@ -21,6 +21,7 @@ from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
 from agent.control.local_file_manager import LocalFileManager
+from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from backend.app.core.app import create_app
@@ -276,3 +277,35 @@ async def test_backend_works_on_real_files_through_the_agent(tmp_path: Path) -> 
     )
     assert deleted.text == f"휴지통으로 옮겼습니다: {note.parent} (파일 1개)"
     assert trashed == [note.parent]
+
+
+async def test_backend_runs_a_real_shell_command_through_the_agent(tmp_path: Path) -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link, shell=SubprocessShellRunner(home=tmp_path))
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("run_shell_command")
+            assert tool is not None
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 실제 셸에서 명령을 돌립니다(PC-04).
+            output = await tool.run(
+                {"command": "echo 안녕; echo 문제 >&2; exit 4", "purpose": "시험"}, context
+            )
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert f"[셸] sh · [폴더] {tmp_path} · " in output.text
+    assert output.text.endswith("종료 코드 4\n\n[출력]\n안녕\n\n[오류 출력]\n문제")
+    assert output.summary is not None
+    assert output.summary.startswith("종료 코드 4 · ")

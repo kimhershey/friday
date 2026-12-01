@@ -31,6 +31,7 @@ COMMAND_FILES_CREATE = "files.create"
 COMMAND_FILES_MOVE = "files.move"
 COMMAND_FILES_COPY = "files.copy"
 COMMAND_FILES_DELETE = "files.delete"
+COMMAND_SHELL_RUN = "shell.run"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -307,3 +308,49 @@ class FileChangeData(_Message):
 
     path: str
     file_count: _Count = 0
+
+
+# ── shell.run: 셸 명령 (PC-04, HST-CTL-06) ─────────────────────
+#
+# Windows에서는 PowerShell로, 그 밖에서는 sh로 돌립니다. 입력을 기다리는 명령은 입력 없이 끝납니다.
+
+# 명령 하나의 최대 길이.
+SHELL_COMMAND_MAX_CHARACTERS = 8000
+# 명령 하나에 줄 수 있는 가장 긴 시간(초).
+SHELL_MAX_SECONDS = 600.0
+# 표준 출력과 오류 출력 각각에서 돌려주는 최대 길이. 넘으면 앞과 뒤만 남깁니다.
+SHELL_OUTPUT_MAX_CHARACTERS = 3500
+
+
+class ShellRunArguments(_Message):
+    """
+    @param command: 셸에 그대로 넘길 명령
+    @param working_directory: 명령을 돌릴 폴더. 비우면 사용자 폴더
+    @param seconds: 이 시간이 지나면 명령을 끝내고 그때까지의 출력을 돌려줍니다.
+    """
+
+    command: Annotated[str, Field(min_length=1, max_length=SHELL_COMMAND_MAX_CHARACTERS)]
+    working_directory: _Path | None = None
+    seconds: Annotated[float, Field(gt=0, le=SHELL_MAX_SECONDS)] = 60.0
+
+
+class ShellRunData(_Message):
+    """
+    @param shell_name: 명령을 돌린 셸의 이름(예: powershell, sh)
+    @param working_directory: 명령을 돌린 폴더의 절대 경로
+    @param exit_code: 종료 코드. 시간이 지나 끝냈으면 None
+    @param stdout: 표준 출력
+    @param stderr: 오류 출력
+    @param is_output_cut: 출력이 길어 가운데를 뺐는지
+    @param is_timed_out: 시간이 지나 끝냈는지
+    @param seconds: 걸린 시간(초)
+    """
+
+    shell_name: str
+    working_directory: str
+    exit_code: int | None
+    stdout: str = ""
+    stderr: str = ""
+    is_output_cut: bool = False
+    is_timed_out: bool = False
+    seconds: Annotated[float, Field(ge=0)] = 0.0

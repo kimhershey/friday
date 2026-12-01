@@ -15,6 +15,8 @@ from shared.protocol.host_control import (
     FileSearchArguments,
     FileSearchData,
     FileTransferArguments,
+    ShellRunArguments,
+    ShellRunData,
     SystemStatusData,
 )
 
@@ -79,4 +81,18 @@ class FileManager(Protocol):
 
     async def delete(self, arguments: FileDeleteArguments) -> FileChangeData:
         """파일이나 폴더를 휴지통으로 옮기거나 영구히 지웁니다."""
+        ...
+
+
+class ShellRunner(Protocol):
+    """셸 명령을 돌리는 쪽의 약속(HST-CTL-06)."""
+
+    async def run(self, arguments: ShellRunArguments) -> ShellRunData:
+        """
+        명령을 돌리고 끝날 때까지 기다려 출력과 종료 코드를 돌려줍니다.
+
+        시간이 지나거나 그만두라는 요청을 받으면 명령과 그 명령이 띄운 프로세스를 모두 끝냅니다.
+
+        @raises ControlError: 셸을 찾지 못했거나 폴더가 없어 시작하지 못했을 때
+        """
         ...

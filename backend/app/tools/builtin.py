@@ -29,6 +29,7 @@ from backend.app.tools.file_tools import (
     OpenPathTool,
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
+from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
 
@@ -70,4 +71,5 @@ def create_builtin_tools(
         MovePathTool(host=host),
         CopyPathTool(host=host),
         DeletePathTool(host=host),
+        RunShellCommandTool(host=host),
     ]

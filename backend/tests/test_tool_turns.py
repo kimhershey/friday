@@ -141,6 +141,7 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "move_path",
         "copy_path",
         "delete_path",
+        "run_shell_command",
     ]
 
 

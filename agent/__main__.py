@@ -17,8 +17,9 @@ from pydantic import BaseModel
 
 from agent.control.command_executor import CommandExecutor
 from agent.control.local_file_manager import LocalFileManager
-from agent.control.ports import FileManager
+from agent.control.ports import FileManager, ShellRunner
 from agent.control.psutil_system_probe import PsutilSystemProbe
+from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
@@ -32,6 +33,7 @@ from shared.protocol.host_control import (
     COMMAND_FILES_MOVE,
     COMMAND_FILES_OPEN,
     COMMAND_FILES_SEARCH,
+    COMMAND_SHELL_RUN,
     COMMAND_SYSTEM_STATUS,
     FileChangeData,
     FileCreateArguments,
@@ -40,6 +42,7 @@ from shared.protocol.host_control import (
     FilePathArguments,
     FileSearchArguments,
     FileTransferArguments,
+    ShellRunArguments,
     SystemStatusArguments,
     SystemStatusData,
 )
@@ -62,13 +65,17 @@ def _install_stop_signals(stop_event: asyncio.Event) -> None:
 
 
 def build_command_executor(
-    backend_link: BackendLink, *, files: FileManager | None = None
+    backend_link: BackendLink,
+    *,
+    files: FileManager | None = None,
+    shell: ShellRunner | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
 
     @param backend_link: 백엔드 연결
     @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
+    @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -80,6 +87,7 @@ def build_command_executor(
         await backend_link.send(kind, payload, reply_to=reply_to)
 
     files = files or LocalFileManager()
+    shell = shell or SubprocessShellRunner()
 
     async def inspect_path(arguments: FilePathArguments) -> FileInspectData:
         return await files.inspect(arguments.path)
@@ -96,6 +104,7 @@ def build_command_executor(
     executor.register(COMMAND_FILES_MOVE, FileTransferArguments, files.move)
     executor.register(COMMAND_FILES_COPY, FileTransferArguments, files.copy)
     executor.register(COMMAND_FILES_DELETE, FileDeleteArguments, files.delete)
+    executor.register(COMMAND_SHELL_RUN, ShellRunArguments, shell.run)
     executor.attach(backend_link.router)
     return executor
 
