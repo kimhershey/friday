@@ -264,3 +264,25 @@ class PowerController(Protocol):
         @raises OSError: 운영체제가 하지 못하게 했을 때
         """
         ...
+
+
+class TextController(Protocol):
+    """지금 쓰는 창에 글을 적고 클립보드를 다루는 쪽의 약속(HST-CTL-07, PC-09)."""
+
+    def type_text(self, text: str) -> None:
+        """
+        지금 쓰는 창의 커서 자리에 글을 적습니다.
+
+        줄바꿈(\\n)은 보내기나 확인으로 듣는 Enter가 아니라 줄만 바꾸는 키로 넣습니다.
+
+        @raises OSError: 운영체제가 글을 넣지 못하게 했을 때(권한이 더 높은 창 등)
+        """
+        ...
+
+    def clipboard_text(self) -> str | None:
+        """클립보드의 글을 읽습니다. 비었거나 글이 아닌 것이 들어 있으면 None."""
+        ...
+
+    def set_clipboard_text(self, text: str) -> None:
+        """클립보드의 내용을 이 글로 바꿉니다."""
+        ...

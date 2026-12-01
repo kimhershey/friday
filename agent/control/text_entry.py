@@ -1,0 +1,148 @@
+"""
+@file text_entry.py
+@description PC 제어와 조회(HST-CTL-07) — 지금 쓰는 창에 글을 받아 적고, 클립보드를 읽고 씁니다(PC-09).
+@module agent.control.text_entry
+
+운영체제를 다루는 일은 `TextController`에 맡기고, 여기서는 적을 글을 다듬고 지켜야 할 것을 지킵니다.
+- 글자가 아닌 제어 문자는 뺍니다. 탭은 칸을 옮기는 키로 듣는 곳이 많아 빈칸으로 바꿉니다.
+- 줄바꿈은 줄만 바꾸는 키로 넣습니다. 보내기나 확인으로 듣는 Enter는 누르지 않습니다.
+- 터미널 창에는 줄바꿈이 든 글을 적지 않습니다(줄바꿈이 곧 명령 실행이라 셸 명령의 승인을 비켜 가게 됨).
+"""
+
+import asyncio
+from functools import partial
+
+from agent.control.app_names import fold_name
+from agent.control.ports import AppController, AppWindow, ControlError, TextController
+from shared.protocol.host_control import (
+    ClipboardReadArguments,
+    ClipboardReadData,
+    ClipboardWriteArguments,
+    ClipboardWriteData,
+    ControlErrorCode,
+    TextTypeArguments,
+    TextTypeData,
+)
+
+_LINE_BREAK = "\n"
+# 줄바꿈이 곧 명령 실행인 프로그램(견주기 좋게 줄인 이름).
+_TERMINAL_KEYS = frozenset(
+    fold_name(name)
+    for name in (
+        "cmd",
+        "powershell",
+        "pwsh",
+        "WindowsTerminal",
+        "wt",
+        "conhost",
+        "OpenConsole",
+        "bash",
+        "wsl",
+        "mintty",
+        "alacritty",
+        "wezterm",
+        "wezterm-gui",
+        "putty",
+    )
+)
+
+_FAILED = "{action} 못했습니다: {reason}"
+_NOTHING_TO_TYPE = "적을 글자가 없습니다."
+_NO_WINDOW = "글을 받을 창이 없습니다. 적을 곳을 눌러 커서를 둔 뒤에 다시 해야 합니다."
+_TERMINAL_LINE_BREAK = (
+    "터미널 창({name})에는 줄바꿈이 든 글을 적지 않습니다. 줄바꿈이 곧 명령 실행이기 때문입니다. "
+    "명령을 돌리려면 셸 명령 도구를 써야 합니다."
+)
+
+
+def clean_text(text: str) -> str:
+    """
+    적을 글을 다듬습니다.
+
+    @param text: 받은 글
+    @returns: 줄바꿈을 \\n 하나로 맞추고, 탭을 빈칸으로 바꾸고, 그 밖의 제어 문자를 뺀 글
+    """
+    unified = text.replace("\r\n", _LINE_BREAK).replace("\r", _LINE_BREAK).replace("\t", " ")
+    kept = [letter for letter in unified if letter == _LINE_BREAK or letter.isprintable()]
+    return "".join(kept)
+
+
+def is_terminal(app_name: str) -> bool:
+    """줄바꿈이 곧 명령 실행인 프로그램인지 봅니다."""
+    return fold_name(app_name) in _TERMINAL_KEYS
+
+
+class TextEntry:
+    """받아 적기와 클립보드 명령을 받아 운영체제에 시킵니다."""
+
+    def __init__(self, controller: TextController, *, apps: AppController | None = None) -> None:
+        """
+        @param controller: 글을 적고 클립보드를 다루는 구현
+        @param apps: 창을 알아보는 구현. 있으면 글을 받는 창을 확인하고 결과에 적습니다.
+        """
+        self._controller = controller
+        self._apps = apps
+
+    async def _call[ResultT](self, action: str, work: partial[ResultT]) -> ResultT:
+        """운영체제를 다루는 일을 다른 스레드에서 하고, 오류를 사람이 읽는 까닭으로 옮깁니다."""
+        try:
+            return await asyncio.to_thread(work)
+        except OSError as error:
+            reason = error.strerror or type(error).__name__
+            detail = _FAILED.format(action=action, reason=reason)
+            raise ControlError(ControlErrorCode.FAILED, detail) from error
+
+    async def _foreground(self) -> AppWindow | None:
+        """지금 쓰는(맨 앞의) 창을 찾습니다. 창을 알아볼 수 없으면 None."""
+        if self._apps is None:
+            return None
+        windows = await self._call("창을 알아보지", partial(self._apps.windows))
+        for window in windows:
+            if window.is_foreground:
+                return window
+        raise ControlError(ControlErrorCode.FAILED, _NO_WINDOW)
+
+    async def type(self, arguments: TextTypeArguments) -> TextTypeData:
+        """
+        지금 쓰는 창의 커서 자리에 글을 적습니다.
+
+        @raises ControlError: 적을 글자가 없거나, 받을 창이 없거나, 터미널에 줄바꿈을 넣으려 하거나, 넣지 못했을 때
+        """
+        # 1. 글을 다듬습니다.
+        text = clean_text(arguments.text)
+        if not text.strip():
+            raise ControlError(ControlErrorCode.FAILED, _NOTHING_TO_TYPE)
+        line_breaks = text.count(_LINE_BREAK)
+
+        # 2. 글을 받을 창을 확인합니다.
+        window = await self._foreground()
+        if window is not None and line_breaks > 0 and is_terminal(window.app_name):
+            detail = _TERMINAL_LINE_BREAK.format(name=window.app_name)
+            raise ControlError(ControlErrorCode.FAILED, detail)
+
+        # 3. 적습니다.
+        await self._call("글을 적지", partial(self._controller.type_text, text))
+        return TextTypeData(
+            typed_characters=len(text) - line_breaks,
+            line_breaks=line_breaks,
+            app_name=None if window is None else window.app_name,
+            window_title=None if window is None else window.title,
+        )
+
+    async def read_clipboard(self, arguments: ClipboardReadArguments) -> ClipboardReadData:
+        """클립보드의 글을 읽습니다. 길면 앞부분만 돌려줍니다."""
+        text = await self._call("클립보드를 읽지", partial(self._controller.clipboard_text))
+        if text is None or text == "":
+            return ClipboardReadData()
+        is_cut = len(text) > arguments.max_characters
+        return ClipboardReadData(
+            text=text[: arguments.max_characters],
+            total_characters=len(text),
+            is_cut=is_cut,
+        )
+
+    async def write_clipboard(self, arguments: ClipboardWriteArguments) -> ClipboardWriteData:
+        """클립보드의 내용을 받은 글로 바꿉니다."""
+        work = partial(self._controller.set_clipboard_text, arguments.text)
+        await self._call("클립보드에 넣지", work)
+        return ClipboardWriteData(characters=len(arguments.text))

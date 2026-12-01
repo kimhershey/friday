@@ -29,6 +29,7 @@ from agent.link.websocket_connector import WebSocketConnector
 from agent.tests.app_fakes import FakeDesktop
 from agent.tests.power_fakes import FakePower
 from agent.tests.settings_fakes import FakeSettings
+from agent.tests.text_fakes import FakeTextDevice
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
 from backend.app.tools.base import ToolContext, ToolError
@@ -461,6 +462,40 @@ async def test_backend_locks_and_shuts_down_through_the_agent() -> None:
     assert accepted.text.startswith("곧 PC를 끕니다.")
     assert done_at_answer == [PowerAction.LOCK]
     assert system.performed == [PowerAction.LOCK, PowerAction.SHUTDOWN]
+
+
+async def test_backend_types_and_uses_the_clipboard_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    device = FakeTextDevice()
+    device.clipboard = "복사해 둔 주소"
+    executor = build_command_executor(link, apps=FakeDesktop(), text=device)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 받아 적기와 클립보드에 닿습니다(PC-09).
+            typed = await registry.get("type_text").run({"text": "내일 회의는 3시"}, context)
+            read = await registry.get("read_clipboard").run({}, context)
+            copied = await registry.get("write_clipboard").run({"text": "새 글"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert typed.text.startswith('"뉴스 - Chrome" 창에 9자를 적었습니다.')
+    assert device.typed == ["내일 회의는 3시"]
+    assert read.text == "[클립보드의 글]\n복사해 둔 주소"
+    assert copied.text.startswith("클립보드에 3자를 넣었습니다.")
+    assert device.clipboard == "새 글"
 
 
 async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:

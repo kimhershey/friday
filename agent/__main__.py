@@ -26,15 +26,18 @@ from agent.control.ports import (
     PowerController,
     SettingsController,
     ShellRunner,
+    TextController,
 )
 from agent.control.power_control import PowerControl
 from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
+from agent.control.text_entry import TextEntry
 from agent.control.windows_app_controller import build_app_controller
 from agent.control.windows_media_keys import build_media_controller
 from agent.control.windows_power_controller import build_power_controller
 from agent.control.windows_settings_controller import build_settings_controller
+from agent.control.windows_text_controller import build_text_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
@@ -46,6 +49,8 @@ from shared.protocol.host_control import (
     COMMAND_APPS_LAUNCH,
     COMMAND_APPS_LIST,
     COMMAND_APPS_RUNNING,
+    COMMAND_CLIPBOARD_READ,
+    COMMAND_CLIPBOARD_WRITE,
     COMMAND_FILES_COPY,
     COMMAND_FILES_CREATE,
     COMMAND_FILES_DELETE,
@@ -59,10 +64,13 @@ from shared.protocol.host_control import (
     COMMAND_SETTINGS_SET,
     COMMAND_SHELL_RUN,
     COMMAND_SYSTEM_STATUS,
+    COMMAND_TEXT_TYPE,
     COMMAND_WINDOWS_ARRANGE,
     AppCloseArguments,
     AppListArguments,
     AppNameArguments,
+    ClipboardReadArguments,
+    ClipboardWriteArguments,
     FileChangeData,
     FileCreateArguments,
     FileDeleteArguments,
@@ -77,6 +85,7 @@ from shared.protocol.host_control import (
     SystemSettingArguments,
     SystemStatusArguments,
     SystemStatusData,
+    TextTypeArguments,
     WindowArrangeArguments,
 )
 
@@ -107,6 +116,7 @@ def build_command_executor(
     settings: SettingsController | None = None,
     power: PowerController | None = None,
     power_grace_seconds: float = 0.0,
+    text: TextController | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -119,6 +129,7 @@ def build_command_executor(
     @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
     @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
+    @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -172,6 +183,14 @@ def build_command_executor(
     if power_controller is not None:
         power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
         executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
+    text_controller = text or build_text_controller()
+    if text_controller is not None:
+        text_entry = TextEntry(text_controller, apps=app_controller)
+        executor.register(COMMAND_TEXT_TYPE, TextTypeArguments, text_entry.type)
+        executor.register(COMMAND_CLIPBOARD_READ, ClipboardReadArguments, text_entry.read_clipboard)
+        executor.register(
+            COMMAND_CLIPBOARD_WRITE, ClipboardWriteArguments, text_entry.write_clipboard
+        )
     executor.attach(backend_link.router)
     return executor
 

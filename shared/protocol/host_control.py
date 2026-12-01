@@ -42,6 +42,9 @@ COMMAND_MEDIA_CONTROL = "media.control"
 COMMAND_SETTINGS_GET = "settings.get"
 COMMAND_SETTINGS_SET = "settings.set"
 COMMAND_POWER_RUN = "power.run"
+COMMAND_TEXT_TYPE = "text.type"
+COMMAND_CLIPBOARD_READ = "clipboard.read"
+COMMAND_CLIPBOARD_WRITE = "clipboard.write"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -656,3 +659,70 @@ class PowerData(_Message):
 
     action: PowerAction
     delay_seconds: Annotated[float, Field(ge=0)] = 0.0
+
+
+# 한 번에 받아 적는 글과, 클립보드로 오가는 글의 가장 긴 길이(글자 수).
+TEXT_TYPE_MAX_CHARACTERS = 2000
+CLIPBOARD_MAX_CHARACTERS = 20000
+
+
+class TextTypeArguments(_Message):
+    """
+    @param text: 지금 쓰는 창의 커서 자리에 적을 글
+    """
+
+    text: Annotated[str, Field(min_length=1, max_length=TEXT_TYPE_MAX_CHARACTERS)]
+
+
+class TextTypeData(_Message):
+    """
+    받아 적은 결과.
+
+    @param typed_characters: 적은 글자 수
+    @param line_breaks: 넣은 줄바꿈의 수. 보내기나 확인으로 듣는 Enter가 아니라 줄만 바꾸는 키로 넣습니다.
+    @param app_name: 글을 받은 프로그램의 이름. 알 수 없으면 None
+    @param window_title: 글을 받은 창의 제목. 알 수 없으면 None
+    """
+
+    typed_characters: Annotated[int, Field(ge=0)]
+    line_breaks: Annotated[int, Field(ge=0)] = 0
+    app_name: str | None = None
+    window_title: str | None = None
+
+
+class ClipboardReadArguments(_Message):
+    """
+    @param max_characters: 이보다 긴 글은 앞부분만 돌려줍니다.
+    """
+
+    max_characters: Annotated[int, Field(ge=1, le=CLIPBOARD_MAX_CHARACTERS)] = 4000
+
+
+class ClipboardReadData(_Message):
+    """
+    클립보드에서 읽은 글.
+
+    @param text: 읽은 글. 클립보드가 비었거나 글이 아닌 것(그림, 파일)이 들어 있으면 None
+    @param total_characters: 클립보드에 있는 글의 전체 글자 수
+    @param is_cut: 길어서 앞부분만 돌려줬는지
+    """
+
+    text: str | None = None
+    total_characters: Annotated[int, Field(ge=0)] = 0
+    is_cut: bool = False
+
+
+class ClipboardWriteArguments(_Message):
+    """
+    @param text: 클립보드에 넣을 글. 전에 있던 내용은 지워집니다.
+    """
+
+    text: Annotated[str, Field(min_length=1, max_length=CLIPBOARD_MAX_CHARACTERS)]
+
+
+class ClipboardWriteData(_Message):
+    """
+    @param characters: 클립보드에 넣은 글자 수
+    """
+
+    characters: Annotated[int, Field(ge=0)]

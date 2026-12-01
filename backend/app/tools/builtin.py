@@ -41,6 +41,7 @@ from backend.app.tools.power_tools import ControlPowerTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
+from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
 
 
@@ -91,4 +92,7 @@ def create_builtin_tools(
         GetSystemSettingsTool(host=host),
         ChangeSystemSettingTool(host=host),
         ControlPowerTool(host=host),
+        TypeTextTool(host=host),
+        ReadClipboardTool(host=host),
+        WriteClipboardTool(host=host),
     ]
