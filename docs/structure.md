@@ -57,6 +57,7 @@ backend/app/
   adapters/      바깥 시스템과의 연결
   ports/         adapter가 따르는 약속
   schemas/       API 요청과 응답의 모양
+  tools/         내장 도구(등록 항목과 실행). 게이트웨이가 등급 판정과 승인을 마친 뒤에 부름
 scheduler/
   assembly.py    본체의 세 부분(감시, GPU 관리자, 작업 큐)을 설정으로 조립하고 함께 돌림
   watch/         프로세스 감시(등록부, 재시작 정책, 감시기)
@@ -122,6 +123,7 @@ web/src/
 | 지켜볼 프로세스 | `scheduler/watch/units.py`의 등록부에 실행 방법, 띄우는 조건, 운영 모드별 동작을 더합니다. |
 | 모델 | `profiles/models/<이름>.toml` 하나를 더합니다. `match`에 이름의 조각을 적어 두면 가져올 때 자동으로 연결됩니다. 코드를 고치지 않습니다(EX-06). |
 | 추론 엔진 | `harness/engines/`에 `ChatEngine` 인터페이스를 따르는 어댑터를 더합니다. |
+| 도구 | `backend/app/tools/`에 `Tool`(`base.py`)을 따르는 도구를 만들고 `builtin.py`의 목록 끝에 더합니다. 기본 등급, 인자에 따른 등급 올림, 사람이 읽는 요약을 도구가 정하고, 검증, 승인, 시간 제한, 기록은 게이트웨이가 맡습니다. 게이트웨이를 거치지 않고 실행하는 길은 만들지 않습니다. |
 | 지시문 | `harness/prompts/pieces/`에 새 버전 파일을 더하고, 실행 명세에서 버전을 바꿉니다. |
 | 소리 장치, 호출어와 말소리 감지 | `agent/audio/ports.py`, `agent/wake/ports.py`의 약속을 따르는 구현을 더합니다. 듣기 상태와 재생 대기열은 그대로 씁니다. |
 | 음성 인식, 음성 합성 | 모델을 돌리는 엔진은 `engines/stt/ports.py`, `engines/tts/ports.py`의 약속을 따르는 구현으로 더합니다. 서버를 거치지 않으려면 백엔드의 `ports/speech_engines.py`를 따르는 어댑터를 더합니다. |

@@ -36,12 +36,13 @@ class TableBundle:
         return MIGRATIONS_DIR / "versions" / self.name
 
 
-# 구현 단계가 올라갈 때마다 묶음을 더합니다(남은 것: 도구와 승인, 예약, 피드백과 학습 데이터).
+# 구현 단계가 올라갈 때마다 묶음을 더합니다(남은 것: 예약, 피드백과 학습 데이터).
 TABLE_BUNDLES: tuple[TableBundle, ...] = (
     TableBundle(name="settings", title="설정", tables_module="shared.db.tables.settings"),
     TableBundle(name="conversations", title="대화", tables_module="shared.db.tables.conversations"),
     TableBundle(name="models", title="모델", tables_module="shared.db.tables.models"),
     TableBundle(name="jobs", title="작업", tables_module="shared.db.tables.jobs"),
+    TableBundle(name="tools", title="도구와 승인", tables_module="shared.db.tables.tools"),
 )
 
 

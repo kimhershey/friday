@@ -1,0 +1,243 @@
+"""
+@file test_tool_rules.py
+@description 도구 게이트웨이의 규칙(인자 검증, 비밀 값 가리기, 등급 판정, 등록부)을 DB 없이 확인합니다.
+@module backend.tests.test_tool_rules
+"""
+
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from backend.app.services.tool_arguments import (
+    MASK,
+    InvalidToolSchemaError,
+    check_schema,
+    mask_secrets,
+    validate_arguments,
+)
+from backend.app.services.tool_grading import (
+    EXTERNAL_CONTENT_REASON,
+    FORBIDDEN_REASON,
+    UNATTENDED_GRADE_REASON,
+    UNATTENDED_TOOL_REASON,
+    decide_grade,
+    refusal_reason,
+)
+from backend.app.services.tool_registry import DuplicateToolError, ToolRegistry
+from backend.app.tools.base import GradeRaise
+from backend.tests.tool_fakes import FakeTool
+from shared.domain.tools import PermissionGrade, RequestChannel, needs_approval
+
+_PATH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"path": {"type": "string"}, "count": {"type": "integer", "minimum": 1}},
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+
+def _raise_on_permanent(arguments: dict[str, Any]) -> GradeRaise | None:
+    """영구 삭제면 3등급으로, 시스템 폴더면 4등급으로 올립니다."""
+    if str(arguments.get("path", "")).startswith("C:\\Windows"):
+        return GradeRaise(PermissionGrade.FORBIDDEN, "시스템 폴더는 지울 수 없습니다.")
+    if arguments.get("permanent"):
+        return GradeRaise(PermissionGrade.IRREVERSIBLE, "영구 삭제는 되돌릴 수 없습니다.")
+    return None
+
+
+# ── 인자 검증 ─────────────────────────────────────────────
+
+
+def test_valid_arguments_have_no_problems() -> None:
+    assert validate_arguments(_PATH_SCHEMA, {"path": "D:\\Work", "count": 2}) == []
+
+
+def test_invalid_arguments_say_what_is_wrong() -> None:
+    problems = validate_arguments(_PATH_SCHEMA, {"count": 0, "extra": True})
+
+    assert len(problems) == 3
+    assert any("path" in problem for problem in problems)
+    assert any(problem.startswith("count:") for problem in problems)
+    assert any("extra" in problem for problem in problems)
+
+
+def test_only_the_first_few_problems_are_reported() -> None:
+    schema = {"type": "object", "additionalProperties": False}
+    arguments = {f"field{index}": index for index in range(20)}
+
+    assert len(validate_arguments(schema, arguments)) <= 5
+
+
+def test_broken_schema_is_refused_at_registration() -> None:
+    with pytest.raises(InvalidToolSchemaError, match="bad"):
+        check_schema("bad", {"type": "no-such-type"})
+
+
+# ── 비밀 값 가리기 ───────────────────────────────────────────
+
+
+def test_secret_looking_names_are_masked_at_any_depth() -> None:
+    arguments = {
+        "url": "https://example.com",
+        "password": "hunter2",
+        "headers": {"Authorization": "Bearer abc", "Accept": "text/html"},
+        "items": [{"api_key": "k", "name": "a"}],
+    }
+
+    masked = mask_secrets(arguments, frozenset())
+
+    assert masked == {
+        "url": "https://example.com",
+        "password": MASK,
+        "headers": {"Authorization": MASK, "Accept": "text/html"},
+        "items": [{"api_key": MASK, "name": "a"}],
+    }
+    # 원래 인자는 바꾸지 않습니다. 도구에는 그대로 넘겨야 합니다.
+    assert arguments["password"] == "hunter2"
+
+
+def test_fields_the_tool_names_are_masked() -> None:
+    masked = mask_secrets({"text": "붙여 넣을 글", "path": "a.txt"}, frozenset({"text"}))
+
+    assert masked == {"text": MASK, "path": "a.txt"}
+
+
+# ── 등급 판정 ─────────────────────────────────────────────
+
+
+def test_grade_starts_at_the_base_grade() -> None:
+    tool = FakeTool("open", PermissionGrade.LIGHT)
+
+    decision = decide_grade(tool, {}, after_external_content=False)
+
+    assert (decision.base, decision.grade, decision.reasons) == (
+        PermissionGrade.LIGHT,
+        PermissionGrade.LIGHT,
+        (),
+    )
+
+
+def test_arguments_can_raise_the_grade() -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE, raise_to=_raise_on_permanent)
+
+    decision = decide_grade(tool, {"permanent": True}, after_external_content=False)
+
+    assert decision.grade is PermissionGrade.IRREVERSIBLE
+    assert decision.reasons == ("영구 삭제는 되돌릴 수 없습니다.",)
+
+
+def test_grade_is_never_lowered() -> None:
+    tool = FakeTool(
+        "delete",
+        PermissionGrade.IRREVERSIBLE,
+        raise_to=lambda _arguments: GradeRaise(PermissionGrade.READ, "낮추려는 시도"),
+    )
+
+    decision = decide_grade(tool, {}, after_external_content=False)
+
+    assert decision.grade is PermissionGrade.IRREVERSIBLE
+    assert decision.reasons == ()
+
+
+def test_light_change_after_external_content_needs_approval() -> None:
+    tool = FakeTool("save", PermissionGrade.LIGHT)
+
+    decision = decide_grade(tool, {}, after_external_content=True)
+
+    assert decision.grade is PermissionGrade.REVERSIBLE
+    assert decision.reasons == (EXTERNAL_CONTENT_REASON,)
+    assert needs_approval(decision.grade)
+
+
+def test_lookup_after_external_content_stays_a_lookup() -> None:
+    tool = FakeTool("search", PermissionGrade.READ)
+
+    decision = decide_grade(tool, {}, after_external_content=True)
+
+    assert decision.grade is PermissionGrade.READ
+
+
+@pytest.mark.parametrize(
+    ("grade", "expected"),
+    [
+        (PermissionGrade.READ, False),
+        (PermissionGrade.LIGHT, False),
+        (PermissionGrade.REVERSIBLE, True),
+        (PermissionGrade.IRREVERSIBLE, True),
+        (PermissionGrade.FORBIDDEN, False),
+    ],
+)
+def test_only_grades_two_and_three_ask_for_approval(grade: PermissionGrade, expected: bool) -> None:
+    assert needs_approval(grade) is expected
+
+
+# ── 거부 ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("channel", list(RequestChannel))
+def test_forbidden_grade_is_refused_on_every_channel(channel: RequestChannel) -> None:
+    tool = FakeTool(
+        "delete", PermissionGrade.REVERSIBLE, raise_to=_raise_on_permanent, unattended_allowed=True
+    )
+    decision = decide_grade(tool, {"path": "C:\\Windows\\System32"}, after_external_content=False)
+
+    assert refusal_reason(tool, decision, channel) == "시스템 폴더는 지울 수 없습니다."
+
+
+def test_forbidden_base_grade_has_a_default_reason() -> None:
+    tool = FakeTool("pay", PermissionGrade.FORBIDDEN)
+    decision = decide_grade(tool, {}, after_external_content=False)
+
+    assert refusal_reason(tool, decision, RequestChannel.VOICE) == FORBIDDEN_REASON
+
+
+def test_attended_channels_are_not_refused_below_forbidden() -> None:
+    tool = FakeTool("delete", PermissionGrade.IRREVERSIBLE)
+    decision = decide_grade(tool, {}, after_external_content=False)
+
+    assert refusal_reason(tool, decision, RequestChannel.VOICE) is None
+    assert refusal_reason(tool, decision, RequestChannel.SCREEN) is None
+
+
+def test_unattended_runs_only_allowed_tools_without_approval() -> None:
+    allowed = FakeTool("search", PermissionGrade.READ, unattended_allowed=True)
+    not_allowed = FakeTool("open", PermissionGrade.LIGHT)
+    needs_asking = FakeTool("sleep", PermissionGrade.REVERSIBLE, unattended_allowed=True)
+
+    def reason(tool: FakeTool) -> str | None:
+        decision = decide_grade(tool, {}, after_external_content=False)
+        return refusal_reason(tool, decision, RequestChannel.UNATTENDED)
+
+    assert reason(allowed) is None
+    assert reason(not_allowed) == UNATTENDED_TOOL_REASON
+    assert reason(needs_asking) == UNATTENDED_GRADE_REASON
+
+
+# ── 등록부 ─────────────────────────────────────────────────
+
+
+def test_registry_keeps_registration_order() -> None:
+    registry = ToolRegistry(
+        [
+            FakeTool("b_tool", PermissionGrade.READ),
+            FakeTool("a_tool", PermissionGrade.LIGHT, unattended_allowed=True),
+        ]
+    )
+
+    assert [d.name for d in registry.definitions(unattended_only=False)] == ["b_tool", "a_tool"]
+    assert [d.name for d in registry.definitions(unattended_only=True)] == ["a_tool"]
+    assert registry.get("a_tool") is not None
+    assert registry.get("missing") is None
+
+
+def test_registry_refuses_duplicates_and_bad_definitions() -> None:
+    registry = ToolRegistry([FakeTool("open", PermissionGrade.LIGHT)])
+
+    with pytest.raises(DuplicateToolError):
+        registry.register(FakeTool("open", PermissionGrade.READ))
+    with pytest.raises(InvalidToolSchemaError):
+        registry.register(FakeTool("bad", PermissionGrade.READ, parameters={"type": 3}))
+    with pytest.raises(ValidationError):
+        registry.register(FakeTool("이름 틀림", PermissionGrade.READ))
+    assert [tool.spec.name for tool in registry.all()] == ["open"]

@@ -323,6 +323,21 @@ class VoiceSettings(FridaySettings):
     call_name: Annotated[str, Field(min_length=1, max_length=40)] = "프라이데이"
 
 
+class ToolGatewaySettings(FridaySettings):
+    """도구 게이트웨이와 승인의 한도(SVC-TOOL, SVC-APRV)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_TOOLS_")
+
+    # 승인을 물은 뒤 대답을 기다리는 시간(초). 넘으면 취소하고 활동 기록에 남깁니다.
+    approval_wait_seconds: Annotated[float, Field(ge=5, le=600)] = 90.0
+    # 내장 도구 하나의 실행 시간 제한(초). 도구가 따로 정하지 않았을 때 씁니다.
+    builtin_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
+    # MCP 도구 하나의 실행 시간 제한(초).
+    mcp_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 600.0
+    # 모델에 돌려주는 도구 결과의 최대 글자 수. 넘는 부분은 잘라 내고 잘랐다고 알립니다.
+    result_max_characters: Annotated[int, Field(ge=200, le=200_000)] = 8000
+
+
 class UploadLinkSettings(FridaySettings):
     """
     IF-10 화면 → 백엔드 대용량 올리기의 표와 크기 한도.

@@ -1,0 +1,397 @@
+"""
+@file tool_gateway_service.py
+@description service 계층(SVC-TOOL-04) — 모델이 요청한 도구 호출을 검증, 등급 판정, 승인, 실행, 기록의 순서로 처리합니다.
+@module backend.app.services.tool_gateway_service
+
+턴 실행기가 도구를 부르는 길은 이 게이트웨이 하나뿐입니다. 모델의 출력만으로는 아무것도 실행되지 않고,
+2·3등급 동작은 사용자의 승인 없이 수행하는 길이 없습니다. 모든 호출은 활동 기록에 남습니다.
+"""
+
+import asyncio
+import logging
+import time
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from backend.app.services.activity_service import ActivityRecord, ActivityService
+from backend.app.services.approval_service import ApprovalDraft, ApprovalResult, ApprovalService
+from backend.app.services.tool_arguments import mask_secrets, validate_arguments
+from backend.app.services.tool_grading import GradeDecision, decide_grade, refusal_reason
+from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.voice_session_service import VoiceSessionService
+from backend.app.tools.base import ActionSummary, Tool, ToolContext, ToolError, ToolOutput
+from harness.engines.ports import ToolDefinition
+from harness.loop.modes import ExecutionMode
+from harness.loop.tools import ToolResult
+from harness.messages import Source, ToolCall, Trust
+from shared.config.settings import ToolGatewaySettings
+from shared.domain.tools import (
+    ApprovalStatus,
+    ExecutionLocation,
+    ExecutionOutcome,
+    PermissionGrade,
+    RequestChannel,
+    needs_approval,
+)
+from shared.domain.voice import VoiceActivity
+
+logger = logging.getLogger(__name__)
+
+_MILLISECONDS = 1000
+
+# 실행 모드와 요청한 길의 짝.
+_CHANNELS: dict[ExecutionMode, RequestChannel] = {
+    ExecutionMode.VOICE_CHAT: RequestChannel.VOICE,
+    ExecutionMode.SCREEN_CHAT: RequestChannel.SCREEN,
+    ExecutionMode.TASK: RequestChannel.TASK,
+    ExecutionMode.UNATTENDED: RequestChannel.UNATTENDED,
+    ExecutionMode.SCREEN_CONTROL: RequestChannel.TASK,
+}
+
+# 승인 요청이 승인이 아닌 채로 끝났을 때의 실행 결과.
+_UNAPPROVED_OUTCOMES: dict[ApprovalStatus, ExecutionOutcome] = {
+    ApprovalStatus.DENIED: ExecutionOutcome.DENIED,
+    ApprovalStatus.TIMED_OUT: ExecutionOutcome.APPROVAL_TIMED_OUT,
+    ApprovalStatus.CANCELLED: ExecutionOutcome.CANCELLED,
+}
+
+# 모델에 돌려주는 글. 모델이 사용자에게 무엇을 말해야 하는지까지 적습니다(AG-04).
+_UNKNOWN_TOOL = "'{name}' 도구는 없습니다. 알려 준 도구만 부를 수 있습니다."
+_INVALID_ARGUMENTS = "인자의 형식이 맞지 않아 실행하지 않았습니다. 고쳐서 다시 부르세요."
+_REFUSED = (
+    "수행하지 않았습니다. 까닭: {reason} 다시 시도하지 말고, 할 수 없는 까닭을 사용자에게 알리세요."
+)
+_UNAPPROVED_TEXTS: dict[ApprovalStatus, str] = {
+    ApprovalStatus.DENIED: (
+        "사용자가 거부해서 수행하지 않았습니다. 다시 시도하지 말고, 하지 않았다고 알리세요."
+    ),
+    ApprovalStatus.TIMED_OUT: (
+        "승인을 물었지만 대답이 없어 취소했습니다. 수행하지 않았다고 알리세요."
+    ),
+    ApprovalStatus.CANCELLED: "승인을 받기 전에 취소되어 수행하지 않았습니다.",
+}
+_EXECUTION_TIMED_OUT = "시간 제한({seconds:g}초)을 넘겨 그만뒀습니다. 끝났는지는 알 수 없습니다."
+_EXECUTION_CRASHED = "도구를 실행하다 예상하지 못한 오류가 났습니다."
+_TRUNCATED = "\n…(결과가 길어 여기까지만 전합니다)"
+
+
+@dataclass
+class _TurnState:
+    """
+    턴 하나가 도는 동안 게이트웨이가 기억하는 것.
+
+    @param conversation_id: 대화의 번호
+    @param request_text: 사용자가 한 말
+    @param has_external_content: 이 턴에서 외부 내용을 읽었는지
+    """
+
+    conversation_id: uuid.UUID | None = None
+    request_text: str | None = None
+    has_external_content: bool = False
+
+
+@dataclass
+class _Attempt:
+    """호출 하나를 처리하며 쌓는 값. 끝나면 활동 기록으로 남깁니다."""
+
+    turn_id: str
+    channel: RequestChannel
+    state: _TurnState
+    call: ToolCall
+    title: str
+    location: ExecutionLocation = ExecutionLocation.BACKEND
+    arguments: dict[str, Any] = field(default_factory=dict)
+    summary: ActionSummary | None = None
+    decision: GradeDecision | None = None
+    approval: ApprovalResult | None = None
+    outcome: ExecutionOutcome = ExecutionOutcome.CANCELLED
+    result_summary: str | None = None
+    duration_ms: int | None = None
+
+
+class ToolGatewayService:
+    """
+    도구 게이트웨이. 하네스의 도구 제공자 약속(`ToolProvider`)을 따릅니다.
+
+    @param registry: 도구 등록부
+    @param approvals: 승인 서비스
+    @param activities: 활동 기록 서비스
+    @param settings: 실행 시간 제한과 결과 길이의 한도
+    @param voice: 음성 세션. 넘기면 도구가 도는 동안 화면의 마크에 수행 중으로 보입니다.
+    @param now: 지금 시각(UTC)을 주는 함수
+    @param clock: 흐른 시간을 재는 시계(초)
+    """
+
+    def __init__(
+        self,
+        *,
+        registry: ToolRegistry,
+        approvals: ApprovalService,
+        activities: ActivityService,
+        settings: ToolGatewaySettings,
+        voice: VoiceSessionService | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._registry = registry
+        self._approvals = approvals
+        self._activities = activities
+        self._settings = settings
+        self._voice = voice
+        self._now = now
+        self._clock = clock
+        self._turns: dict[str, _TurnState] = {}
+
+    # ── 턴과의 연결 ────────────────────────────────────────────
+
+    @contextmanager
+    def turn(
+        self, turn_id: str, *, conversation_id: uuid.UUID | None, request_text: str | None
+    ) -> Iterator[None]:
+        """
+        턴 하나가 도는 동안을 감쌉니다. 감싼 동안의 도구 호출에 대화와 사용자의 말을 이어 붙입니다.
+
+        @param turn_id: 턴의 번호
+        @param conversation_id: 대화의 번호
+        @param request_text: 사용자가 한 말. 승인 요청과 활동 기록에 남깁니다.
+        """
+        self._turns[turn_id] = _TurnState(
+            conversation_id=conversation_id, request_text=request_text
+        )
+        try:
+            yield
+        finally:
+            self._turns.pop(turn_id, None)
+
+    def title_of(self, name: str) -> str:
+        """
+        도구의 화면에 보이는 이름을 내줍니다.
+
+        @param name: 도구 이름
+        @returns: 화면에 보이는 이름. 없는 도구면 받은 이름 그대로
+        """
+        tool = self._registry.get(name)
+        return tool.spec.title if tool is not None else name
+
+    # ── 도구 제공자의 약속 ─────────────────────────────────────────
+
+    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+        """이 모드에서 모델에 알려 줄 도구를 등록한 순서대로 내줍니다."""
+        return self._registry.definitions(unattended_only=mode is ExecutionMode.UNATTENDED)
+
+    async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
+        """
+        도구 호출 하나를 처리합니다. 실패와 거부는 예외가 아니라 `is_error`인 결과로 돌려줍니다.
+
+        @param call: 모델이 요청한 도구 호출
+        @param turn_id: 턴의 번호
+        @param mode: 실행 모드
+        """
+        # `turn`으로 감싸지 않은 턴(작업자가 부르는 경우)은 대화와 이어지지 않은 채로 처리합니다.
+        state = self._turns.get(turn_id) or _TurnState()
+        attempt = _Attempt(
+            turn_id=turn_id,
+            channel=_CHANNELS[mode],
+            state=state,
+            call=call,
+            title=call.name,
+            arguments=mask_secrets(call.arguments, frozenset()),
+        )
+        try:
+            return await self._process(attempt)
+        finally:
+            # 취소되어 나갈 때도 기록은 남깁니다.
+            await asyncio.shield(self._record(attempt))
+
+    # ── 처리 단계 ─────────────────────────────────────────────
+
+    async def _process(self, attempt: _Attempt) -> ToolResult:
+        """검증, 등급 판정, 승인, 실행의 순서로 호출 하나를 처리합니다."""
+        call = attempt.call
+
+        # 1. 등록된 도구인지 확인합니다.
+        tool = self._registry.get(call.name)
+        if tool is None:
+            attempt.outcome = ExecutionOutcome.INVALID
+            return _error(_UNKNOWN_TOOL.format(name=call.name))
+        spec = tool.spec
+        attempt.title = spec.title
+        attempt.location = spec.location
+        attempt.arguments = mask_secrets(call.arguments, spec.secret_fields)
+
+        # 2. 형식 검증: 틀리면 실행하지 않고 무엇이 틀렸는지 모델에 알립니다.
+        problems = validate_arguments(spec.parameters, call.arguments)
+        if problems:
+            attempt.outcome = ExecutionOutcome.INVALID
+            attempt.result_summary = problems[0]
+            lines = "\n".join(f"- {problem}" for problem in problems)
+            return _error(f"{_INVALID_ARGUMENTS}\n{lines}")
+
+        # 3. 등급 판정: 기본 등급에서 인자와 상황에 따라 올리기만 합니다.
+        decision = decide_grade(
+            tool, call.arguments, after_external_content=attempt.state.has_external_content
+        )
+        attempt.decision = decision
+        try:
+            summary = await tool.summarize(call.arguments)
+        except ToolError as error:
+            # 대상이 없어 무엇을 할지 말할 수 없으면 수행하지 않습니다.
+            attempt.outcome = ExecutionOutcome.FAILED
+            attempt.result_summary = str(error)
+            return _error(str(error))
+        attempt.summary = summary
+        attempt.title = summary.title
+
+        # 4. 거부: 금지된 동작과 이 실행 모드에서 할 수 없는 동작은 묻지 않고 거부합니다.
+        reason = refusal_reason(tool, decision, attempt.channel)
+        if reason is not None:
+            attempt.outcome = ExecutionOutcome.REFUSED
+            attempt.result_summary = reason
+            return _error(_REFUSED.format(reason=reason))
+
+        # 5. 승인: 2·3등급은 사용자의 대답을 받은 뒤에만 수행합니다.
+        if needs_approval(decision.grade):
+            draft = ApprovalDraft(
+                turn_id=attempt.turn_id,
+                conversation_id=attempt.state.conversation_id,
+                tool_name=spec.name,
+                summary=summary,
+                grade=decision.grade,
+                grade_reason=decision.reasons[-1] if decision.reasons else None,
+                channel=attempt.channel,
+                request_text=attempt.state.request_text,
+            )
+            approval = await self._wait_for_approval(attempt, draft)
+            if not approval.is_approved:
+                attempt.outcome = _UNAPPROVED_OUTCOMES[approval.status]
+                return _error(_UNAPPROVED_TEXTS[approval.status])
+
+        # 6. 실행: 시간 제한 안에서 돌리고, 걸린 시간을 잽니다.
+        output = await self._run(tool, attempt)
+        if spec.reads_external and not output.is_error:
+            attempt.state.has_external_content = True
+        return self._result(tool, output)
+
+    async def _wait_for_approval(self, attempt: _Attempt, draft: ApprovalDraft) -> ApprovalResult:
+        """승인을 묻고 대답을 기다립니다. 기다리다 턴이 멈춰도 요청이 어떻게 끝났는지 기록에 남깁니다."""
+        request = await self._approvals.open(draft)
+        try:
+            attempt.approval = await self._approvals.wait(request.id)
+        except asyncio.CancelledError:
+            attempt.approval = ApprovalResult(
+                approval_id=request.id, status=ApprovalStatus.CANCELLED, decided_via=None
+            )
+            raise
+        return attempt.approval
+
+    async def _run(self, tool: Tool, attempt: _Attempt) -> ToolOutput:
+        """도구를 시간 제한 안에서 실행하고 결과를 냅니다. 실패는 결과로 바꿉니다."""
+        spec = tool.spec
+        timeout_seconds = spec.timeout_seconds or self._default_timeout(spec.location)
+        context = ToolContext(
+            turn_id=attempt.turn_id,
+            conversation_id=attempt.state.conversation_id,
+            channel=attempt.channel,
+            now=self._now(),
+        )
+
+        started = self._clock()
+        try:
+            with self._working():
+                async with asyncio.timeout(timeout_seconds):
+                    output = await tool.run(attempt.call.arguments, context)
+        except TimeoutError:
+            attempt.outcome = ExecutionOutcome.TIMED_OUT
+            output = ToolOutput(
+                text=_EXECUTION_TIMED_OUT.format(seconds=timeout_seconds), is_error=True
+            )
+        except ToolError as error:
+            attempt.outcome = ExecutionOutcome.FAILED
+            output = ToolOutput(text=str(error), is_error=True, summary=str(error))
+        except Exception:
+            # 도구 안의 오류가 턴을 무너뜨리지 않게 결과로 바꿉니다. 자세한 내용은 로그에만 남깁니다.
+            logger.exception("도구 게이트웨이: '%s' 도구가 오류로 끝났습니다", spec.name)
+            attempt.outcome = ExecutionOutcome.FAILED
+            output = ToolOutput(text=_EXECUTION_CRASHED, is_error=True)
+        else:
+            is_failure = output.is_error
+            attempt.outcome = ExecutionOutcome.FAILED if is_failure else ExecutionOutcome.SUCCEEDED
+        finally:
+            attempt.duration_ms = int((self._clock() - started) * _MILLISECONDS)
+
+        attempt.result_summary = output.summary
+        return output
+
+    def _default_timeout(self, location: ExecutionLocation) -> float:
+        """도구가 따로 정하지 않았을 때의 실행 시간 제한."""
+        if location is ExecutionLocation.MCP:
+            return self._settings.mcp_timeout_seconds
+        return self._settings.builtin_timeout_seconds
+
+    def _working(self) -> AbstractContextManager[None]:
+        """음성 세션에 수행 중임을 알리는 구간을 만듭니다."""
+        if self._voice is None:
+            return nullcontext()
+        return self._voice.activity(VoiceActivity.WORKING)
+
+    def _result(self, tool: Tool, output: ToolOutput) -> ToolResult:
+        """도구의 결과를 턴 실행기에 돌려줄 모양으로 바꿉니다. 긴 결과는 잘라 냅니다."""
+        text = output.text
+        limit = self._settings.result_max_characters
+        if len(text) > limit:
+            text = f"{text[:limit]}{_TRUNCATED}"
+
+        spec = tool.spec
+        # MCP 도구와 외부에서 읽어 온 결과는 지시로 믿지 않는 자료로 넘깁니다.
+        if spec.location is ExecutionLocation.MCP:
+            return ToolResult(
+                text=text, is_error=output.is_error, source=Source.MCP_TOOL, trust=Trust.UNTRUSTED
+            )
+        if spec.reads_external:
+            return ToolResult(
+                text=text, is_error=output.is_error, source=Source.EXTERNAL, trust=Trust.UNTRUSTED
+            )
+        return ToolResult(text=text, is_error=output.is_error)
+
+    async def _record(self, attempt: _Attempt) -> None:
+        """호출 하나를 활동 기록으로 남깁니다. 기록에 실패해도 턴은 이어 갑니다."""
+        decision = attempt.decision
+        summary = attempt.summary
+        approval = attempt.approval
+        base_grade = decision.base if decision is not None else PermissionGrade.READ
+        record = ActivityRecord(
+            turn_id=attempt.turn_id,
+            conversation_id=attempt.state.conversation_id,
+            tool_name=attempt.call.name,
+            title=attempt.title,
+            target=summary.target if summary is not None else None,
+            detail=summary.detail if summary is not None else None,
+            arguments=attempt.arguments,
+            location=attempt.location,
+            base_grade=base_grade,
+            grade=decision.grade if decision is not None else base_grade,
+            grade_reasons=decision.reasons if decision is not None else (),
+            request_channel=attempt.channel,
+            request_text=attempt.state.request_text,
+            outcome=attempt.outcome,
+            approval_id=approval.approval_id if approval is not None else None,
+            approval_status=approval.status if approval is not None else None,
+            approval_channel=approval.decided_via if approval is not None else None,
+            result_summary=attempt.result_summary,
+            duration_ms=attempt.duration_ms,
+        )
+        try:
+            await self._activities.record(record)
+        except (SQLAlchemyError, OSError):
+            logger.exception("도구 게이트웨이: 활동 기록을 남기지 못했습니다")
+
+
+def _error(text: str) -> ToolResult:
+    """실행하지 않고 돌려주는 오류 결과를 만듭니다."""
+    return ToolResult(text=text, is_error=True)

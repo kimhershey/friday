@@ -122,11 +122,17 @@ class AnswerRestartedEvent(_Schema):
 
 
 class ToolActivityEvent(_Schema):
-    """도구 실행의 시작과 끝."""
+    """
+    도구 실행의 시작과 끝.
+
+    @param name: 도구 이름. 시작할 때만 옵니다.
+    @param title: 화면에 보이는 도구의 이름. 시작할 때만 옵니다.
+    """
 
     type: Literal["tool.started", "tool.finished"]
     call_id: str
     name: str | None = None
+    title: str | None = None
     is_error: bool = False
 
 

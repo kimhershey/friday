@@ -12,8 +12,14 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncGenerator, Callable
-from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import (
+    AbstractContextManager,
+    ExitStack,
+    aclosing,
+    asynccontextmanager,
+    nullcontext,
+)
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -46,6 +52,7 @@ from backend.app.services.slot_runtime_service import (
     SlotRuntime,
     SlotRuntimeService,
 )
+from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
@@ -121,6 +128,7 @@ class PreparedTurn:
     @param runtime: 자리의 실행 구성
     @param request: 턴 실행기에 넘길 요청
     @param title: 대화에 제목이 없을 때 붙일 제목
+    @param request_text: 사용자가 한 말. 승인 요청과 활동 기록에 남깁니다.
     """
 
     conversation_id: uuid.UUID
@@ -129,6 +137,7 @@ class PreparedTurn:
     runtime: SlotRuntime
     request: TurnRequest
     title: str
+    request_text: str
 
 
 def _summary(row: ConversationRow) -> ConversationSummary:
@@ -169,6 +178,7 @@ class ConversationService:
     @param session_factory: DB 세션을 만드는 공장
     @param slot_runtime: 자리 이름으로 턴 실행기를 내주는 서비스
     @param memory: 장기 기억 서비스
+    @param tools: 도구 게이트웨이. 넘기면 턴마다 대화와 사용자의 말을 도구 호출에 이어 붙입니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @param now: 지금 시각(UTC)을 주는 함수
     """
@@ -181,12 +191,14 @@ class ConversationService:
         memory: MemoryService,
         timezone: str,
         voice: VoiceSessionService | None = None,
+        tools: ToolGatewayService | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._slot_runtime = slot_runtime
         self._memory = memory
         self._voice = voice
+        self._tools = tools
         self._timezone = timezone
         self._now = now
         self._busy: set[uuid.UUID] = set()
@@ -338,6 +350,7 @@ class ConversationService:
             runtime=runtime,
             request=request,
             title=_title_from(body.text),
+            request_text=body.text,
         )
 
     async def _save_turn(
@@ -534,7 +547,10 @@ class ConversationService:
                 turn_index=turn.turn_index,
                 model_name=turn.runtime.model_name,
             )
-            async with aclosing(turn.runtime.runner.run(turn.request)) as events:
+            async with (
+                self._tool_turn(turn),
+                aclosing(turn.runtime.runner.run(turn.request)) as events,
+            ):
                 async for event in events:
                     if isinstance(event, AnswerDelta):
                         thinking.close()
@@ -550,7 +566,10 @@ class ConversationService:
                         yield AnswerRestartedEvent()
                     elif isinstance(event, ToolStarted):
                         yield ToolActivityEvent(
-                            type="tool.started", call_id=event.call.id, name=event.call.name
+                            type="tool.started",
+                            call_id=event.call.id,
+                            name=event.call.name,
+                            title=self._tool_title(event.call.name),
                         )
                     elif isinstance(event, ToolFinished):
                         yield ToolActivityEvent(
@@ -583,6 +602,23 @@ class ConversationService:
             finally:
                 # 저장을 기다리는 사이에 다시 취소돼도 대화가 답하는 중으로 남지 않게 합니다.
                 self._busy.discard(turn.conversation_id)
+
+    @asynccontextmanager
+    async def _tool_turn(self, turn: PreparedTurn) -> AsyncIterator[None]:
+        """턴이 도는 동안 도구 게이트웨이에 대화와 사용자의 말을 알려 둡니다."""
+        if self._tools is None:
+            yield
+            return
+        with self._tools.turn(
+            turn.turn_id, conversation_id=turn.conversation_id, request_text=turn.request_text
+        ):
+            yield
+
+    def _tool_title(self, name: str) -> str:
+        """도구의 화면에 보이는 이름을 내줍니다. 게이트웨이가 없으면 받은 이름 그대로입니다."""
+        if self._tools is None:
+            return name
+        return self._tools.title_of(name)
 
     def _thinking(self) -> AbstractContextManager[None]:
         """음성 세션에 생각하는 중임을 알리는 구간을 만듭니다. 음성 세션이 없으면 아무 일도 하지 않습니다."""
