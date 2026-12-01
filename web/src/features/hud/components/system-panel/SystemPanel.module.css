@@ -1,0 +1,44 @@
+/* 시스템 판의 줄: 왼쪽에 이름, 오른쪽에 상태. 상태는 색과 글자로 함께 적는다. */
+
+.summaryRow,
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.summaryRow {
+  margin-top: 10px;
+}
+
+.list {
+  margin: 8px 0 0;
+  padding: 6px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
+
+.row {
+  margin-top: 6px;
+}
+
+.row:first-child {
+  margin-top: 0;
+}
+
+.label {
+  color: var(--frd-muted);
+}
+
+.stateOk {
+  color: var(--frd-ok);
+}
+
+.stateDown {
+  color: var(--frd-danger);
+}
+
+.stateUnknown {
+  color: var(--frd-muted);
+}

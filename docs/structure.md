@@ -1,0 +1,79 @@
+# 구조와 규칙
+
+P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙을 따릅니다. 규칙의 대부분은 자동 검증이 확인합니다.
+
+## 실행 단위와 연결
+
+```
+브라우저 ──▶ 웹 서버(Next.js BFF) ──IF-02──▶ 백엔드(FastAPI) ──▶ PostgreSQL
+                                              ▲
+                              IF-03(양방향)   │
+                         호스트 에이전트 ─────┘
+
+작업 실행기 ── 띄우고 지켜봄 ──▶ 백엔드, 웹 서버, 호스트 에이전트
+```
+
+- 브라우저는 웹 서버에만 붙습니다. 백엔드, PostgreSQL, 파일 저장소에 직접 붙지 않습니다.
+- IF-02(웹 서버 → 백엔드)와 IF-03(호스트 에이전트 ↔ 백엔드)은 연결마다 다른 서비스 토큰을 씁니다.
+- 로그인은 없습니다. 모든 포트는 127.0.0.1에만 열고, 웹 서버는 Host와 출처를 확인합니다. 호스트 에이전트가 화면을 띄울 때 쓰는 화면 토큰은 P2에서 더합니다.
+
+## 의존 규칙
+
+| 규칙 | 확인하는 곳 |
+| --- | --- |
+| 실행 프로그램(`backend`, `scheduler`, `agent`)은 서로를 import하지 않고 통신으로만 만납니다. | `tests/architecture` |
+| `agent`는 DB를 쓰지 않습니다. | `tests/architecture` |
+| `shared`는 실행 프로그램을 import하지 않습니다. | `tests/architecture` |
+| 백엔드의 router는 DB와 repository를 직접 쓰지 않습니다(router → service → repository/adapter). | `tests/architecture` |
+| 파이썬 파일의 맨 위에 파일 헤더 주석(`@file`, `@description`, `@module`)을 둡니다. | `tests/architecture` |
+| 웹의 `common`과 `i18n`은 `features`와 `app`을 import하지 않고, `features`는 `app`을 import하지 않습니다. | 웹 lint |
+| 화면 문구를 컴포넌트에 직접 적지 않습니다. `src/i18n/locales`에 둡니다. | 웹 lint |
+| `ko.ts`와 `en.ts`는 같은 키 구조를 가집니다. | 웹 type-check, 웹 test |
+| `.env.example`은 설정 묶음과 같은 환경변수를 담고, 비밀 값을 담지 않습니다. | `shared/tests` |
+
+## 디렉터리
+
+```
+backend/app/
+  core/          앱 조립, 설정, 오류 응답, 서비스 토큰 확인
+  routers/       HTTP와 WebSocket의 진입점
+  services/      업무 로직
+  repositories/  DB 접근
+  adapters/      바깥 시스템과의 연결
+  ports/         adapter가 따르는 약속
+  schemas/       API 요청과 응답의 모양
+scheduler/
+  watch/         프로세스 감시(등록부, 재시작 정책, 감시기)
+agent/
+  link/          백엔드와의 연결
+shared/
+  config/        설정 묶음
+  logging/       로그와 비밀 값 가리기
+  db/            테이블 묶음, 마이그레이션, 공용 저장소
+  protocol/      메시지 봉투, 처리기 등록부, 서비스 토큰
+  ports/, storage/  파일 저장소의 약속과 로컬 구현
+web/src/
+  app/           페이지 진입, 라우팅, API route
+  features/<domain>/{components,hooks,lib,services,types}
+  common/        여러 feature가 함께 쓰는 코드
+  i18n/          표시 언어와 문구
+```
+
+## 기능을 더하는 자리
+
+이후 단계와 2단계(웹캠 화면 제어)에서 기존 코드를 고치지 않고 덧붙일 수 있게, 다음을 등록 방식으로 만들었습니다.
+
+| 더할 것 | 방법 |
+| --- | --- |
+| 설정 | `shared/config/settings.py`에 설정 묶음을 더하고 `.env.example`에 같은 묶음을 더합니다. |
+| 테이블 | `shared/db/bundles.py`에 테이블 묶음을 등록합니다. 묶음마다 마이그레이션이 따로 갑니다. |
+| 연결의 메시지 종류 | 연결의 `router`에 종류, 내용 모델, 처리기를 등록합니다(`shared/protocol/router.py`). |
+| 지켜볼 프로세스 | `scheduler/watch/units.py`의 등록부에 실행 방법, 띄우는 조건, 운영 모드별 동작을 더합니다. |
+| 화면 문구 | `web/src/i18n/locales/ko.ts`와 `en.ts`에 같은 키로 더합니다. |
+| 화면 기능 | `web/src/features/<domain>/`을 만들고, 진입점만 `web/src/app/`에 둡니다. |
+
+## 저장하는 곳
+
+- PostgreSQL에는 메타데이터만 둡니다.
+- 모델, 표본, 내보낸 파일, 음성 파일, 백업은 파일 저장소(Data Storage)에 두고, DB에는 `종류/이름` 모양의 키만 남깁니다. 로컬 절대 경로를 식별자로 쓰지 않습니다.
+- 로그는 실행 단위마다 `var/logs/<이름>.log`에 남깁니다. 토큰과 비밀번호는 로그에서 가립니다.

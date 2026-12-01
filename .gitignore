@@ -1,0 +1,29 @@
+# 비밀 값과 로컬 설정 (.env.example만 저장소에 둔다)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
+
+# 실행 중에 생기는 것 (로그, Data Storage, 임시 파일)
+var/
+
+# 편집기와 OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

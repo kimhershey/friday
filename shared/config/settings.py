@@ -1,0 +1,231 @@
+"""
+@file settings.py
+@description 설정(CMN-CFG-01) — 환경변수를 기능별·연결별 묶음으로 읽고 검증합니다.
+@module shared.config.settings
+
+묶음을 나눈 이유(PRE-06):
+- 실행 단위마다 자기에게 필요한 묶음만 읽습니다. 호스트 에이전트는 DB 묶음을 읽지 않습니다.
+- 연결(IF-번호)마다 토큰을 따로 두어, 연결이 늘어도 묶음 하나만 더하면 됩니다.
+"""
+
+import ipaddress
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
+
+from shared.config.paths import PROJECT_ROOT, resolve_project_path
+
+# 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
+MIN_SERVICE_TOKEN_LENGTH = 32
+
+ServiceToken = Annotated[SecretStr, Field(min_length=MIN_SERVICE_TOKEN_LENGTH)]
+PortNumber = Annotated[int, Field(ge=1, le=65535)]
+
+
+class Environment(StrEnum):
+    """실행 환경 구분."""
+
+    DEVELOPMENT = "development"
+    PRODUCTION = "production"
+    TEST = "test"
+
+
+class Locale(StrEnum):
+    """표시 언어. 기본은 한국어입니다(UI-08)."""
+
+    KO = "ko"
+    EN = "en"
+
+
+def ensure_loopback_host(host: str) -> str:
+    """
+    주소가 이 PC 안(루프백)만 가리키는지 확인합니다(NF-08).
+
+    @param host: 환경변수에서 읽은 호스트 이름 또는 IP
+    @returns: 검증을 통과한 호스트
+    @raises ValueError: 루프백이 아닌 주소일 때
+    """
+    if host == "localhost":
+        return host
+
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as error:
+        raise ValueError("호스트는 localhost 또는 루프백 IP여야 합니다") from error
+
+    if not address.is_loopback:
+        raise ValueError("프라이데이의 포트는 이 PC 안(루프백)에만 열 수 있습니다")
+    return host
+
+
+class FridaySettings(BaseSettings):
+    """모든 설정 묶음의 공통 기반. 저장소 루트의 .env와 프로세스 환경변수를 읽습니다."""
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+    )
+
+
+class AppSettings(FridaySettings):
+    """실행 환경과 표시 언어."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_")
+
+    env: Environment = Environment.DEVELOPMENT
+    locale: Locale = Locale.KO
+
+
+class LoggingSettings(FridaySettings):
+    """로그 수준과 로그 파일 위치(CMN-LOG)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_LOG_")
+
+    level: str = "INFO"
+    dir: Path = Path("var/logs")
+    max_bytes: Annotated[int, Field(ge=1024)] = 10 * 1024 * 1024
+    backup_count: Annotated[int, Field(ge=0)] = 5
+
+    @field_validator("level")
+    @classmethod
+    def _normalize_level(cls, value: str) -> str:
+        normalized = value.upper()
+        allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if normalized not in allowed:
+            raise ValueError(f"로그 수준은 {sorted(allowed)} 가운데 하나여야 합니다")
+        return normalized
+
+    @property
+    def resolved_dir(self) -> Path:
+        """저장소 루트 기준으로 푼 로그 디렉터리."""
+        return resolve_project_path(self.dir)
+
+
+class DatabaseSettings(FridaySettings):
+    """PostgreSQL 접속 정보(IF-12). 백엔드, 작업 실행기 본체, 작업자만 읽습니다."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_DB_")
+
+    host: str = "127.0.0.1"
+    port: PortNumber = 5432
+    name: str = "friday"
+    user: str = "friday"
+    password: SecretStr
+    pool_size: Annotated[int, Field(ge=1, le=50)] = 5
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_loopback(cls, value: str) -> str:
+        return ensure_loopback_host(value)
+
+    @property
+    def url(self) -> URL:
+        """SQLAlchemy 접속 URL. 비밀번호가 문자열로 드러나지 않도록 URL 객체로 돌려줍니다."""
+        return URL.create(
+            drivername="postgresql+asyncpg",
+            username=self.user,
+            password=self.password.get_secret_value(),
+            host=self.host,
+            port=self.port,
+            database=self.name,
+        )
+
+
+class StorageSettings(FridaySettings):
+    """Data Storage(로컬 파일 저장소, D5)의 루트 위치."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_STORAGE_")
+
+    root: Path = Path("var/storage")
+
+    @property
+    def resolved_root(self) -> Path:
+        """저장소 루트 기준으로 푼 Data Storage 루트."""
+        return resolve_project_path(self.root)
+
+
+class EndpointSettings(FridaySettings):
+    """포트를 여는 실행 단위의 주소. 루프백만 허용합니다(NF-08)."""
+
+    host: str = "127.0.0.1"
+    port: PortNumber
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_loopback(cls, value: str) -> str:
+        return ensure_loopback_host(value)
+
+    @property
+    def http_base_url(self) -> str:
+        """HTTP 기준 주소."""
+        return f"http://{self.host}:{self.port}"
+
+    @property
+    def ws_base_url(self) -> str:
+        """양방향 연결(WebSocket) 기준 주소."""
+        return f"ws://{self.host}:{self.port}"
+
+
+class WebEndpointSettings(EndpointSettings):
+    """웹 서버(EU-01)의 주소."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_WEB_")
+
+    port: PortNumber = 3000
+
+
+class BackendEndpointSettings(EndpointSettings):
+    """백엔드(EU-02)의 주소."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_BACKEND_")
+
+    port: PortNumber = 8000
+
+
+class WebBackendLinkSettings(FridaySettings):
+    """IF-02 웹 서버 → 백엔드 연결의 서비스 토큰."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF02_WEB_BACKEND_")
+
+    token: ServiceToken
+
+
+class AgentBackendLinkSettings(FridaySettings):
+    """IF-03 호스트 에이전트 ↔ 백엔드 연결의 서비스 토큰과 재연결 간격."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF03_AGENT_BACKEND_")
+
+    token: ServiceToken
+    heartbeat_seconds: Annotated[float, Field(gt=0)] = 10.0
+    reconnect_min_seconds: Annotated[float, Field(gt=0)] = 1.0
+    reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
+
+
+class WatchSettings(FridaySettings):
+    """
+    프로세스 감시(SCH-WATCH)의 주기와 재시작 정책.
+
+    기본값은 PW-07의 기준(강제 종료 뒤 30초 안에 복구)을 지키도록 잡았습니다.
+    명령을 비워 두면 저장소 안의 기본 실행 방법을 씁니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_WATCH_")
+
+    poll_seconds: Annotated[float, Field(gt=0, le=10)] = 2.0
+    startup_grace_seconds: Annotated[float, Field(gt=0)] = 60.0
+    health_timeout_seconds: Annotated[float, Field(gt=0)] = 3.0
+    unhealthy_threshold: Annotated[int, Field(ge=1)] = 3
+    restart_min_seconds: Annotated[float, Field(gt=0)] = 1.0
+    restart_max_seconds: Annotated[float, Field(gt=0, le=20)] = 15.0
+    max_failures: Annotated[int, Field(ge=1)] = 5
+    failure_window_seconds: Annotated[float, Field(gt=0)] = 300.0
+    stop_timeout_seconds: Annotated[float, Field(gt=0)] = 10.0
+    web_command: list[str] | None = None
+    backend_command: list[str] | None = None
+    agent_command: list[str] | None = None

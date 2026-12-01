@@ -1,0 +1,166 @@
+"""
+@file test_host_link_end_to_end.py
+@description 실제 백엔드 서버와 호스트 에이전트의 연결(IF-03)을 끝에서 끝까지 확인합니다.
+@module tests.integration.test_host_link_end_to_end
+
+백엔드를 이 PC의 빈 포트에 띄우고, 호스트 에이전트의 연결 코드를 실제 WebSocket으로 붙입니다.
+DB는 내려가 있는 상태로 둡니다. 연결은 DB 없이도 맺어져야 합니다.
+"""
+
+import asyncio
+import socket
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
+import httpx
+import uvicorn
+
+from agent.link.backend_link import BackendLink
+from agent.link.websocket_connector import WebSocketConnector
+from backend.app.core.app import create_app
+from backend.app.core.settings import BackendSettings
+from shared.config.settings import (
+    AgentBackendLinkSettings,
+    AppSettings,
+    BackendEndpointSettings,
+    DatabaseSettings,
+    Environment,
+    LoggingSettings,
+    WebBackendLinkSettings,
+)
+from shared.protocol.service_token import build_authorization_value
+
+_WEB_TOKEN = "w" * 43
+_AGENT_TOKEN = "a" * 43
+_LOOPBACK = "127.0.0.1"
+_UNUSED_DB_PORT = 1
+
+
+def _free_port() -> int:
+    """지금 비어 있는 포트 하나를 고릅니다."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind((_LOOPBACK, 0))
+        port: int = probe.getsockname()[1]
+    return port
+
+
+def _build_settings(port: int) -> BackendSettings:
+    return BackendSettings(
+        app=AppSettings(env=Environment.TEST, _env_file=None),
+        logging=LoggingSettings(_env_file=None),
+        endpoint=BackendEndpointSettings(host=_LOOPBACK, port=port, _env_file=None),
+        database=DatabaseSettings(port=_UNUSED_DB_PORT, password="unused-in-tests", _env_file=None),
+        web_link=WebBackendLinkSettings(token=_WEB_TOKEN, _env_file=None),
+        agent_link=AgentBackendLinkSettings(token=_AGENT_TOKEN, _env_file=None),
+    )
+
+
+async def _until(condition: Callable[[], bool], timeout_seconds: float = 5.0) -> None:
+    """조건이 참이 될 때까지 짧게 기다립니다."""
+    async with asyncio.timeout(timeout_seconds):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+@asynccontextmanager
+async def _running_backend(settings: BackendSettings) -> AsyncIterator[None]:
+    """백엔드를 실제 서버로 띄우고, 블록을 벗어나면 내립니다."""
+    config = uvicorn.Config(
+        create_app(settings),
+        host=settings.endpoint.host,
+        port=settings.endpoint.port,
+        log_config=None,
+        lifespan="on",
+    )
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until(lambda: server.started)
+        yield
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, timeout=10.0)
+
+
+def _build_link(settings: BackendSettings, token: str) -> BackendLink:
+    return BackendLink(
+        WebSocketConnector(open_timeout_seconds=2.0),
+        settings.endpoint.ws_base_url,
+        token,
+        heartbeat_seconds=0.05,
+        reconnect_min_seconds=0.05,
+        reconnect_max_seconds=0.2,
+    )
+
+
+async def _host_agent_state(settings: BackendSettings) -> str:
+    """웹 서버가 하듯 서비스 토큰을 붙여 준비 상태를 묻고 호스트 에이전트의 상태를 돌려줍니다."""
+    headers = {"Authorization": build_authorization_value(_WEB_TOKEN)}
+    async with httpx.AsyncClient(
+        base_url=settings.endpoint.http_base_url, trust_env=False
+    ) as client:
+        response = await client.get("/health/ready", headers=headers)
+    state: str = response.json()["host_agent"]
+    return state
+
+
+async def test_agent_connects_and_backend_reports_it() -> None:
+    settings = _build_settings(_free_port())
+    link = _build_link(settings, _AGENT_TOKEN)
+    stop_event = asyncio.Event()
+
+    async with _running_backend(settings):
+        assert await _host_agent_state(settings) == "down"
+
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            assert await _host_agent_state(settings) == "ok"
+
+            # ping과 pong이 몇 번 오가도 연결이 유지됩니다.
+            await asyncio.sleep(0.2)
+            assert link.is_connected
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+
+        # 호스트 에이전트가 끝나면 백엔드가 연결이 없다고 답합니다.
+        await asyncio.sleep(0.1)
+        assert await _host_agent_state(settings) == "down"
+
+
+async def test_agent_reconnects_after_backend_restart() -> None:
+    settings = _build_settings(_free_port())
+    link = _build_link(settings, _AGENT_TOKEN)
+    stop_event = asyncio.Event()
+    link_task = asyncio.create_task(link.run(stop_event))
+
+    try:
+        async with _running_backend(settings):
+            await _until(lambda: link.is_connected)
+
+        # 백엔드가 내려가면 연결이 끊깁니다.
+        await _until(lambda: not link.is_connected)
+
+        # 백엔드가 다시 뜨면 사람이 손대지 않아도 다시 붙습니다(PW-07).
+        async with _running_backend(settings):
+            await _until(lambda: link.is_connected)
+    finally:
+        stop_event.set()
+        await asyncio.wait_for(link_task, timeout=5.0)
+
+
+async def test_agent_with_wrong_token_is_refused() -> None:
+    settings = _build_settings(_free_port())
+    link = _build_link(settings, "x" * 43)
+    stop_event = asyncio.Event()
+
+    async with _running_backend(settings):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await asyncio.sleep(0.3)
+            assert not link.is_connected
+            assert await _host_agent_state(settings) == "down"
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
