@@ -29,7 +29,7 @@ from backend.app.tools.base import (
     ToolSpec,
 )
 from backend.app.tools.system_tools import format_bytes
-from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability, ToolGroup
 from shared.protocol.host_control import (
     COMMAND_FILES_COPY,
     COMMAND_FILES_CREATE,
@@ -152,6 +152,7 @@ def _spec(
         description=description,
         parameters=parameters,
         base_grade=grade,
+        group=ToolGroup.FILES,
         location=ExecutionLocation.HOST_AGENT,
         unattended_allowed=unattended,
         capabilities=frozenset({ToolCapability.FILE_WRITE}) if writes else frozenset(),

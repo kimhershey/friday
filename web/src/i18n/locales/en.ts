@@ -461,6 +461,51 @@ export const en: LocaleStrings = {
       fallback: "The log could not be loaded.",
     },
   },
+  tools: {
+    window: {
+      builtinHeading: "Built-in tools",
+      tableLabel: "Groups of built-in tools and their base grades",
+      columns: {
+        group: "Group",
+        grade: "Base grade",
+        raises: "When it goes up",
+      },
+      groups: {
+        lookup: { name: "Lookup", raises: "Never" },
+        memory: { name: "Memory", raises: "Never" },
+        web: { name: "Web search", raises: "Never" },
+        apps: { name: "Programs and windows", raises: "Force close is 2" },
+        files: {
+          name: "Files",
+          raises:
+            "Opening runnable files and startup places is 2, permanent deletion is 3, system folders are 4",
+        },
+        shell: {
+          name: "Shell commands",
+          raises:
+            "Deleting, sending outside, account and system settings are 3. Formatting and turning off security are 4",
+        },
+        browser: {
+          name: "Chrome operation",
+          raises:
+            "Submitting, signing in and buttons that change content are 2. Buttons that send or delete are 3. Payment is 4",
+        },
+      },
+      toolsOf: "Tools in {group} and their base grades",
+      forbidden: { name: "Forbidden list", raises: "Always refused" },
+      loading: "Loading.",
+      note: "A grade only goes up with the arguments. The model cannot lower it.",
+      externalNote:
+        "After reading outside text such as a web page or command output, grade 1 actions also need approval.",
+      openApprovals: "See how each grade is carried out",
+    },
+    notices: {
+      request_failed: "Could not reach the web server. Try again in a moment.",
+      backend_unreachable: "Could not reach the backend. Check that it is running.",
+      backend_rejected: "The backend refused the request. Check the service token setting.",
+      fallback: "Could not load the tool list.",
+    },
+  },
   approval: {
     panelLabel: "Approval request",
     gradeTags: {
@@ -529,6 +574,7 @@ export const en: LocaleStrings = {
           },
         },
         note: "A grade only goes up with the arguments. The model cannot lower it.",
+        openTools: "See the base grade of each tool",
       },
       resolved: {
         columns: {

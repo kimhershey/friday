@@ -21,11 +21,17 @@ const NAME_CLASSES: Readonly<Record<GradeRowId, string>> = {
   grade4: styles.muted,
 };
 
+type GradeTableProps = {
+  /** 도구 창을 엽니다(도구별 기본 등급). */
+  onOpenTools: () => void;
+};
+
 /**
  * 등급 표를 그립니다.
- * @returns {ReactNode} 등급과 수행하는 방식의 표, 안내
+ * @param {GradeTableProps} props - 도구 창을 여는 함수
+ * @returns {ReactNode} 등급과 수행하는 방식의 표, 안내, 도구 창으로 가는 단추
  */
-export function GradeTable(): ReactNode {
+export function GradeTable({ onOpenTools }: GradeTableProps): ReactNode {
   const { strings } = useLocale();
   const labels = strings.approval.window.grades;
 
@@ -57,6 +63,9 @@ export function GradeTable(): ReactNode {
         </tbody>
       </table>
       <p className={styles.note}>{labels.note}</p>
+      <button type="button" className={styles.link} onClick={onOpenTools}>
+        {labels.openTools}
+      </button>
     </>
   );
 }

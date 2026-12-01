@@ -26,6 +26,7 @@ export const AVAILABLE_WINDOWS: readonly FeatureWindowId[] = [
   "memory",
   "approvals",
   "activity",
+  "tools",
   "settings",
 ];
 

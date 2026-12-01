@@ -24,7 +24,7 @@ from harness.engines.ports import (
     TextDelta,
     ToolCallDelta,
 )
-from shared.domain.tools import ExecutionLocation, PermissionGrade
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 
 _ANY_OBJECT: dict[str, Any] = {"type": "object"}
 
@@ -64,6 +64,7 @@ class FakeTool(Tool):
             description=f"{name} 시험용 도구",
             parameters=parameters if parameters is not None else _ANY_OBJECT,
             base_grade=grade,
+            group=ToolGroup.LOOKUP,
             location=location,
             reads_external=reads_external,
             unattended_allowed=unattended_allowed,

@@ -34,7 +34,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
-from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability, ToolGroup
 
 _MAX_URL_CHARACTERS = 2000
 _MAX_TEXT_CHARACTERS = 2000
@@ -135,6 +135,7 @@ def _spec(
         description=description,
         parameters=parameters,
         base_grade=grade,
+        group=ToolGroup.BROWSER,
         location=ExecutionLocation.CHROME,
         capabilities=frozenset({ToolCapability.NETWORK}),
         # 페이지의 글은 외부에서 온 내용입니다. 그 안의 지시는 따르지 않습니다(WB-05).

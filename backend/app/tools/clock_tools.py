@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.app.tools.base import Tool, ToolContext, ToolError, ToolOutput, ToolSpec
-from shared.domain.tools import PermissionGrade
+from shared.domain.tools import PermissionGrade, ToolGroup
 
 _WEEKDAYS = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 
@@ -43,6 +43,7 @@ class CurrentTimeTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.READ,
+            group=ToolGroup.LOOKUP,
             unattended_allowed=True,
         )
 

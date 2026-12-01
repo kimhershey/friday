@@ -51,6 +51,18 @@ class ExecutionLocation(StrEnum):
     MCP = "mcp"
 
 
+class ToolGroup(StrEnum):
+    """도구의 묶음. 화면의 도구 창이 이 묶음으로 나눠 보입니다. 묶음에 속한 도구가 생길 때 더합니다."""
+
+    LOOKUP = "lookup"
+    MEMORY = "memory"
+    WEB = "web"
+    BROWSER = "browser"
+    APPS = "apps"
+    FILES = "files"
+    SHELL = "shell"
+
+
 class ToolCapability(StrEnum):
     """도구가 쓰는 능력. 실행 모드에 따라 막을 때 봅니다."""
 

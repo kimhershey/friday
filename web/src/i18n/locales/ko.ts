@@ -459,6 +459,48 @@ export const ko = {
       fallback: "기록을 가져오지 못했습니다.",
     },
   },
+  tools: {
+    window: {
+      builtinHeading: "내장 도구",
+      tableLabel: "내장 도구의 묶음과 기본 등급",
+      columns: {
+        group: "묶음",
+        grade: "기본 등급",
+        raises: "올라가는 경우",
+      },
+      groups: {
+        lookup: { name: "조회", raises: "없음" },
+        memory: { name: "기억", raises: "없음" },
+        web: { name: "웹 검색", raises: "없음" },
+        apps: { name: "프로그램과 창", raises: "강제 종료는 2" },
+        files: {
+          name: "파일",
+          raises: "실행 파일 열기와 시작 프로그램 자리는 2, 영구 삭제는 3, 시스템 폴더는 4",
+        },
+        shell: {
+          name: "셸 명령",
+          raises: "지우기, 밖으로 보내기, 계정과 시스템 설정은 3. 포맷과 보안 끄기는 4",
+        },
+        browser: {
+          name: "Chrome 조작",
+          raises: "제출, 로그인, 내용을 바꾸는 단추는 2. 보내거나 지우는 단추는 3. 결제는 4",
+        },
+      },
+      toolsOf: "{group}에 속한 도구와 기본 등급",
+      forbidden: { name: "금지 목록", raises: "항상 거부" },
+      loading: "가져오는 중입니다.",
+      note: "등급은 인자에 따라 올라가기만 합니다. 모델이 낮출 수 없습니다.",
+      externalNote:
+        "웹 페이지나 명령의 출력 같은 바깥의 글을 읽은 뒤에는 1등급 동작도 승인을 받습니다.",
+      openApprovals: "등급마다 수행하는 방식 보기",
+    },
+    notices: {
+      request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+      backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+      backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+      fallback: "도구 목록을 가져오지 못했습니다.",
+    },
+  },
   approval: {
     panelLabel: "승인 요청",
     gradeTags: {
@@ -527,6 +569,7 @@ export const ko = {
           },
         },
         note: "등급은 인자에 따라 올라가기만 합니다. 모델이 낮출 수 없습니다.",
+        openTools: "도구별 기본 등급 보기",
       },
       resolved: {
         columns: {

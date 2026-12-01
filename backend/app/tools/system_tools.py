@@ -8,7 +8,7 @@ from typing import Any
 
 from backend.app.services.host_control_service import HostControlError, HostControlService
 from backend.app.tools.base import Tool, ToolContext, ToolError, ToolOutput, ToolSpec
-from shared.domain.tools import ExecutionLocation, PermissionGrade
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_control import (
     COMMAND_SYSTEM_STATUS,
     DiskUsage,
@@ -118,6 +118,7 @@ class SystemStatusTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.READ,
+            group=ToolGroup.LOOKUP,
             location=ExecutionLocation.HOST_AGENT,
             unattended_allowed=True,
         )

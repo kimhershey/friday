@@ -35,6 +35,7 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    tools,
     ui_settings,
     voice_session,
     voice_status,
@@ -306,6 +307,7 @@ def create_app(
     app.include_router(memories.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
+    app.include_router(tools.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)

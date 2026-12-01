@@ -1,0 +1,85 @@
+/* 도구 창의 내장 도구 표: 묶음 112px, 기본 등급 64px, 올라가는 경우(시안 WTools의 .rw, .th). */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.head {
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--frd-muted);
+}
+
+.head:nth-child(1) {
+  width: 112px;
+}
+
+.head:nth-child(2) {
+  width: 64px;
+}
+
+.row {
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.group {
+  padding: 6px 10px 6px 0;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.grade {
+  padding: 6px 10px 6px 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.raises {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+/* 묶음에 속한 도구와 도구마다의 기본 등급. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  list-style: none;
+}
+
+.tool {
+  white-space: nowrap;
+}
+
+.toolGrade {
+  margin-left: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ok {
+  color: var(--frd-ok);
+}
+
+.warn {
+  color: var(--frd-warn);
+}
+
+.danger {
+  color: var(--frd-danger);
+}
+
+.muted {
+  color: var(--frd-muted);
+}

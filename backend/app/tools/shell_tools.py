@@ -20,7 +20,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
-from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability, ToolGroup
 from shared.protocol.host_control import (
     COMMAND_SHELL_RUN,
     PATH_MAX_CHARACTERS,
@@ -138,6 +138,7 @@ class RunShellCommandTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.REVERSIBLE,
+            group=ToolGroup.SHELL,
             location=ExecutionLocation.HOST_AGENT,
             capabilities=frozenset({ToolCapability.SHELL}),
             timeout_seconds=_TOOL_SECONDS,

@@ -19,6 +19,7 @@ from shared.domain.tools import (
     PermissionGrade,
     RequestChannel,
     ToolCapability,
+    ToolGroup,
 )
 
 
@@ -32,6 +33,7 @@ class ToolSpec:
     @param description: 언제 쓰는지 모델에 알려 주는 설명
     @param parameters: 인자의 JSON 스키마
     @param base_grade: 기본 등급. 인자에 따라 올라갈 수만 있습니다.
+    @param group: 도구의 묶음. 화면의 도구 창이 이 묶음으로 나눠 보입니다.
     @param location: 실제로 도는 곳
     @param unattended_allowed: 무인 실행에서 써도 되는지
     @param capabilities: 쓰는 능력(네트워크, 파일 쓰기, 셸)
@@ -46,6 +48,7 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
     base_grade: PermissionGrade
+    group: ToolGroup
     location: ExecutionLocation = ExecutionLocation.BACKEND
     unattended_allowed: bool = False
     capabilities: frozenset[ToolCapability] = frozenset()

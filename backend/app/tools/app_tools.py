@@ -21,7 +21,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
-from shared.domain.tools import ExecutionLocation, PermissionGrade
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_control import (
     APP_NAME_MAX_CHARACTERS,
     COMMAND_APPS_CLOSE,
@@ -148,6 +148,7 @@ def _spec(
             "additionalProperties": False,
         },
         base_grade=grade,
+        group=ToolGroup.APPS,
         location=ExecutionLocation.HOST_AGENT,
         unattended_allowed=unattended,
     )
