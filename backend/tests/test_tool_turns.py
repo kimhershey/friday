@@ -11,6 +11,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,6 +21,8 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
+from backend.app.schemas.conversations import TurnRequestBody
+from backend.app.services.conversation_service import ConversationService
 from backend.app.tools.base import ToolContext, ToolError
 from backend.app.tools.clock_tools import CurrentTimeTool
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
@@ -242,6 +245,88 @@ async def test_irreversible_change_waits_for_approval_on_the_screen(
     assert (record["approval_status"], record["approval_channel"]) == ("approved", "screen")
     resolved = (await client.get("/approvals/resolved", params={"limit": 100})).json()["items"]
     assert request["id"] in [item["id"] for item in resolved]
+
+
+async def test_stopped_turn_records_how_far_it_got_for_the_screen_and_the_model(
+    app: FastAPI, client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    kept = f"남길 기억 {uuid.uuid4().hex[:8]}"
+    doomed = f"지울 기억 {uuid.uuid4().hex[:8]}"
+    memory_id = await _add_memory(client, doomed)
+    engines.scripts.extend(
+        [
+            tool_call_script("save_memory", json.dumps({"text": kept}, ensure_ascii=False)),
+            tool_call_script("delete_memory", json.dumps({"memory_id": memory_id})),
+        ]
+    )
+    conversation_id = await _new_conversation(client)
+    service: ConversationService = app.state.conversation_service
+    turn = await service.prepare_turn(
+        uuid.UUID(conversation_id), TurnRequestBody(text="이건 기억하고 저건 지워 줘")
+    )
+
+    async def consume() -> None:
+        async with aclosing(service.run_turn(turn)) as events:
+            async for _event in events:
+                pass
+
+    # 승인을 기다리는 동안 멈춥니다(정지 단추와 같습니다).
+    running = asyncio.create_task(consume())
+    await _pending(client)
+    # 턴이 도는 동안에는 답하는 중이라고 알려, 화면이 저장이 끝난 뒤에 다시 읽게 합니다.
+    listing = (await client.get(f"/conversations/{conversation_id}/messages")).json()
+    assert (listing["answering"], listing["items"]) == (True, [])
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    # 화면에는 어디까지 했는지가 알림으로 남습니다(AG-03).
+    listing = (await client.get(f"/conversations/{conversation_id}/messages")).json()
+    messages = listing["items"]
+    assert listing["answering"] is False
+    assert [(item["role"], item["text"]) for item in messages] == [
+        ("user", "이건 기억하고 저건 지워 줘"),
+        ("notice", ""),
+    ]
+    assert messages[-1]["stop_report"] == {
+        "done": ["기억하기"],
+        "failed": [],
+        "unfinished": [],
+        "skipped": ["기억 지우기"],
+    }
+    assert await _memory_texts(client, doomed) == [doomed]
+    assert (await client.get("/approvals/pending")).json()["items"] == []
+
+    # 다음 턴의 모델은 멈춘 턴이 무엇을 이미 했는지 알림으로 압니다.
+    engines.scripts.append(text_script("네."))
+    await client.post(f"/conversations/{conversation_id}/turns", json={"text": "어디까지 했어?"})
+    request = engines.engines[-1].requests[-1]
+    notes = [message.text for message in request.messages if "도중에 멈췄습니다" in message.text]
+    assert len(notes) == 1
+    assert "마친 일: 기억하기." in notes[0]
+    assert "하지 않은 일: 기억 지우기." in notes[0]
+
+
+async def test_stopped_turn_without_tools_leaves_no_notice(
+    app: FastAPI, client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 문장입니다. ", "둘째 문장입니다."))
+    conversation_id = await _new_conversation(client)
+    service: ConversationService = app.state.conversation_service
+    turn = await service.prepare_turn(uuid.UUID(conversation_id), TurnRequestBody(text="말해 줘"))
+
+    async with aclosing(service.run_turn(turn)) as events:
+        async for event in events:
+            if event.type == "answer.delta":
+                break
+
+    messages = (await client.get(f"/conversations/{conversation_id}/messages")).json()["items"]
+    assert [(item["role"], item["stop_report"]) for item in messages] == [
+        ("user", None),
+        ("assistant", None),
+    ]
 
 
 async def test_denied_change_is_not_done_and_the_model_is_told(

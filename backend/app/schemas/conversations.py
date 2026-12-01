@@ -44,30 +44,54 @@ class ConversationList(_Schema):
     items: list[ConversationSummary]
 
 
+class StopReportView(_Schema):
+    """
+    턴을 멈출 때까지 도구로 한 일(AG-03). 일의 이름만 보내고 문구는 웹이 고릅니다.
+
+    @param done: 마친 일
+    @param failed: 실패한 일
+    @param unfinished: 하던 중에 멈춰 끝났는지 알 수 없는 일
+    @param skipped: 하지 않은 일
+    """
+
+    done: list[str]
+    failed: list[str]
+    unfinished: list[str]
+    skipped: list[str]
+
+
 class MessageView(_Schema):
     """
     화면에 보이는 메시지 하나.
 
+    @param role: 누구의 글인지. notice는 턴을 멈췄다는 알림이고 글 대신 `stop_report`를 담습니다.
     @param text: 사용자의 말이나 모델의 답(블록 제외)
     @param reasoning: 추론 내용. 화면에는 접어서 보입니다.
     @param interrupted: 답하는 중에 멈췄는지
+    @param stop_report: 턴을 멈춘 알림이면, 그때까지 한 일
     """
 
     id: uuid.UUID
-    role: Literal["user", "assistant"]
+    role: Literal["user", "assistant", "notice"]
     text: str
     reasoning: str | None = None
     source: str
     turn_index: int
     interrupted: bool = False
+    stop_report: StopReportView | None = None
     created_at: datetime
 
 
 class MessageList(_Schema):
-    """대화의 메시지 목록."""
+    """
+    대화의 메시지 목록.
+
+    @param answering: 이 대화에서 턴이 돌고 있는지. 멈춘 직후에는 저장이 끝날 때까지 True입니다.
+    """
 
     conversation: ConversationSummary
     items: list[MessageView]
+    answering: bool = False
 
 
 class TurnRequestBody(_Schema):

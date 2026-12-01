@@ -92,6 +92,16 @@ export const en: LocaleStrings = {
     inputPlaceholder: "Type to talk",
     send: "Send",
     stop: "Stop",
+    stopNotice: {
+      caption: "Stopped here · {time}",
+      separator: ", ",
+      kinds: {
+        done: "Done",
+        failed: "Failed",
+        unfinished: "Cut off midway",
+        skipped: "Not done",
+      },
+    },
     notices: {
       request_failed: "Could not reach the web server. Try again in a moment.",
       backend_unreachable: "Could not reach the backend. Check that it is running.",

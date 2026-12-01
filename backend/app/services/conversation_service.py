@@ -12,7 +12,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -22,7 +22,7 @@ from contextlib import (
 )
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from fastapi import status
 
@@ -40,6 +40,7 @@ from backend.app.schemas.conversations import (
     MessageList,
     MessageView,
     ReasoningDeltaEvent,
+    StopReportView,
     ToolActivityEvent,
     TurnCompletedEvent,
     TurnRequestBody,
@@ -53,6 +54,7 @@ from backend.app.services.slot_runtime_service import (
     SlotRuntimeService,
 )
 from backend.app.services.tool_gateway_service import ActionDialog, ToolGatewayService
+from backend.app.services.turn_progress import TurnProgress, stop_note
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
@@ -70,7 +72,18 @@ from harness.loop.turn_runner import (
     TurnRequest,
     TurnResult,
 )
-from harness.messages import Message, MessageMeta, Role, Source, Trust, assistant_message
+from harness.messages import (
+    BlockKind,
+    Message,
+    MessageMeta,
+    Role,
+    Source,
+    StopReport,
+    TextPart,
+    Trust,
+    assistant_message,
+    user_message,
+)
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.tables.conversations import ConversationRow
 from shared.domain.operating_mode import OPERATING_MODE_LABELS
@@ -147,9 +160,30 @@ def _summary(row: ConversationRow) -> ConversationSummary:
     )
 
 
+def _stop_notice_view(stored: StoredMessage, report: StopReport) -> MessageView:
+    """턴을 멈춘 알림을 화면용으로 바꿉니다. 문구는 웹이 고르고, 여기서는 한 일의 이름만 보냅니다."""
+    return MessageView(
+        id=stored.id,
+        role="notice",
+        text="",
+        source=stored.message.source.value,
+        turn_index=stored.message.meta.turn_index or 0,
+        interrupted=True,
+        stop_report=StopReportView(
+            done=list(report.done),
+            failed=list(report.failed),
+            unfinished=list(report.unfinished),
+            skipped=list(report.skipped),
+        ),
+        created_at=stored.created_at,
+    )
+
+
 def _view(stored: StoredMessage) -> MessageView | None:
     """저장된 메시지를 화면용으로 바꿉니다. 화면에 보이지 않는 메시지는 None입니다."""
     message = stored.message
+    if message.meta.stop_report is not None:
+        return _stop_notice_view(stored, message.meta.stop_report)
     text = message.plain_text
     if message.role not in _VISIBLE_ROLES or not text.strip():
         return None
@@ -204,6 +238,8 @@ class ConversationService:
         self._busy: set[uuid.UUID] = set()
         # 답을 보낸 뒤에 도는 일(요약, 기억). 대화마다 하나만 돌립니다.
         self._after_turn: dict[uuid.UUID, asyncio.Task[None]] = {}
+        # 멈춘 턴을 저장하는 일. 끝날 때까지 들고 있습니다.
+        self._stopping: set[asyncio.Task[None]] = set()
 
     async def create_conversation(self) -> ConversationSummary:
         """빈 대화를 만듭니다."""
@@ -229,7 +265,11 @@ class ConversationService:
                 raise _not_found()
             stored = await repository.list_messages(conversation_id)
             views = [view for view in map(_view, stored) if view is not None]
-            return MessageList(conversation=_summary(conversation), items=views)
+            # 멈춘 턴은 저장을 마친 뒤에야 답하는 중에서 빠지므로, 화면이 이 값으로 다시 읽을 때를 압니다.
+            is_answering = conversation_id in self._busy
+            return MessageList(
+                conversation=_summary(conversation), items=views, answering=is_answering
+            )
 
     async def delete_conversation(self, conversation_id: uuid.UUID) -> None:
         """
@@ -376,14 +416,59 @@ class ConversationService:
         )
         return assistant_message(partial_answer, meta=meta)
 
+    def _stop_notice(self, turn: PreparedTurn, report: StopReport) -> Message:
+        """
+        턴을 멈춘 알림을 만듭니다. 멈춘 턴의 도구 호출과 결과는 기록에 남기지 않으므로,
+        다음 턴의 모델과 화면이 이 알림으로 어디까지 했는지 압니다(AG-03).
+        """
+        meta = MessageMeta(created_at=self._now(), turn_index=turn.turn_index, stop_report=report)
+        block = TextPart(text=stop_note(report), block=BlockKind.EVENT)
+        return user_message("", source=Source.SYSTEM_EVENT, blocks=(block,), meta=meta)
+
     async def _save_interrupted(
-        self, turn: PreparedTurn, partial_answer: str, *, was_spoken: bool
+        self,
+        turn: PreparedTurn,
+        partial_answer: str,
+        *,
+        was_spoken: bool,
+        report: StopReport | None,
     ) -> None:
-        """받는 쪽이 도중에 그만둔 턴을 저장합니다. 거기까지의 답은 끊긴 답으로 남깁니다."""
+        """
+        받는 쪽이 도중에 그만둔 턴을 저장합니다. 거기까지의 답은 끊긴 답으로 남깁니다.
+
+        @param report: 멈출 때까지 도구로 한 일. 도구를 쓰지 않은 턴이면 None
+        """
         messages: list[Message] = [turn.request.input_message]
         if partial_answer.strip():
             messages.append(self._cut_answer(turn, partial_answer, was_spoken=was_spoken))
+        if report is not None:
+            messages.append(self._stop_notice(turn, report))
         await self._save_turn(turn, tuple(messages))
+
+    def _finish_stopped_turn(
+        self, conversation_id: uuid.UUID, saving: Coroutine[Any, Any, None]
+    ) -> asyncio.Task[None]:
+        """
+        멈춘 턴의 저장을 따로 띄우고, 저장이 끝난 뒤에야 대화를 답하는 중에서 뺍니다.
+
+        기다리는 쪽이 다시 취소돼도 저장은 끝까지 가고, 그동안 화면은 답하는 중으로 압니다.
+        저장이 끝나기 전에 다음 턴이 시작해 기록의 순서가 섞이는 일도 막습니다.
+
+        @param conversation_id: 대화 번호
+        @param saving: 멈춘 턴을 저장하는 일
+        @returns: 저장하는 일. 끝나면 대화가 답하는 중에서 빠집니다.
+        """
+        task = asyncio.create_task(saving)
+        self._stopping.add(task)
+
+        def release(done: asyncio.Task[None]) -> None:
+            self._stopping.discard(done)
+            self._busy.discard(conversation_id)
+            if not done.cancelled() and done.exception() is not None:
+                logger.error("멈춘 턴을 저장하지 못했습니다", exc_info=done.exception())
+
+        task.add_done_callback(release)
+        return task
 
     def _cut_to_delivered(
         self, turn: PreparedTurn, result: TurnResult, delivered: str
@@ -494,7 +579,7 @@ class ConversationService:
 
     async def drain(self) -> None:
         """답 뒤에 도는 일이 끝나기를 기다립니다. 앱을 끝낼 때와 테스트에서 씁니다."""
-        tasks = list(self._after_turn.values())
+        tasks = [*self._after_turn.values(), *self._stopping]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -523,6 +608,7 @@ class ConversationService:
         *,
         delivery: AnswerDelivery | None = None,
         dialog: ActionDialog | None = None,
+        progress: TurnProgress | None = None,
     ) -> AsyncGenerator[TurnStreamEvent]:
         """
         턴을 돌려 사건을 차례로 내줍니다. 마지막 사건은 `turn.completed`입니다.
@@ -531,6 +617,7 @@ class ConversationService:
         @param delivery: 답을 음성으로 전하는 쪽. 넘기면 다 전할 때까지 기다렸다가,
             실제로 전한 데까지만 기록합니다. 화면으로만 답하는 턴은 None
         @param dialog: 도구를 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
+        @param progress: 도구로 어디까지 했는지 적어 둘 곳. 넘기면 부른 쪽도 읽을 수 있습니다.
         """
         # 같은 대화에 두 턴이 겹치면 순서가 섞이므로, 뒤에 온 턴은 돌리지 않습니다.
         if turn.conversation_id in self._busy:
@@ -542,6 +629,7 @@ class ConversationService:
 
         answer_parts: list[str] = []
         completed = False
+        steps = progress if progress is not None else TurnProgress()
         # 답의 첫 글자가 나올 때까지 화면의 마크에 생각하는 중으로 보입니다.
         thinking = ExitStack()
         try:
@@ -553,7 +641,7 @@ class ConversationService:
                 model_name=turn.runtime.model_name,
             )
             async with (
-                self._tool_turn(turn, dialog),
+                self._tool_turn(turn, dialog, steps),
                 aclosing(turn.runtime.runner.run(turn.request)) as events,
             ):
                 async for event in events:
@@ -597,22 +685,21 @@ class ConversationService:
                         yield final
         finally:
             thinking.close()
-            try:
-                if not completed:
-                    was_spoken = delivery is not None
-                    partial = delivery.delivered_text() if delivery else "".join(answer_parts)
-                    await asyncio.shield(
-                        self._save_interrupted(turn, partial, was_spoken=was_spoken)
-                    )
-            finally:
-                # 저장을 기다리는 사이에 다시 취소돼도 대화가 답하는 중으로 남지 않게 합니다.
+            if completed:
                 self._busy.discard(turn.conversation_id)
+            else:
+                was_spoken = delivery is not None
+                partial = delivery.delivered_text() if delivery else "".join(answer_parts)
+                saving = self._save_interrupted(
+                    turn, partial, was_spoken=was_spoken, report=steps.report()
+                )
+                await asyncio.shield(self._finish_stopped_turn(turn.conversation_id, saving))
 
     @asynccontextmanager
     async def _tool_turn(
-        self, turn: PreparedTurn, dialog: ActionDialog | None
+        self, turn: PreparedTurn, dialog: ActionDialog | None, progress: TurnProgress
     ) -> AsyncIterator[None]:
-        """턴이 도는 동안 도구 게이트웨이에 대화와 사용자의 말, 말로 묻는 길을 알려 둡니다."""
+        """턴이 도는 동안 도구 게이트웨이에 대화와 사용자의 말, 말로 묻는 길, 진행을 적을 곳을 알려 둡니다."""
         if self._tools is None:
             yield
             return
@@ -621,6 +708,7 @@ class ConversationService:
             conversation_id=turn.conversation_id,
             request_text=turn.request_text,
             dialog=dialog,
+            progress=progress,
         ):
             yield
 

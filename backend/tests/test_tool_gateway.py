@@ -25,11 +25,12 @@ from backend.app.services.tool_arguments import MASK
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_grading import EXTERNAL_CONTENT_REASON
 from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.turn_progress import StepState, TurnProgress
 from backend.app.tools.base import GradeRaise, Tool, ToolError
 from backend.tests.tool_fakes import FakeTool
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
-from harness.messages import Source, ToolCall, Trust
+from harness.messages import Source, StopReport, ToolCall, Trust
 from shared.config.settings import ToolGatewaySettings
 from shared.db.engine import create_session_factory
 from shared.domain.tools import (
@@ -569,6 +570,54 @@ async def test_stopping_a_running_tool_is_recorded_as_cancelled(db_engine: Async
     [record] = await kit.records()
     assert record.outcome is ExecutionOutcome.CANCELLED
     assert record.duration_ms is not None
+
+
+# ── 어디까지 했는지(AG-03) ────────────────────────────────────
+
+
+async def test_progress_tells_what_was_done_failed_and_refused(db_engine: AsyncEngine) -> None:
+    tools: list[Tool] = [
+        FakeTool("look", PermissionGrade.READ),
+        FakeTool("broken", PermissionGrade.LIGHT, failure=ToolError("창을 찾지 못했습니다.")),
+        FakeTool("pay", PermissionGrade.FORBIDDEN),
+    ]
+    kit = _build(db_engine, tools)
+    progress = TurnProgress()
+
+    with kit.gateway.turn(kit.turn_id, conversation_id=None, request_text=None, progress=progress):
+        for name in ("look", "broken", "pay", "nothing"):
+            await kit.call(name)
+
+    # 없는 도구는 무엇을 하려던 것인지 알 수 없어 보고에 넣지 않습니다.
+    assert progress.report() == StopReport(
+        done=("look 하기",), failed=("broken 하기",), skipped=("pay 하기",)
+    )
+
+
+async def test_progress_of_a_turn_stopped_while_waiting_and_while_running(
+    db_engine: AsyncEngine,
+) -> None:
+    slow = FakeTool("slow", PermissionGrade.READ, hold=asyncio.Event())
+    kit = _build(db_engine, [slow, FakeTool("delete", PermissionGrade.REVERSIBLE)])
+    progress = TurnProgress()
+
+    with kit.gateway.turn(kit.turn_id, conversation_id=None, request_text=None, progress=progress):
+        running = asyncio.create_task(kit.call("slow"))
+        async with asyncio.timeout(_WAIT_SECONDS):
+            await slow.started.wait()
+        waiting = asyncio.create_task(kit.call("delete"))
+        await kit.wait_for_pending()
+
+        # 멈추기 전에 물어도, 수행 중인 일과 기다리는 일을 가려 알려 줍니다.
+        expected = StopReport(unfinished=("slow 하기",), skipped=("delete 하기",))
+        assert progress.report() == expected
+        for task in (running, waiting):
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert progress.report() == expected
+    assert [step.state for step in progress.steps] == [StepState.UNFINISHED, StepState.SKIPPED]
 
 
 # ── 기록과 결과의 모양 ────────────────────────────────────────

@@ -1,0 +1,37 @@
+/* 대화 판의 멈춘 알림: 말풍선과 달리 판의 너비를 다 쓰고, 점선 테두리로 알림임을 보인다. */
+
+.notice {
+  align-self: stretch;
+  padding: 6px 10px;
+  font-size: 12px;
+  border: 1px dashed rgba(var(--frd-accent-rgb), 0.45);
+}
+
+.title {
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-muted);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 0;
+}
+
+.line {
+  display: flex;
+  gap: 10px;
+}
+
+.kind {
+  flex: none;
+  min-width: 78px;
+  color: var(--frd-muted);
+}
+
+.titles {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

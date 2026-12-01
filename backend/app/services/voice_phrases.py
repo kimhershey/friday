@@ -14,6 +14,9 @@
 import re
 from enum import StrEnum
 
+from backend.app.services.turn_progress import join_titles
+from harness.messages import StopReport
+
 # 말을 글로 바꾸지 못했을 때.
 NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
 # 답을 만들지 못했을 때.
@@ -22,6 +25,11 @@ NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠�
 NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
 # 멈춤 명령을 따랐을 때.
 NOTICE_STOPPED = "네, 멈췄어요."
+# 멈춘 턴이 도구로 어디까지 했는지 알리는 말(AG-03). 일의 이름 뒤에 조사와 함께 붙입니다.
+_STOPPED_DONE = "이미 마쳤어요."
+_STOPPED_FAILED = "실패했어요."
+_STOPPED_UNFINISHED = "하던 중에 멈춰서, 끝났는지 확인이 필요해요."
+_STOPPED_SKIPPED = "하지 않았어요."
 
 # 도구를 쓰기 전에 먼저 하는 대답(VR-21). 모델이 스스로 먼저 말했으면 쓰지 않습니다.
 NOTICE_WILL_CHECK = "네, 확인해 볼게요."
@@ -70,6 +78,41 @@ def notice_for_error(code: str) -> str:
     @returns: 소리 내어 말할 문구
     """
     return _NOTICES_BY_ERROR_CODE.get(code, NOTICE_NO_ANSWER)
+
+
+def _with_topic_particle(words: str) -> str:
+    """
+    말 뒤에 "은"이나 "는"을 붙입니다. 마지막 글자에 받침이 있으면 "은"입니다.
+
+    @param words: 조사를 붙일 말
+    @returns: 조사를 붙인 말. 마지막 글자가 한글이 아니면 "는"을 붙입니다.
+    """
+    last = words[-1:]
+    is_hangul = "가" <= last <= "힣"
+    has_final_consonant = is_hangul and (ord(last) - ord("가")) % 28 != 0
+    return f"{words}{'은' if has_final_consonant else '는'}"
+
+
+def stop_notice(report: StopReport | None) -> str:
+    """
+    멈춤 명령을 따른 뒤에 하는 말을 만듭니다. 멈춘 턴이 도구를 썼으면 어디까지 했는지도 말합니다(AG-03).
+
+    @param report: 멈춘 턴이 그때까지 한 일. 멈춘 턴이 없거나 도구를 쓰지 않았으면 None
+    @returns: 소리 내어 말할 글
+    """
+    if report is None:
+        return NOTICE_STOPPED
+    sentences = [NOTICE_STOPPED]
+    parts = (
+        (report.done, _STOPPED_DONE),
+        (report.failed, _STOPPED_FAILED),
+        (report.unfinished, _STOPPED_UNFINISHED),
+        (report.skipped, _STOPPED_SKIPPED),
+    )
+    for titles, ending in parts:
+        if titles:
+            sentences.append(f"{_with_topic_particle(join_titles(titles))} {ending}")
+    return " ".join(sentences)
 
 
 def is_stop_command(text: str, *, call_name: str) -> bool:

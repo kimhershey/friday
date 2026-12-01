@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { StopNotice } from "@/features/chat/components/stop-notice/StopNotice";
 import { formatClock } from "@/features/chat/lib/chatView";
 import type { ChatMessage } from "@/features/chat/types/chat";
 import { useLocale } from "@/i18n/useLocale";
@@ -159,15 +160,22 @@ export function MessageList({
 
   return (
     <ul ref={listRef} className={styles.list} aria-live="polite">
-      {messages.map((message) => (
-        <Bubble
-          key={message.id}
-          isUser={message.role === "user"}
-          isSpoken={message.isSpoken}
-          caption={captionOf(message)}
-          text={message.text}
-        />
-      ))}
+      {messages.map((message) => {
+        // 턴을 멈춘 알림은 말풍선이 아니라 어디까지 했는지 적은 판으로 그립니다.
+        if (message.stopReport !== null) {
+          const time = formatClock(message.createdAt, locale);
+          return <StopNotice key={message.id} report={message.stopReport} time={time} />;
+        }
+        return (
+          <Bubble
+            key={message.id}
+            isUser={message.role === "user"}
+            isSpoken={message.isSpoken}
+            caption={captionOf(message)}
+            text={message.text}
+          />
+        );
+      })}
       {pendingText !== null && (
         <Bubble isUser isSpoken={isPendingSpoken} caption={labels.you} text={pendingText} />
       )}

@@ -102,6 +102,22 @@ class ToolCall(_Frozen):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class StopReport(_Frozen):
+    """
+    사용자가 턴을 멈췄을 때, 그때까지 도구로 한 일. 화면이 어디까지 했는지 보이는 데 씁니다(AG-03).
+
+    @param done: 마친 일의 이름
+    @param failed: 실패한 일의 이름
+    @param unfinished: 하던 중에 멈춰, 끝났는지 알 수 없는 일의 이름
+    @param skipped: 하지 않은 일의 이름
+    """
+
+    done: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
+    unfinished: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
+
+
 class MessageMeta(_Frozen):
     """
     메시지의 부가 정보. 모델에는 보내지 않습니다.
@@ -112,6 +128,7 @@ class MessageMeta(_Frozen):
     @param was_interrupted: 답하는 중에 사용자가 끼어들었는지
     @param spoken_chars: 실제로 소리 낸 글자 수(끼어들기로 끊겼을 때)
     @param token_count: 토큰 수(엔진이 알려 준 값이나 추정값)
+    @param stop_report: 턴을 멈춘 알림이면, 그때까지 한 일
     """
 
     created_at: datetime | None = None
@@ -120,6 +137,7 @@ class MessageMeta(_Frozen):
     was_interrupted: bool = False
     spoken_chars: int | None = Field(default=None, ge=0)
     token_count: int | None = Field(default=None, ge=0)
+    stop_report: StopReport | None = None
 
 
 class Message(_Frozen):
