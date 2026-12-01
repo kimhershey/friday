@@ -83,6 +83,7 @@ export const en: LocaleStrings = {
     you: "Me",
     assistant: "FRIDAY",
     typedInput: "Typed",
+    spokenInput: "Spoken",
     waiting: "…",
     caption: "{speaker} · {time}",
     captionInterrupted: "{speaker} · {time} · stopped",

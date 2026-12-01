@@ -81,6 +81,7 @@ export const ko = {
     you: "나",
     assistant: "프라이데이",
     typedInput: "글로 입력함",
+    spokenInput: "말로 입력함",
     waiting: "…",
     caption: "{speaker} · {time}",
     captionInterrupted: "{speaker} · {time} · 중단됨",

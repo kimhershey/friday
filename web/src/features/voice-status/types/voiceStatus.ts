@@ -69,3 +69,21 @@ export const UNAVAILABLE_STATUS: VoiceStatus = { state: "unavailable", followUpS
 
 /** 호출 전이라 최소화·음성 모드에서 마크를 띄우지 않는 상태(대기, 음소거, 연결 끊김). */
 export const QUIET_STATES: readonly VoiceState[] = ["idle", "muted", "unavailable"];
+
+export const VOICE_TURN_PHASES = ["heard", "answering", "done"] as const;
+
+/** 말로 시작한 턴이 어디까지 왔는지: 알아들음, 답이 나오는 중, 끝나서 기록됨. */
+export type VoiceTurnPhase = (typeof VOICE_TURN_PHASES)[number];
+
+/** 말로 시작한 턴의 지금 모습. 대화 판이 이것으로 음성 대화를 바로 보입니다(UI-01). */
+export type VoiceTurn = {
+  /** 턴을 붙인 대화의 번호 */
+  conversationId: string;
+  /** 대화 안에서의 턴 번호 */
+  turnIndex: number;
+  phase: VoiceTurnPhase;
+  /** 알아들은 사용자의 말 */
+  userText: string;
+  /** 지금까지 만든 답 */
+  answerText: string;
+};

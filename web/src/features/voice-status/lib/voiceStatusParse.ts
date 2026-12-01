@@ -11,12 +11,15 @@ import {
   LEVEL_SOURCES,
   SCREEN_MODES,
   VOICE_STATES,
+  VOICE_TURN_PHASES,
   type LevelSample,
   type LevelSource,
   type ScreenMode,
   type VoiceState,
   type VoiceStatus,
   type VoiceStatusSnapshot,
+  type VoiceTurn,
+  type VoiceTurnPhase,
 } from "@/features/voice-status/types/voiceStatus";
 
 /**
@@ -107,4 +110,28 @@ export function parseVoiceStatusSnapshot(data: unknown): VoiceStatusSnapshot | n
     return null;
   }
   return { voice, screenMode };
+}
+
+/**
+ * 말로 시작한 턴의 지금 모습을 읽습니다.
+ * @param {unknown} data - 음성 턴의 JSON
+ * @returns {VoiceTurn | null} 읽은 턴. 모양이 다르면 null
+ */
+export function parseVoiceTurn(data: unknown): VoiceTurn | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const {
+    conversation_id: conversationId,
+    turn_index: turnIndex,
+    user_text: userText,
+    answer_text: answerText,
+  } = data;
+  const phase: unknown = data.phase;
+  const hasTexts = typeof userText === "string" && typeof answerText === "string";
+  const hasPlace = typeof conversationId === "string" && typeof turnIndex === "number";
+  if (!hasTexts || !hasPlace || !isOneOf<VoiceTurnPhase>(VOICE_TURN_PHASES, phase)) {
+    return null;
+  }
+  return { conversationId, turnIndex, phase, userText, answerText };
 }

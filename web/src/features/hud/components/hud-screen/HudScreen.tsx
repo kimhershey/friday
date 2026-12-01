@@ -49,7 +49,7 @@ export function HudScreen(): ReactNode {
             <SystemPanel />
           </div>
           <div className={styles.chatSlot}>
-            <ChatPanel />
+            <ChatPanel spokenTurn={presence.voiceTurn} onStopSpoken={presence.stopVoice} />
           </div>
         </div>
         <HudWindows onMinimize={minimize} />

@@ -28,6 +28,7 @@ import {
   parseScreenMode,
   parseVoiceStatus,
   parseVoiceStatusSnapshot,
+  parseVoiceTurn,
 } from "@/features/voice-status/lib/voiceStatusParse";
 import {
   LEVEL_BAND_COUNT,
@@ -93,6 +94,27 @@ describe("받은 값 읽기", () => {
     expect(parseLevelSample({ source: "speaker", overall: 256, bands: LOUD_BANDS })).toBeNull();
     expect(parseLevelSample({ source: "speaker", overall: 1.5, bands: LOUD_BANDS })).toBeNull();
     expect(parseLevelSample({ source: "desk", overall: 1, bands: LOUD_BANDS })).toBeNull();
+  });
+
+  it("말로 시작한 턴의 모습을 읽고, 모르는 단계는 받지 않는다", () => {
+    const turn = {
+      conversation_id: "c1",
+      turn_index: 3,
+      phase: "answering",
+      user_text: "지금 몇 시야?",
+      answer_text: "세 시예요.",
+    };
+
+    expect(parseVoiceTurn(turn)).toEqual({
+      conversationId: "c1",
+      turnIndex: 3,
+      phase: "answering",
+      userText: "지금 몇 시야?",
+      answerText: "세 시예요.",
+    });
+    expect(parseVoiceTurn({ ...turn, phase: "singing" })).toBeNull();
+    expect(parseVoiceTurn({ ...turn, conversation_id: null })).toBeNull();
+    expect(parseVoiceTurn({ ...turn, answer_text: undefined })).toBeNull();
   });
 });
 

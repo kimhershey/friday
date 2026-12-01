@@ -19,6 +19,8 @@ type MessageListProps = {
   messages: readonly ChatMessage[];
   /** 보냈지만 아직 저장되지 않은 사용자의 말 */
   pendingText: string | null;
+  /** 그 말이 말로 한 입력인지 */
+  isPendingSpoken: boolean;
   /** 지금 받고 있는 답 */
   draftAnswer: string;
   /** 답을 기다리거나 받는 중인지 */
@@ -27,6 +29,8 @@ type MessageListProps = {
 
 type BubbleProps = {
   isUser: boolean;
+  /** 말로 한 입력인지. 사용자의 말에만 씁니다. */
+  isSpoken?: boolean;
   /** 말한 쪽과 시각을 적은 줄 */
   caption: string;
   text: string;
@@ -58,18 +62,44 @@ function TypedIcon({ label }: { label: string }): ReactNode {
 }
 
 /**
+ * 말로 입력했다는 표시(마이크 그림)를 그립니다.
+ * @param {{ label: string }} props - 그림의 설명
+ * @returns {ReactNode} 마이크 그림
+ */
+function SpokenIcon({ label }: { label: string }): ReactNode {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={label}
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+    </svg>
+  );
+}
+
+/**
  * 말 하나를 그립니다.
- * @param {BubbleProps} props - 말한 쪽, 설명 줄, 글
+ * @param {BubbleProps} props - 말한 쪽, 입력 방법, 설명 줄, 글
  * @returns {ReactNode} 말풍선
  */
-function Bubble({ isUser, caption, text }: BubbleProps): ReactNode {
+function Bubble({ isUser, isSpoken = false, caption, text }: BubbleProps): ReactNode {
   const { strings } = useLocale();
 
   if (isUser) {
     return (
       <li className={styles.userItem}>
         <div className={styles.userCaption}>
-          <TypedIcon label={strings.chat.typedInput} />
+          {isSpoken && <SpokenIcon label={strings.chat.spokenInput} />}
+          {!isSpoken && <TypedIcon label={strings.chat.typedInput} />}
           <span>{caption}</span>
         </div>
         <div className={styles.userText}>{text}</div>
@@ -92,6 +122,7 @@ function Bubble({ isUser, caption, text }: BubbleProps): ReactNode {
 export function MessageList({
   messages,
   pendingText,
+  isPendingSpoken,
   draftAnswer,
   isAnswering,
 }: MessageListProps): ReactNode {
@@ -132,11 +163,14 @@ export function MessageList({
         <Bubble
           key={message.id}
           isUser={message.role === "user"}
+          isSpoken={message.isSpoken}
           caption={captionOf(message)}
           text={message.text}
         />
       ))}
-      {pendingText !== null && <Bubble isUser caption={labels.you} text={pendingText} />}
+      {pendingText !== null && (
+        <Bubble isUser isSpoken={isPendingSpoken} caption={labels.you} text={pendingText} />
+      )}
       {isAnswering && <Bubble isUser={false} caption={answeringCaption} text={draftText} />}
     </ul>
   );

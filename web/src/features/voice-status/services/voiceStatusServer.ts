@@ -1,6 +1,6 @@
 /**
  * @file voiceStatusServer.ts
- * @description 웹 서버 쪽에서 백엔드의 음성 상태와 화면 모드 API(IF-02)를 부릅니다.
+ * @description 웹 서버 쪽에서 백엔드의 음성 상태, 화면 모드, 음성 대화 정지 API(IF-02)를 부릅니다.
  * @module features/voice-status/services/voiceStatusServer
  */
 
@@ -13,6 +13,7 @@ import type { ScreenMode } from "@/features/voice-status/types/voiceStatus";
 const VOICE_STATUS_PATH = "/voice-status";
 const VOICE_STATUS_STREAM_PATH = `${VOICE_STATUS_PATH}/stream`;
 const SCREEN_MODE_PATH = "/display/mode";
+const VOICE_STOP_PATH = "/voice-session/stop";
 
 /**
  * 지금의 음성 상태와 화면 모드를 묻습니다.
@@ -38,4 +39,12 @@ export function openVoiceStatusStream(signal: AbortSignal): Promise<BackendStrea
  */
 export function saveScreenMode(mode: ScreenMode): Promise<BackendResult> {
   return requestBackendJson("PUT", SCREEN_MODE_PATH, { body: { mode } });
+}
+
+/**
+ * 프라이데이의 말하기와 답 만들기를 멈춥니다.
+ * @returns {Promise<BackendResult>} 내용 없는 성공 또는 오류
+ */
+export function stopVoiceTurn(): Promise<BackendResult> {
+  return requestBackendJson("POST", VOICE_STOP_PATH);
 }

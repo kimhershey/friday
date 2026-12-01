@@ -16,6 +16,8 @@ export type ChatMessage = {
   text: string;
   /** 답하는 중에 멈춘 메시지인지 */
   interrupted: boolean;
+  /** 말로 한 입력인지. 글로 입력했으면 false */
+  isSpoken: boolean;
   /** 만든 시각(ISO 8601) */
   createdAt: string;
 };
@@ -58,10 +60,26 @@ export type ChatState = {
   messages: ChatMessage[];
   /** 보냈지만 아직 저장되었다는 답을 받지 못한 사용자의 말 */
   pendingText: string | null;
+  /** 그 말이 말로 한 입력인지 */
+  isPendingSpoken: boolean;
   /** 지금 받고 있는 답 */
   draftAnswer: string;
   /** 화면에 알릴 오류나 멈춘 까닭의 코드 */
   noticeCode: string | null;
+};
+
+/** 말로 시작한 턴의 지금 모습. 음성 상태 스트림이 알려 줍니다(UI-01). */
+export type SpokenTurn = {
+  /** 턴을 붙인 대화의 번호 */
+  conversationId: string;
+  /** 대화 안에서의 턴 번호 */
+  turnIndex: number;
+  /** 알아들음, 답이 나오는 중, 끝나서 기록됨 */
+  phase: "heard" | "answering" | "done";
+  /** 알아들은 사용자의 말 */
+  userText: string;
+  /** 지금까지 만든 답 */
+  answerText: string;
 };
 
 /** 브라우저가 웹 서버를 부른 결과. 실패하면 오류 코드를 담습니다. */

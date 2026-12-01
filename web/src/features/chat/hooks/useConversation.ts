@@ -1,6 +1,6 @@
 /**
  * @file useConversation.ts
- * @description 대화 판의 상태를 관리하는 훅 — 최근 대화를 이어 받고, 말을 보내고, 답을 생성되는 대로 받습니다.
+ * @description 대화 판의 상태를 관리하는 훅 — 최근 대화를 이어 받고, 말을 보내고, 답을 생성되는 대로 받습니다. 말로 시작한 턴도 같은 목록에 보입니다.
  * @module features/chat/hooks/useConversation
  */
 
@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { isSpokenTurnShown, showSpokenTurn, spokenTurnKey } from "@/features/chat/lib/spokenTurn";
 import { applyTurnEvent } from "@/features/chat/lib/turnStream";
 import {
   requestLatestConversation,
@@ -15,7 +16,7 @@ import {
   requestNewConversation,
   requestTurn,
 } from "@/features/chat/services/chatClient";
-import type { ChatState, TurnEvent } from "@/features/chat/types/chat";
+import type { ChatState, SpokenTurn, TurnEvent } from "@/features/chat/types/chat";
 
 /** 답이 끝났다는 사건 없이 스트림이 끊겼을 때의 안내 코드. */
 const STREAM_INTERRUPTED_CODE = "stream_interrupted";
@@ -25,8 +26,17 @@ const INITIAL_STATE: ChatState = {
   conversationId: null,
   messages: [],
   pendingText: null,
+  isPendingSpoken: false,
   draftAnswer: "",
   noticeCode: null,
+};
+
+/** 말로 시작한 턴을 대화 판에 이어 주는 값. */
+export type SpokenTurnFeed = {
+  /** 말로 시작한 턴의 지금 모습. 없으면 null */
+  turn: SpokenTurn | null;
+  /** 프라이데이의 말하기와 답 만들기를 멈춥니다. */
+  stop: () => void;
 };
 
 export type ConversationView = {
@@ -46,11 +56,15 @@ export type ConversationView = {
 
 /**
  * 대화 판의 상태와 동작을 돌려줍니다.
+ * @param {SpokenTurnFeed} spoken - 말로 시작한 턴과 그것을 멈추는 함수
  * @returns {ConversationView} 상태, 보내기, 정지, 새 대화
  */
-export function useConversation(): ConversationView {
+export function useConversation(spoken: SpokenTurnFeed): ConversationView {
   const [state, setState] = useState<ChatState>(INITIAL_STATE);
+  // 기록된 메시지로 이미 바꿔 넣은, 말로 시작한 턴.
+  const [settledSpokenKey, setSettledSpokenKey] = useState<string | null>(null);
   const turnAbortRef = useRef<AbortController | null>(null);
+  const { turn: spokenTurn, stop: stopSpoken } = spoken;
 
   // 처음 열릴 때: 가장 최근 대화가 있으면 그 메시지를 이어 받습니다.
   useEffect(() => {
@@ -101,6 +115,7 @@ export function useConversation(): ConversationView {
       phase: "idle",
       messages: loaded.ok ? loaded.value.messages : previous.messages,
       pendingText: null,
+      isPendingSpoken: false,
       draftAnswer: "",
       noticeCode,
     }));
@@ -126,8 +141,49 @@ export function useConversation(): ConversationView {
     [resync],
   );
 
-  const isBusy = state.phase !== "idle";
   const currentConversationId = state.conversationId;
+
+  // 말로 시작한 턴: 그 턴의 대화가 열려 있지 않으면 열고, 턴이 끝나면 기록된 메시지를 다시 읽습니다.
+  useEffect(() => {
+    if (spokenTurn === null) {
+      return;
+    }
+    const isDone = spokenTurn.phase === "done";
+    const isOtherConversation = currentConversationId !== spokenTurn.conversationId;
+    if (!isDone && !isOtherConversation) {
+      return;
+    }
+    const abortController = new AbortController();
+
+    const follow = async (): Promise<void> => {
+      const loaded = await requestMessages(spokenTurn.conversationId, abortController.signal);
+      if (abortController.signal.aborted) {
+        return;
+      }
+      setState((previous) => {
+        // 글로 묻고 답을 받는 중이면 그 턴을 그대로 둡니다.
+        if (previous.phase !== "idle" || !loaded.ok) {
+          return previous;
+        }
+        return {
+          ...previous,
+          conversationId: loaded.value.conversation.id,
+          messages: loaded.value.messages,
+          noticeCode: null,
+        };
+      });
+      if (isDone) {
+        setSettledSpokenKey(spokenTurnKey(spokenTurn));
+      }
+    };
+
+    void follow();
+    return () => abortController.abort();
+  }, [spokenTurn, currentConversationId]);
+
+  const isSpokenShown = isSpokenTurnShown(state, spokenTurn, settledSpokenKey);
+  const shownState = isSpokenShown ? showSpokenTurn(state, spokenTurn) : state;
+  const isBusy = shownState.phase !== "idle";
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
@@ -141,6 +197,7 @@ export function useConversation(): ConversationView {
         ...previous,
         phase: "sending",
         pendingText: trimmed,
+        isPendingSpoken: false,
         draftAnswer: "",
         noticeCode: null,
       }));
@@ -177,17 +234,25 @@ export function useConversation(): ConversationView {
   );
 
   const stop = useCallback(() => {
+    // 말로 시작한 턴은 이 화면의 연결이 아니므로, 백엔드에 멈추라고 알립니다.
+    if (isSpokenShown) {
+      stopSpoken();
+      return;
+    }
     turnAbortRef.current?.abort();
-  }, []);
+  }, [isSpokenShown, stopSpoken]);
 
   const startNew = useCallback(() => {
+    if (isSpokenShown) {
+      return;
+    }
     setState((previous) => {
       if (previous.phase !== "idle") {
         return previous;
       }
       return { ...INITIAL_STATE, phase: "idle" };
     });
-  }, []);
+  }, [isSpokenShown]);
 
-  return { state, isBusy, send, stop, startNew };
+  return { state: shownState, isBusy, send, stop, startNew };
 }

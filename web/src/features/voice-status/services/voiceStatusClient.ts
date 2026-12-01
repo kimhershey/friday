@@ -1,6 +1,6 @@
 /**
  * @file voiceStatusClient.ts
- * @description 브라우저가 웹 서버(BFF)의 상태 스트림을 받고, 화면 모드를 바꿉니다.
+ * @description 브라우저가 웹 서버(BFF)의 상태 스트림을 받고, 화면 모드를 바꾸고, 말하기를 멈춥니다.
  * @module features/voice-status/services/voiceStatusClient
  */
 
@@ -10,15 +10,18 @@ import {
   parseLevelSample,
   parseScreenMode,
   parseVoiceStatus,
+  parseVoiceTurn,
 } from "@/features/voice-status/lib/voiceStatusParse";
 import type {
   LevelSample,
   ScreenMode,
   VoiceStatus,
+  VoiceTurn,
 } from "@/features/voice-status/types/voiceStatus";
 
 const STREAM_API_PATH = "/api/voice-status/stream";
 const SCREEN_MODE_API_PATH = "/api/display/mode";
+const VOICE_STOP_API_PATH = "/api/voice-session/stop";
 
 /** 스트림이 닫혔을 때 다시 열기까지 기다리는 시간(ms). */
 const RECONNECT_DELAY_MS = 3000;
@@ -27,6 +30,7 @@ const RECONNECT_DELAY_MS = 3000;
 const EVENT_VOICE = "voice";
 const EVENT_DISPLAY = "display";
 const EVENT_LEVEL = "level";
+const EVENT_TURN = "turn";
 
 export type VoiceStatusStreamHandlers = {
   /** 음성 상태가 왔을 때 */
@@ -35,6 +39,8 @@ export type VoiceStatusStreamHandlers = {
   onScreenMode: (mode: ScreenMode) => void;
   /** 소리 크기 측정값이 왔을 때(초당 30번까지) */
   onLevel: (sample: LevelSample) => void;
+  /** 말로 시작한 턴의 모습이 바뀌었을 때 */
+  onTurn: (turn: VoiceTurn) => void;
   /** 스트림이 끊겼을 때. 다시 이어지면 onVoice가 먼저 불립니다. */
   onDown: () => void;
 };
@@ -91,6 +97,13 @@ export function openVoiceStatusStream(handlers: VoiceStatusStreamHandlers): () =
       }
     });
 
+    stream.addEventListener(EVENT_TURN, (event) => {
+      const turn = readEvent(event, parseVoiceTurn);
+      if (turn !== null) {
+        handlers.onTurn(turn);
+      }
+    });
+
     // 끊기면 알리고, 브라우저가 스스로 다시 잇지 않는 경우(오류 상태의 답)에는 직접 다시 엽니다.
     stream.addEventListener("error", () => {
       handlers.onDown();
@@ -124,4 +137,13 @@ export async function requestScreenMode(mode: ScreenMode): Promise<ApiResult<Scr
     body: JSON.stringify({ mode }),
   });
   return parseResult(result, parseScreenMode);
+}
+
+/**
+ * 프라이데이의 말하기와 답 만들기를 멈춥니다(정지 단추). 하던 것이 없으면 아무 일도 일어나지 않습니다.
+ * @returns {Promise<boolean>} 웹 서버가 받아들였으면 true
+ */
+export async function requestVoiceStop(): Promise<boolean> {
+  const result = await requestJson(VOICE_STOP_API_PATH, { method: "POST" });
+  return result.ok;
 }

@@ -18,6 +18,8 @@ import {
 const EVENT_PREFIX = "event:";
 const DATA_PREFIX = "data:";
 const COMPLETED_OUTCOME = "completed";
+/** 말로 한 입력에 백엔드가 붙이는 출처 값. */
+const SPOKEN_SOURCE = "voice";
 
 /** 스트림에서 읽은 사건 하나의 원문. */
 export type RawSseEvent = {
@@ -48,7 +50,14 @@ export function parseMessage(data: unknown): ChatMessage | null {
   if (!hasShape || !isChatRole(role)) {
     return null;
   }
-  return { id, role, text, createdAt, interrupted: data.interrupted === true };
+  return {
+    id,
+    role,
+    text,
+    createdAt,
+    interrupted: data.interrupted === true,
+    isSpoken: data.source === SPOKEN_SOURCE,
+  };
 }
 
 /**
