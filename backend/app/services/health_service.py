@@ -9,6 +9,7 @@ import logging
 
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.schemas.health import ComponentState, ReadinessResponse
+from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.host_connection_service import HostConnectionService
 
 logger = logging.getLogger(__name__)
@@ -23,9 +24,11 @@ class HealthService:
         self,
         health_repository: HealthRepository,
         host_connection_service: HostConnectionService,
+        connectivity_service: ConnectivityService,
     ) -> None:
         self._health_repository = health_repository
         self._host_connection_service = host_connection_service
+        self._connectivity_service = connectivity_service
 
     async def check_readiness(self) -> ReadinessResponse:
         """
@@ -44,6 +47,8 @@ class HealthService:
             status=database_state,
             database=database_state,
             host_agent=host_agent_state,
+            # 인터넷은 마지막으로 안 상태를 바로 답합니다. 이 요청을 붙잡지 않습니다.
+            internet=self._connectivity_service.current(),
         )
 
     async def _check_database(self) -> ComponentState:

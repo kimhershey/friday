@@ -150,6 +150,21 @@ def test_light_change_after_external_content_needs_approval() -> None:
     assert needs_approval(decision.grade)
 
 
+def test_action_that_only_moves_the_view_stays_light_after_external_content() -> None:
+    class MovingTool(FakeTool):
+        def only_moves_view(self, arguments: dict[str, Any]) -> bool:
+            return bool(arguments.get("link"))
+
+    tool = MovingTool("click", PermissionGrade.LIGHT)
+
+    moved = decide_grade(tool, {"link": True}, after_external_content=True)
+    pressed = decide_grade(tool, {"link": False}, after_external_content=True)
+
+    # 링크로 옮겨 가는 것은 읽기와 같아 그대로 두고, 그 밖의 가벼운 변경은 확인을 받습니다.
+    assert (moved.grade, moved.reasons) == (PermissionGrade.LIGHT, ())
+    assert pressed.grade is PermissionGrade.REVERSIBLE
+
+
 def test_lookup_after_external_content_stays_a_lookup() -> None:
     tool = FakeTool("search", PermissionGrade.READ)
 

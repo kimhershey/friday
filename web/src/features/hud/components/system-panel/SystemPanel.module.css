@@ -1,6 +1,7 @@
 /* 시스템 판의 줄: 왼쪽에 이름, 오른쪽에 상태. 상태는 색과 글자로 함께 적는다. */
 
 .summaryRow,
+.followingRow,
 .row {
   display: flex;
   justify-content: space-between;
@@ -10,6 +11,10 @@
 
 .summaryRow {
   margin-top: 10px;
+}
+
+.followingRow {
+  margin-top: 6px;
 }
 
 .list {

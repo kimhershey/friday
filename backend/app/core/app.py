@@ -12,14 +12,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.adapters.database_trace_sink import DatabaseTraceSink
+from backend.app.adapters.guarded_http_proxy import GuardedHttpProxy
 from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpSpeechSynthesizer
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
+from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
 from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
+from backend.app.adapters.tcp_internet_probe import TcpInternetProbe
 from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
+from backend.app.ports.internet_probe import InternetProbe
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
-from backend.app.ports.web_browser import WebBrowser
+from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     activities,
@@ -37,6 +41,7 @@ from backend.app.routers import (
 )
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
@@ -54,6 +59,7 @@ from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
+from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.tools.builtin import create_builtin_tools
 from shared.config.settings import Environment
@@ -72,6 +78,8 @@ def create_app(
     recognizer: SpeechRecognizer | None = None,
     synthesizer: SpeechSynthesizer | None = None,
     browser: WebBrowser | None = None,
+    operated_browser: OperatedBrowser | None = None,
+    internet_probe: InternetProbe | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -83,6 +91,8 @@ def create_app(
     @param recognizer: 음성 인식 어댑터. 테스트에서 넣고, 비우면 음성 인식 서버를 씁니다.
     @param synthesizer: 음성 합성 어댑터. 테스트에서 넣고, 비우면 음성 합성 서버를 씁니다.
     @param browser: 웹 페이지를 여는 브라우저 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
+    @param operated_browser: Chrome 창을 조작하는 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
+    @param internet_probe: 인터넷에 닿는지 알아보는 탐침. 테스트에서 넣고, 비우면 검색 주소에 접속해 봅니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -99,8 +109,26 @@ def create_app(
     )
 
     web_guard = WebAddressGuard(allowed_internal_hosts=settings.browser.allowed_internal_hosts)
+    # Chrome의 모든 접속은 이 프록시를 지납니다. 읽는 쪽과 조작하는 쪽이 함께 씁니다.
+    web_proxy = GuardedHttpProxy(
+        web_guard, connect_timeout_seconds=settings.browser.navigation_timeout_seconds
+    )
     web_browser = (
-        browser if browser is not None else PlaywrightWebBrowser(settings.browser, web_guard)
+        browser if browser is not None else PlaywrightWebBrowser(settings.browser, web_proxy)
+    )
+    web_operator = operated_browser
+    if web_operator is None:
+        web_operator = PlaywrightOperatedBrowser(
+            settings.browser, web_proxy, settings.browser.resolved_profile_dir
+        )
+
+    if internet_probe is None:
+        internet_probe = TcpInternetProbe(
+            url=settings.browser.search_url_template,
+            timeout_seconds=settings.browser.connectivity_timeout_seconds,
+        )
+    connectivity_service = ConnectivityService(
+        probe=internet_probe, check_seconds=settings.browser.connectivity_check_seconds
     )
 
     @asynccontextmanager
@@ -117,7 +145,10 @@ def create_app(
         await engine_provider.aclose()
         await speech_recognizer.aclose()
         await speech_synthesizer.aclose()
+        await connectivity_service.aclose()
         await web_browser.aclose()
+        await web_operator.aclose()
+        await web_proxy.aclose()
         # 앱이 만든 엔진만 앱이 닫습니다.
         if owns_engine:
             await database_engine.dispose()
@@ -152,6 +183,7 @@ def create_app(
     health_service = HealthService(
         health_repository=HealthRepository(database_engine),
         host_connection_service=host_connection_service,
+        connectivity_service=connectivity_service,
     )
     session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
@@ -172,9 +204,15 @@ def create_app(
         browser=web_browser,
         guard=web_guard,
         settings=settings.browser,
+        connectivity=connectivity_service,
     )
     tool_registry = ToolRegistry(
-        create_builtin_tools(memory=memory_service, web=web_service, timezone=settings.app.timezone)
+        create_builtin_tools(
+            memory=memory_service,
+            web=web_service,
+            operations=WebOperationService(browser=web_operator, guard=web_guard),
+            timezone=settings.app.timezone,
+        )
     )
     tool_gateway_service = ToolGatewayService(
         registry=tool_registry,
@@ -247,6 +285,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.health_service = health_service
+    app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
     # 다른 경로는 서비스 토큰이 없으면 어차피 거절됩니다.

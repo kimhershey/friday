@@ -129,6 +129,10 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "delete_memory",
         "web_search",
         "read_web_page",
+        "browser_open",
+        "browser_look",
+        "browser_click",
+        "browser_type",
     ]
 
 

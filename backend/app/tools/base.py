@@ -139,6 +139,17 @@ class Tool(ABC):
         """
         return None
 
+    def only_moves_view(self, arguments: dict[str, Any]) -> bool:
+        """
+        보는 화면을 옮기기만 하는 동작인지 알려 줍니다(사이트 열기, 링크 이동, 검색). 기본은 아닙니다.
+
+        그런 동작은 읽기와 다를 바 없어, 외부 내용을 읽은 뒤에도 확인으로 올리지 않습니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @returns: 화면을 옮기기만 하면 True
+        """
+        return False
+
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """
         이 인자로 무엇을 하는지 사람이 읽는 말로 요약합니다. 기본은 도구의 이름만 씁니다.

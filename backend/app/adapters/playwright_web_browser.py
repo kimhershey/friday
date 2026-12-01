@@ -26,12 +26,11 @@ from backend.app.ports.web_browser import (
     WebHostNotFoundError,
     WebOfflineError,
 )
-from backend.app.services.web_address_guard import WebAddressGuard
 from shared.config.settings import BrowserSettings
 
 logger = logging.getLogger(__name__)
 
-_MILLISECONDS = 1000
+MILLISECONDS = 1000
 # 본문이 열린 뒤 나머지가 다 실릴 때까지 더 기다리는 시간(초). 넘어도 읽은 데까지 씁니다.
 _SETTLE_SECONDS = 3.0
 # 글을 읽는 데 필요 없어 받지 않는 자원.
@@ -49,9 +48,9 @@ _OFFLINE_ERRORS = (
 )
 _HOST_NOT_FOUND_ERROR = "ERR_NAME_NOT_RESOLVED"
 
-_TIMED_OUT = "정해 둔 시간 안에 열리지 않았습니다."
+TIMED_OUT = "정해 둔 시간 안에 열리지 않았습니다."
 _NOT_OPENED = "사이트가 응답하지 않거나 웹 페이지가 아닙니다."
-_NOT_STARTED = "Chrome을 띄우지 못했습니다."
+NOT_STARTED = "Chrome을 띄우지 못했습니다."
 
 # 페이지에서 본문과 링크를 읽는 스크립트. 링크마다 둘러싼 묶음의 글을 함께 읽어 검색 결과의 요약으로 씁니다.
 _READ_PAGE = """
@@ -83,15 +82,13 @@ _READ_PAGE = """
 class PlaywrightWebBrowser:
     """Playwright로 Chrome을 다루는 브라우저 어댑터. 처음 쓸 때 프록시와 Chrome을 띄웁니다."""
 
-    def __init__(self, settings: BrowserSettings, guard: WebAddressGuard) -> None:
+    def __init__(self, settings: BrowserSettings, proxy: GuardedHttpProxy) -> None:
         """
         @param settings: 브라우저의 위치와 시간 제한
-        @param guard: 가도 되는 주소인지 확인하는 문지기. Chrome의 모든 접속에 겁니다.
+        @param proxy: Chrome의 모든 접속이 지나는 프록시. 내부 주소로 가는 접속을 끊습니다.
         """
         self._settings = settings
-        self._proxy = GuardedHttpProxy(
-            guard, connect_timeout_seconds=settings.navigation_timeout_seconds
-        )
+        self._proxy = proxy
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._starting = asyncio.Lock()
@@ -105,19 +102,13 @@ class PlaywrightWebBrowser:
             try:
                 if self._playwright is None:
                     self._playwright = await async_playwright().start()
-                options: dict[str, Any] = {
-                    "headless": self._settings.headless,
-                    "proxy": {"server": proxy_url, "bypass": _PROXY_EVERYTHING},
-                }
-                # 실행 파일의 위치를 주었으면 그것을, 아니면 설치된 Chrome을 이름으로 찾습니다.
-                if self._settings.chrome_path is not None:
-                    options["executable_path"] = str(self._settings.chrome_path)
-                else:
-                    options["channel"] = self._settings.chrome_channel
+                options = launch_options(
+                    self._settings, proxy_url, headless=self._settings.headless
+                )
                 self._browser = await self._playwright.chromium.launch(**options)
             except PlaywrightError as error:
                 logger.warning("Chrome을 띄우지 못했습니다: %s", error.message.splitlines()[0])
-                raise WebBrowserUnavailableError(_NOT_STARTED) from error
+                raise WebBrowserUnavailableError(NOT_STARTED) from error
             return self._browser
 
     async def load(self, url: str) -> LoadedPage:
@@ -128,25 +119,25 @@ class PlaywrightWebBrowser:
         @returns: 읽은 페이지
         """
         browser = await self._ensure_browser()
-        timeout_ms = self._settings.navigation_timeout_seconds * _MILLISECONDS
+        timeout_ms = self._settings.navigation_timeout_seconds * MILLISECONDS
         context = await browser.new_context()
         # 페이지가 거쳐 간 주소를 적어 둡니다. 프록시가 끊은 접속이 어느 것인지 알아보는 데 씁니다.
         visited: list[str] = []
         try:
             await context.route("**/*", _skip_heavy_resources)
             page = await context.new_page()
-            page.on("request", lambda request: _note_navigation(page, request, visited))
+            page.on("request", lambda request: note_navigation(page, request, visited))
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             except PlaywrightTimeoutError as error:
-                raise WebBrowserError(_TIMED_OUT) from error
+                raise WebBrowserError(TIMED_OUT) from error
             except PlaywrightError as error:
-                raise self._refusal(visited) or _translate(error) from error
+                raise refusal_of(self._proxy, visited) or translate_error(error) from error
             # 프록시가 끊은 주소에서는 빈 응답을 받습니다. 읽은 것으로 치지 않습니다.
-            refusal = self._refusal(visited)
+            refusal = refusal_of(self._proxy, visited)
             if refusal is not None:
                 raise refusal
-            await _settle(page)
+            await settle(page)
             title = await page.title()
             content = await page.evaluate(_READ_PAGE)
             return LoadedPage(
@@ -163,19 +154,12 @@ class PlaywrightWebBrowser:
                 ),
             )
         except PlaywrightError as error:
-            raise _translate(error) from error
+            raise translate_error(error) from error
         finally:
             await context.close()
 
-    def _refusal(self, visited: list[str]) -> WebBrowserError | None:
-        """페이지가 마지막으로 가려던 주소를 프록시가 끊었으면 그 까닭을 내줍니다."""
-        if not visited:
-            return None
-        host = urlsplit(visited[-1]).hostname or ""
-        return self._proxy.failure_of(host)
-
     async def aclose(self) -> None:
-        """Chrome, Playwright, 프록시를 닫습니다."""
+        """Chrome과 Playwright를 닫습니다. 프록시는 만든 쪽이 닫습니다."""
         async with self._starting:
             if self._browser is not None:
                 await self._browser.close()
@@ -183,7 +167,6 @@ class PlaywrightWebBrowser:
             if self._playwright is not None:
                 await self._playwright.stop()
                 self._playwright = None
-            await self._proxy.aclose()
 
 
 async def _skip_heavy_resources(route: Route) -> None:
@@ -194,21 +177,21 @@ async def _skip_heavy_resources(route: Route) -> None:
     await route.continue_()
 
 
-def _note_navigation(page: Page, request: Request, visited: list[str]) -> None:
+def note_navigation(page: Page, request: Request, visited: list[str]) -> None:
     """페이지 자체가 옮겨 가는 요청이면(넘겨 보내기 포함) 그 주소를 적습니다."""
     if request.is_navigation_request() and request.frame is page.main_frame:
         visited.append(request.url)
 
 
-async def _settle(page: Page) -> None:
+async def settle(page: Page) -> None:
     """나머지 내용이 실릴 때까지 잠깐 기다립니다. 다 실리지 않아도 읽은 데까지 씁니다."""
     try:
-        await page.wait_for_load_state("load", timeout=_SETTLE_SECONDS * _MILLISECONDS)
+        await page.wait_for_load_state("load", timeout=_SETTLE_SECONDS * MILLISECONDS)
     except PlaywrightTimeoutError:
         return
 
 
-def _translate(error: PlaywrightError) -> WebBrowserError:
+def translate_error(error: PlaywrightError) -> WebBrowserError:
     """Chrome의 오류를 이 앱의 오류로 바꿉니다."""
     message = error.message
     if any(code in message for code in _OFFLINE_ERRORS):
@@ -217,3 +200,37 @@ def _translate(error: PlaywrightError) -> WebBrowserError:
         return WebHostNotFoundError(_NOT_OPENED)
     logger.info("페이지를 열지 못했습니다: %s", message.splitlines()[0])
     return WebBrowserError(_NOT_OPENED)
+
+
+def launch_options(settings: BrowserSettings, proxy_url: str, *, headless: bool) -> dict[str, Any]:
+    """
+    Chrome을 띄울 때 넘길 값을 만듭니다. 모든 접속이 프록시를 지나게 합니다.
+
+    @param settings: 브라우저의 위치
+    @param proxy_url: 프록시의 주소
+    @param headless: 창을 띄우지 않을지
+    @returns: Playwright의 launch에 넘길 값
+    """
+    options: dict[str, Any] = {
+        "headless": headless,
+        "proxy": {"server": proxy_url, "bypass": _PROXY_EVERYTHING},
+    }
+    # 실행 파일의 위치를 주었으면 그것을, 아니면 설치된 Chrome을 이름으로 찾습니다.
+    if settings.chrome_path is not None:
+        options["executable_path"] = str(settings.chrome_path)
+    else:
+        options["channel"] = settings.chrome_channel
+    return options
+
+
+def refusal_of(proxy: GuardedHttpProxy, visited: list[str]) -> WebBrowserError | None:
+    """
+    페이지가 마지막으로 가려던 주소를 프록시가 끊었으면 그 까닭을 내줍니다.
+
+    @param proxy: Chrome의 접속이 지나는 프록시
+    @param visited: 페이지가 거쳐 간 주소
+    """
+    if not visited:
+        return None
+    host = urlsplit(visited[-1]).hostname or ""
+    return proxy.failure_of(host)

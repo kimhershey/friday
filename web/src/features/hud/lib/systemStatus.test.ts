@@ -33,6 +33,26 @@ describe("buildSystemStatus", () => {
     expect(statesOf(status)).toEqual({ web: "ok", backend: "ok", database: "ok", hostAgent: "down" });
   });
 
+  it.each([
+    ["online", "online"],
+    ["offline", "offline"],
+    ["unknown", "unknown"],
+    // 인터넷 상태가 없거나 모르는 값이어도 구성 요소의 상태는 그대로 읽는다.
+    [undefined, "unknown"],
+    ["fast", "unknown"],
+  ])("인터넷 상태 %j 를 %s 로 옮긴다", (internet, expected) => {
+    const data = { status: "ok", database: "ok", host_agent: "ok", internet };
+
+    const status = buildSystemStatus({ kind: "ok", data }, CHECKED_AT);
+
+    expect(status.internet).toBe(expected);
+    expect(statesOf(status).database).toBe("ok");
+  });
+
+  it("백엔드에 닿지 못하면 인터넷도 알 수 없다", () => {
+    expect(buildSystemStatus({ kind: "unreachable" }, CHECKED_AT).internet).toBe("unknown");
+  });
+
   it("백엔드에 닿지 못하면 백엔드는 멈춤, 그 뒤는 확인 안 됨", () => {
     const status = buildSystemStatus({ kind: "unreachable" }, CHECKED_AT);
 
@@ -58,6 +78,13 @@ describe("parseSystemStatus", () => {
     const status = buildSystemStatus({ kind: "unreachable" }, CHECKED_AT);
 
     expect(parseSystemStatus(JSON.parse(JSON.stringify(status)))).toEqual(status);
+  });
+
+  it("인터넷 상태를 함께 읽는다", () => {
+    const data = { status: "ok", database: "ok", host_agent: "ok", internet: "offline" };
+    const status = buildSystemStatus({ kind: "ok", data }, CHECKED_AT);
+
+    expect(parseSystemStatus(JSON.parse(JSON.stringify(status)))?.internet).toBe("offline");
   });
 
   it.each([
