@@ -7,6 +7,7 @@
 명령마다 인자와 결과의 모양을 여기에 두어 양쪽이 같은 모델로 검증합니다. 새 명령은 이름과 모델을 더합니다.
 """
 
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -23,6 +24,13 @@ CAPABILITY_CONTROL = "control"
 
 # 명령 이름.
 COMMAND_SYSTEM_STATUS = "system.status"
+COMMAND_FILES_SEARCH = "files.search"
+COMMAND_FILES_INSPECT = "files.inspect"
+COMMAND_FILES_OPEN = "files.open"
+COMMAND_FILES_CREATE = "files.create"
+COMMAND_FILES_MOVE = "files.move"
+COMMAND_FILES_COPY = "files.copy"
+COMMAND_FILES_DELETE = "files.delete"
 
 _CommandName = Annotated[str, Field(min_length=1, max_length=64)]
 _Bytes = Annotated[int, Field(ge=0)]
@@ -161,3 +169,141 @@ class SystemStatusData(_Message):
     process_count: Annotated[int, Field(ge=0)] = 0
     top_by_memory: list[ProcessUsage] = Field(default_factory=list)
     top_by_cpu: list[ProcessUsage] = Field(default_factory=list)
+
+
+# ── files.*: 파일과 폴더 (PC-02, HST-CTL-03) ───────────────────
+#
+# 경로는 절대 경로이거나 `~`(사용자 폴더)로 시작합니다. 호스트 에이전트는 실제 위치로 푼 뒤
+# 시스템 폴더를 바꾸는 명령을 거부합니다(`shared.domain.protected_paths`).
+
+# 경로 하나의 최대 길이.
+PATH_MAX_CHARACTERS = 1024
+# 새 글 파일에 넣을 수 있는 글의 최대 길이.
+FILE_TEXT_MAX_CHARACTERS = 100_000
+
+_Path = Annotated[str, Field(min_length=1, max_length=PATH_MAX_CHARACTERS)]
+_Count = Annotated[int, Field(ge=0)]
+
+
+class FileKind(StrEnum):
+    """찾을 것의 종류."""
+
+    ANY = "any"
+    FILE = "file"
+    FOLDER = "folder"
+
+
+class FileSearchArguments(_Message):
+    """
+    @param query: 이름에 들어 있는 글. `*`나 `?`가 있으면 그 모양에 맞는 이름을 찾습니다.
+    @param root: 찾기 시작할 폴더. 비우면 사용자 폴더
+    @param kind: 파일만, 폴더만, 둘 다
+    @param limit: 돌려줄 결과의 수
+    """
+
+    query: Annotated[str, Field(min_length=1, max_length=200)]
+    root: _Path | None = None
+    kind: FileKind = FileKind.ANY
+    limit: Annotated[int, Field(ge=1, le=100)] = 20
+
+
+class FileEntry(_Message):
+    """
+    파일이나 폴더 하나.
+
+    @param path: 절대 경로
+    @param is_folder: 폴더인지
+    @param size_bytes: 파일의 크기. 폴더는 0
+    @param modified_at: 마지막으로 바뀐 시각(UTC)
+    """
+
+    path: str
+    is_folder: bool
+    size_bytes: _Bytes = 0
+    modified_at: datetime
+
+
+class FileSearchData(_Message):
+    """
+    @param root: 찾기 시작한 폴더의 절대 경로
+    @param items: 찾은 것(얕은 폴더의 것부터)
+    @param is_truncated: 더 있는데 정한 수나 시간에서 멈췄는지
+    """
+
+    root: str
+    items: list[FileEntry] = Field(default_factory=list)
+    is_truncated: bool = False
+
+
+class FilePathArguments(_Message):
+    """
+    @param path: 대상의 경로
+    """
+
+    path: _Path
+
+
+class FileInspectData(_Message):
+    """
+    경로가 가리키는 것의 지금 모습. 승인을 묻기 전에 대상을 알아보는 데 씁니다.
+
+    @param path: 실제 위치로 푼 절대 경로
+    @param exists: 있는지
+    @param is_folder: 폴더인지
+    @param file_count: 파일의 수. 폴더면 그 안의 파일을 모두 셉니다(많으면 세다 멈춥니다).
+    @param is_count_capped: 파일이 많아 세다 멈췄는지
+    @param size_bytes: 파일의 크기. 폴더는 0
+    """
+
+    path: str
+    exists: bool
+    is_folder: bool = False
+    file_count: _Count = 0
+    is_count_capped: bool = False
+    size_bytes: _Bytes = 0
+
+
+class FileCreateArguments(_Message):
+    """
+    @param path: 만들 폴더나 파일의 경로. 이미 있으면 만들지 않습니다.
+    @param is_folder: 폴더를 만들지
+    @param text: 파일에 넣을 글. 폴더에는 쓰지 않습니다.
+    """
+
+    path: _Path
+    is_folder: bool = False
+    text: Annotated[str, Field(max_length=FILE_TEXT_MAX_CHARACTERS)] = ""
+
+
+class FileTransferArguments(_Message):
+    """
+    옮기기(이름 바꾸기 포함)와 복사하기의 인자.
+
+    @param source: 원래 경로
+    @param destination: 새 경로. 이미 있는 폴더이면 그 안에 같은 이름으로 둡니다. 같은 이름이 있으면 하지 않습니다.
+    """
+
+    source: _Path
+    destination: _Path
+
+
+class FileDeleteArguments(_Message):
+    """
+    @param path: 지울 파일이나 폴더의 경로
+    @param permanent: 휴지통을 거치지 않고 영구히 지울지
+    """
+
+    path: _Path
+    permanent: bool = False
+
+
+class FileChangeData(_Message):
+    """
+    파일을 바꾼 결과.
+
+    @param path: 결과가 놓인 절대 경로(지웠으면 지운 경로)
+    @param file_count: 작업한 파일의 수
+    """
+
+    path: str
+    file_count: _Count = 0

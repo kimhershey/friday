@@ -246,6 +246,7 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "send2trash" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tzdata" },
     { name = "uvicorn", extra = ["standard"] },
@@ -260,6 +261,7 @@ dev = [
     { name = "ruff" },
     { name = "types-jsonschema" },
     { name = "types-psutil" },
+    { name = "types-send2trash" },
 ]
 
 [package.metadata]
@@ -274,6 +276,7 @@ requires-dist = [
     { name = "psutil", specifier = ">=6.1" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.7" },
+    { name = "send2trash", specifier = ">=1.8" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "tzdata", specifier = ">=2025.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
@@ -288,6 +291,7 @@ dev = [
     { name = "ruff", specifier = ">=0.9" },
     { name = "types-jsonschema", specifier = ">=4.23" },
     { name = "types-psutil", specifier = ">=6.1" },
+    { name = "types-send2trash", specifier = ">=2.2.0.20261114" },
 ]
 
 [[package]]
@@ -1374,6 +1378,15 @@ wheels = [
 ]
 
 [[package]]
+name = "send2trash"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/9c/41c11853a5fb67b4639993a628182d326ffe4327eb28a125d202fb49950f/send2trash-2.2.0.tar.gz", hash = "sha256:e0ac412073f7984288908d9d8b8d13c82be69a615bb513d948fa2f053447970a", size = 19703, upload-time = "2026-11-12T00:35:19.813Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/de/7a9e77bd4c5f6eb11d90eb75807c1e1f0ea54997b05ae86d6fc5fa080c04/send2trash-2.2.0-py3-none-any.whl", hash = "sha256:7f540296d59744fbf2f88b0d6f3a484af78c94d3c20e0875a4d5eed61aef037c", size = 17436, upload-time = "2026-11-12T00:35:18.674Z" },
+]
+
+[[package]]
 name = "sqlalchemy"
 version = "2.1.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1482,6 +1495,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/af/c3/f2b13b3a78628887c407bee49eed3e8bfb5e23e2e8407c31146269226215/types_psutil-7.2.2.20261122.tar.gz", hash = "sha256:30879c88d871c99f4a632cb17826ce8ec55de2c4884ed84e4f8f293b91c6439e", size = 27671, upload-time = "2026-11-22T09:00:03.397Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/78/da/cc4e00f377450ebc69075f10eea90dce14a534e789426367347e1a1a64b2/types_psutil-7.2.2.20261122-py3-none-any.whl", hash = "sha256:ee60d47cddb6ecace68aeb5326bce47fef706a00f728df7ec27dae31d4ed8472", size = 33505, upload-time = "2026-11-22T09:00:02.507Z" },
+]
+
+[[package]]
+name = "types-send2trash"
+version = "2.2.0.20261114"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/f1/e70ff3684fb87f682aff64a8df49ee0ff4bcee161196653b904b65ec6a6a/types_send2trash-2.2.0.20261114.tar.gz", hash = "sha256:175e7bbb72543b03e3d76c3f6dac96027e9b443d78b4770e1eddd13c5b7f60f8", size = 7847, upload-time = "2026-11-14T08:13:32.427Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ae/61/b69ea1675194976a80de6ace450ab98faea5062f88f6b677bc9909d6c35c/types_send2trash-2.2.0.20261114-py3-none-any.whl", hash = "sha256:71165f6eea4cf57d8c0181429e3f86e3bdbf2224635dcf5f6f9715b60607ad9f", size = 8323, upload-time = "2026-11-14T08:13:31.678Z" },
 ]
 
 [[package]]

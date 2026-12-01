@@ -19,6 +19,15 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.file_tools import (
+    CopyPathTool,
+    CreateFolderTool,
+    CreateTextFileTool,
+    DeletePathTool,
+    FindFilesTool,
+    MovePathTool,
+    OpenPathTool,
+)
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
@@ -54,4 +63,11 @@ def create_builtin_tools(
         BrowserClickTool(operations=operations),
         BrowserTypeTool(operations=operations),
         SystemStatusTool(host=host),
+        FindFilesTool(host=host, timezone=timezone),
+        OpenPathTool(host=host),
+        CreateFolderTool(host=host),
+        CreateTextFileTool(host=host),
+        MovePathTool(host=host),
+        CopyPathTool(host=host),
+        DeletePathTool(host=host),
     ]

@@ -16,6 +16,8 @@ from types import FrameType
 from pydantic import BaseModel
 
 from agent.control.command_executor import CommandExecutor
+from agent.control.local_file_manager import LocalFileManager
+from agent.control.ports import FileManager
 from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
@@ -23,7 +25,21 @@ from agent.settings import AgentSettings, load_agent_settings
 from shared.logging.setup import configure_logging
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
+    COMMAND_FILES_COPY,
+    COMMAND_FILES_CREATE,
+    COMMAND_FILES_DELETE,
+    COMMAND_FILES_INSPECT,
+    COMMAND_FILES_MOVE,
+    COMMAND_FILES_OPEN,
+    COMMAND_FILES_SEARCH,
     COMMAND_SYSTEM_STATUS,
+    FileChangeData,
+    FileCreateArguments,
+    FileDeleteArguments,
+    FileInspectData,
+    FilePathArguments,
+    FileSearchArguments,
+    FileTransferArguments,
     SystemStatusArguments,
     SystemStatusData,
 )
@@ -45,11 +61,14 @@ def _install_stop_signals(stop_event: asyncio.Event) -> None:
         signal.signal(sigbreak, _request_stop)
 
 
-def build_command_executor(backend_link: BackendLink) -> CommandExecutor:
+def build_command_executor(
+    backend_link: BackendLink, *, files: FileManager | None = None
+) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
 
     @param backend_link: 백엔드 연결
+    @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -60,8 +79,23 @@ def build_command_executor(backend_link: BackendLink) -> CommandExecutor:
     async def send_result(kind: str, payload: BaseModel, reply_to: str) -> None:
         await backend_link.send(kind, payload, reply_to=reply_to)
 
+    files = files or LocalFileManager()
+
+    async def inspect_path(arguments: FilePathArguments) -> FileInspectData:
+        return await files.inspect(arguments.path)
+
+    async def open_path(arguments: FilePathArguments) -> FileChangeData:
+        return await files.open(arguments.path)
+
     executor = CommandExecutor(send_result)
     executor.register(COMMAND_SYSTEM_STATUS, SystemStatusArguments, read_system_status)
+    executor.register(COMMAND_FILES_SEARCH, FileSearchArguments, files.search)
+    executor.register(COMMAND_FILES_INSPECT, FilePathArguments, inspect_path)
+    executor.register(COMMAND_FILES_OPEN, FilePathArguments, open_path)
+    executor.register(COMMAND_FILES_CREATE, FileCreateArguments, files.create)
+    executor.register(COMMAND_FILES_MOVE, FileTransferArguments, files.move)
+    executor.register(COMMAND_FILES_COPY, FileTransferArguments, files.copy)
+    executor.register(COMMAND_FILES_DELETE, FileDeleteArguments, files.delete)
     executor.attach(backend_link.router)
     return executor
 

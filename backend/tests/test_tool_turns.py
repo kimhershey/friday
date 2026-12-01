@@ -134,6 +134,13 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "browser_click",
         "browser_type",
         "get_system_status",
+        "find_files",
+        "open_path",
+        "create_folder",
+        "create_text_file",
+        "move_path",
+        "copy_path",
+        "delete_path",
     ]
 
 

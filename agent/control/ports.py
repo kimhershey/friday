@@ -6,7 +6,17 @@
 
 from typing import Protocol
 
-from shared.protocol.host_control import ControlErrorCode, SystemStatusData
+from shared.protocol.host_control import (
+    ControlErrorCode,
+    FileChangeData,
+    FileCreateArguments,
+    FileDeleteArguments,
+    FileInspectData,
+    FileSearchArguments,
+    FileSearchData,
+    FileTransferArguments,
+    SystemStatusData,
+)
 
 
 class ControlError(Exception):
@@ -32,4 +42,41 @@ class SystemProbe(Protocol):
         @param process_limit: 많이 쓰는 순서로 알려 줄 프로그램의 수
         @returns: PC의 지금 상태
         """
+        ...
+
+
+class FileManager(Protocol):
+    """
+    파일과 폴더를 찾고, 열고, 만들고, 옮기고, 지우는 쪽의 약속(HST-CTL-03).
+
+    경로는 절대 경로이거나 `~`로 시작해야 합니다. 바꾸는 동작은 시스템 폴더를 건드리지 않고,
+    이미 있는 것을 덮어쓰지 않습니다. 하지 못하면 `ControlError`를 냅니다.
+    """
+
+    async def search(self, arguments: FileSearchArguments) -> FileSearchData:
+        """이름으로 파일과 폴더를 찾습니다."""
+        ...
+
+    async def inspect(self, path: str) -> FileInspectData:
+        """경로가 가리키는 것이 있는지, 폴더인지, 파일이 몇 개인지 알아봅니다. 아무것도 바꾸지 않습니다."""
+        ...
+
+    async def open(self, path: str) -> FileChangeData:
+        """파일이나 폴더를 기본 프로그램으로 엽니다."""
+        ...
+
+    async def create(self, arguments: FileCreateArguments) -> FileChangeData:
+        """새 폴더나 글 파일을 만듭니다."""
+        ...
+
+    async def move(self, arguments: FileTransferArguments) -> FileChangeData:
+        """파일이나 폴더를 옮기거나 이름을 바꿉니다."""
+        ...
+
+    async def copy(self, arguments: FileTransferArguments) -> FileChangeData:
+        """파일이나 폴더를 복사합니다."""
+        ...
+
+    async def delete(self, arguments: FileDeleteArguments) -> FileChangeData:
+        """파일이나 폴더를 휴지통으로 옮기거나 영구히 지웁니다."""
         ...

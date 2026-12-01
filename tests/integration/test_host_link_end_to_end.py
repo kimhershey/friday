@@ -12,17 +12,20 @@ import socket
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
+import pytest
 import uvicorn
 from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
+from agent.control.local_file_manager import LocalFileManager
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
-from backend.app.tools.base import ToolContext
+from backend.app.tools.base import ToolContext, ToolError
 from shared.config.settings import (
     AgentBackendLinkSettings,
     AppSettings,
@@ -222,3 +225,54 @@ async def test_backend_reads_the_pc_status_through_the_agent() -> None:
 
     assert output.text.startswith("CPU: ")
     assert "[메모리를 많이 쓰는 프로그램]\n1. " in output.text
+
+
+async def test_backend_works_on_real_files_through_the_agent(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    trashed: list[Path] = []
+    files = LocalFileManager(home=home, opener=lambda _path: None, trash=trashed.append)
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link, files=files)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+    registry = app.state.tool_registry
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트에 시키고, 실제 파일이 바뀝니다(PC-02).
+            await registry.get("create_folder").run({"path": "~/여행"}, context)
+            await registry.get("create_text_file").run(
+                {"path": "~/메모.txt", "text": "여권"}, context
+            )
+            moved = await registry.get("move_path").run(
+                {"source": "~/메모.txt", "destination": "~/여행"}, context
+            )
+            found = await registry.get("find_files").run({"query": "메모"}, context)
+            summary = await registry.get("delete_path").summarize({"path": "~/여행"})
+            deleted = await registry.get("delete_path").run({"path": "~/여행"}, context)
+            with pytest.raises(ToolError, match="바꾸지 않습니다"):
+                await registry.get("create_folder").run({"path": "/etc/friday-test"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    note = home.resolve() / "여행" / "메모.txt"
+    assert note.read_text(encoding="utf-8") == "여권"
+    assert moved.text == f"옮겼습니다: {note} (파일 1개)"
+    assert f"1. {note} (6B, 바뀐 때 " in found.text
+    assert summary.target == str(note.parent)
+    assert (
+        summary.impact
+        == "폴더와 그 안의 파일 1개를 휴지통으로 옮깁니다. 휴지통에서 되살릴 수 있습니다."
+    )
+    assert deleted.text == f"휴지통으로 옮겼습니다: {note.parent} (파일 1개)"
+    assert trashed == [note.parent]
