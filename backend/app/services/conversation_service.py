@@ -38,6 +38,7 @@ from backend.app.schemas.conversations import (
     TurnStartedEvent,
     TurnStreamEvent,
 )
+from backend.app.services.memory_service import MemoryService
 from backend.app.services.slot_runtime_service import (
     SlotEmptyError,
     SlotRuntime,
@@ -45,6 +46,7 @@ from backend.app.services.slot_runtime_service import (
 )
 from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
+from harness.context.memory import format_facts
 from harness.context.situation import InputChannel, Situation
 from harness.loop.modes import ExecutionMode
 from harness.loop.trace import TurnOutcome
@@ -58,7 +60,7 @@ from harness.loop.turn_runner import (
     TurnRequest,
     TurnResult,
 )
-from harness.messages import Message, MessageMeta, Role, Source, assistant_message
+from harness.messages import Message, MessageMeta, Role, Source, Trust, assistant_message
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.tables.conversations import ConversationRow
 from shared.domain.operating_mode import OPERATING_MODE_LABELS
@@ -130,6 +132,7 @@ class ConversationService:
 
     @param session_factory: DB 세션을 만드는 공장
     @param slot_runtime: 자리 이름으로 턴 실행기를 내주는 서비스
+    @param memory: 장기 기억 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @param now: 지금 시각(UTC)을 주는 함수
     """
@@ -139,16 +142,18 @@ class ConversationService:
         *,
         session_factory: SessionFactory,
         slot_runtime: SlotRuntimeService,
+        memory: MemoryService,
         timezone: str,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._slot_runtime = slot_runtime
+        self._memory = memory
         self._timezone = timezone
         self._now = now
         self._busy: set[uuid.UUID] = set()
-        # 답을 보낸 뒤에 도는 요약 작업. 대화마다 하나만 돌립니다.
-        self._compressing: dict[uuid.UUID, asyncio.Task[None]] = {}
+        # 답을 보낸 뒤에 도는 일(요약, 기억). 대화마다 하나만 돌립니다.
+        self._after_turn: dict[uuid.UUID, asyncio.Task[None]] = {}
 
     async def create_conversation(self) -> ConversationSummary:
         """빈 대화를 만듭니다."""
@@ -230,6 +235,13 @@ class ConversationService:
                 "추론 서버에 접속할 수 없습니다",
             )
 
+        # 기억한 사실을 최신 것부터 예산 안에서 모두 붙입니다(관련도 검색 없음).
+        user_summary = format_facts(
+            await self._memory.recall_facts(),
+            counter=runtime.counter,
+            max_tokens=runtime.spec.context.memory_summary,
+        )
+
         # 이번 입력을 상황 정보와 함께 메시지로 만듭니다.
         now = self._now()
         situation = Situation(
@@ -248,7 +260,9 @@ class ConversationService:
             mode=ExecutionMode.SCREEN_CHAT,
             input_message=input_message,
             state=ConversationState(
-                history=[item.message for item in stored], conversation_summary=summary
+                history=[item.message for item in stored],
+                user_summary=user_summary,
+                conversation_summary=summary,
             ),
             conversation_id=str(conversation_id),
             reasoning=body.reasoning,
@@ -335,26 +349,47 @@ class ConversationService:
                 folded_until,
             )
 
-    def _schedule_compression(self, turn: PreparedTurn) -> None:
-        """답을 다 보낸 뒤에 요약 작업을 띄웁니다. 같은 대화의 요약이 돌고 있으면 띄우지 않습니다."""
+    async def _remember(self, turn: PreparedTurn, result: TurnResult) -> None:
+        """끝까지 답한 턴에서 오래 기억할 사실을 뽑아 넣습니다(CH-05)."""
+        if result.outcome is not TurnOutcome.COMPLETED:
+            return
+        has_external_content = any(
+            message.trust is Trust.UNTRUSTED for message in result.new_messages
+        )
+        await self._memory.remember_exchange(
+            extractor=turn.runtime.fact_extractor,
+            conversation_id=turn.conversation_id,
+            user_text=turn.request.input_message.plain_text,
+            assistant_text=result.answer,
+            has_external_content=has_external_content,
+        )
+
+    def _schedule_after_turn(self, turn: PreparedTurn, result: TurnResult) -> None:
+        """
+        답을 다 보낸 뒤에 할 일(요약, 기억)을 따로 띄웁니다. 같은 대화의 일이 돌고 있으면 띄우지 않습니다.
+        """
         conversation_id = turn.conversation_id
-        if conversation_id in self._compressing:
+        if conversation_id in self._after_turn:
             return
 
         async def run() -> None:
+            # 답과 따로 도는 일이라, 하나가 실패해도 대화와 나머지 일은 이어집니다.
             try:
                 await self._compress(conversation_id, turn.runtime)
             except Exception:
-                # 요약은 답과 따로 도는 일이라, 실패해도 대화는 이어집니다.
                 logger.exception("대화 요약 작업이 실패했습니다: %s", conversation_id)
+            try:
+                await self._remember(turn, result)
+            except Exception:
+                logger.exception("기억 작업이 실패했습니다: %s", conversation_id)
             finally:
-                self._compressing.pop(conversation_id, None)
+                self._after_turn.pop(conversation_id, None)
 
-        self._compressing[conversation_id] = asyncio.create_task(run())
+        self._after_turn[conversation_id] = asyncio.create_task(run())
 
     async def drain(self) -> None:
-        """돌고 있는 요약 작업이 끝나기를 기다립니다. 앱을 끝낼 때와 테스트에서 씁니다."""
-        tasks = list(self._compressing.values())
+        """답 뒤에 도는 일이 끝나기를 기다립니다. 앱을 끝낼 때와 테스트에서 씁니다."""
+        tasks = list(self._after_turn.values())
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -415,7 +450,7 @@ class ConversationService:
                     elif isinstance(event, TurnCompleted):
                         final = await self._completed_event(turn, event.result)
                         completed = True
-                        self._schedule_compression(turn)
+                        self._schedule_after_turn(turn, event.result)
                         yield final
         finally:
             if not completed:

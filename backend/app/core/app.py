@@ -17,10 +17,18 @@ from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.repositories.health_repository import HealthRepository
-from backend.app.routers import conversations, health, host_link, model_uploads, models
+from backend.app.routers import (
+    conversations,
+    health,
+    host_link,
+    memories,
+    model_uploads,
+    models,
+)
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
+from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
@@ -88,9 +96,11 @@ def create_app(
         engines=engine_provider,
         trace_sink=DatabaseTraceSink(session_factory),
     )
+    memory_service = MemoryService(session_factory=session_factory)
     conversation_service = ConversationService(
         session_factory=session_factory,
         slot_runtime=slot_runtime_service,
+        memory=memory_service,
         timezone=settings.app.timezone,
     )
 
@@ -111,6 +121,7 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.slot_runtime_service = slot_runtime_service
     app.state.conversation_service = conversation_service
+    app.state.memory_service = memory_service
     app.state.model_service = model_service
     app.state.model_upload_service = model_upload_service
     app.state.slot_service = slot_service
@@ -131,6 +142,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
+    app.include_router(memories.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     return app

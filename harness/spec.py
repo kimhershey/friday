@@ -83,12 +83,20 @@ class MemorySettings(_SpecPart):
     """
     기억 설정.
 
-    @param max_items: 이번 입력에 붙이는 기억의 최대 건수
+    @param max_items: 이번 입력의 기억 블록에 붙이는 최대 건수(문서 검색 결과용)
     @param max_tokens: 기억 블록의 최대 토큰 수
+    @param extraction_prompt: 사실 추출 지시문 조각(`fact_extraction`)의 버전
+    @param max_facts_per_turn: 한 턴에서 뽑는 사실의 최대 건수
+    @param max_fact_characters: 사실 하나의 최대 글자 수
+    @param extraction_max_tokens: 사실 추출 답의 최대 토큰 수
     """
 
     max_items: int = Field(default=5, ge=0)
     max_tokens: int = Field(default=2000, ge=0)
+    extraction_prompt: str = "v1"
+    max_facts_per_turn: int = Field(default=10, gt=0)
+    max_fact_characters: int = Field(default=200, gt=0)
+    extraction_max_tokens: int = Field(default=512, gt=0)
 
 
 class ToolSettings(_SpecPart):

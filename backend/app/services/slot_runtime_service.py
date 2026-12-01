@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from backend.app.ports.chat_engines import ChatEngineProvider, EngineState
 from harness.context.assembler import ContextAssembler
 from harness.context.compressor import ConversationSummarizer
-from harness.context.tokens import HeuristicTokenCounter
+from harness.context.memory import FactExtractor
+from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
 from harness.loop.tools import NullToolProvider, ToolProvider
@@ -28,8 +29,9 @@ from shared.db.repositories.models_repository import ModelsRepository
 from shared.domain.models import ModelStatus
 from shared.domain.operating_mode import OperatingMode
 
-# 요약 지시문 조각의 이름. 버전은 실행 명세의 압축 설정이 정합니다.
+# 요약과 사실 추출 지시문 조각의 이름. 버전은 실행 명세가 정합니다.
 _SUMMARY_PIECE = "conversation_summary"
+_FACT_EXTRACTION_PIECE = "fact_extraction"
 
 
 class SlotEmptyError(Exception):
@@ -53,6 +55,8 @@ class SlotRuntime:
     @param assembler: 컨텍스트 조립기
     @param runner: 턴 실행기
     @param summarizer: 오래된 턴을 요약으로 접는 요약기
+    @param fact_extractor: 턴에서 오래 기억할 사실을 뽑는 추출기
+    @param counter: 토큰 수를 세는 도구
     """
 
     slot: str
@@ -63,6 +67,8 @@ class SlotRuntime:
     assembler: ContextAssembler
     runner: TurnRunner
     summarizer: ConversationSummarizer
+    fact_extractor: FactExtractor
+    counter: TokenCounter
 
 
 class SlotRuntimeService:
@@ -101,11 +107,12 @@ class SlotRuntimeService:
         profile = load_profile_or_default(profile_id)
         spec = load_spec(slot, profile.id)
         system_prompt = build_system_prompt(spec, profile)
+        counter = HeuristicTokenCounter()
         assembler = ContextAssembler(
             spec=spec,
             profile=profile,
             system_prompt=system_prompt,
-            counter=HeuristicTokenCounter(),
+            counter=counter,
         )
         engine = self._engines.create(slot, profile, str(model_id))
         runner = TurnRunner(
@@ -124,6 +131,14 @@ class SlotRuntimeService:
             prompt=load_piece(_SUMMARY_PIECE, spec.compression.prompt),
             max_tokens=spec.context.conversation_summary,
         )
+        # 기억할 사실도 같은 자리의 모델로 뽑습니다.
+        fact_extractor = FactExtractor(
+            engine=engine,
+            prompt=load_piece(_FACT_EXTRACTION_PIECE, spec.memory.extraction_prompt),
+            max_facts=spec.memory.max_facts_per_turn,
+            max_characters=spec.memory.max_fact_characters,
+            max_tokens=spec.memory.extraction_max_tokens,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -133,6 +148,8 @@ class SlotRuntimeService:
             assembler=assembler,
             runner=runner,
             summarizer=summarizer,
+            fact_extractor=fact_extractor,
+            counter=counter,
         )
 
     async def get(self, slot: str) -> SlotRuntime:

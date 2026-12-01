@@ -18,7 +18,8 @@ max_tokens = 4000
 [context]
 system = 1500
 tools = 4000
-memory_summary = 1000
+# 기억한 사실을 최신 것부터 이 예산까지 모두 붙입니다.
+memory_summary = 2000
 conversation_summary = 2000
 recent = 16000
 input = 500
