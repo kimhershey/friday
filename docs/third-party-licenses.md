@@ -18,6 +18,7 @@
 | websockets | 호스트 에이전트의 연결 | BSD-3-Clause |
 | tzdata | 시간대 정보(Windows에는 따로 없음) | Apache-2.0 |
 | Playwright for Python | 웹 검색과 페이지 읽기에서 설치된 Chrome 제어 | Apache-2.0 |
+| psutil | 호스트 에이전트가 PC의 상태(CPU, 메모리, 디스크, 네트워크, 프로그램)를 읽음 | BSD-3-Clause |
 | Next.js | 웹 서버 | MIT |
 | React, React DOM | 화면 | MIT |
 | server-only | 서버 전용 코드 표시 | MIT |

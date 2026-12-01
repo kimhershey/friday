@@ -134,6 +134,23 @@ class HostConnectionService:
             return False
         return True
 
+    async def send_envelope(self, envelope: Envelope) -> bool:
+        """
+        이미 만든 봉투를 붙어 있는 호스트 에이전트에 보냅니다. 답을 기다리는 쪽이 식별 값을 먼저 알아야 할 때 씁니다.
+
+        @param envelope: 보낼 봉투
+        @returns: 보냈으면 True. 붙어 있지 않거나 보내는 중에 끊겼으면 False
+        """
+        connection = self._current
+        if connection is None or connection.hello is None:
+            return False
+        try:
+            async with connection.send_lock:
+                await connection.transport.send_text(envelope.encode())
+        except HostLinkClosedError:
+            return False
+        return True
+
     async def serve(self, transport: HostLinkTransport) -> None:
         """
         연결 하나를 끝날 때까지 맡습니다. 새 연결이 오면 앞선 연결을 닫습니다.

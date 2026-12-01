@@ -46,6 +46,7 @@ from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
+from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
@@ -211,6 +212,7 @@ def create_app(
             memory=memory_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
+            host=HostControlService(host=host_connection_service),
             timezone=settings.app.timezone,
         )
     )

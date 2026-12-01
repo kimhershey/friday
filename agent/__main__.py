@@ -3,8 +3,9 @@
 @description 호스트 에이전트(EU-03)의 실행 진입점입니다. 저장소 루트에서 `python -m agent`로 띄웁니다.
 @module agent.__main__
 
-지금은 백엔드와의 연결만 유지합니다. 음성 대화(`agent.voice.voice_session`)는 마이크, 스피커,
-호출어·말소리 감지의 구현이 생기면 여기서 조립합니다. PC 제어, 화면, 상태 표시도 해당 구현 단계에서 더합니다.
+백엔드와의 연결을 유지하고, 백엔드가 시킨 PC 제어와 조회 명령을 수행합니다(HST-CTL).
+음성 대화(`agent.voice.voice_session`)는 마이크, 스피커, 호출어·말소리 감지의 구현이 생기면 여기서 조립합니다.
+화면, 상태 표시도 해당 구현 단계에서 더합니다.
 """
 
 import asyncio
@@ -12,10 +13,20 @@ import logging
 import signal
 from types import FrameType
 
+from pydantic import BaseModel
+
+from agent.control.command_executor import CommandExecutor
+from agent.control.psutil_system_probe import PsutilSystemProbe
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
 from shared.logging.setup import configure_logging
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    COMMAND_SYSTEM_STATUS,
+    SystemStatusArguments,
+    SystemStatusData,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +45,27 @@ def _install_stop_signals(stop_event: asyncio.Event) -> None:
         signal.signal(sigbreak, _request_stop)
 
 
+def build_command_executor(backend_link: BackendLink) -> CommandExecutor:
+    """
+    명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
+
+    @param backend_link: 백엔드 연결
+    @returns: 명령 실행기
+    """
+    system_probe = PsutilSystemProbe()
+
+    async def read_system_status(arguments: SystemStatusArguments) -> SystemStatusData:
+        return await system_probe.read_status(arguments.process_limit)
+
+    async def send_result(kind: str, payload: BaseModel, reply_to: str) -> None:
+        await backend_link.send(kind, payload, reply_to=reply_to)
+
+    executor = CommandExecutor(send_result)
+    executor.register(COMMAND_SYSTEM_STATUS, SystemStatusArguments, read_system_status)
+    executor.attach(backend_link.router)
+    return executor
+
+
 async def run(settings: AgentSettings) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -48,7 +80,9 @@ async def run(settings: AgentSettings) -> None:
         heartbeat_seconds=link_settings.heartbeat_seconds,
         reconnect_min_seconds=link_settings.reconnect_min_seconds,
         reconnect_max_seconds=link_settings.reconnect_max_seconds,
+        capabilities=[CAPABILITY_CONTROL],
     )
+    executor = build_command_executor(backend_link)
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)
@@ -56,6 +90,7 @@ async def run(settings: AgentSettings) -> None:
     try:
         await backend_link.run(stop_event)
     finally:
+        await executor.aclose()
         logger.info("호스트 에이전트 종료")
 
 

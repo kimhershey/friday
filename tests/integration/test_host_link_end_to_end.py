@@ -11,14 +11,18 @@ import asyncio
 import socket
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import httpx
 import uvicorn
+from fastapi import FastAPI
 
+from agent.__main__ import build_command_executor
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
+from backend.app.tools.base import ToolContext
 from shared.config.settings import (
     AgentBackendLinkSettings,
     AppSettings,
@@ -37,6 +41,8 @@ from shared.config.settings import (
     WebBackendLinkSettings,
     WebEndpointSettings,
 )
+from shared.domain.tools import RequestChannel
+from shared.protocol.host_control import CAPABILITY_CONTROL
 from shared.protocol.service_token import build_authorization_value
 
 _WEB_TOKEN = "w" * 43
@@ -82,10 +88,12 @@ async def _until(condition: Callable[[], bool], timeout_seconds: float = 5.0) ->
 
 
 @asynccontextmanager
-async def _running_backend(settings: BackendSettings) -> AsyncIterator[None]:
+async def _running_backend(
+    settings: BackendSettings, app: FastAPI | None = None
+) -> AsyncIterator[None]:
     """백엔드를 실제 서버로 띄우고, 블록을 벗어나면 내립니다."""
     config = uvicorn.Config(
-        create_app(settings),
+        app if app is not None else create_app(settings),
         host=settings.endpoint.host,
         port=settings.endpoint.port,
         log_config=None,
@@ -101,7 +109,9 @@ async def _running_backend(settings: BackendSettings) -> AsyncIterator[None]:
         await asyncio.wait_for(task, timeout=10.0)
 
 
-def _build_link(settings: BackendSettings, token: str) -> BackendLink:
+def _build_link(
+    settings: BackendSettings, token: str, capabilities: list[str] | None = None
+) -> BackendLink:
     return BackendLink(
         WebSocketConnector(open_timeout_seconds=2.0),
         settings.endpoint.ws_base_url,
@@ -109,6 +119,7 @@ def _build_link(settings: BackendSettings, token: str) -> BackendLink:
         heartbeat_seconds=0.05,
         reconnect_min_seconds=0.05,
         reconnect_max_seconds=0.2,
+        capabilities=capabilities,
     )
 
 
@@ -183,3 +194,31 @@ async def test_agent_with_wrong_token_is_refused() -> None:
         finally:
             stop_event.set()
             await asyncio.wait_for(link_task, timeout=5.0)
+
+
+async def test_backend_reads_the_pc_status_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("get_system_status")
+            assert tool is not None
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트에 시키고, 이 PC의 실제 값을 받습니다(PC-05).
+            output = await tool.run({"process_limit": 3}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert output.text.startswith("CPU: ")
+    assert "[메모리를 많이 쓰는 프로그램]\n1. " in output.text
