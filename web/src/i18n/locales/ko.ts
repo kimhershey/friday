@@ -62,6 +62,7 @@ export const ko = {
   },
   voiceStatus: {
     markLabel: "프라이데이 마크 · {state}",
+    workElapsed: "{title} · {seconds}초",
     state: {
       idle: "대기 중",
       listening: "인식 중",
@@ -90,6 +91,16 @@ export const ko = {
     inputPlaceholder: "글로 말하기",
     send: "보내기",
     stop: "정지",
+    stopNotice: {
+      caption: "여기서 멈췄습니다 · {time}",
+      separator: ", ",
+      kinds: {
+        done: "마친 일",
+        failed: "실패한 일",
+        unfinished: "하다가 멈춘 일",
+        skipped: "하지 않은 일",
+      },
+    },
     notices: {
       request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
       backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",

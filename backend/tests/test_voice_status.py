@@ -90,7 +90,11 @@ def test_voice_is_unavailable_until_the_host_agent_reports_listening(
     client: TestClient, agent_headers: dict[str, str], web_headers: dict[str, str]
 ) -> None:
     # 호스트 에이전트가 없으면 음성을 쓸 수 없습니다.
-    assert _voice(client, web_headers) == {"state": "unavailable", "follow_up_seconds": None}
+    assert _voice(client, web_headers) == {
+        "state": "unavailable",
+        "follow_up_seconds": None,
+        "work": None,
+    }
 
     with client.websocket_connect(HOST_LINK_PATH, headers=agent_headers) as websocket:
         # 붙기만 하고 듣기 상태를 알리지 않았으면 아직 쓸 수 없습니다.
@@ -104,10 +108,18 @@ def test_voice_is_unavailable_until_the_host_agent_reports_listening(
         assert _voice(client, web_headers)["state"] == "listening"
 
         _listening(websocket, ListeningState.FOLLOW_UP, 8.0)
-        assert _voice(client, web_headers) == {"state": "listening", "follow_up_seconds": 8.0}
+        assert _voice(client, web_headers) == {
+            "state": "listening",
+            "follow_up_seconds": 8.0,
+            "work": None,
+        }
 
         _listening(websocket, ListeningState.MUTED)
-        assert _voice(client, web_headers) == {"state": "muted", "follow_up_seconds": None}
+        assert _voice(client, web_headers) == {
+            "state": "muted",
+            "follow_up_seconds": None,
+            "work": None,
+        }
 
     # 연결이 사라지면 다시 쓸 수 없는 상태입니다.
     assert _voice(client, web_headers)["state"] == "unavailable"

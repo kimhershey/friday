@@ -58,11 +58,26 @@ describe("받은 값 읽기", () => {
     expect(parseVoiceStatus({ state: "listening", follow_up_seconds: 8 })).toEqual({
       state: "listening",
       followUpSeconds: 8,
+      work: null,
     });
     expect(parseVoiceStatus({ state: "idle", follow_up_seconds: null })).toEqual({
       state: "idle",
       followUpSeconds: null,
+      work: null,
     });
+  });
+
+  it("수행 중이면 하는 일의 이름과 시작한 시각을 읽고, 모양이 다르면 일을 비운다", () => {
+    const work = { title: "기억 찾기", started_at: "2026-12-01T06:30:00Z" };
+
+    expect(parseVoiceStatus({ state: "working", follow_up_seconds: null, work })?.work).toEqual({
+      title: "기억 찾기",
+      startedAt: "2026-12-01T06:30:00Z",
+    });
+    expect(
+      parseVoiceStatus({ state: "working", work: { ...work, started_at: "어제" } })?.work,
+    ).toBeNull();
+    expect(parseVoiceStatus({ state: "working", work: { title: 3 } })?.work).toBeNull();
   });
 
   it("모르는 상태와 모양이 다른 값은 받지 않는다", () => {
@@ -79,7 +94,7 @@ describe("받은 값 읽기", () => {
     });
 
     expect(snapshot).toEqual({
-      voice: { state: "muted", followUpSeconds: null },
+      voice: { state: "muted", followUpSeconds: null, work: null },
       screenMode: "minimized",
     });
   });

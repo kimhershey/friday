@@ -98,6 +98,7 @@ describe("parseTurnEvent", () => {
         text: "안녕",
         interrupted: false,
         isSpoken: false,
+        stopReport: null,
         createdAt: "2026-12-01T04:41:00Z",
       },
       assistantMessage: null,
@@ -200,6 +201,29 @@ describe("parseConversationMessages", () => {
     expect(parsed?.conversation).toEqual({ id: "c1", title: null, updatedAt: "2026-12-01T04:41:00Z" });
     expect(parsed?.messages).toHaveLength(2);
     expect(malformed).toBeNull();
+  });
+
+  it("턴을 멈춘 알림은 그때까지 한 일과 함께 읽고, 한 일이 없으면 받지 않는다", () => {
+    const conversation = { id: "c1", title: null, created_at: "t", updated_at: "2026-12-01T04:41:00Z" };
+    const stopReport = { done: ["기억하기"], failed: [], unfinished: [], skipped: ["기억 지우기"] };
+    const notice = {
+      ...USER_MESSAGE,
+      id: "m3",
+      role: "notice",
+      text: "",
+      source: "system_event",
+      interrupted: true,
+      stop_report: stopReport,
+    };
+
+    const parsed = parseConversationMessages({ conversation, items: [USER_MESSAGE, notice] });
+    const withoutReport = parseConversationMessages({
+      conversation,
+      items: [{ ...notice, stop_report: null }],
+    });
+
+    expect(parsed?.messages.map((message) => message.stopReport)).toEqual([null, stopReport]);
+    expect(withoutReport).toBeNull();
   });
 
   it("말로 한 입력과 글로 한 입력을 출처로 가린다", () => {

@@ -20,6 +20,7 @@ import {
   type VoiceStatusSnapshot,
   type VoiceTurn,
   type VoiceTurnPhase,
+  type WorkStatus,
 } from "@/features/voice-status/types/voiceStatus";
 
 /**
@@ -56,7 +57,24 @@ export function parseVoiceStatus(data: unknown): VoiceStatus | null {
   }
   const seconds: unknown = data.follow_up_seconds;
   const hasFollowUp = typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0;
-  return { state, followUpSeconds: hasFollowUp ? seconds : null };
+  return { state, followUpSeconds: hasFollowUp ? seconds : null, work: parseWork(data.work) };
+}
+
+/**
+ * 지금 수행하는 일을 읽습니다.
+ * @param {unknown} data - 수행하는 일의 JSON
+ * @returns {WorkStatus | null} 읽은 일. 없거나 모양이 다르면 null
+ */
+function parseWork(data: unknown): WorkStatus | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const { title, started_at: startedAt } = data;
+  const hasShape = typeof title === "string" && typeof startedAt === "string";
+  if (!hasShape || Number.isNaN(Date.parse(startedAt))) {
+    return null;
+  }
+  return { title, startedAt };
 }
 
 /**

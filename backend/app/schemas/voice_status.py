@@ -7,6 +7,7 @@
 """
 
 import uuid
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -27,16 +28,30 @@ class _Schema(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class WorkStatus(_Schema):
+    """
+    지금 수행하는 일. 화면이 무엇을 얼마나 오래 하고 있는지 보이는 데 씁니다(AG-02).
+
+    @param title: 사용자에게 보이는 일의 이름("기억 찾기")
+    @param started_at: 수행을 시작한 시각(UTC)
+    """
+
+    title: str
+    started_at: datetime
+
+
 class VoiceStatus(_Schema):
     """
     화면에 알리는 음성 상태.
 
     @param state: 여덟 가지 상태 가운데 하나
     @param follow_up_seconds: 후속 대기 중이면 호출어 없이 기다리는 시간(초). 그 밖에는 None
+    @param work: 수행 중이면 지금 하는 일. 그 밖에는 None
     """
 
     state: VoiceState
     follow_up_seconds: float | None = None
+    work: WorkStatus | None = None
 
 
 class DisplayStatus(_Schema):

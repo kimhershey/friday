@@ -25,6 +25,7 @@ from backend.app.services.approval_service import ApprovalDraft, ApprovalResult,
 from backend.app.services.tool_arguments import mask_secrets, validate_arguments
 from backend.app.services.tool_grading import GradeDecision, decide_grade, refusal_reason
 from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.turn_progress import TurnProgress, TurnStep
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.tools.base import ActionSummary, Tool, ToolContext, ToolError, ToolOutput
 from harness.engines.ports import ToolDefinition
@@ -113,6 +114,14 @@ class ActionDialog(Protocol):
         """
         ...
 
+    def still_working(self, title: str) -> None:
+        """
+        수행이 길어질 때 불립니다. 아직 하는 중이라고 알립니다(AG-02).
+
+        @param title: 하고 있는 일의 이름
+        """
+        ...
+
 
 @dataclass
 class _TurnState:
@@ -122,12 +131,14 @@ class _TurnState:
     @param conversation_id: 대화의 번호
     @param request_text: 사용자가 한 말
     @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴에만 있습니다.
+    @param progress: 이 턴이 도구로 어디까지 했는지. 턴이 멈추면 부른 쪽이 읽습니다(AG-03).
     @param has_external_content: 이 턴에서 외부 내용을 읽었는지
     """
 
     conversation_id: uuid.UUID | None = None
     request_text: str | None = None
     dialog: ActionDialog | None = None
+    progress: TurnProgress = field(default_factory=TurnProgress)
     has_external_content: bool = False
 
 
@@ -145,6 +156,8 @@ class _Attempt:
     summary: ActionSummary | None = None
     decision: GradeDecision | None = None
     approval: ApprovalResult | None = None
+    # 턴의 진행에 적어 둔 이 호출의 단계. 무엇을 할지 알기 전에는 None
+    step: TurnStep | None = None
     outcome: ExecutionOutcome = ExecutionOutcome.CANCELLED
     result_summary: str | None = None
     duration_ms: int | None = None
@@ -193,6 +206,7 @@ class ToolGatewayService:
         conversation_id: uuid.UUID | None,
         request_text: str | None,
         dialog: ActionDialog | None = None,
+        progress: TurnProgress | None = None,
     ) -> Iterator[None]:
         """
         턴 하나가 도는 동안을 감쌉니다. 감싼 동안의 도구 호출에 대화와 사용자의 말을 이어 붙입니다.
@@ -201,9 +215,13 @@ class ToolGatewayService:
         @param conversation_id: 대화의 번호
         @param request_text: 사용자가 한 말. 승인 요청과 활동 기록에 남깁니다.
         @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
+        @param progress: 어디까지 했는지 적어 둘 곳. 넘기면 턴이 멈춘 뒤에도 부른 쪽이 읽을 수 있습니다.
         """
         self._turns[turn_id] = _TurnState(
-            conversation_id=conversation_id, request_text=request_text, dialog=dialog
+            conversation_id=conversation_id,
+            request_text=request_text,
+            dialog=dialog,
+            progress=progress if progress is not None else TurnProgress(),
         )
         try:
             yield
@@ -247,7 +265,9 @@ class ToolGatewayService:
         try:
             return await self._process(attempt)
         finally:
-            # 취소되어 나갈 때도 기록은 남깁니다.
+            # 취소되어 나갈 때도 어디까지 했는지 적고, 기록을 남깁니다.
+            if attempt.step is not None:
+                attempt.step.close(attempt.outcome)
             await asyncio.shield(self._record(attempt))
 
     # ── 처리 단계 ─────────────────────────────────────────────
@@ -288,6 +308,7 @@ class ToolGatewayService:
             return _error(str(error))
         attempt.summary = summary
         attempt.title = summary.title
+        attempt.step = attempt.state.progress.begin(summary.title)
 
         # 4. 거부: 금지된 동작과 이 실행 모드에서 할 수 없는 동작은 묻지 않고 거부합니다.
         reason = refusal_reason(tool, decision, attempt.channel)
@@ -361,8 +382,11 @@ class ToolGatewayService:
         )
 
         started = self._clock()
+        if attempt.step is not None:
+            attempt.step.start()
+        announcer = self._start_announcer(attempt)
         try:
-            with self._working():
+            with self._working(attempt.title):
                 async with asyncio.timeout(timeout_seconds):
                     output = await tool.run(attempt.call.arguments, context)
         except TimeoutError:
@@ -382,6 +406,8 @@ class ToolGatewayService:
             is_failure = output.is_error
             attempt.outcome = ExecutionOutcome.FAILED if is_failure else ExecutionOutcome.SUCCEEDED
         finally:
+            if announcer is not None:
+                announcer.cancel()
             attempt.duration_ms = int((self._clock() - started) * _MILLISECONDS)
 
         attempt.result_summary = output.summary
@@ -393,11 +419,29 @@ class ToolGatewayService:
             return self._settings.mcp_timeout_seconds
         return self._settings.builtin_timeout_seconds
 
-    def _working(self) -> AbstractContextManager[None]:
-        """음성 세션에 수행 중임을 알리는 구간을 만듭니다."""
+    def _working(self, title: str) -> AbstractContextManager[None]:
+        """음성 세션에 수행 중임과 하는 일의 이름을 알리는 구간을 만듭니다."""
         if self._voice is None:
             return nullcontext()
-        return self._voice.activity(VoiceActivity.WORKING)
+        return self._voice.activity(VoiceActivity.WORKING, title=title)
+
+    def _start_announcer(self, attempt: _Attempt) -> asyncio.Task[None] | None:
+        """
+        음성 턴이면, 수행이 길어질 때 아직 하는 중이라고 말하는 일을 띄웁니다(AG-02).
+
+        @returns: 띄운 일. 수행이 끝나면 부른 쪽이 그만두게 합니다. 음성 턴이 아니면 None
+        """
+        dialog = attempt.state.dialog
+        if dialog is None:
+            return None
+        return asyncio.create_task(self._announce_progress(dialog, attempt.title))
+
+    async def _announce_progress(self, dialog: ActionDialog, title: str) -> None:
+        """정한 시간이 지나면 아직 하는 중이라고 말하고, 이어지면 정한 간격으로 다시 말합니다."""
+        await asyncio.sleep(self._settings.progress_notice_seconds)
+        while True:
+            dialog.still_working(title)
+            await asyncio.sleep(self._settings.progress_repeat_seconds)
 
     def _result(self, tool: Tool, output: ToolOutput) -> ToolResult:
         """도구의 결과를 턴 실행기에 돌려줄 모양으로 바꿉니다. 긴 결과는 잘라 냅니다."""

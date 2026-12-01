@@ -4,9 +4,18 @@
  * @module features/chat/types/chat
  */
 
-export const CHAT_ROLES = ["user", "assistant"] as const;
+/** 메시지의 역할. notice는 턴을 멈췄다는 알림입니다. */
+export const CHAT_ROLES = ["user", "assistant", "notice"] as const;
 
 export type ChatRole = (typeof CHAT_ROLES)[number];
+
+/** 멈춘 보고의 갈래: 마친 일, 실패한 일, 하다가 멈춘 일, 하지 않은 일. 화면에 적는 순서입니다. */
+export const STOP_REPORT_KINDS = ["done", "failed", "unfinished", "skipped"] as const;
+
+export type StopReportKind = (typeof STOP_REPORT_KINDS)[number];
+
+/** 턴을 멈출 때까지 도구로 한 일의 이름(AG-03). */
+export type StopReport = Record<StopReportKind, string[]>;
 
 /** 화면에 보이는 메시지 하나. */
 export type ChatMessage = {
@@ -18,6 +27,8 @@ export type ChatMessage = {
   interrupted: boolean;
   /** 말로 한 입력인지. 글로 입력했으면 false */
   isSpoken: boolean;
+  /** 턴을 멈춘 알림이면, 그때까지 한 일. 그 밖의 메시지는 null */
+  stopReport: StopReport | null;
   /** 만든 시각(ISO 8601) */
   createdAt: string;
 };
@@ -33,6 +44,8 @@ export type ConversationSummary = {
 export type ConversationMessages = {
   conversation: ConversationSummary;
   messages: ChatMessage[];
+  /** 백엔드에서 이 대화의 턴이 아직 돌고 있는지. 멈춘 직후에는 저장이 끝날 때까지 true */
+  isAnswering: boolean;
 };
 
 /** 답을 보내는 스트림의 사건 가운데 화면이 쓰는 것. */

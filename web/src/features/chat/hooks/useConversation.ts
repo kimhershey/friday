@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { loadSettledMessages } from "@/features/chat/lib/settledMessages";
 import { isSpokenTurnShown, showSpokenTurn, spokenTurnKey } from "@/features/chat/lib/spokenTurn";
 import { applyTurnEvent } from "@/features/chat/lib/turnStream";
 import {
@@ -30,6 +31,17 @@ const INITIAL_STATE: ChatState = {
   draftAnswer: "",
   noticeCode: null,
 };
+
+/**
+ * 정한 시간만큼 기다립니다.
+ * @param {number} delayMs - 기다릴 시간(밀리초)
+ * @returns {Promise<void>} 시간이 지나면 끝나는 약속
+ */
+function waitFor(delayMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, delayMs);
+  });
+}
 
 /** 말로 시작한 턴을 대화 판에 이어 주는 값. */
 export type SpokenTurnFeed = {
@@ -109,7 +121,11 @@ export function useConversation(spoken: SpokenTurnFeed): ConversationView {
 
   /** 저장된 메시지를 다시 읽어 화면을 맞춥니다. 멈췄거나 끊긴 뒤에 부릅니다. */
   const resync = useCallback(async (conversationId: string, noticeCode: string | null) => {
-    const loaded = await requestMessages(conversationId);
+    // 백엔드가 턴을 멈추고 저장을 마칠 때까지는 답하는 중이라고 하므로, 그동안은 다시 읽습니다.
+    const loaded = await loadSettledMessages({
+      load: () => requestMessages(conversationId),
+      wait: waitFor,
+    });
     setState((previous) => ({
       ...previous,
       phase: "idle",

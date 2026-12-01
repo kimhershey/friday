@@ -35,6 +35,7 @@ from backend.app.services.conversation_service import ConversationService, Spoke
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
 from backend.app.services.speech_service import Speech, SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
     NOTICE_ANSWER_UNCLEAR,
     NOTICE_ANSWER_UNCLEAR_STRICT,
@@ -42,7 +43,6 @@ from backend.app.services.voice_phrases import (
     NOTICE_NOT_HEARD,
     NOTICE_ON_SCREEN,
     NOTICE_PROCEEDING,
-    NOTICE_STOPPED,
     NOTICE_WILL_CHECK,
     NOTICE_WILL_DO,
     ApprovalAnswer,
@@ -50,8 +50,11 @@ from backend.app.services.voice_phrases import (
     classify_approval_answer,
     is_stop_command,
     notice_for_error,
+    still_working_notice,
+    stop_notice,
 )
 from backend.app.services.voice_session_service import VoiceSessionService
+from harness.messages import StopReport
 from shared.config.settings import VoiceSettings
 from shared.domain.tools import DecisionChannel, PermissionGrade
 from shared.domain.voice import PCM_SAMPLE_BYTES, UtteranceOutcome, VoiceActivity
@@ -169,6 +172,10 @@ class _Utterance:
     is_cancel_requested: bool = False
     # 이 말이 대답하는 승인의 물음. 보통의 말이면 None
     answers: "_ApprovalQuestion | None" = None
+    # 이 말의 턴이 도구로 어디까지 했는지. 턴을 돌리기 시작하면 생깁니다.
+    progress: TurnProgress | None = None
+    # 이 말이 시작되면서 멈춘 턴의 진행. 멈춘 턴이 없으면 None
+    interrupted: TurnProgress | None = None
 
     async def audio(self) -> AsyncIterator[bytes]:
         """받은 소리 조각을 말이 끝날 때까지 차례로 내줍니다."""
@@ -231,6 +238,17 @@ class _VoiceDialog:
             notice = NOTICE_WILL_CHECK if grade is PermissionGrade.READ else NOTICE_WILL_DO
             self._delivery.say(notice, is_recorded=False)
         return await self._delivery.flush()
+
+    def still_working(self, title: str) -> None:
+        """수행이 길어지면 아직 하는 중이라고 말합니다(AG-02). 대화 기록에는 남기지 않습니다."""
+        self._delivery.say(still_working_notice(title), is_recorded=False)
+
+
+def _report_of(progress: TurnProgress | None) -> StopReport | None:
+    """멈춘 턴이 도구로 어디까지 했는지 내줍니다. 멈춘 턴이 없거나 도구를 쓰지 않았으면 None입니다."""
+    if progress is None:
+        return None
+    return progress.report()
 
 
 class VoiceTurnService:
@@ -310,8 +328,11 @@ class VoiceTurnService:
         self, payload: UtteranceStart, _envelope: Envelope, _connection: HostConnection
     ) -> None:
         question = self._question
+        interrupted: TurnProgress | None = None
         if question is None:
             # 답하는 중에 새 말이 시작됐으면 끼어든 것입니다. 하던 답을 그만둡니다.
+            if self._answering is not None:
+                interrupted = self._answering.progress
             await self._interrupt()
         elif question.speech is not None:
             # 승인을 묻는 중의 말은 대답입니다. 하던 턴은 두고, 묻던 말만 멈춥니다.
@@ -323,6 +344,7 @@ class VoiceTurnService:
             sample_rate=payload.sample_rate,
             max_bytes=int(seconds * payload.sample_rate) * PCM_SAMPLE_BYTES,
             answers=question,
+            interrupted=interrupted,
         )
         self._current = utterance
         utterance.task = asyncio.create_task(self._run(utterance, self._last_task))
@@ -444,8 +466,9 @@ class VoiceTurnService:
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
 
         # 3) 멈춤 명령은 대화로 넘기지 않습니다. 하던 답은 말이 시작될 때 이미 멈췄습니다(VR-21).
+        #    방금 멈춘 턴이 도구를 썼으면 어디까지 했는지도 말합니다(AG-03).
         if is_stop_command(text, call_name=self._settings.call_name):
-            await self._say_notice(utterance, NOTICE_STOPPED)
+            await self._say_notice(utterance, stop_notice(_report_of(utterance.interrupted)))
             return
 
         # 4) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
@@ -470,12 +493,16 @@ class VoiceTurnService:
 
         delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
         dialog = _VoiceDialog(self, utterance, delivery)
+        progress = TurnProgress()
         utterance.delivery = delivery
+        utterance.progress = progress
         self._answering = utterance
         answer_parts: list[str] = []
         self._publish(conversation_id, turn.turn_index, VoiceTurnPhase.HEARD, text, "")
         try:
-            events = self._conversations.run_turn(turn, delivery=delivery, dialog=dialog)
+            events = self._conversations.run_turn(
+                turn, delivery=delivery, dialog=dialog, progress=progress
+            )
             async with aclosing(events) as stream:
                 async for event in stream:
                     if isinstance(event, AnswerDeltaEvent):
@@ -570,7 +597,7 @@ class VoiceTurnService:
         # 3) 멈춤 명령은 대답이 아니라 턴을 멈추라는 말입니다. 수행하지 않고 멈춥니다(AG-03).
         if is_stop_command(text, call_name=self._settings.call_name):
             self._cancel_unless_delivering(question.owner)
-            await self._say_notice(utterance, NOTICE_STOPPED)
+            await self._say_notice(utterance, stop_notice(_report_of(question.owner.progress)))
             return
 
         # 4) 승인인지 거부인지 가려냅니다. 되돌릴 수 없는 동작은 확신이 낮은 승인을 받지 않습니다.

@@ -4,6 +4,7 @@
 @module backend.tests.test_conversations
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -251,6 +252,63 @@ async def test_switching_the_slot_model_rebuilds_the_runtime(
         ("qwen-3.8", str(second_model)),
     ]
     assert _parse_events(response.text)[-1]["assistant_message"]["text"] == "둘째 모델이에요."
+
+
+async def test_stopped_turn_stays_answering_until_it_is_saved(
+    app: FastAPI,
+    engines: ScriptedEngines,
+    db_engine: AsyncEngine,
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend([text_script("첫 문장입니다. ", "둘째 문장입니다."), text_script("네.")])
+    conversation_id = await _new_conversation(client)
+    service: ConversationService = app.state.conversation_service
+    turn = await service.prepare_turn(uuid.UUID(conversation_id), TurnRequestBody(text="말해 줘"))
+    # 저장이 오래 걸리게 붙잡아 둡니다.
+    reached, gate = asyncio.Event(), asyncio.Event()
+    save_turn = service._save_turn
+
+    async def slow_save(*args: Any, **kwargs: Any) -> Any:
+        reached.set()
+        await gate.wait()
+        return await save_turn(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_save_turn", slow_save)
+
+    async def consume() -> None:
+        async with aclosing(service.run_turn(turn)) as events:
+            async for event in events:
+                if event.type == "answer.delta":
+                    break
+
+    # 첫 문장에서 멈추고, 저장을 기다리는 사이에 받는 쪽이 한 번 더 취소됩니다(연결이 끊길 때 그렇습니다).
+    running = asyncio.create_task(consume())
+    async with asyncio.timeout(5.0):
+        await reached.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    # 저장이 끝나기 전에는 답하는 중으로 알리고, 다음 턴을 받지 않습니다.
+    path = f"/conversations/{conversation_id}"
+    try:
+        listing = (await client.get(f"{path}/messages")).json()
+        refused = await client.post(f"{path}/turns", json={"text": "그다음은?"})
+    finally:
+        gate.set()
+    assert (listing["answering"], listing["items"]) == (True, [])
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "conversation_busy")
+    await service.drain()
+
+    listing = (await client.get(f"{path}/messages")).json()
+    assert listing["answering"] is False
+    assert [(item["role"], item["interrupted"]) for item in listing["items"]] == [
+        ("user", False),
+        ("assistant", True),
+    ]
+    assert (await client.post(f"{path}/turns", json={"text": "그다음은?"})).status_code == 200
 
 
 async def test_stopped_turn_saves_the_partial_answer(

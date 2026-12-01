@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "@/common/lib/apiError";
+import { parseStopReport } from "@/features/chat/lib/stopReport";
 import {
   CHAT_ROLES,
   type ChatMessage,
@@ -20,6 +21,8 @@ const DATA_PREFIX = "data:";
 const COMPLETED_OUTCOME = "completed";
 /** 말로 한 입력에 백엔드가 붙이는 출처 값. */
 const SPOKEN_SOURCE = "voice";
+/** 턴을 멈춘 알림의 역할. */
+const NOTICE_ROLE: ChatRole = "notice";
 
 /** 스트림에서 읽은 사건 하나의 원문. */
 export type RawSseEvent = {
@@ -50,6 +53,11 @@ export function parseMessage(data: unknown): ChatMessage | null {
   if (!hasShape || !isChatRole(role)) {
     return null;
   }
+  // 멈춘 알림은 글 대신 그때까지 한 일을 담습니다. 없으면 그릴 것이 없어 읽지 않습니다.
+  const stopReport = role === NOTICE_ROLE ? parseStopReport(data.stop_report) : null;
+  if (role === NOTICE_ROLE && stopReport === null) {
+    return null;
+  }
   return {
     id,
     role,
@@ -57,6 +65,7 @@ export function parseMessage(data: unknown): ChatMessage | null {
     createdAt,
     interrupted: data.interrupted === true,
     isSpoken: data.source === SPOKEN_SOURCE,
+    stopReport,
   };
 }
 
@@ -94,7 +103,7 @@ export function parseConversationMessages(data: unknown): ConversationMessages |
     }
     messages.push(message);
   }
-  return { conversation, messages };
+  return { conversation, messages, isAnswering: data.answering === true };
 }
 
 /**

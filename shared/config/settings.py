@@ -340,6 +340,10 @@ class ToolGatewaySettings(FridaySettings):
     mcp_timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 600.0
     # 모델에 돌려주는 도구 결과의 최대 글자 수. 넘는 부분은 잘라 내고 잘랐다고 알립니다.
     result_max_characters: Annotated[int, Field(ge=200, le=200_000)] = 8000
+    # 음성 명령의 수행이 이 시간(초)을 넘으면 아직 하는 중이라고 말합니다(AG-02).
+    progress_notice_seconds: Annotated[float, Field(gt=0, le=600)] = 5.0
+    # 그 뒤로 수행이 이어지면 이 간격(초)으로 다시 말합니다.
+    progress_repeat_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
 
 
 class UploadLinkSettings(FridaySettings):

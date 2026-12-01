@@ -31,7 +31,7 @@ from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.tool_fakes import FakeTool, tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink, FakeRecognizer, FakeSynthesizer
 from harness.engines.scripted import text_script
-from shared.config.settings import VoiceSettings
+from shared.config.settings import ToolGatewaySettings, VoiceSettings
 from shared.domain.tools import PermissionGrade
 from shared.domain.voice import SpeechEndReason, VoiceState
 from shared.protocol.host_link import (
@@ -59,6 +59,7 @@ _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _MIC_SAMPLE_RATE = 16_000
 _MIC_CHUNK = b"\x01\x00" * 1600
 _REASK_LIMIT = 1
+_WAIT_SECONDS = 5.0
 # 승인을 묻는 말(시험용 도구의 이름, 대상, 영향으로 만든 것).
 _QUESTION_2 = "확인이 필요한 동작이에요. close 하기. 대상은 메모장. 시험용 영향 진행할까요?"
 _QUESTION_3 = (
@@ -83,15 +84,23 @@ def synthesizer() -> FakeSynthesizer:
 
 
 @pytest.fixture
+def tools(request: pytest.FixtureRequest) -> ToolGatewaySettings:
+    """도구 게이트웨이의 한도. 테스트가 `indirect`로 값을 넘기면 그 값으로 바꿉니다."""
+    overrides: dict[str, Any] = getattr(request, "param", {})
+    return ToolGatewaySettings(**overrides, _env_file=None)
+
+
+@pytest.fixture
 def app(
     db_engine: AsyncEngine,
     engines: ScriptedEngines,
     recognizer: FakeRecognizer,
     synthesizer: FakeSynthesizer,
+    tools: ToolGatewaySettings,
 ) -> FastAPI:
     voice = VoiceSettings(approval_reask_limit=_REASK_LIMIT, _env_file=None)
     return create_app(
-        build_test_settings(voice=voice),
+        build_test_settings(voice=voice, tools=tools),
         engine=db_engine,
         chat_engines=engines,
         recognizer=recognizer,
@@ -509,10 +518,103 @@ async def test_stop_command_instead_of_an_answer_stops_the_turn_without_acting(
     await _drain(app)
 
     assert tool.calls == []
-    assert synthesizer.texts == [_QUESTION_2, NOTICE_STOPPED]
+    # 멈췄다고 답하면서, 물어 놓은 동작은 하지 않았다고 알립니다(AG-03).
+    assert synthesizer.texts == [_QUESTION_2, f"{NOTICE_STOPPED} close 하기는 하지 않았어요."]
     assert await _pending_ids(client) == []
     activity = await _last_activity(client)
     assert (activity["outcome"], activity["approval_status"]) == ("cancelled", "cancelled")
+
+
+@pytest.mark.parametrize(
+    "tools", [{"progress_notice_seconds": 0.05, "progress_repeat_seconds": 600.0}], indirect=True
+)
+async def test_long_action_is_shown_on_the_screen_and_announced_once_it_takes_long(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    hold = asyncio.Event()
+    slow = FakeTool("slow", PermissionGrade.LIGHT, hold=hold)
+    app.state.tool_registry.register(slow)
+    engines.scripts += [tool_call_script("slow"), text_script("옮겼어요.")]
+    recognizer.results.append(Transcript(text="옮겨 줘"))
+    conversation_id = await _new_conversation(client)
+    notice = "slow 하기, 아직 하는 중이에요. 조금만 기다려 주세요."
+
+    await _say(agent, "u1")
+    await _play(agent)
+    async with asyncio.timeout(_WAIT_SECONDS):
+        await slow.started.wait()
+
+    # 수행하는 동안 화면에는 무엇을 언제부터 하는지 알립니다(AG-02).
+    status = (await client.get("/voice-status")).json()["voice"]
+    assert (status["state"], status["work"]["title"]) == ("working", "slow 하기")
+    assert status["work"]["started_at"] is not None
+    # 수행이 길어지면 아직 하는 중이라고 말합니다.
+    async with asyncio.timeout(_WAIT_SECONDS):
+        while notice not in synthesizer.texts:
+            await asyncio.sleep(0.01)
+
+    hold.set()
+    await _play(agent)
+    await _drain(app)
+
+    assert synthesizer.texts == [NOTICE_WILL_DO, notice, "옮겼어요."]
+    assert (await client.get("/voice-status")).json()["voice"]["work"] is None
+    # 진행을 알린 말은 대화 기록에 남기지 않습니다.
+    assert await _messages(client, conversation_id) == [
+        ("user", "옮겨 줘"),
+        ("assistant", "옮겼어요."),
+    ]
+
+
+async def test_stop_command_reports_how_far_the_turn_got(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    _add_tool(app, "look", PermissionGrade.READ)
+    slow = FakeTool("slow", PermissionGrade.LIGHT, hold=asyncio.Event())
+    app.state.tool_registry.register(slow)
+    engines.scripts += [tool_call_script("look"), tool_call_script("slow")]
+    recognizer.results += [Transcript(text="찾아서 옮겨 줘"), Transcript(text="그만")]
+    conversation_id = await _new_conversation(client)
+
+    # 첫 도구는 끝나고, 둘째 도구가 도는 중에 멈추라고 말합니다.
+    await _say(agent, "u1")
+    await _play(agent)
+    async with asyncio.timeout(_WAIT_SECONDS):
+        await slow.started.wait()
+    await agent.send(
+        KIND_UTTERANCE_START, UtteranceStart(utterance_id="u2", sample_rate=_MIC_SAMPLE_RATE)
+    )
+    # 말이 시작되자마자 하던 턴을 멈춥니다. 다음 문장을 받으려고 열어 둔 말하기도 거둡니다.
+    await agent.expect(KIND_SPEECH_STOP)
+    await agent.send(KIND_UTTERANCE_END, UtteranceEnd(utterance_id="u2"))
+    assert await agent.expect(KIND_UTTERANCE_RESULT) == {
+        "utterance_id": "u2",
+        "outcome": "accepted",
+    }
+    await _play(agent)
+    await _drain(app)
+
+    assert synthesizer.texts == [
+        NOTICE_WILL_CHECK,
+        f"{NOTICE_STOPPED} look 하기는 이미 마쳤어요. "
+        "slow 하기는 하던 중에 멈춰서, 끝났는지 확인이 필요해요.",
+    ]
+    assert await _messages(client, conversation_id) == [("user", "찾아서 옮겨 줘"), ("notice", "")]
+    assert (await _last_activity(client))["outcome"] == "cancelled"
 
 
 async def test_answer_on_screen_stops_the_question_that_is_still_playing(
