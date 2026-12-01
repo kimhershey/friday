@@ -97,7 +97,13 @@ class _Voice:
         envelope = Envelope.decode(Envelope.wrap(kind, payload).encode())
         await self.router.dispatch(envelope, _NO_CHANNEL)
 
-    async def deliver_speech(self, speech_id: str, *audio: bytes, has_failed: bool = False) -> None:
+    async def deliver_speech(
+        self,
+        speech_id: str,
+        *audio: bytes,
+        has_failed: bool = False,
+        follow_up_seconds: float | None = None,
+    ) -> None:
         """문장마다 소리 하나씩인 말하기 하나를 끝 표시까지 보냅니다."""
         for segment, chunk in enumerate(audio):
             message = SpeechAudio(
@@ -108,7 +114,10 @@ class _Voice:
                 is_segment_end=True,
             )
             await self.deliver(KIND_SPEECH_AUDIO, message)
-        await self.deliver(KIND_SPEECH_END, SpeechEnd(speech_id=speech_id, has_failed=has_failed))
+        end = SpeechEnd(
+            speech_id=speech_id, has_failed=has_failed, follow_up_seconds=follow_up_seconds
+        )
+        await self.deliver(KIND_SPEECH_END, end)
 
     def listening(self) -> list[ListeningState]:
         """알린 듣기 상태를 차례대로 돌려줍니다."""
@@ -278,6 +287,24 @@ async def test_speech_is_played_and_progress_is_reported(voice: _Voice) -> None:
     assert all(
         isinstance(payload, AudioLevels) and payload.source is LevelSource.SPEAKER
         for payload in levels
+    )
+
+
+async def test_speech_that_waits_for_an_answer_sets_its_own_follow_up_time(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+
+    # 승인을 묻는 말에는 백엔드가 대답을 기다릴 시간을 정해 줍니다.
+    await voice.deliver_speech("s1", _PIECE, follow_up_seconds=90.0)
+    await until(lambda: bool(voice.finished()))
+    assert voice.link.payloads(KIND_VOICE_LISTENING)[-1] == VoiceListening(
+        state=ListeningState.FOLLOW_UP, follow_up_seconds=90.0
+    )
+
+    # 그 시간은 그 말에만 씁니다.
+    await voice.deliver_speech("s2", _PIECE)
+    await until(lambda: len(voice.finished()) == 2)
+    assert voice.link.payloads(KIND_VOICE_LISTENING)[-1] == VoiceListening(
+        state=ListeningState.FOLLOW_UP, follow_up_seconds=_RULES.follow_up_seconds
     )
 
 

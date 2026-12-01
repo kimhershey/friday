@@ -321,6 +321,10 @@ class VoiceSettings(FridaySettings):
     playback_margin_seconds: Annotated[float, Field(gt=0)] = 10.0
     # 부르는 이름. 멈춤 명령 앞에 붙은 이름을 떼어 낼 때 씁니다("프라이데이, 그만").
     call_name: Annotated[str, Field(min_length=1, max_length=40)] = "프라이데이"
+    # 되돌릴 수 없는 동작(3등급)의 승인으로 받아들이는 음성 인식 확신도의 최저 값. 낮으면 다시 묻습니다.
+    approval_min_confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
+    # 승인의 대답을 가려내지 못했을 때 다시 묻는 횟수. 넘으면 말없이 기다립니다.
+    approval_reask_limit: Annotated[int, Field(ge=0, le=10)] = 2
 
 
 class ToolGatewaySettings(FridaySettings):

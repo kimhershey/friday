@@ -188,6 +188,7 @@ def create_app(
         recognizer=speech_recognizer,
         stream=status_stream_service,
         settings=settings.voice,
+        approvals=approval_service,
     )
 
     data_storage = (

@@ -338,7 +338,11 @@ export const en: LocaleStrings = {
       task: "Task",
       unattended: "Scheduled",
     },
-    hint: "Approve to run it, deny to stop. With no answer it is cancelled.",
+    hints: {
+      voice:
+        "Say “yes” to run it or “no” to stop. With no answer it is cancelled. You can use the buttons instead of speaking.",
+      screen: "Approve to run it, deny to stop. With no answer it is cancelled.",
+    },
     approve: "Approve",
     deny: "Deny",
     more: "{count} more requests are waiting.",

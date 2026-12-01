@@ -38,13 +38,16 @@ from agent.wake.listening_state import ListeningRules
 from backend.app.core.app import create_app
 from backend.app.ports.host_link_transport import HostLinkClosedError
 from backend.app.ports.speech_engines import Transcript
+from backend.app.services.voice_phrases import NOTICE_PROCEEDING
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
+from backend.tests.tool_fakes import FakeTool, tool_call_script
 from backend.tests.voice_fakes import BYTES_PER_CHARACTER, FakeRecognizer, FakeSynthesizer
 from harness.engines.scripted import text_script
 from shared.config.settings import VoiceSettings
-from shared.domain.voice import VoiceState
+from shared.domain.tools import PermissionGrade
+from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
@@ -290,3 +293,36 @@ async def test_speaking_over_the_answer_cuts_it_where_it_was_heard(
     interrupting_audio, _rate = pc.recognizer.heard[1]
     assert interrupting_audio == speech_frame(3) + speech_frame(4) + _QUIET * 3
     await until(lambda: pc.state() is VoiceState.IDLE)
+
+
+async def test_spoken_yes_without_the_wake_word_approves_the_action(
+    pc: _Pc, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    tool = FakeTool("close", PermissionGrade.REVERSIBLE)
+    pc.app.state.tool_registry.register(tool)
+    pc.engines.scripts += [
+        tool_call_script("close", '{"target": "메모장"}'),
+        text_script("닫았어요."),
+    ]
+    pc.recognizer.results += [Transcript(text="메모장 닫아 줘"), Transcript(text="네")]
+    await pc.microphone.hear(_QUIET)
+
+    # 2등급 동작을 말로 시키면, 수행하지 않고 말로 묻습니다(VR-08).
+    await pc.microphone.hear(WAKE_FRAME, speech_frame(1), speech_frame(2), _QUIET, _QUIET, _QUIET)
+    await until(lambda: pc.state() is VoiceState.APPROVAL)
+    # 묻는 말을 다 들려준 뒤에는 대답을 기다릴 시간만큼 호출어 없이 듣습니다.
+    await until(lambda: pc.session.listening_state is ListeningState.FOLLOW_UP)
+    assert tool.calls == []
+
+    # 평소의 후속 대기보다 오래 조용했어도, 호출어 없이 한 대답을 듣습니다.
+    await pc.microphone.hear(*[_QUIET] * 20)
+    assert pc.session.listening_state is ListeningState.FOLLOW_UP
+    await pc.microphone.hear(speech_frame(3), speech_frame(4), _QUIET, _QUIET, _QUIET)
+
+    # 진행한다고 말한 뒤에 수행하고(VR-21), 결과를 말합니다.
+    await until(lambda: pc.synthesizer.texts[-1:] == ["닫았어요."])
+    await pc.app.state.voice_turn_service.drain()
+    assert tool.calls == [{"target": "메모장"}]
+    assert pc.synthesizer.texts[1:] == [NOTICE_PROCEEDING, "닫았어요."]
+    assert pc.recognizer.heard[1] == (speech_frame(3) + speech_frame(4) + _QUIET * 3, SAMPLE_RATE)

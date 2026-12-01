@@ -251,7 +251,7 @@ async def test_spoken_question_is_answered_aloud_sentence_by_sentence(
     await _accepted(agent, "u1")
     speech_id, pieces, end = await _receive_speech(agent)
     assert _state(app) is VoiceState.THINKING
-    assert end == {"speech_id": speech_id, "has_failed": False}
+    assert end == {"speech_id": speech_id, "has_failed": False, "follow_up_seconds": None}
 
     # 음성은 문장마다 하나씩 오고, 꾸밈 기호는 읽지 않습니다.
     assert synthesizer.texts == ["지금은 세 시예요.", "회의는 네 시에 있어요."]
@@ -566,7 +566,7 @@ async def test_answer_stays_on_screen_when_synthesis_keeps_failing(
 
     # 두 번 해도 안 되면 음성 없이 끝내고, 호스트 에이전트가 안내음을 내게 알립니다(VR-18).
     assert pieces == []
-    assert end == {"speech_id": speech_id, "has_failed": True}
+    assert end == {"speech_id": speech_id, "has_failed": True, "follow_up_seconds": None}
     assert synthesizer.texts == ["첫 문장입니다.", "첫 문장입니다."]
     await _finished(agent, speech_id, SpeechEndReason.COMPLETED)
     await app.state.voice_turn_service.drain()

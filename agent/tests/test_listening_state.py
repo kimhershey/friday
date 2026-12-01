@@ -241,6 +241,26 @@ def test_follow_up_can_be_turned_off() -> None:
     assert machine.state is ListeningState.STANDBY
 
 
+def test_playback_can_ask_for_its_own_follow_up_time() -> None:
+    machine = _machine(replace(_RULES, follow_up_seconds=0.0))
+    machine.playback_began()
+
+    # 대답을 기다리는 말(승인을 묻는 말)은 설정이 꺼져 있어도 정해 준 시간만큼 듣습니다.
+    ended = machine.playback_ended(is_completed=True, follow_up_seconds=90.0)
+
+    assert ended == [ReportState(ListeningState.FOLLOW_UP, 90.0)]
+    assert machine.report() == ReportState(ListeningState.FOLLOW_UP, 90.0)
+
+
+def test_follow_up_time_of_one_playback_does_not_carry_over() -> None:
+    machine = _machine()
+    machine.playback_began()
+    machine.playback_ended(is_completed=True, follow_up_seconds=90.0)
+    machine.playback_began()
+
+    assert machine.playback_ended(is_completed=True) == [_FOLLOW_UP]
+
+
 def test_new_playback_during_follow_up_returns_to_standby() -> None:
     machine = _machine()
     _follow_up(machine)

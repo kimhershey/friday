@@ -15,10 +15,11 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.schemas.approvals import ApprovalView
 from backend.app.services.activity_service import ActivityRecord, ActivityService
 from backend.app.services.approval_service import ApprovalDraft, ApprovalResult, ApprovalService
 from backend.app.services.tool_arguments import mask_secrets, validate_arguments
@@ -76,9 +77,41 @@ _UNAPPROVED_TEXTS: dict[ApprovalStatus, str] = {
     ),
     ApprovalStatus.CANCELLED: "승인을 받기 전에 취소되어 수행하지 않았습니다.",
 }
+_INTERRUPTED = "수행하기 전에 사용자가 끼어들어 수행하지 않았습니다."
 _EXECUTION_TIMED_OUT = "시간 제한({seconds:g}초)을 넘겨 그만뒀습니다. 끝났는지는 알 수 없습니다."
 _EXECUTION_CRASHED = "도구를 실행하다 예상하지 못한 오류가 났습니다."
 _TRUNCATED = "\n…(결과가 길어 여기까지만 전합니다)"
+
+
+class ActionDialog(Protocol):
+    """
+    도구를 수행하기 전에 사용자와 말을 주고받는 쪽의 약속. 음성 턴이 넘깁니다.
+
+    음성 명령은 먼저 음성으로 답한 뒤에 수행하고(VR-21), 2·3등급은 말로 묻고 음성 대답으로
+    승인을 받습니다(VR-08). 대답은 이 약속을 거치지 않고 승인 서비스로 바로 들어갑니다.
+    """
+
+    async def ask(self, approval: ApprovalView) -> None:
+        """
+        승인을 말로 묻기 시작합니다. 대답을 기다리지 않고 돌아옵니다.
+
+        @param approval: 대답을 기다리는 요청
+        """
+        ...
+
+    def dismiss(self) -> None:
+        """승인을 묻던 일을 거둡니다. 대답을 받았거나, 시간이 다 됐거나, 턴이 멈췄을 때 불립니다."""
+        ...
+
+    async def before_action(self, grade: PermissionGrade, *, is_approved: bool) -> bool:
+        """
+        수행하기 직전에 불립니다. 먼저 할 말을 다 들려줄 때까지 기다립니다.
+
+        @param grade: 판정한 등급
+        @param is_approved: 방금 승인을 받은 동작인지
+        @returns: 수행해도 되면 True. 사용자가 끼어들어 다 들려주지 못했으면 False
+        """
+        ...
 
 
 @dataclass
@@ -88,11 +121,13 @@ class _TurnState:
 
     @param conversation_id: 대화의 번호
     @param request_text: 사용자가 한 말
+    @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴에만 있습니다.
     @param has_external_content: 이 턴에서 외부 내용을 읽었는지
     """
 
     conversation_id: uuid.UUID | None = None
     request_text: str | None = None
+    dialog: ActionDialog | None = None
     has_external_content: bool = False
 
 
@@ -152,7 +187,12 @@ class ToolGatewayService:
 
     @contextmanager
     def turn(
-        self, turn_id: str, *, conversation_id: uuid.UUID | None, request_text: str | None
+        self,
+        turn_id: str,
+        *,
+        conversation_id: uuid.UUID | None,
+        request_text: str | None,
+        dialog: ActionDialog | None = None,
     ) -> Iterator[None]:
         """
         턴 하나가 도는 동안을 감쌉니다. 감싼 동안의 도구 호출에 대화와 사용자의 말을 이어 붙입니다.
@@ -160,9 +200,10 @@ class ToolGatewayService:
         @param turn_id: 턴의 번호
         @param conversation_id: 대화의 번호
         @param request_text: 사용자가 한 말. 승인 요청과 활동 기록에 남깁니다.
+        @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
         """
         self._turns[turn_id] = _TurnState(
-            conversation_id=conversation_id, request_text=request_text
+            conversation_id=conversation_id, request_text=request_text, dialog=dialog
         )
         try:
             yield
@@ -272,7 +313,15 @@ class ToolGatewayService:
                 attempt.outcome = _UNAPPROVED_OUTCOMES[approval.status]
                 return _error(_UNAPPROVED_TEXTS[approval.status])
 
-        # 6. 실행: 시간 제한 안에서 돌리고, 걸린 시간을 잽니다.
+        # 6. 음성 턴은 먼저 말로 답하고, 그 말을 다 들려준 뒤에 수행합니다(VR-21).
+        dialog = attempt.state.dialog
+        if dialog is not None:
+            is_approved = needs_approval(decision.grade)
+            if not await dialog.before_action(decision.grade, is_approved=is_approved):
+                attempt.outcome = ExecutionOutcome.CANCELLED
+                return _error(_INTERRUPTED)
+
+        # 7. 실행: 시간 제한 안에서 돌리고, 걸린 시간을 잽니다.
         output = await self._run(tool, attempt)
         if spec.reads_external and not output.is_error:
             attempt.state.has_external_content = True
@@ -281,13 +330,23 @@ class ToolGatewayService:
     async def _wait_for_approval(self, attempt: _Attempt, draft: ApprovalDraft) -> ApprovalResult:
         """승인을 묻고 대답을 기다립니다. 기다리다 턴이 멈춰도 요청이 어떻게 끝났는지 기록에 남깁니다."""
         request = await self._approvals.open(draft)
+        dialog = attempt.state.dialog
         try:
+            # 음성 턴이면 말로도 묻습니다. 대답은 음성으로도 화면으로도 올 수 있습니다.
+            if dialog is not None:
+                await dialog.ask(request)
             attempt.approval = await self._approvals.wait(request.id)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Exception):
+            # 대답을 받지 못하고 나갑니다(턴이 멈췄거나 묻다가 오류). 수행하지 않습니다.
             attempt.approval = ApprovalResult(
                 approval_id=request.id, status=ApprovalStatus.CANCELLED, decided_via=None
             )
+            # 말로 묻다가 나가면 아직 기다리기 전이라 요청이 열려 있습니다. 취소로 닫습니다.
+            await asyncio.shield(self._approvals.cancel(request.id))
             raise
+        finally:
+            if dialog is not None:
+                dialog.dismiss()
         return attempt.approval
 
     async def _run(self, tool: Tool, attempt: _Attempt) -> ToolOutput:

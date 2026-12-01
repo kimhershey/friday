@@ -52,7 +52,7 @@ from backend.app.services.slot_runtime_service import (
     SlotRuntime,
     SlotRuntimeService,
 )
-from backend.app.services.tool_gateway_service import ToolGatewayService
+from backend.app.services.tool_gateway_service import ActionDialog, ToolGatewayService
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
@@ -518,7 +518,11 @@ class ConversationService:
         )
 
     async def run_turn(
-        self, turn: PreparedTurn, *, delivery: AnswerDelivery | None = None
+        self,
+        turn: PreparedTurn,
+        *,
+        delivery: AnswerDelivery | None = None,
+        dialog: ActionDialog | None = None,
     ) -> AsyncGenerator[TurnStreamEvent]:
         """
         턴을 돌려 사건을 차례로 내줍니다. 마지막 사건은 `turn.completed`입니다.
@@ -526,6 +530,7 @@ class ConversationService:
         @param turn: `prepare_turn`이 만든 턴
         @param delivery: 답을 음성으로 전하는 쪽. 넘기면 다 전할 때까지 기다렸다가,
             실제로 전한 데까지만 기록합니다. 화면으로만 답하는 턴은 None
+        @param dialog: 도구를 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
         """
         # 같은 대화에 두 턴이 겹치면 순서가 섞이므로, 뒤에 온 턴은 돌리지 않습니다.
         if turn.conversation_id in self._busy:
@@ -548,7 +553,7 @@ class ConversationService:
                 model_name=turn.runtime.model_name,
             )
             async with (
-                self._tool_turn(turn),
+                self._tool_turn(turn, dialog),
                 aclosing(turn.runtime.runner.run(turn.request)) as events,
             ):
                 async for event in events:
@@ -604,13 +609,18 @@ class ConversationService:
                 self._busy.discard(turn.conversation_id)
 
     @asynccontextmanager
-    async def _tool_turn(self, turn: PreparedTurn) -> AsyncIterator[None]:
-        """턴이 도는 동안 도구 게이트웨이에 대화와 사용자의 말을 알려 둡니다."""
+    async def _tool_turn(
+        self, turn: PreparedTurn, dialog: ActionDialog | None
+    ) -> AsyncIterator[None]:
+        """턴이 도는 동안 도구 게이트웨이에 대화와 사용자의 말, 말로 묻는 길을 알려 둡니다."""
         if self._tools is None:
             yield
             return
         with self._tools.turn(
-            turn.turn_id, conversation_id=turn.conversation_id, request_text=turn.request_text
+            turn.turn_id,
+            conversation_id=turn.conversation_id,
+            request_text=turn.request_text,
+            dialog=dialog,
         ):
             yield
 

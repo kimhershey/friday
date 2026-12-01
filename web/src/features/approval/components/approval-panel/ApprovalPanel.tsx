@@ -85,6 +85,8 @@ export function ApprovalPanel({
     time: formatRequestTime(request.createdAt, locale),
     channel: labels.channels[request.requestChannel],
   });
+  // 말로 한 요청은 말로 대답할 수 있습니다. 그 밖의 요청은 화면에서 답합니다.
+  const hint = request.requestChannel === "voice" ? labels.hints.voice : labels.hints.screen;
   const moreCount = pending.items.length - 1;
   const isBusy = busyId === request.id;
   const panelClass = isIrreversible ? `${styles.panel} ${styles.irreversible}` : styles.panel;
@@ -110,7 +112,7 @@ export function ApprovalPanel({
       </dl>
       {request.detail !== null && <p className={styles.detail}>{request.detail}</p>}
 
-      <p className={styles.hint}>{labels.hint}</p>
+      <p className={styles.hint}>{hint}</p>
       {noticeCode !== null && (
         <p className={styles.notice} role="alert">
           {pickLabel(labels.notices, noticeCode, labels.notices.fallback)}

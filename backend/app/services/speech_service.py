@@ -107,8 +107,10 @@ class Speech:
         service: "SpeechService",
         on_started: SpeechCallback | None,
         on_interrupted: SpeechCallback | None,
+        follow_up_seconds: float | None = None,
     ) -> None:
         self.id = uuid.uuid4().hex
+        self._follow_up_seconds = follow_up_seconds
         self._service = service
         self._on_started = on_started
         self._on_interrupted = on_interrupted
@@ -129,6 +131,11 @@ class Speech:
     def has_audible_text(self) -> bool:
         """소리 낼 문장을 하나라도 받았는지."""
         return any(segment.speakable and not segment.is_discarded for segment in self._segments)
+
+    @property
+    def is_ended(self) -> bool:
+        """말하기가 끝났는지(다 들려줬거나 도중에 그쳤는지)."""
+        return self._outcome is not None
 
     @property
     def spoken_text(self) -> str:
@@ -231,9 +238,12 @@ class Speech:
         try:
             is_connected = await self._send_segments()
             if is_connected:
-                is_connected = await self._service.host.send(
-                    KIND_SPEECH_END, SpeechEnd(speech_id=self.id, has_failed=self._has_failed)
+                end = SpeechEnd(
+                    speech_id=self.id,
+                    has_failed=self._has_failed,
+                    follow_up_seconds=self._follow_up_seconds,
                 )
+                is_connected = await self._service.host.send(KIND_SPEECH_END, end)
             if not is_connected:
                 self.end(SpeechEndReason.DISCONNECTED)
                 return
@@ -325,17 +335,36 @@ class SpeechService:
         *,
         on_started: SpeechCallback | None = None,
         on_interrupted: SpeechCallback | None = None,
+        follow_up_seconds: float | None = None,
     ) -> Speech:
         """
         말하기 하나를 시작합니다.
 
         @param on_started: 첫 소리가 날 때 불릴 함수
         @param on_interrupted: 끝까지 전하지 못하고 끝났을 때(끼어들기, 정지, 연결 끊김) 불릴 함수
+        @param follow_up_seconds: 끝까지 들려준 뒤 호출어 없이 대답을 기다릴 시간(초). 대답을
+            기다리는 말(승인을 묻는 말)에만 넣습니다.
         @returns: 문장을 넣을 말하기
         """
-        speech = Speech(service=self, on_started=on_started, on_interrupted=on_interrupted)
+        speech = Speech(
+            service=self,
+            on_started=on_started,
+            on_interrupted=on_interrupted,
+            follow_up_seconds=follow_up_seconds,
+        )
         self._active[speech.id] = speech
         return speech
+
+    async def stop(self, speech: Speech) -> None:
+        """
+        말하기 하나만 멈춥니다. 이미 끝난 말하기면 아무 일도 하지 않습니다.
+
+        @param speech: 멈출 말하기
+        """
+        if speech.id not in self._active:
+            return
+        await self.host.send(KIND_SPEECH_STOP, SpeechStop(speech_id=speech.id))
+        speech.end(SpeechEndReason.STOPPED)
 
     async def stop_all(self) -> None:
         """하고 있는 말하기를 모두 멈춥니다. 호스트 에이전트에도 재생을 멈추라고 알립니다."""

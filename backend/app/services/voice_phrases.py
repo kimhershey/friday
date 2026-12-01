@@ -1,13 +1,18 @@
 """
 @file voice_phrases.py
-@description service 계층(SVC-VOICE) — 답을 만들 수 없을 때 대신 말하는 안내 문구와, 멈춤 명령을 가려내는 규칙입니다.
+@description service 계층(SVC-VOICE) — 답 대신 말하는 안내 문구, 멈춤 명령을 가려내는 규칙, 승인을 말로 묻는 문구와 대답을 가려내는 규칙입니다.
 @module backend.app.services.voice_phrases
 
 음성 입력에는 언제나 음성으로 답합니다(VR-01). 오류가 나면 내부 오류 문구 대신
 무엇이 안 됐는지와 다음에 할 수 있는 것을 말합니다(VR-11).
+
+2·3등급 동작은 대상과 동작을 말로 묻고 음성 대답으로 승인을 받습니다(VR-08). 거부로 들리는 말이
+하나라도 있으면 거부로 보고, 승인은 짧고 분명한 말만 인정합니다. 되돌릴 수 없는 동작(3등급)은
+승인의 말로만 이루어진 대답만 승인으로 봅니다.
 """
 
 import re
+from enum import StrEnum
 
 # 말을 글로 바꾸지 못했을 때.
 NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
@@ -17,6 +22,15 @@ NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠�
 NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
 # 멈춤 명령을 따랐을 때.
 NOTICE_STOPPED = "네, 멈췄어요."
+
+# 도구를 쓰기 전에 먼저 하는 대답(VR-21). 모델이 스스로 먼저 말했으면 쓰지 않습니다.
+NOTICE_WILL_CHECK = "네, 확인해 볼게요."
+NOTICE_WILL_DO = "네, 바로 할게요."
+# 승인을 받은 뒤 수행하기 전에 하는 말.
+NOTICE_PROCEEDING = "네, 진행할게요."
+# 승인의 대답을 가려내지 못했을 때 다시 묻는 말.
+NOTICE_ANSWER_UNCLEAR = "진행하려면 네, 그만두려면 아니요라고 답해 주세요."
+NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대답이 필요해요. 진행하려면 네, 그만두려면 아니요라고만 답해 주세요."
 
 # 턴을 시작하지 못한 까닭(API 오류 코드)마다의 안내.
 _NOTICES_BY_ERROR_CODE = {
@@ -71,3 +85,122 @@ def is_stop_command(text: str, *, call_name: str) -> bool:
     if name and letters.startswith(name):
         letters = letters[len(name) :]
     return letters in _STOP_COMMANDS
+
+
+class ApprovalAnswer(StrEnum):
+    """승인을 묻는 말에 사용자가 한 대답."""
+
+    APPROVE = "approve"
+    DENY = "deny"
+    # 승인인지 거부인지 알 수 없습니다. 다시 묻습니다.
+    UNCLEAR = "unclear"
+
+
+# 물음에 넣는 대상의 최대 길이. 긴 경로나 글은 앞부분만 읽습니다.
+_MAX_SPOKEN_TARGET_CHARACTERS = 80
+_IRREVERSIBLE_PHRASE = "되돌릴 수 없"
+
+# 거부로 보는 말. 빈칸을 뺀 글 어디에든 있으면 거부입니다(잘못 듣더라도 하지 않는 쪽이 안전합니다).
+_DENY_PARTS = (
+    "아니",
+    "아닙",
+    "아뇨",
+    "안해",
+    "하지않",
+    "안돼",
+    "안되",
+    "하지마",
+    "하지말",
+    "취소",
+    "그만",
+    "싫어",
+    "말아",
+    "멈춰",
+    "잠깐",
+    "됐어",
+)
+_DENY_WORDS = frozenset({"no", "nope", "stop", "cancel", "노"})
+
+# 승인의 말. 3등급은 대답 전체가 이 낱말들로만 이루어져야 합니다.
+_AFFIRM = r"네|예|응|넵|옙|그래|그래요|맞아|맞아요|맞습니다|승인|승인해|승인합니다|진행해|진행하세요|yes|ok|okay|오케이"
+_FOLLOW = r"진행|해|줘|주세요|해줘|지워|부탁해|부탁해요|부탁합니다|좋아|좋아요|그렇게"
+_STRICT_APPROVAL = re.compile(rf"^(?:{_AFFIRM})(?:{_AFFIRM}|{_FOLLOW})*$")
+# 2등급은 승인의 말로 시작하는 짧은 대답도 승인으로 봅니다("네 꺼 줘", "응 닫아").
+_LENIENT_FIRST_WORDS = frozenset(
+    {*_AFFIRM.split("|"), "좋아", "좋아요", "해줘", "부탁해", "부탁해요", "부탁합니다"}
+)
+_LENIENT_WHOLE = re.compile(rf"^(?:{_AFFIRM}|{_FOLLOW}|어)+$")
+_MAX_STRICT_LETTERS = 12
+_MAX_LENIENT_WORDS = 4
+_NOT_WORD_LETTERS = re.compile(r"[^0-9A-Za-z가-힣]+")
+
+
+def approval_question(
+    title: str, target: str | None, impact: str | None, *, is_irreversible: bool
+) -> str:
+    """
+    승인을 말로 묻는 문장을 만듭니다. 대상과 동작을 말하고, 되돌릴 수 없으면 그 점도 말합니다(VR-08).
+
+    @param title: 하려는 동작("기억 지우기")
+    @param target: 동작의 대상. 없으면 말하지 않습니다.
+    @param impact: 수행하면 생기는 일. 없으면 말하지 않습니다.
+    @param is_irreversible: 되돌릴 수 없는 동작(3등급)인지
+    @returns: 소리 내어 물을 글
+    """
+    sentences = [f"확인이 필요한 동작이에요. {title}."]
+    if target:
+        spoken_target = target.strip()
+        if len(spoken_target) > _MAX_SPOKEN_TARGET_CHARACTERS:
+            spoken_target = spoken_target[:_MAX_SPOKEN_TARGET_CHARACTERS] + " 등"
+        sentences.append(f"대상은 {spoken_target}.")
+    if impact:
+        sentences.append(impact.strip())
+    # 되돌릴 수 없다는 말이 영향에 이미 있으면 거듭 말하지 않습니다.
+    has_said_irreversible = impact is not None and _IRREVERSIBLE_PHRASE in impact
+    if is_irreversible and not has_said_irreversible:
+        sentences.append("되돌릴 수 없는 동작이에요.")
+    sentences.append("진행할까요?")
+    return " ".join(sentences)
+
+
+def classify_approval_answer(text: str, *, call_name: str, is_strict: bool) -> ApprovalAnswer:
+    """
+    승인을 묻는 말에 한 대답이 승인인지, 거부인지, 알 수 없는지 가려냅니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
+    @param is_strict: 승인의 말로만 이루어진 대답만 승인으로 볼지(3등급)
+    @returns: 승인, 거부, 알 수 없음 가운데 하나
+    """
+    # 1) 낱말로 나누고, 앞에 붙은 부르는 이름을 뗍니다.
+    words = _NOT_WORD_LETTERS.sub(" ", text).lower().split()
+    name = _NOT_LETTERS.sub("", call_name).lower()
+    if words and name and words[0] == name:
+        words = words[1:]
+    if not words:
+        return ApprovalAnswer.UNCLEAR
+    letters = "".join(words)
+
+    # 2) 거부로 들리는 말이 하나라도 있으면 거부입니다.
+    has_deny_part = any(part in letters for part in _DENY_PARTS)
+    has_deny_word = any(word in _DENY_WORDS for word in words)
+    if has_deny_part or has_deny_word:
+        return ApprovalAnswer.DENY
+
+    # 3) 승인의 말로만 이루어진 짧은 대답은 언제나 승인입니다.
+    is_plain_approval = (
+        len(letters) <= _MAX_STRICT_LETTERS and _STRICT_APPROVAL.fullmatch(letters) is not None
+    )
+    if is_plain_approval:
+        return ApprovalAnswer.APPROVE
+    if is_strict:
+        return ApprovalAnswer.UNCLEAR
+
+    # 4) 2등급은 승인의 말로 시작하는 짧은 대답도 승인으로 봅니다.
+    if len(words) > _MAX_LENIENT_WORDS:
+        return ApprovalAnswer.UNCLEAR
+    starts_with_approval = words[0] in _LENIENT_FIRST_WORDS
+    is_approval_only = _LENIENT_WHOLE.fullmatch(letters) is not None
+    if starts_with_approval or is_approval_only:
+        return ApprovalAnswer.APPROVE
+    return ApprovalAnswer.UNCLEAR

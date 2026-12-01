@@ -249,6 +249,18 @@ class ApprovalService:
             return await self._give_up(waiter, ApprovalStatus.CANCELLED)
         return result
 
+    async def cancel(self, approval_id: uuid.UUID) -> None:
+        """
+        아직 대답을 받지 못한 요청을 취소로 닫습니다. 이미 끝난 요청이면 아무 일도 하지 않습니다.
+
+        연 뒤 기다리기 전에 턴이 멈췄을 때 부릅니다.
+
+        @param approval_id: 요청의 번호
+        """
+        waiter = self._waiting.get(approval_id)
+        if waiter is not None and waiter.result is None:
+            await self._give_up(waiter, ApprovalStatus.CANCELLED)
+
     async def request(self, draft: ApprovalDraft) -> ApprovalResult:
         """
         사용자에게 승인을 묻고 대답을 기다립니다. `open`과 `wait`를 이어서 부릅니다.

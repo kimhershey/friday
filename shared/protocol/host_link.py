@@ -249,10 +249,13 @@ class SpeechEnd(_Message):
 
     @param speech_id: 말하기의 식별 값
     @param has_failed: 음성을 만들지 못해 도중에 그쳤는지. 그렇다면 안내음을 냅니다(VR-18).
+    @param follow_up_seconds: 끝까지 들려준 뒤 호출어 없이 대답을 기다릴 시간(초). 승인을 묻는 말처럼
+        대답을 기다리는 말에 넣습니다. 없으면 호스트 에이전트의 설정 값을 씁니다.
     """
 
     speech_id: _Identifier
     has_failed: bool = False
+    follow_up_seconds: Annotated[float, Field(ge=0, le=600)] | None = None
 
 
 class SpeechStop(_Message):
