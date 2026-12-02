@@ -29,7 +29,7 @@ from backend.app.tools.base import (
     ToolSpec,
 )
 from harness.messages import SourceRef
-from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolCapability, ToolGroup
 
 # 검색어와 주소의 최대 글자 수.
 _MAX_QUERY_CHARACTERS = 200
@@ -113,6 +113,7 @@ class WebSearchTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.READ,
+            group=ToolGroup.WEB,
             location=ExecutionLocation.CHROME,
             unattended_allowed=True,
             capabilities=frozenset({ToolCapability.NETWORK}),
@@ -184,6 +185,7 @@ class ReadWebPageTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.READ,
+            group=ToolGroup.WEB,
             location=ExecutionLocation.CHROME,
             unattended_allowed=True,
             capabilities=frozenset({ToolCapability.NETWORK}),

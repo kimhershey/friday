@@ -5,6 +5,7 @@
  */
 
 import type { BackendResult } from "@/common/types/backend";
+import { buildSystemOverview, parseSystemOverview } from "@/features/hud/lib/systemOverview";
 import {
   COMPONENT_IDS,
   COMPONENT_STATES,
@@ -78,12 +79,19 @@ function parseBackendReadiness(data: unknown): BackendReadiness | null {
 }
 
 /**
- * 백엔드에 물은 결과로 구성 요소별 상태를 만듭니다.
- * @param {BackendResult} result - 백엔드의 준비 상태를 물은 결과
+ * 백엔드에 물은 두 결과로 시스템 판의 상태를 만듭니다.
+ * @param {BackendResult} result - 백엔드의 준비 상태(/health/ready)를 물은 결과
+ * @param {BackendResult} overviewResult - 시스템 개요(/system/overview)를 물은 결과
  * @param {Date} checkedAt - 확인한 시각
  * @returns {SystemStatus} 시스템 판이 보여 줄 상태
  */
-export function buildSystemStatus(result: BackendResult, checkedAt: Date): SystemStatus {
+export function buildSystemStatus(
+  result: BackendResult,
+  overviewResult: BackendResult,
+  checkedAt: Date,
+): SystemStatus {
+  // 운영 모드, GPU 메모리, 대화 모델. 읽지 못했으면 모름으로 두고 나머지는 그대로 보입니다.
+  const overview = buildSystemOverview(overviewResult);
   // 웹 서버는 이 답을 만들고 있으므로 정상입니다.
   const web: ComponentStatus = { id: "web", state: "ok" };
   const readiness = result.kind === "ok" ? parseBackendReadiness(result.data) : null;
@@ -92,6 +100,7 @@ export function buildSystemStatus(result: BackendResult, checkedAt: Date): Syste
   if (readiness === null) {
     const backendState: ComponentState = result.kind === "unreachable" ? "down" : "unknown";
     return {
+      ...overview,
       checkedAt: checkedAt.toISOString(),
       internet: "unknown",
       components: [
@@ -104,6 +113,7 @@ export function buildSystemStatus(result: BackendResult, checkedAt: Date): Syste
   }
 
   return {
+    ...overview,
     checkedAt: checkedAt.toISOString(),
     internet: readiness.internet,
     components: [
@@ -132,7 +142,12 @@ export function parseSystemStatus(data: unknown): SystemStatus | null {
     }
     components.push({ id: item.id, state: item.state });
   }
-  return { checkedAt: data.checkedAt, internet: readInternetState(data.internet), components };
+  return {
+    ...parseSystemOverview(data),
+    checkedAt: data.checkedAt,
+    internet: readInternetState(data.internet),
+    components,
+  };
 }
 
 /**

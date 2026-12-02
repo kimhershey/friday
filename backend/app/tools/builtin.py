@@ -4,12 +4,22 @@
 @module backend.app.tools.builtin
 
 목록의 순서가 모델에 알려 주는 순서입니다. 순서를 바꾸면 추론 서버의 캐시가 어긋나므로 새 도구는 뒤에 더합니다.
-PC 제어, MCP 도구는 이후 묶음에서 여기에 더합니다.
+나머지 PC 제어 도구와 MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
+from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
+from backend.app.tools.app_tools import (
+    ArrangeWindowTool,
+    CloseProgramTool,
+    ControlMediaTool,
+    ListProgramsTool,
+    OpenProgramTool,
+    SwitchToProgramTool,
+)
 from backend.app.tools.base import Tool
 from backend.app.tools.browser_tools import (
     BrowserClickTool,
@@ -18,12 +28,32 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.file_tools import (
+    CopyPathTool,
+    CreateFolderTool,
+    CreateTextFileTool,
+    DeletePathTool,
+    FindFilesTool,
+    MovePathTool,
+    OpenPathTool,
+)
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
+from backend.app.tools.power_tools import ControlPowerTool
+from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
+from backend.app.tools.shell_tools import RunShellCommandTool
+from backend.app.tools.system_tools import SystemStatusTool
+from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
 
 
 def create_builtin_tools(
-    *, memory: MemoryService, web: WebService, operations: WebOperationService, timezone: str
+    *,
+    memory: MemoryService,
+    web: WebService,
+    operations: WebOperationService,
+    host: HostControlService,
+    overview: SystemOverviewService,
+    timezone: str,
 ) -> list[Tool]:
     """
     내장 도구를 만들어 등록할 순서대로 내줍니다.
@@ -31,6 +61,7 @@ def create_builtin_tools(
     @param memory: 장기 기억 서비스
     @param web: 웹 검색과 페이지 읽기 서비스
     @param operations: Chrome 창을 조작하는 서비스
+    @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -45,4 +76,25 @@ def create_builtin_tools(
         BrowserLookTool(operations=operations),
         BrowserClickTool(operations=operations),
         BrowserTypeTool(operations=operations),
+        SystemStatusTool(host=host, overview=overview),
+        FindFilesTool(host=host, timezone=timezone),
+        OpenPathTool(host=host),
+        CreateFolderTool(host=host),
+        CreateTextFileTool(host=host),
+        MovePathTool(host=host),
+        CopyPathTool(host=host),
+        DeletePathTool(host=host),
+        RunShellCommandTool(host=host),
+        ListProgramsTool(host=host),
+        OpenProgramTool(host=host),
+        SwitchToProgramTool(host=host),
+        CloseProgramTool(host=host),
+        ArrangeWindowTool(host=host),
+        ControlMediaTool(host=host),
+        GetSystemSettingsTool(host=host),
+        ChangeSystemSettingTool(host=host),
+        ControlPowerTool(host=host),
+        TypeTextTool(host=host),
+        ReadClipboardTool(host=host),
+        WriteClipboardTool(host=host),
     ]

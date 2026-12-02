@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.app.schemas.approvals import ApprovalView
 from backend.app.services.activity_service import ActivityRecord, ActivityService
 from backend.app.services.approval_service import ApprovalDraft, ApprovalResult, ApprovalService
+from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.tool_arguments import mask_secrets, validate_arguments
 from backend.app.services.tool_grading import GradeDecision, decide_grade, refusal_reason
 from backend.app.services.tool_registry import ToolRegistry
@@ -172,6 +173,7 @@ class ToolGatewayService:
     @param activities: 활동 기록 서비스
     @param settings: 실행 시간 제한과 결과 길이의 한도
     @param voice: 음성 세션. 넘기면 도구가 도는 동안 화면의 마크에 수행 중으로 보입니다.
+    @param operating: 조작 중인 창의 표시. 넘기면 도구가 다룬 창을 화면에 알립니다(UI-16).
     @param now: 지금 시각(UTC)을 주는 함수
     @param clock: 흐른 시간을 재는 시계(초)
     """
@@ -184,6 +186,7 @@ class ToolGatewayService:
         activities: ActivityService,
         settings: ToolGatewaySettings,
         voice: VoiceSessionService | None = None,
+        operating: OperatingMarkService | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -192,6 +195,7 @@ class ToolGatewayService:
         self._activities = activities
         self._settings = settings
         self._voice = voice
+        self._operating = operating
         self._now = now
         self._clock = clock
         self._turns: dict[str, _TurnState] = {}
@@ -414,6 +418,9 @@ class ToolGatewayService:
             attempt.duration_ms = int((self._clock() - started) * _MILLISECONDS)
 
         attempt.result_summary = output.summary
+        # 도구가 창을 다뤘으면 그 창을 화면에 알립니다.
+        if self._operating is not None and output.operated is not None and not output.is_error:
+            self._operating.show(output.operated.name, output.operated.rect)
         return output
 
     def _default_timeout(self, location: ExecutionLocation) -> float:

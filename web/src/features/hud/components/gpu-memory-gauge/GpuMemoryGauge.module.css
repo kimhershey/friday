@@ -1,0 +1,44 @@
+/* GPU 메모리: 56px 고리(쓰는 비율)와 오른쪽의 값. 색은 테마 토큰만 쓴다. */
+
+.gauge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.ring {
+  flex: none;
+  display: block;
+}
+
+.track,
+.fill {
+  fill: none;
+  stroke: var(--frd-accent);
+  stroke-width: 3;
+}
+
+.track {
+  stroke-opacity: 0.22;
+}
+
+.percent {
+  font-size: 12px;
+  fill: var(--frd-text);
+}
+
+.label,
+.total {
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.value {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unknown {
+  color: var(--frd-muted);
+}

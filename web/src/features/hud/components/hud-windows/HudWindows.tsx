@@ -17,6 +17,7 @@ import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
 import { SettingsWindowBody } from "@/features/settings/components/settings-window/SettingsWindowBody";
+import { ToolsWindowBody } from "@/features/tools/components/tools-window/ToolsWindowBody";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudWindows.module.css";
@@ -53,6 +54,8 @@ export function HudWindows({
   const close = (): void => onChangeWindow(null);
   const openMenu = (): void => onChangeWindow("menu");
   const openActivity = (): void => onChangeWindow("activity");
+  const openApprovals = (): void => onChangeWindow("approvals");
+  const openTools = (): void => onChangeWindow("tools");
   /** 메뉴 단추: 메뉴가 열려 있으면 닫고, 아니면 엽니다. */
   const toggleMenu = (): void => {
     if (openWindow === "menu") {
@@ -122,7 +125,11 @@ export function HudWindows({
           onOpenMenu={openMenu}
           onClose={close}
         >
-          <ApprovalsWindowBody approvals={approvals} onOpenActivity={openActivity} />
+          <ApprovalsWindowBody
+            approvals={approvals}
+            onOpenActivity={openActivity}
+            onOpenTools={openTools}
+          />
         </FloatingWindow>
       )}
 
@@ -135,6 +142,18 @@ export function HudWindows({
           onClose={close}
         >
           <ActivityWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "tools" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.tools.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <ToolsWindowBody onOpenApprovals={openApprovals} />
         </FloatingWindow>
       )}
 

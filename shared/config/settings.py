@@ -242,6 +242,16 @@ class AgentVoiceSettings(FridaySettings):
     device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
 
 
+class AgentPowerSettings(FridaySettings):
+    """호스트 에이전트가 전원 동작을 할 때 쓰는 값(HST-CTL-05). 단위는 초입니다."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_POWER_")
+
+    # 절전, 최대 절전, 종료, 재시작을 받아들인 뒤 실제로 하기까지 두는 틈.
+    # 답을 보내고 "PC를 끕니다" 같은 말을 마칠 시간입니다. 화면 잠금은 바로 합니다.
+    grace_seconds: Annotated[float, Field(ge=0, le=120)] = 8.0
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
@@ -344,6 +354,8 @@ class ToolGatewaySettings(FridaySettings):
     progress_notice_seconds: Annotated[float, Field(gt=0, le=600)] = 5.0
     # 그 뒤로 수행이 이어지면 이 간격(초)으로 다시 말합니다.
     progress_repeat_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
+    # 프라이데이가 조작한 창에 테두리와 꼬리표를 남겨 두는 시간(초, UI-16). 0이면 표시하지 않습니다.
+    operating_mark_seconds: Annotated[float, Field(ge=0, le=60)] = 4.0
 
 
 class BrowserSettings(FridaySettings):
@@ -422,6 +434,8 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+    # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
+    monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
 
     def budget_for(self, mode: OperatingMode) -> int:
         """
@@ -436,6 +450,11 @@ class GpuSettings(FridaySettings):
             OperatingMode.MINIMAL: 0,
         }
         return min(budgets[mode], self.total_memory_mb)
+
+    @property
+    def status_max_age_seconds(self) -> float:
+        """잰 값을 믿는 시간(초). 간격의 세 배이고, 한두 번 늦어도 모른다고 하지 않게 15초는 둡니다."""
+        return max(self.monitor_seconds * 3, 15.0)
 
 
 class JobQueueSettings(FridaySettings):

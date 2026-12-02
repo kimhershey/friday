@@ -3,8 +3,9 @@
 @description 호스트 에이전트(EU-03)의 실행 진입점입니다. 저장소 루트에서 `python -m agent`로 띄웁니다.
 @module agent.__main__
 
-지금은 백엔드와의 연결만 유지합니다. 음성 대화(`agent.voice.voice_session`)는 마이크, 스피커,
-호출어·말소리 감지의 구현이 생기면 여기서 조립합니다. PC 제어, 화면, 상태 표시도 해당 구현 단계에서 더합니다.
+백엔드와의 연결을 유지하고, 백엔드가 시킨 PC 제어와 조회 명령을 수행합니다(HST-CTL).
+음성 대화(`agent.voice.voice_session`)는 마이크, 스피커, 호출어·말소리 감지의 구현이 생기면 여기서 조립합니다.
+화면, 상태 표시도 해당 구현 단계에서 더합니다.
 """
 
 import asyncio
@@ -12,10 +13,81 @@ import logging
 import signal
 from types import FrameType
 
+from pydantic import BaseModel
+
+from agent.control.app_manager import AppManager
+from agent.control.command_executor import CommandExecutor
+from agent.control.local_file_manager import LocalFileManager
+from agent.control.media_control import MediaControl
+from agent.control.ports import (
+    AppController,
+    FileManager,
+    MediaController,
+    PowerController,
+    SettingsController,
+    ShellRunner,
+    TextController,
+)
+from agent.control.power_control import PowerControl
+from agent.control.psutil_system_probe import PsutilSystemProbe
+from agent.control.subprocess_shell_runner import SubprocessShellRunner
+from agent.control.system_settings import SystemSettings
+from agent.control.text_entry import TextEntry
+from agent.control.windows_app_controller import build_app_controller
+from agent.control.windows_media_keys import build_media_controller
+from agent.control.windows_power_controller import build_power_controller
+from agent.control.windows_settings_controller import build_settings_controller
+from agent.control.windows_text_controller import build_text_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
 from shared.logging.setup import configure_logging
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    COMMAND_APPS_CLOSE,
+    COMMAND_APPS_FOCUS,
+    COMMAND_APPS_LAUNCH,
+    COMMAND_APPS_LIST,
+    COMMAND_APPS_RUNNING,
+    COMMAND_CLIPBOARD_READ,
+    COMMAND_CLIPBOARD_WRITE,
+    COMMAND_FILES_COPY,
+    COMMAND_FILES_CREATE,
+    COMMAND_FILES_DELETE,
+    COMMAND_FILES_INSPECT,
+    COMMAND_FILES_MOVE,
+    COMMAND_FILES_OPEN,
+    COMMAND_FILES_SEARCH,
+    COMMAND_MEDIA_CONTROL,
+    COMMAND_POWER_RUN,
+    COMMAND_SETTINGS_GET,
+    COMMAND_SETTINGS_SET,
+    COMMAND_SHELL_RUN,
+    COMMAND_SYSTEM_STATUS,
+    COMMAND_TEXT_TYPE,
+    COMMAND_WINDOWS_ARRANGE,
+    AppCloseArguments,
+    AppListArguments,
+    AppNameArguments,
+    ClipboardReadArguments,
+    ClipboardWriteArguments,
+    FileChangeData,
+    FileCreateArguments,
+    FileDeleteArguments,
+    FileInspectData,
+    FilePathArguments,
+    FileSearchArguments,
+    FileTransferArguments,
+    MediaControlArguments,
+    NoArguments,
+    PowerArguments,
+    ShellRunArguments,
+    SystemSettingArguments,
+    SystemStatusArguments,
+    SystemStatusData,
+    TextTypeArguments,
+    WindowArrangeArguments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +106,95 @@ def _install_stop_signals(stop_event: asyncio.Event) -> None:
         signal.signal(sigbreak, _request_stop)
 
 
+def build_command_executor(
+    backend_link: BackendLink,
+    *,
+    files: FileManager | None = None,
+    shell: ShellRunner | None = None,
+    apps: AppController | None = None,
+    media: MediaController | None = None,
+    settings: SettingsController | None = None,
+    power: PowerController | None = None,
+    power_grace_seconds: float = 0.0,
+    text: TextController | None = None,
+) -> CommandExecutor:
+    """
+    명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
+
+    @param backend_link: 백엔드 연결
+    @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
+    @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
+    @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
+    @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
+    @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
+    @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
+    @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
+    @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
+    @returns: 명령 실행기
+    """
+    system_probe = PsutilSystemProbe()
+
+    async def read_system_status(arguments: SystemStatusArguments) -> SystemStatusData:
+        return await system_probe.read_status(arguments.process_limit)
+
+    async def send_result(kind: str, payload: BaseModel, reply_to: str) -> None:
+        await backend_link.send(kind, payload, reply_to=reply_to)
+
+    files = files or LocalFileManager()
+    shell = shell or SubprocessShellRunner()
+
+    async def inspect_path(arguments: FilePathArguments) -> FileInspectData:
+        return await files.inspect(arguments.path)
+
+    async def open_path(arguments: FilePathArguments) -> FileChangeData:
+        return await files.open(arguments.path)
+
+    executor = CommandExecutor(send_result)
+    executor.register(COMMAND_SYSTEM_STATUS, SystemStatusArguments, read_system_status)
+    executor.register(COMMAND_FILES_SEARCH, FileSearchArguments, files.search)
+    executor.register(COMMAND_FILES_INSPECT, FilePathArguments, inspect_path)
+    executor.register(COMMAND_FILES_OPEN, FilePathArguments, open_path)
+    executor.register(COMMAND_FILES_CREATE, FileCreateArguments, files.create)
+    executor.register(COMMAND_FILES_MOVE, FileTransferArguments, files.move)
+    executor.register(COMMAND_FILES_COPY, FileTransferArguments, files.copy)
+    executor.register(COMMAND_FILES_DELETE, FileDeleteArguments, files.delete)
+    executor.register(COMMAND_SHELL_RUN, ShellRunArguments, shell.run)
+
+    # 프로그램과 창은 운영체제마다 구현이 달라, 구현이 있는 곳에서만 명령을 받습니다.
+    app_controller = apps or build_app_controller()
+    if app_controller is not None:
+        app_manager = AppManager(app_controller)
+        executor.register(COMMAND_APPS_LIST, AppListArguments, app_manager.list_installed)
+        executor.register(COMMAND_APPS_RUNNING, NoArguments, app_manager.running)
+        executor.register(COMMAND_APPS_LAUNCH, AppNameArguments, app_manager.launch)
+        executor.register(COMMAND_APPS_FOCUS, AppNameArguments, app_manager.focus)
+        executor.register(COMMAND_APPS_CLOSE, AppCloseArguments, app_manager.close)
+        executor.register(COMMAND_WINDOWS_ARRANGE, WindowArrangeArguments, app_manager.arrange)
+    media_controller = media or build_media_controller()
+    if media_controller is not None:
+        media_control = MediaControl(media_controller)
+        executor.register(COMMAND_MEDIA_CONTROL, MediaControlArguments, media_control.control)
+    settings_controller = settings or build_settings_controller()
+    if settings_controller is not None:
+        system_settings = SystemSettings(settings_controller)
+        executor.register(COMMAND_SETTINGS_GET, NoArguments, system_settings.get)
+        executor.register(COMMAND_SETTINGS_SET, SystemSettingArguments, system_settings.change)
+    power_controller = power or build_power_controller()
+    if power_controller is not None:
+        power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
+        executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
+    text_controller = text or build_text_controller()
+    if text_controller is not None:
+        text_entry = TextEntry(text_controller, apps=app_controller)
+        executor.register(COMMAND_TEXT_TYPE, TextTypeArguments, text_entry.type)
+        executor.register(COMMAND_CLIPBOARD_READ, ClipboardReadArguments, text_entry.read_clipboard)
+        executor.register(
+            COMMAND_CLIPBOARD_WRITE, ClipboardWriteArguments, text_entry.write_clipboard
+        )
+    executor.attach(backend_link.router)
+    return executor
+
+
 async def run(settings: AgentSettings) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -48,6 +209,10 @@ async def run(settings: AgentSettings) -> None:
         heartbeat_seconds=link_settings.heartbeat_seconds,
         reconnect_min_seconds=link_settings.reconnect_min_seconds,
         reconnect_max_seconds=link_settings.reconnect_max_seconds,
+        capabilities=[CAPABILITY_CONTROL],
+    )
+    executor = build_command_executor(
+        backend_link, power_grace_seconds=settings.power.grace_seconds
     )
 
     stop_event = asyncio.Event()
@@ -56,6 +221,7 @@ async def run(settings: AgentSettings) -> None:
     try:
         await backend_link.run(stop_event)
     finally:
+        await executor.aclose()
         logger.info("호스트 에이전트 종료")
 
 

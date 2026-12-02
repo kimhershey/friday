@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
+from scheduler.gpu.monitor import GpuMemoryMonitor
 from scheduler.jobs.model_import.download import HttpModelDownloader
 from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
@@ -46,6 +47,7 @@ class SchedulerParts:
 
     @param supervisor: 프로세스 감시(SCH-WATCH)
     @param gpu_manager: GPU 관리자(SCH-GPU)
+    @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param health_checker: 상태 점검에 쓰는 HTTP 연결
     @param database_engine: PostgreSQL 접속
@@ -53,13 +55,14 @@ class SchedulerParts:
 
     supervisor: ProcessSupervisor
     gpu_manager: InferenceServerManager
+    gpu_monitor: GpuMemoryMonitor
     job_runner: JobRunner
     health_checker: HttpHealthChecker
     database_engine: AsyncEngine
 
     async def run(self, stop_event: asyncio.Event) -> None:
         """
-        세 부분을 함께 돌립니다. 멈추라는 신호가 오면 모두 내린 뒤 돌아옵니다.
+        네 부분을 함께 돌립니다. 멈추라는 신호가 오면 모두 내린 뒤 돌아옵니다.
 
         @param stop_event: 켜지면 멈춥니다.
         """
@@ -67,6 +70,7 @@ class SchedulerParts:
             [
                 ("프로세스 감시", self.supervisor.run),
                 ("GPU 관리자", self.gpu_manager.run),
+                ("GPU 메모리 감시", self.gpu_monitor.run),
                 ("작업 큐", self.job_runner.run),
             ],
             stop_event,
@@ -134,17 +138,25 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     database_engine = create_engine(settings.database)
     session_factory = create_session_factory(database_engine)
     storage = LocalFileStorage(settings.storage.resolved_root)
+    gpu_probe = NvidiaSmiProbe(settings.inference_server.nvidia_smi_path)
     gpu_manager = InferenceServerManager(
         session_factory=session_factory,
         storage=storage,
         launcher=launcher,
         health_checker=health_checker,
-        probe=NvidiaSmiProbe(settings.inference_server.nvidia_smi_path),
+        probe=gpu_probe,
         server=settings.inference_server,
         link=settings.engine_link,
         gpu=settings.gpu,
         policy=policy,
         stop_timeout_seconds=watch.stop_timeout_seconds,
+    )
+
+    # GPU 메모리를 간격마다 재서 백엔드가 읽을 자리에 적습니다(시스템 판, PC 상태 조회).
+    gpu_monitor = GpuMemoryMonitor(
+        probe=gpu_probe,
+        session_factory=session_factory,
+        interval_seconds=settings.gpu.monitor_seconds,
     )
 
     # 3) 작업 큐: 백엔드가 등록한 긴 작업을 집어 처리합니다. 지금은 모델 가져오기 하나입니다.
@@ -166,6 +178,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
+        gpu_monitor=gpu_monitor,
         job_runner=job_runner,
         health_checker=health_checker,
         database_engine=database_engine,

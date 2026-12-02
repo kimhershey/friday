@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AgentPowerSettings,
     AgentVoiceSettings,
     AppSettings,
     BackendEndpointSettings,
@@ -26,6 +27,7 @@ class AgentSettings:
     @param backend_endpoint: 백엔드(EU-02)의 주소
     @param backend_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰과 재연결 간격
     @param voice: 듣기 상태를 정하는 시간 값
+    @param power: 전원 동작에 쓰는 시간 값
     """
 
     app: AppSettings
@@ -33,6 +35,7 @@ class AgentSettings:
     backend_endpoint: BackendEndpointSettings
     backend_link: AgentBackendLinkSettings
     voice: AgentVoiceSettings
+    power: AgentPowerSettings
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록합니다(규칙 8)."""
@@ -51,4 +54,5 @@ def load_agent_settings() -> AgentSettings:
         backend_endpoint=BackendEndpointSettings(),
         backend_link=AgentBackendLinkSettings(),
         voice=AgentVoiceSettings(),
+        power=AgentPowerSettings(),
     )

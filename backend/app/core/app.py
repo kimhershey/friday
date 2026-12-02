@@ -35,6 +35,8 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    system,
+    tools,
     ui_settings,
     voice_session,
     voice_status,
@@ -46,13 +48,16 @@ from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
+from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
+from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.ui_settings_service import UiSettingsService
@@ -140,6 +145,7 @@ def create_app(
         await voice_turn_service.aclose()
         # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
         await approval_service.aclose()
+        await operating_mark_service.aclose()
         # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
         await conversation_service.drain()
         await engine_provider.aclose()
@@ -206,13 +212,23 @@ def create_app(
         settings=settings.browser,
         connectivity=connectivity_service,
     )
+    # 작업 실행기가 잰 GPU 메모리와 운영 모드, 대화 모델을 읽습니다(시스템 판, PC 상태 조회).
+    system_overview_service = SystemOverviewService(
+        session_factory=session_factory, gpu=settings.gpu
+    )
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
+            host=HostControlService(host=host_connection_service),
+            overview=system_overview_service,
             timezone=settings.app.timezone,
         )
+    )
+    # 도구가 다룬 창을 화면에 알립니다(UI-16).
+    operating_mark_service = OperatingMarkService(
+        stream=status_stream_service, hold_seconds=settings.tools.operating_mark_seconds
     )
     tool_gateway_service = ToolGatewayService(
         registry=tool_registry,
@@ -220,6 +236,7 @@ def create_app(
         activities=activity_service,
         settings=settings.tools,
         voice=voice_session_service,
+        operating=operating_mark_service,
     )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,
@@ -285,6 +302,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.health_service = health_service
+    app.state.system_overview_service = system_overview_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -299,11 +317,13 @@ def create_app(
 
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(system.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
+    app.include_router(tools.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)

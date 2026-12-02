@@ -7,6 +7,7 @@
  * 감추고 호출된 동안에만 막과 마크를 보입니다(UI-13). 판은 감추기만 하므로 하던 대화는 끊기지 않습니다.
  * 승인을 기다리는 요청이 있으면 마크의 오른쪽에 승인 판(HD-05)을 띄웁니다. 승인 판은 기능 창보다 위에
  * 놓여 가려지지 않고, 같은 요청을 보이는 승인과 권한 창이 열려 있는 동안에는 띄우지 않습니다.
+ * 프라이데이가 방금 다룬 창에는 막 위, 판 아래에 테두리와 꼬리표를 그립니다(UI-16).
  * 알림, 작업 단계는 해당 구현 단계에서 이 틀에 더합니다.
  */
 
@@ -25,6 +26,9 @@ import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { SystemPanel } from "@/features/hud/components/system-panel/SystemPanel";
+import { OperatingWindowMark } from "@/features/operating-mark/components/operating-window-mark/OperatingWindowMark";
+import { useOperatingMark } from "@/features/operating-mark/hooks/useOperatingMark";
+import { OPERATING_EVENT } from "@/features/operating-mark/types/operatingMark";
 import { VoiceStage } from "@/features/voice-status/components/voice-stage/VoiceStage";
 import {
   useVoiceStatus,
@@ -44,13 +48,22 @@ export function HudScreen(): ReactNode {
   const approvals = useApprovals();
   const { receive: receiveApprovals, reset: resetApprovals } = approvals;
   const receiveUiSettings = useUiSettingsReceiver();
-  // 승인 요청의 목록과 다른 창에서 바꾼 화면 설정은 음성 상태와 같은 스트림으로 옵니다.
+  const operating = useOperatingMark();
+  const { receive: receiveOperating, reset: resetOperating } = operating;
+  // 승인 요청의 목록, 조작 중인 창, 다른 창에서 바꾼 화면 설정은 음성 상태와 같은 스트림으로 옵니다.
   const streamTaps = useMemo<StatusStreamTaps>(
     () => ({
-      events: { [APPROVALS_EVENT]: receiveApprovals, [UI_SETTINGS_EVENT]: receiveUiSettings },
-      onDown: resetApprovals,
+      events: {
+        [APPROVALS_EVENT]: receiveApprovals,
+        [OPERATING_EVENT]: receiveOperating,
+        [UI_SETTINGS_EVENT]: receiveUiSettings,
+      },
+      onDown: () => {
+        resetApprovals();
+        resetOperating();
+      },
     }),
-    [receiveApprovals, receiveUiSettings, resetApprovals],
+    [receiveApprovals, receiveOperating, receiveUiSettings, resetApprovals, resetOperating],
   );
   const presence = useVoiceStatus(streamTaps);
   const isMinimized = presence.screenMode === "minimized";
@@ -67,6 +80,7 @@ export function HudScreen(): ReactNode {
     <main className={styles.screen}>
       <div className={styles.stageLayer}>
         <VoiceStage mode={presence.screenMode} status={presence.status} levels={presence.levels} />
+        <OperatingWindowMark target={operating.target} />
       </div>
 
       <div hidden={isMinimized}>

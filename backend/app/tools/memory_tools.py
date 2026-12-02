@@ -22,7 +22,7 @@ from backend.app.tools.base import (
     ToolSpec,
 )
 from shared.domain.memories import MAX_MEMORY_CHARACTERS
-from shared.domain.tools import PermissionGrade
+from shared.domain.tools import PermissionGrade, ToolGroup
 
 # 찾기 결과로 돌려주는 최대 건수.
 _MAX_RESULTS = 20
@@ -62,6 +62,7 @@ class SearchMemoriesTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.READ,
+            group=ToolGroup.MEMORY,
             unattended_allowed=True,
         )
 
@@ -108,6 +109,7 @@ class SaveMemoryTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.LIGHT,
+            group=ToolGroup.MEMORY,
         )
 
     @property
@@ -163,6 +165,7 @@ class DeleteMemoryTool(Tool):
                 "additionalProperties": False,
             },
             base_grade=PermissionGrade.IRREVERSIBLE,
+            group=ToolGroup.MEMORY,
         )
 
     @property

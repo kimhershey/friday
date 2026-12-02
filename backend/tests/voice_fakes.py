@@ -65,9 +65,9 @@ class FakeAgentLink:
             self.is_closed = True
             self._to_backend.put_nowait(None)
 
-    async def send(self, kind: str, payload: BaseModel) -> None:
-        """호스트 에이전트의 메시지 하나를 백엔드로 보냅니다."""
-        self._to_backend.put_nowait(Envelope.wrap(kind, payload).encode())
+    async def send(self, kind: str, payload: BaseModel, *, reply_to: str | None = None) -> None:
+        """호스트 에이전트의 메시지 하나를 백엔드로 보냅니다. 요청의 답이면 그 식별 값을 적습니다."""
+        self._to_backend.put_nowait(Envelope.wrap(kind, payload, reply_to=reply_to).encode())
 
     async def expect(self, kind: str) -> dict[str, Any]:
         """
@@ -83,9 +83,9 @@ class FakeAgentLink:
         """백엔드가 보낸 다음 메시지를 받습니다. 한동안 오지 않으면 실패합니다."""
         return await asyncio.wait_for(self._from_backend.get(), _WAIT_SECONDS)
 
-    async def hello(self) -> None:
-        """자기소개를 보내고 환영 답을 받습니다."""
-        hello = HostHello(agent_version="0.1.0", platform="win32")
+    async def hello(self, capabilities: tuple[str, ...] = ()) -> None:
+        """자기소개를 보내고 환영 답을 받습니다. 할 수 있는 기능을 함께 알릴 수 있습니다."""
+        hello = HostHello(agent_version="0.1.0", platform="win32", capabilities=list(capabilities))
         await self.send(KIND_HOST_HELLO, hello)
         await self.expect(KIND_HOST_WELCOME)
 

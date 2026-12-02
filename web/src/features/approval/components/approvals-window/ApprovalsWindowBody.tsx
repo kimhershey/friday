@@ -29,16 +29,19 @@ type ApprovalsWindowBodyProps = {
   approvals: ApprovalsView;
   /** 활동 기록 창을 엽니다. */
   onOpenActivity: () => void;
+  /** 도구 창을 엽니다(도구별 기본 등급). */
+  onOpenTools: () => void;
 };
 
 /**
  * 승인과 권한 창의 내용을 그립니다.
- * @param {ApprovalsWindowBodyProps} props - 기다리는 요청, 활동 기록 창을 여는 함수
+ * @param {ApprovalsWindowBodyProps} props - 기다리는 요청, 활동 기록 창과 도구 창을 여는 함수
  * @returns {ReactNode} 탭과 고른 탭의 내용
  */
 export function ApprovalsWindowBody({
   approvals,
   onOpenActivity,
+  onOpenTools,
 }: ApprovalsWindowBodyProps): ReactNode {
   const { strings, t } = useLocale();
   const [activeTab, setActiveTab] = useState<TabId>("pending");
@@ -97,7 +100,7 @@ export function ApprovalsWindowBody({
             )}
           </>
         )}
-        {activeTab === "grades" && <GradeTable />}
+        {activeTab === "grades" && <GradeTable onOpenTools={onOpenTools} />}
         {activeTab === "resolved" && <ResolvedList onOpenActivity={onOpenActivity} />}
       </div>
     </div>

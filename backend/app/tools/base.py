@@ -19,7 +19,9 @@ from shared.domain.tools import (
     PermissionGrade,
     RequestChannel,
     ToolCapability,
+    ToolGroup,
 )
+from shared.protocol.host_control import ScreenRect
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class ToolSpec:
     @param description: 언제 쓰는지 모델에 알려 주는 설명
     @param parameters: 인자의 JSON 스키마
     @param base_grade: 기본 등급. 인자에 따라 올라갈 수만 있습니다.
+    @param group: 도구의 묶음. 화면의 도구 창이 이 묶음으로 나눠 보입니다.
     @param location: 실제로 도는 곳
     @param unattended_allowed: 무인 실행에서 써도 되는지
     @param capabilities: 쓰는 능력(네트워크, 파일 쓰기, 셸)
@@ -46,6 +49,7 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
     base_grade: PermissionGrade
+    group: ToolGroup
     location: ExecutionLocation = ExecutionLocation.BACKEND
     unattended_allowed: bool = False
     capabilities: frozenset[ToolCapability] = frozenset()
@@ -102,6 +106,19 @@ class ToolContext:
 
 
 @dataclass(frozen=True)
+class OperatedWindow:
+    """
+    도구가 다룬 창. 화면이 그 자리에 조작 중이라는 표시를 그립니다(UI-16).
+
+    @param name: 창을 가진 프로그램의 이름
+    @param rect: 창의 자리(실제 화소)
+    """
+
+    name: str
+    rect: ScreenRect
+
+
+@dataclass(frozen=True)
 class ToolOutput:
     """
     도구 실행의 결과.
@@ -110,12 +127,14 @@ class ToolOutput:
     @param is_error: 실패했는지
     @param summary: 활동 기록에 남길 짧은 결과. 비우면 성공이나 실패만 남깁니다.
     @param sources: 결과가 나온 웹 자료. 답 아래에 출처로 보입니다(WB-01).
+    @param operated: 도구가 다룬 창. 화면에 조작 중이라는 표시를 그립니다. 없으면 None
     """
 
     text: str
     is_error: bool = False
     summary: str | None = None
     sources: tuple[SourceRef, ...] = ()
+    operated: OperatedWindow | None = None
 
 
 class ToolError(Exception):

@@ -1,0 +1,307 @@
+"""
+@file test_power_tools.py
+@description 전원 도구(SVC-BLT-06)의 등급, 승인 내용, 호스트 에이전트에 보내는 명령과 결과의 글을 확인합니다(PW-01, PW-06).
+@module backend.tests.test_power_tools
+
+테스트가 호스트 에이전트 노릇을 합니다. 실제 PC를 잠그거나 끄지 않습니다.
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from backend.app.services.host_connection_service import HostConnectionService
+from backend.app.services.host_control_service import HostControlService
+from backend.app.services.tool_grading import decide_grade
+from backend.app.tools.base import ActionSummary, ToolContext, ToolError, ToolOutput
+from backend.app.tools.power_tools import REASON_SHUTDOWN, REASON_SUSPEND, ControlPowerTool
+from backend.tests.voice_fakes import FakeAgentLink
+from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    COMMAND_APPS_RUNNING,
+    COMMAND_POWER_RUN,
+    KIND_CONTROL_RESULT,
+    AppRunningData,
+    ControlErrorCode,
+    ControlResult,
+    PowerAction,
+    PowerData,
+    RunningApp,
+)
+
+_CONTEXT = ToolContext(
+    turn_id="t1",
+    conversation_id=None,
+    channel=RequestChannel.SCREEN,
+    now=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+)
+
+
+@pytest.fixture
+def host() -> HostConnectionService:
+    return HostConnectionService(heartbeat_seconds=30)
+
+
+@pytest.fixture
+def tool(host: HostConnectionService) -> ControlPowerTool:
+    return ControlPowerTool(host=HostControlService(host=host))
+
+
+@pytest.fixture
+async def agent(host: HostConnectionService) -> AsyncIterator[FakeAgentLink]:
+    """명령을 받을 수 있다고 알린 시험용 호스트 에이전트."""
+    link = FakeAgentLink()
+    serving = asyncio.create_task(host.serve(link))
+    await link.hello(capabilities=(CAPABILITY_CONTROL,))
+    yield link
+    link.disconnect()
+    await serving
+
+
+async def _ran(
+    tool: ControlPowerTool, action: str, agent: FakeAgentLink, result: PowerData
+) -> tuple[dict[str, Any], ToolOutput]:
+    """도구를 한 번 돌리고, 호스트 에이전트가 받은 요청과 도구가 낸 결과를 돌려줍니다."""
+    running = asyncio.create_task(tool.run({"action": action}, _CONTEXT))
+    request = await agent.receive()
+    await agent.send(
+        KIND_CONTROL_RESULT,
+        ControlResult(ok=True, data=result.model_dump(mode="json")),
+        reply_to=request.id,
+    )
+    return request.payload, await running
+
+
+async def _summarized(
+    tool: ControlPowerTool, action: str, agent: FakeAgentLink, apps: list[RunningApp]
+) -> tuple[dict[str, Any], ActionSummary]:
+    """승인 내용을 만들게 하고, 그때 호스트 에이전트가 받은 요청과 승인 내용을 돌려줍니다."""
+    summarizing = asyncio.create_task(tool.summarize({"action": action}))
+    request = await agent.receive()
+    await agent.send(
+        KIND_CONTROL_RESULT,
+        ControlResult(ok=True, data=AppRunningData(apps=apps).model_dump(mode="json")),
+        reply_to=request.id,
+    )
+    return request.payload, await summarizing
+
+
+# ── 등급 ─────────────────────────────────────────────────────
+
+
+def test_the_tool_is_a_light_host_tool_that_never_runs_unattended(tool: ControlPowerTool) -> None:
+    spec = tool.spec
+
+    assert (spec.name, spec.base_grade, spec.group) == (
+        "control_power",
+        PermissionGrade.LIGHT,
+        ToolGroup.POWER,
+    )
+    assert spec.location is ExecutionLocation.HOST_AGENT
+    assert not spec.unattended_allowed
+
+
+@pytest.mark.parametrize(
+    ("action", "grade", "reasons"),
+    [
+        ("lock", PermissionGrade.LIGHT, ()),
+        ("sleep", PermissionGrade.REVERSIBLE, (REASON_SUSPEND,)),
+        ("hibernate", PermissionGrade.REVERSIBLE, (REASON_SUSPEND,)),
+        ("shutdown", PermissionGrade.REVERSIBLE, (REASON_SHUTDOWN,)),
+        ("restart", PermissionGrade.REVERSIBLE, (REASON_SHUTDOWN,)),
+        # 알 수 없는 동작은 낮은 등급으로 지나가지 않습니다(실행에서 거절).
+        ("explode", PermissionGrade.REVERSIBLE, (REASON_SHUTDOWN,)),
+    ],
+)
+def test_everything_but_locking_needs_approval(
+    tool: ControlPowerTool, action: str, grade: PermissionGrade, reasons: tuple[str, ...]
+) -> None:
+    decided = decide_grade(tool, {"action": action}, after_external_content=False)
+
+    assert (decided.grade, decided.reasons) == (grade, reasons)
+
+
+def test_locking_after_outside_content_needs_approval(tool: ControlPowerTool) -> None:
+    # 웹 페이지 같은 바깥의 글을 읽은 뒤에는 잠금도 승인을 받습니다(SEC-03).
+    decided = decide_grade(tool, {"action": "lock"}, after_external_content=True)
+
+    assert decided.grade is PermissionGrade.REVERSIBLE
+
+
+# ── 승인 내용 (PW-06) ─────────────────────────────────────
+
+
+@pytest.mark.parametrize(("action", "title"), [("shutdown", "PC 종료"), ("restart", "PC 재시작")])
+async def test_shutdown_and_restart_name_the_open_programs(
+    tool: ControlPowerTool, agent: FakeAgentLink, action: str, title: str
+) -> None:
+    apps = [
+        RunningApp(name="notepad.exe", title="*제목 없음 - 메모장", is_foreground=True),
+        RunningApp(name="WINWORD.EXE", title="보고서.docx - Word"),
+    ]
+
+    request, summary = await _summarized(tool, action, agent, apps)
+
+    assert request["command"] == COMMAND_APPS_RUNNING
+    assert summary.title == title
+    assert summary.impact == (
+        "열려 있는 프로그램 2개(*제목 없음 - 메모장, 보고서.docx - Word)가 닫힙니다. "
+        "저장하지 않은 작업은 잃을 수 있습니다."
+    )
+
+
+async def test_many_open_programs_are_counted_and_long_titles_are_cut(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    long_title = "2026년 4분기 사업 계획과 예산 검토 회의 자료 최종본.pptx - PowerPoint"
+    apps = [
+        RunningApp(name="POWERPNT.EXE", title=long_title),
+        RunningApp(name="chrome.exe", title="뉴스 - Chrome", window_count=2),
+        # 창의 제목이 없으면 프로그램의 이름을 적습니다.
+        RunningApp(name="Code.exe", title=""),
+        RunningApp(name="notepad.exe", title="메모장"),
+        RunningApp(name="explorer.exe", title="다운로드"),
+    ]
+
+    _, summary = await _summarized(tool, "shutdown", agent, apps)
+
+    assert summary.impact is not None
+    assert summary.impact.startswith(
+        "열려 있는 프로그램 5개(2026년 4분기 사업 계획과 예산 검토 회의 자료…, 뉴스 - Chrome, "
+        "Code.exe 외 2개)가 닫힙니다."
+    )
+
+
+async def test_no_open_programs_is_said_plainly(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    _, summary = await _summarized(tool, "restart", agent, [])
+
+    assert summary.impact == "열려 있는 프로그램은 없습니다."
+
+
+async def test_when_open_programs_cannot_be_read_it_says_so(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    summarizing = asyncio.create_task(tool.summarize({"action": "shutdown"}))
+    request = await agent.receive()
+    refusal = ControlResult(
+        ok=False,
+        error_code=ControlErrorCode.UNSUPPORTED,
+        error_detail="이 PC의 호스트 에이전트가 할 수 없는 명령입니다: apps.running",
+    )
+    await agent.send(KIND_CONTROL_RESULT, refusal, reply_to=request.id)
+
+    summary = await summarizing
+
+    # 알아보지 못했는데 없다고 하지 않습니다.
+    assert summary.title == "PC 종료"
+    assert summary.impact == (
+        "열려 있는 프로그램을 확인하지 못했습니다. 저장하지 않은 작업이 없는지 확인해 주세요."
+    )
+
+
+async def test_without_a_host_agent_the_summary_still_comes(tool: ControlPowerTool) -> None:
+    summary = await tool.summarize({"action": "shutdown"})
+
+    assert summary.impact is not None
+    assert summary.impact.startswith("열려 있는 프로그램을 확인하지 못했습니다.")
+
+
+@pytest.mark.parametrize(
+    ("action", "title", "impact"),
+    [
+        ("lock", "화면 잠금", None),
+        ("sleep", "PC 절전", "깨울 때까지 프라이데이도 멈춥니다. 하던 작업은 그대로 남습니다."),
+        (
+            "hibernate",
+            "PC 최대 절전",
+            "깨울 때까지 프라이데이도 멈춥니다. 하던 작업은 그대로 남습니다.",
+        ),
+    ],
+)
+async def test_actions_that_keep_the_work_do_not_ask_the_host(
+    tool: ControlPowerTool, agent: FakeAgentLink, action: str, title: str, impact: str | None
+) -> None:
+    summary = await tool.summarize({"action": action})
+
+    assert (summary.title, summary.impact) == (title, impact)
+    assert agent.pending_kinds() == []
+
+
+async def test_unknown_action_still_gets_a_summary(tool: ControlPowerTool) -> None:
+    summary = await tool.summarize({"action": "explode"})
+
+    assert (summary.title, summary.target) == ("전원 제어", "explode")
+
+
+# ── 수행 ─────────────────────────────────────────────────────
+
+
+async def test_lock_is_reported_as_done(tool: ControlPowerTool, agent: FakeAgentLink) -> None:
+    request, output = await _ran(tool, "lock", agent, PowerData(action=PowerAction.LOCK))
+
+    assert request["command"] == COMMAND_POWER_RUN
+    assert request["arguments"] == {"action": "lock"}
+    assert (output.text, output.summary) == ("화면을 잠갔습니다.", "화면 잠금")
+
+
+@pytest.mark.parametrize(
+    ("action", "said", "summary"),
+    [
+        ("sleep", "8초 뒤에 PC를 절전으로 보냅니다.", "PC 절전 · 8초 뒤에"),
+        ("hibernate", "8초 뒤에 PC를 최대 절전으로 보냅니다.", "PC 최대 절전 · 8초 뒤에"),
+        ("shutdown", "8초 뒤에 PC를 끕니다.", "PC 종료 · 8초 뒤에"),
+        ("restart", "8초 뒤에 PC를 다시 시작합니다.", "PC 재시작 · 8초 뒤에"),
+    ],
+)
+async def test_other_actions_say_when_they_will_happen(
+    tool: ControlPowerTool, agent: FakeAgentLink, action: str, said: str, summary: str
+) -> None:
+    accepted = PowerData(action=PowerAction(action), delay_seconds=8)
+
+    request, output = await _ran(tool, action, agent, accepted)
+
+    assert request["arguments"] == {"action": action}
+    assert output.text.startswith(said)
+    # 한 척하지 않게, 멈출 수 있다는 것과 더 하지 말라는 것을 모델에 알립니다.
+    assert "저장할지 묻는 프로그램이 있으면 거기서 멈출 수 있습니다" in output.text
+    assert "다른 도구를 쓰지 말고" in output.text
+    assert output.summary == summary
+
+
+async def test_no_grace_is_said_as_soon(tool: ControlPowerTool, agent: FakeAgentLink) -> None:
+    accepted = PowerData(action=PowerAction.SHUTDOWN, delay_seconds=0)
+
+    _, output = await _ran(tool, "shutdown", agent, accepted)
+
+    assert output.text.startswith("곧 PC를 끕니다.")
+
+
+async def test_unknown_action_is_refused_before_asking(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    with pytest.raises(ToolError, match="action은 lock, sleep, hibernate, shutdown, restart"):
+        await tool.run({"action": "explode"}, _CONTEXT)
+
+    assert agent.pending_kinds() == []
+
+
+async def test_what_this_pc_cannot_do_is_passed_on(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    running = asyncio.create_task(tool.run({"action": "hibernate"}, _CONTEXT))
+    request = await agent.receive()
+    refusal = ControlResult(
+        ok=False,
+        error_code=ControlErrorCode.UNSUPPORTED,
+        error_detail="이 PC는 최대 절전을 쓸 수 없습니다.",
+    )
+    await agent.send(KIND_CONTROL_RESULT, refusal, reply_to=request.id)
+
+    with pytest.raises(ToolError, match=r"전원 동작을 하지 못했습니다\. 이 PC는 최대 절전을"):
+        await running

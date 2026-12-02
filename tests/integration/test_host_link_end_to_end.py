@@ -11,14 +11,28 @@ import asyncio
 import socket
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
+import pytest
 import uvicorn
+from fastapi import FastAPI
 
+from agent.__main__ import build_command_executor
+from agent.control.local_file_manager import LocalFileManager
+from agent.control.ports import RadioKind
+from agent.control.subprocess_shell_runner import SubprocessShellRunner
+from agent.control.windows_app_controller import build_app_controller
 from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
+from agent.tests.app_fakes import FakeDesktop
+from agent.tests.power_fakes import FakePower
+from agent.tests.settings_fakes import FakeSettings
+from agent.tests.text_fakes import FakeTextDevice
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
+from backend.app.tools.base import ToolContext, ToolError
 from shared.config.settings import (
     AgentBackendLinkSettings,
     AppSettings,
@@ -36,6 +50,13 @@ from shared.config.settings import (
     VoiceSettings,
     WebBackendLinkSettings,
     WebEndpointSettings,
+)
+from shared.domain.tools import RequestChannel
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    MediaAction,
+    PowerAction,
+    ScreenRect,
 )
 from shared.protocol.service_token import build_authorization_value
 
@@ -82,10 +103,12 @@ async def _until(condition: Callable[[], bool], timeout_seconds: float = 5.0) ->
 
 
 @asynccontextmanager
-async def _running_backend(settings: BackendSettings) -> AsyncIterator[None]:
+async def _running_backend(
+    settings: BackendSettings, app: FastAPI | None = None
+) -> AsyncIterator[None]:
     """백엔드를 실제 서버로 띄우고, 블록을 벗어나면 내립니다."""
     config = uvicorn.Config(
-        create_app(settings),
+        app if app is not None else create_app(settings),
         host=settings.endpoint.host,
         port=settings.endpoint.port,
         log_config=None,
@@ -101,7 +124,9 @@ async def _running_backend(settings: BackendSettings) -> AsyncIterator[None]:
         await asyncio.wait_for(task, timeout=10.0)
 
 
-def _build_link(settings: BackendSettings, token: str) -> BackendLink:
+def _build_link(
+    settings: BackendSettings, token: str, capabilities: list[str] | None = None
+) -> BackendLink:
     return BackendLink(
         WebSocketConnector(open_timeout_seconds=2.0),
         settings.endpoint.ws_base_url,
@@ -109,6 +134,7 @@ def _build_link(settings: BackendSettings, token: str) -> BackendLink:
         heartbeat_seconds=0.05,
         reconnect_min_seconds=0.05,
         reconnect_max_seconds=0.2,
+        capabilities=capabilities,
     )
 
 
@@ -183,3 +209,317 @@ async def test_agent_with_wrong_token_is_refused() -> None:
         finally:
             stop_event.set()
             await asyncio.wait_for(link_task, timeout=5.0)
+
+
+async def test_backend_reads_the_pc_status_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("get_system_status")
+            assert tool is not None
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트에 시키고, 이 PC의 실제 값을 받습니다(PC-05).
+            output = await tool.run({"process_limit": 3}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert output.text.startswith("CPU: ")
+    assert "[메모리를 많이 쓰는 프로그램]\n1. " in output.text
+
+
+async def test_backend_works_on_real_files_through_the_agent(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    trashed: list[Path] = []
+    files = LocalFileManager(home=home, opener=lambda _path: None, trash=trashed.append)
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link, files=files)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+    registry = app.state.tool_registry
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트에 시키고, 실제 파일이 바뀝니다(PC-02).
+            await registry.get("create_folder").run({"path": "~/여행"}, context)
+            await registry.get("create_text_file").run(
+                {"path": "~/메모.txt", "text": "여권"}, context
+            )
+            moved = await registry.get("move_path").run(
+                {"source": "~/메모.txt", "destination": "~/여행"}, context
+            )
+            found = await registry.get("find_files").run({"query": "메모"}, context)
+            summary = await registry.get("delete_path").summarize({"path": "~/여행"})
+            deleted = await registry.get("delete_path").run({"path": "~/여행"}, context)
+            with pytest.raises(ToolError, match="바꾸지 않습니다"):
+                await registry.get("create_folder").run({"path": "/etc/friday-test"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    note = home.resolve() / "여행" / "메모.txt"
+    assert note.read_text(encoding="utf-8") == "여권"
+    assert moved.text == f"옮겼습니다: {note} (파일 1개)"
+    assert f"1. {note} (6B, 바뀐 때 " in found.text
+    assert summary.target == str(note.parent)
+    assert (
+        summary.impact
+        == "폴더와 그 안의 파일 1개를 휴지통으로 옮깁니다. 휴지통에서 되살릴 수 있습니다."
+    )
+    assert deleted.text == f"휴지통으로 옮겼습니다: {note.parent} (파일 1개)"
+    assert trashed == [note.parent]
+
+
+async def test_backend_runs_a_real_shell_command_through_the_agent(tmp_path: Path) -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link, shell=SubprocessShellRunner(home=tmp_path))
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("run_shell_command")
+            assert tool is not None
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 실제 셸에서 명령을 돌립니다(PC-04).
+            output = await tool.run(
+                {"command": "echo 안녕; echo 문제 >&2; exit 4", "purpose": "시험"}, context
+            )
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert f"[셸] sh · [폴더] {tmp_path} · " in output.text
+    assert output.text.endswith("종료 코드 4\n\n[출력]\n안녕\n\n[오류 출력]\n문제")
+    assert output.summary is not None
+    assert output.summary.startswith("종료 코드 4 · ")
+
+
+class _FakeMediaKeys:
+    """누른 미디어 키를 적어 두는 가짜 구현."""
+
+    def __init__(self, pressed: list[MediaAction]) -> None:
+        self._pressed = pressed
+
+    def press(self, action: MediaAction) -> None:
+        self._pressed.append(action)
+
+
+async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    desktop = FakeDesktop()
+    pressed: list[MediaAction] = []
+    executor = build_command_executor(link, apps=desktop, media=_FakeMediaKeys(pressed))
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 프로그램 관리에 닿습니다(PC-01).
+            opened = await registry.get("open_program").run({"name": "크롬"}, context)
+            listed = await registry.get("list_programs").run({}, context)
+            placed = await registry.get("arrange_window").run(
+                {"name": "워드", "placement": "right"}, context
+            )
+            played = await registry.get("control_media").run({"action": "next"}, context)
+            closed = await registry.get("close_program").run({"name": "메모장"}, context)
+            missing = await registry.get("switch_to_program").run({"name": "메모장"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert opened.text == "실행했습니다: Google Chrome"
+    assert desktop.launched == ["chrome"]
+    assert '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)' in listed.text
+    # 창 배치(PC-07)와 미디어(PC-08)도 같은 길을 지납니다.
+    assert placed.text == "화면의 오른쪽 절반에 놓았습니다: WINWORD.EXE"
+    assert desktop.moves == [(21, ScreenRect(left=960, top=0, width=960, height=1040))]
+    assert played.text.startswith("다음 키를 눌렀습니다.")
+    assert pressed == [MediaAction.NEXT]
+    assert closed.text == "닫았습니다: Notepad.exe (창 1개)"
+    assert missing.is_error
+    assert desktop.asked_to_close == [31]
+
+
+async def test_backend_reads_and_changes_system_settings_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    system = FakeSettings()
+    system.muted = True
+    system.light = None
+    executor = build_command_executor(link, settings=system)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+            change = registry.get("change_system_setting")
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 시스템 설정에 닿습니다(PC-03).
+            before = await registry.get("get_system_settings").run({}, context)
+            louder = await change.run({"setting": "volume", "change": 15}, context)
+            wifi_off = await change.run({"setting": "wifi", "on": False}, context)
+            # 밝기를 바꿀 수 없는 모니터에서는 한 척하지 않고 까닭을 알립니다.
+            with pytest.raises(ToolError, match="모니터의 단추로 바꿔야 합니다"):
+                await change.run({"setting": "brightness", "level": 50}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert "음량: 40% (음소거)" in before.text
+    assert "화면 밝기: 알 수 없음" in before.text
+    assert louder.text == "음량을 40%에서 55%로 바꿨습니다. 음소거도 풀었습니다."
+    assert (system.level, system.muted) == (55, False)
+    assert wifi_off.text == "Wi-Fi를 껐습니다."
+    assert system.radio_writes == [(RadioKind.WIFI, False)]
+
+
+async def test_backend_locks_and_shuts_down_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    system = FakePower()
+    system.unsupported = {PowerAction.HIBERNATE}
+    executor = build_command_executor(
+        link, apps=FakeDesktop(), power=system, power_grace_seconds=0.2
+    )
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("control_power")
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 전원 제어에 닿습니다(PW-01).
+            locked = await tool.run({"action": "lock"}, context)
+            # 끄기 전에 열려 있는 프로그램을 알아봐 승인 내용에 적습니다(PW-06).
+            asked = await tool.summarize({"action": "shutdown"})
+            accepted = await tool.run({"action": "shutdown"}, context)
+            # 답이 먼저 오고, 틈이 지난 뒤에 실제로 합니다.
+            done_at_answer = list(system.performed)
+            await _until(lambda: PowerAction.SHUTDOWN in system.performed)
+            # 최대 절전이 꺼진 PC에서는 한 척하지 않고 까닭을 알립니다.
+            with pytest.raises(ToolError, match="최대 절전을 쓸 수 없습니다"):
+                await tool.run({"action": "hibernate"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert locked.text == "화면을 잠갔습니다."
+    assert asked.title == "PC 종료"
+    assert asked.impact is not None
+    assert asked.impact.startswith(
+        "열려 있는 프로그램 5개(뉴스 - Chrome, 보고서.docx - Word, 제목 없음 - 메모장 외 2개)"
+    )
+    assert accepted.text.startswith("곧 PC를 끕니다.")
+    assert done_at_answer == [PowerAction.LOCK]
+    assert system.performed == [PowerAction.LOCK, PowerAction.SHUTDOWN]
+
+
+async def test_backend_types_and_uses_the_clipboard_through_the_agent() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    device = FakeTextDevice()
+    device.clipboard = "복사해 둔 주소"
+    executor = build_command_executor(link, apps=FakeDesktop(), text=device)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            registry = app.state.tool_registry
+
+            # 백엔드의 도구가 실제 연결을 지나 호스트 에이전트의 받아 적기와 클립보드에 닿습니다(PC-09).
+            typed = await registry.get("type_text").run({"text": "내일 회의는 3시"}, context)
+            read = await registry.get("read_clipboard").run({}, context)
+            copied = await registry.get("write_clipboard").run({"text": "새 글"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert typed.text.startswith('"뉴스 - Chrome" 창에 9자를 적었습니다.')
+    assert device.typed == ["내일 회의는 3시"]
+    assert read.text == "[클립보드의 글]\n복사해 둔 주소"
+    assert copied.text.startswith("클립보드에 3자를 넣었습니다.")
+    assert device.clipboard == "새 글"
+
+
+async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:
+    if build_app_controller() is not None:
+        pytest.skip("이 운영체제에는 프로그램을 다루는 구현이 있습니다.")
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link)
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+            tool = app.state.tool_registry.get("open_program")
+
+            # 프로그램을 다루는 구현이 없는 운영체제에서는 한 척하지 않고 못 한다고 답합니다.
+            with pytest.raises(ToolError, match="호스트 에이전트가 할 수 없는 명령입니다"):
+                await tool.run({"name": "크롬"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()

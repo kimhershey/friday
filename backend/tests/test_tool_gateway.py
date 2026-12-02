@@ -18,15 +18,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.core.errors import ApiError
 from backend.app.schemas.activities import ActivityView
 from backend.app.schemas.approvals import EVENT_APPROVALS, ApprovalView, PendingApprovals
+from backend.app.schemas.voice_status import EVENT_OPERATING, OperatingStatus
 from backend.app.services.activity_service import ActivityQuery, ActivityService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.tool_arguments import MASK
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_grading import EXTERNAL_CONTENT_REASON
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.turn_progress import StepState, TurnProgress
-from backend.app.tools.base import GradeRaise, Tool, ToolError
+from backend.app.tools.base import GradeRaise, OperatedWindow, Tool, ToolError
 from backend.tests.tool_fakes import FakeTool
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
@@ -41,6 +43,7 @@ from shared.domain.tools import (
     PermissionGrade,
     RequestChannel,
 )
+from shared.protocol.host_control import ScreenRect
 
 pytestmark = pytest.mark.db
 
@@ -101,6 +104,7 @@ def _build(
         approvals=approvals,
         activities=activities,
         settings=settings if settings is not None else ToolGatewaySettings(_env_file=None),
+        operating=OperatingMarkService(stream=stream, hold_seconds=_WAIT_SECONDS),
     )
     return Kit(
         gateway=gateway,
@@ -677,3 +681,63 @@ async def test_activity_list_filters(db_engine: AsyncEngine) -> None:
     page = await kit.activities.list_activities(text(text=kit.turn_id), limit=2, offset=1)
     assert page.total == 3
     assert [item.tool_name for item in page.items] == ["pay", "look"]
+
+
+# ── 조작 중인 창의 표시 (UI-16) ─────────────────────────────
+
+
+async def _operating_now(stream: StatusStreamService) -> OperatingStatus:
+    """상태 스트림에 남아 있는, 조작 중인 창의 지금 값을 읽습니다."""
+    events = stream.subscribe(heartbeat_seconds=_WAIT_SECONDS)
+    try:
+        async for event in events:
+            if event is not None and event.name == EVENT_OPERATING:
+                assert isinstance(event.payload, OperatingStatus)
+                return event.payload
+    finally:
+        await events.aclose()
+    raise AssertionError("조작 중인 창의 값이 스트림에 없습니다")
+
+
+async def test_window_a_tool_worked_on_is_shown_on_screen(db_engine: AsyncEngine) -> None:
+    rect = ScreenRect(left=960, top=0, width=960, height=1040)
+    tool = FakeTool(
+        "arrange",
+        PermissionGrade.LIGHT,
+        operated=OperatedWindow(name="WINWORD.EXE", rect=rect),
+    )
+    kit = _build(db_engine, [tool])
+    before = await _operating_now(kit.stream)
+
+    with _in_turn(kit):
+        await kit.call("arrange")
+    after = await _operating_now(kit.stream)
+
+    assert before.window is None
+    assert after.window is not None
+    assert after.window.name == "WINWORD.EXE"
+    assert (after.window.left, after.window.top) == (960, 0)
+    assert (after.window.width, after.window.height) == (960, 1040)
+
+
+async def test_tools_that_touch_no_window_show_nothing(db_engine: AsyncEngine) -> None:
+    kit = _build(db_engine, [FakeTool("look", PermissionGrade.READ)])
+
+    with _in_turn(kit):
+        await kit.call("look")
+
+    assert (await _operating_now(kit.stream)).window is None
+
+
+async def test_a_refused_tool_shows_nothing(db_engine: AsyncEngine) -> None:
+    # 거부돼 실행하지 않은 도구는 창을 다루지 않았으므로 표시하지 않습니다.
+    rect = ScreenRect(left=0, top=0, width=800, height=600)
+    tool = FakeTool(
+        "pay", PermissionGrade.FORBIDDEN, operated=OperatedWindow(name="chrome.exe", rect=rect)
+    )
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        await kit.call("pay")
+
+    assert (await _operating_now(kit.stream)).window is None

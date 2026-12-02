@@ -8,6 +8,7 @@
 
 from collections.abc import Sequence
 
+from backend.app.schemas.tools import ToolList, ToolView
 from backend.app.services.tool_arguments import check_schema
 from backend.app.tools.base import Tool
 from harness.engines.ports import ToolDefinition
@@ -57,6 +58,19 @@ class ToolRegistry:
     def all(self) -> tuple[Tool, ...]:
         """등록한 순서대로 모든 도구를 내줍니다."""
         return tuple(self._tools.values())
+
+    def catalog(self) -> ToolList:
+        """화면에 보일 도구 목록을 등록한 순서대로 내줍니다. 모델용 설명과 인자 스키마는 뺍니다."""
+        items = [
+            ToolView(
+                name=tool.spec.name,
+                title=tool.spec.title,
+                group=tool.spec.group,
+                base_grade=tool.spec.base_grade,
+            )
+            for tool in self._tools.values()
+        ]
+        return ToolList(items=items)
 
     def definitions(self, *, unattended_only: bool) -> tuple[ToolDefinition, ...]:
         """

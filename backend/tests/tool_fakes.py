@@ -11,6 +11,7 @@ from typing import Any
 from backend.app.tools.base import (
     ActionSummary,
     GradeRaise,
+    OperatedWindow,
     Tool,
     ToolContext,
     ToolError,
@@ -24,7 +25,7 @@ from harness.engines.ports import (
     TextDelta,
     ToolCallDelta,
 )
-from shared.domain.tools import ExecutionLocation, PermissionGrade
+from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 
 _ANY_OBJECT: dict[str, Any] = {"type": "object"}
 
@@ -40,6 +41,7 @@ class FakeTool(Tool):
     @param raise_to: 인자를 보고 올릴 등급을 정하는 함수
     @param failure: 실행할 때 낼 예외
     @param hold: 넘기면 이 신호가 켜질 때까지 실행을 붙잡아 둡니다.
+    @param operated: 결과에 실을, 도구가 다룬 창
     """
 
     def __init__(
@@ -57,6 +59,7 @@ class FakeTool(Tool):
         unattended_allowed: bool = False,
         timeout_seconds: float | None = None,
         secret_fields: frozenset[str] = frozenset(),
+        operated: OperatedWindow | None = None,
     ) -> None:
         self._spec = ToolSpec(
             name=name,
@@ -64,6 +67,7 @@ class FakeTool(Tool):
             description=f"{name} 시험용 도구",
             parameters=parameters if parameters is not None else _ANY_OBJECT,
             base_grade=grade,
+            group=ToolGroup.LOOKUP,
             location=location,
             reads_external=reads_external,
             unattended_allowed=unattended_allowed,
@@ -74,6 +78,7 @@ class FakeTool(Tool):
         self._raise_to = raise_to
         self._failure = failure
         self._hold = hold
+        self._operated = operated
         # 실행된 호출의 인자와 상황.
         self.calls: list[dict[str, Any]] = []
         self.contexts: list[ToolContext] = []
@@ -104,7 +109,7 @@ class FakeTool(Tool):
             await self._hold.wait()
         if self._failure is not None:
             raise self._failure
-        return ToolOutput(text=self._result, summary="시험 결과")
+        return ToolOutput(text=self._result, summary="시험 결과", operated=self._operated)
 
 
 def tool_call_script(name: str, arguments: str = "{}", *, say: str = "") -> list[EngineEvent]:
