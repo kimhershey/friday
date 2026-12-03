@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import BaseModel
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -22,6 +23,11 @@ from backend.app.ports.chat_engines import EngineState
 from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_phrases import (
+    AFTER_BUSY,
+    AFTER_FAILED,
+    AFTER_IN_USE,
+    AFTER_PUT_BACK,
+    AFTER_UNKNOWN,
     SUMMARY_NOT_READY,
     SUMMARY_POWER_DONE,
     SUMMARY_POWER_FAILED,
@@ -43,9 +49,12 @@ from shared.domain.schedules import RunStatus
 from shared.domain.voice import ListeningState, SpeechEndReason
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
+    COMMAND_INPUT_IDLE,
     COMMAND_POWER_RUN,
     KIND_CONTROL_RESULT,
+    ControlErrorCode,
     ControlResult,
+    InputIdleData,
     PowerAction,
     PowerData,
 )
@@ -502,3 +511,187 @@ async def test_a_power_schedule_fails_when_the_host_agent_is_away(
     assert (run.status, run.result_summary) == (RunStatus.FAILED.value, SUMMARY_POWER_FAILED)
     # 전원 예약은 모델을 쓰지 않습니다.
     assert engines.engines == []
+
+
+# ── 끝나면 다시 끄기 (PW-04) ─────────────────────────────────────
+
+
+class _PutBack:
+    """ "끝나면 다시 끄기"를 고른 명령 예약 하나를 돌리고, 호스트 에이전트 노릇을 하는 준비물."""
+
+    def __init__(self, app: FastAPI, commands: ScheduleCommandService) -> None:
+        self.app = app
+        self.commands = commands
+        self.agent = FakeAgentLink()
+        self.announced: list[str] = []
+        self._serving: asyncio.Task[None] | None = None
+
+    async def connect(self) -> None:
+        self._serving = asyncio.create_task(
+            self.app.state.host_connection_service.serve(self.agent)
+        )
+        await self.agent.hello(capabilities=(CAPABILITY_CONTROL,))
+
+    async def close(self) -> None:
+        self.agent.disconnect()
+        if self._serving is not None:
+            await self._serving
+
+    async def answer(self, command: str, reply: BaseModel | ControlErrorCode) -> dict[str, Any]:
+        """호스트 에이전트가 받은 다음 명령이 맞는지 보고 답합니다. 받은 인자를 돌려줍니다."""
+        request = await self.agent.receive()
+        assert request.payload["command"] == command
+        if isinstance(reply, ControlErrorCode):
+            result = ControlResult(ok=False, error_code=reply, error_detail="할 수 없습니다.")
+        else:
+            result = ControlResult(ok=True, data=reply.model_dump(mode="json"))
+        await self.agent.send(KIND_CONTROL_RESULT, result, reply_to=request.id)
+        arguments: dict[str, Any] = request.payload["arguments"]
+        return arguments
+
+
+@pytest.fixture
+async def put_back(
+    app: FastAPI,
+    commands: ScheduleCommandService,
+    engines: ScriptedEngines,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[_PutBack]:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(_ANSWER))
+    kit = _PutBack(app, commands)
+    monkeypatch.setattr(app.state.schedule_notice_service, "announce", kit.announced.append)
+    await kit.connect()
+    yield kit
+    await kit.close()
+
+
+async def test_the_pc_goes_back_to_hibernation_after_the_command_when_nobody_uses_it(
+    put_back: _PutBack, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, shuts_down_after=True)
+
+    await put_back.commands.tick()
+    await put_back.answer(COMMAND_INPUT_IDLE, InputIdleData(idle_seconds=3600))
+    accepted = PowerData(action=PowerAction.HIBERNATE, delay_seconds=8)
+    sent = await put_back.answer(COMMAND_POWER_RUN, accepted)
+    await put_back.commands.drain()
+
+    # 완전히 끄지 않고 최대 절전으로 내립니다(다음 예약이 PC를 깨울 수 있게).
+    assert sent == {"action": "hibernate"}
+    run = await _get(session_factory, run_id)
+    assert run.status == RunStatus.SUCCEEDED.value
+    assert run.result_summary == f"{_ANSWER} {AFTER_PUT_BACK[PowerAction.HIBERNATE]}"
+    # 들을 사람이 없으므로 결과를 말하지 않습니다.
+    assert put_back.announced == []
+
+
+async def test_the_pc_is_left_on_while_someone_uses_it(
+    put_back: _PutBack, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, shuts_down_after=True)
+
+    await put_back.commands.tick()
+    # 2분 전에 키보드나 마우스를 썼습니다(기준은 5분).
+    await put_back.answer(COMMAND_INPUT_IDLE, InputIdleData(idle_seconds=120))
+    await put_back.commands.drain()
+
+    assert put_back.agent.pending_kinds() == []
+    run = await _get(session_factory, run_id)
+    assert run.result_summary == f"{_ANSWER} {AFTER_IN_USE}"
+    # PC 앞에 사람이 있으므로 결과를 말합니다. 끄지 않은 까닭은 기록에만 남깁니다.
+    assert put_back.announced == [f"예약해 둔 아침 뉴스 요약 결과예요. {_ANSWER}"]
+
+
+async def test_a_pc_without_hibernation_goes_back_to_sleep(
+    put_back: _PutBack, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, shuts_down_after=True)
+
+    await put_back.commands.tick()
+    await put_back.answer(COMMAND_INPUT_IDLE, InputIdleData(idle_seconds=3600))
+    first = await put_back.answer(COMMAND_POWER_RUN, ControlErrorCode.UNSUPPORTED)
+    accepted = PowerData(action=PowerAction.SLEEP, delay_seconds=8)
+    second = await put_back.answer(COMMAND_POWER_RUN, accepted)
+    await put_back.commands.drain()
+
+    assert (first, second) == ({"action": "hibernate"}, {"action": "sleep"})
+    run = await _get(session_factory, run_id)
+    assert run.result_summary == f"{_ANSWER} {AFTER_PUT_BACK[PowerAction.SLEEP]}"
+
+
+async def test_the_pc_is_left_on_when_it_cannot_tell_or_cannot_go_down(
+    put_back: _PutBack, session_factory: SessionFactory, engines: ScriptedEngines
+) -> None:
+    # 1) 입력이 없던 시간을 재지 못하는 PC: 쓰고 있는지 알 수 없으므로 끄지 않습니다.
+    unknown = await _add(session_factory, shuts_down_after=True)
+    await put_back.commands.tick()
+    await put_back.answer(COMMAND_INPUT_IDLE, ControlErrorCode.UNSUPPORTED)
+    await put_back.commands.drain()
+    assert put_back.agent.pending_kinds() == []
+    assert (await _get(session_factory, unknown)).result_summary == f"{_ANSWER} {AFTER_UNKNOWN}"
+
+    # 2) 최대 절전도 절전도 쓸 수 없는 PC: 끄지 못했다고 남깁니다. 완전히 끄지는 않습니다.
+    engines.scripts.append(text_script(_ANSWER))
+    failed = await _add(session_factory, shuts_down_after=True)
+    await put_back.commands.tick()
+    await put_back.answer(COMMAND_INPUT_IDLE, InputIdleData(idle_seconds=3600))
+    await put_back.answer(COMMAND_POWER_RUN, ControlErrorCode.UNSUPPORTED)
+    await put_back.answer(COMMAND_POWER_RUN, ControlErrorCode.UNSUPPORTED)
+    await put_back.commands.drain()
+    assert put_back.agent.pending_kinds() == []
+    assert (await _get(session_factory, failed)).result_summary == f"{_ANSWER} {AFTER_FAILED}"
+    assert len(put_back.announced) == 2
+
+
+async def test_the_pc_is_left_on_while_another_schedule_rings_or_waits(
+    put_back: _PutBack, session_factory: SessionFactory
+) -> None:
+    await _add(
+        session_factory,
+        kind="alarm",
+        title="기상",
+        command=None,
+        status=RunStatus.RINGING.value,
+        ring_at=datetime.now(UTC),
+    )
+    run_id = await _add(session_factory, shuts_down_after=True)
+
+    await put_back.commands.tick()
+    await put_back.commands.drain()
+
+    # 호스트 에이전트에 묻지도, 시키지도 않습니다.
+    assert put_back.agent.pending_kinds() == []
+    assert (await _get(session_factory, run_id)).result_summary == f"{_ANSWER} {AFTER_BUSY}"
+
+
+async def test_the_pc_also_goes_back_down_after_a_command_that_failed(
+    put_back: _PutBack, engines: ScriptedEngines, session_factory: SessionFactory
+) -> None:
+    # 답을 주지 않아 정해 둔 시간(0.3초)을 넘기는 모델.
+    engines.holds.append(AnswerHold(after_chunks=0))
+    run_id = await _add(session_factory, shuts_down_after=True)
+
+    await put_back.commands.tick()
+    await put_back.answer(COMMAND_INPUT_IDLE, InputIdleData(idle_seconds=3600))
+    accepted = PowerData(action=PowerAction.HIBERNATE, delay_seconds=8)
+    await put_back.answer(COMMAND_POWER_RUN, accepted)
+    await put_back.commands.drain()
+
+    run = await _get(session_factory, run_id)
+    assert run.status == RunStatus.FAILED.value
+    expected = f"{SUMMARY_TIMED_OUT} {AFTER_PUT_BACK[PowerAction.HIBERNATE]}"
+    assert run.result_summary == expected
+
+
+async def test_a_command_that_was_not_asked_to_never_touches_the_power(
+    put_back: _PutBack, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory)
+
+    await put_back.commands.tick()
+    await put_back.commands.drain()
+
+    assert put_back.agent.pending_kinds() == []
+    assert (await _get(session_factory, run_id)).result_summary == _ANSWER

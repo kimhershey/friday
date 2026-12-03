@@ -130,6 +130,23 @@ class SchedulesRepository:
         found = (await self._session.execute(statement)).scalars().all()
         return {RunStatus(status) for status in found}
 
+    async def has_other_active_runs(self, run_id: uuid.UUID) -> bool:
+        """
+        이 수행 기록 말고도 울리거나 수행하고 있거나, 그러기를 기다리는 것이 있는지 봅니다.
+
+        @param run_id: 빼고 볼 수행 기록의 번호
+        """
+        active = (RunStatus.PENDING, RunStatus.RINGING, RunStatus.RUNNING)
+        statement = (
+            select(ScheduleRunRow.id)
+            .where(
+                ScheduleRunRow.id != run_id,
+                ScheduleRunRow.status.in_([status.value for status in active]),
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).first() is not None
+
     # ── 시각이 된 예약과 수행 기록 (작업 실행기) ─────────────────────
 
     async def claim_due(self, now: datetime, *, limit: int) -> Sequence[ScheduleRow]:

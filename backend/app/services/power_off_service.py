@@ -7,6 +7,7 @@
 "PC를 깨워서" 하기로 한 예약이 남아 있으면 최대 절전으로 내립니다. 최대 절전을 쓸 수 없는 PC면
 절전으로, 그것도 안 되면 완전히 끄고 그 예약이 PC를 깨우지 못함을 알립니다.
 전원 도구(바로 하는 종료)와 전원 예약(미뤄 둔 종료)이 함께 씁니다.
+예약한 일을 마친 뒤 PC를 다시 내리는 일(PW-04)도 여기서 합니다.
 """
 
 import logging
@@ -18,8 +19,11 @@ from backend.app.services.host_control_service import HostCommandFailedError, Ho
 from backend.app.services.schedule_service import ScheduleService, WakingSchedule
 from shared.domain.schedule_phrases import say_moment
 from shared.protocol.host_control import (
+    COMMAND_INPUT_IDLE,
     COMMAND_POWER_RUN,
     ControlErrorCode,
+    InputIdleData,
+    NoArguments,
     PowerAction,
     PowerArguments,
     PowerData,
@@ -162,3 +166,33 @@ class PowerOffService:
         # 둘 다 쓸 수 없는 PC: 시킨 대로 끄고, 예약이 PC를 깨우지 못함을 알립니다.
         data = await self._send(plan.requested, timeout_seconds)
         return PowerOutcome(data=data, note=_say(_NOT_REPLACED, waking))
+
+    async def user_idle_seconds(self, *, timeout_seconds: float) -> float:
+        """
+        사용자가 키보드와 마우스를 마지막으로 쓴 뒤로 흐른 시간을 호스트 에이전트에 묻습니다.
+
+        @param timeout_seconds: 답을 기다리는 시간
+        @returns: 흐른 시간(초)
+        @raises HostControlError: 호스트 에이전트가 없거나 재지 못했을 때
+        """
+        idle = await self._host.run(
+            COMMAND_INPUT_IDLE, NoArguments(), InputIdleData, timeout_seconds=timeout_seconds
+        )
+        return idle.idle_seconds
+
+    async def put_back_to_sleep(self, *, timeout_seconds: float) -> PowerData:
+        """
+        예약한 일을 하려고 깨어난 PC를 다시 내립니다. 최대 절전으로, 쓸 수 없는 PC면 절전으로 내립니다.
+
+        완전히 끄지는 않습니다. 꺼진 PC는 다음 예약이 깨우지 못하기 때문입니다.
+
+        @param timeout_seconds: 호스트 에이전트의 답을 기다리는 시간(동작 하나마다)
+        @returns: 받아들인 동작과, 몇 초 뒤에 하는지
+        @raises HostControlError: 호스트 에이전트가 받아들이지 않았을 때
+        """
+        try:
+            return await self._send(PowerAction.HIBERNATE, timeout_seconds)
+        except HostCommandFailedError as error:
+            if error.code is not ControlErrorCode.UNSUPPORTED:
+                raise
+        return await self._send(PowerAction.SLEEP, timeout_seconds)

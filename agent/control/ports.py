@@ -266,6 +266,18 @@ class PowerController(Protocol):
         ...
 
 
+class IdleProbe(Protocol):
+    """사용자가 PC를 쓰지 않은 시간을 운영체제에 묻는 쪽의 약속(HST-CTL-05, PW-04)."""
+
+    def idle_seconds(self) -> float:
+        """
+        키보드와 마우스를 마지막으로 쓴 뒤로 흐른 시간(초).
+
+        @raises OSError: 운영체제가 알려 주지 않았을 때
+        """
+        ...
+
+
 class TextController(Protocol):
     """지금 쓰는 창에 글을 적고 클립보드를 다루는 쪽의 약속(HST-CTL-07, PC-09)."""
 

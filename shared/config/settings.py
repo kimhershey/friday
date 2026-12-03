@@ -503,6 +503,8 @@ class ScheduleClockSettings(FridaySettings):
         이 시간이 지나도 준비되지 않으면 실패로 남깁니다.
     @param command_retry_seconds: 모델이 준비됐는지 다시 보는 간격
     @param command_timeout_seconds: 명령 예약 하나를 수행하는 시간의 한도
+    @param shutdown_idle_seconds: "끝나면 다시 끄기"(PW-04)를 할 때, 사용자의 입력이 이만큼 없었어야 끕니다.
+        그보다 최근에 키보드나 마우스를 썼으면 PC를 쓰고 있는 것으로 보고 끄지 않습니다.
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_SCHEDULES_")
@@ -513,6 +515,7 @@ class ScheduleClockSettings(FridaySettings):
     command_wait_seconds: Annotated[float, Field(ge=0, le=7200)] = 600.0
     command_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 10.0
     command_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900.0
+    shutdown_idle_seconds: Annotated[float, Field(ge=0, le=86400)] = 300.0
 
 
 class WakeSettings(FridaySettings):

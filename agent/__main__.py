@@ -20,11 +20,13 @@ from agent.audio.alarm_player import AlarmPlayer
 from agent.audio.ports import Speaker
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
+from agent.control.input_idle import InputIdle
 from agent.control.local_file_manager import LocalFileManager
 from agent.control.media_control import MediaControl
 from agent.control.ports import (
     AppController,
     FileManager,
+    IdleProbe,
     MediaController,
     PowerController,
     SettingsController,
@@ -37,6 +39,7 @@ from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
 from agent.control.text_entry import TextEntry
 from agent.control.windows_app_controller import build_app_controller
+from agent.control.windows_input_idle import build_idle_probe
 from agent.control.windows_media_keys import build_media_controller
 from agent.control.windows_power_controller import build_power_controller
 from agent.control.windows_settings_controller import build_settings_controller
@@ -63,6 +66,7 @@ from shared.protocol.host_control import (
     COMMAND_FILES_MOVE,
     COMMAND_FILES_OPEN,
     COMMAND_FILES_SEARCH,
+    COMMAND_INPUT_IDLE,
     COMMAND_MEDIA_CONTROL,
     COMMAND_POWER_RUN,
     COMMAND_SETTINGS_GET,
@@ -121,6 +125,7 @@ def build_command_executor(
     settings: SettingsController | None = None,
     power: PowerController | None = None,
     power_grace_seconds: float = 0.0,
+    idle: IdleProbe | None = None,
     text: TextController | None = None,
 ) -> CommandExecutor:
     """
@@ -134,6 +139,7 @@ def build_command_executor(
     @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
     @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
+    @param idle: 사용자가 PC를 쓰지 않은 시간을 재는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @returns: 명령 실행기
     """
@@ -188,6 +194,9 @@ def build_command_executor(
     if power_controller is not None:
         power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
         executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
+    idle_probe = idle or build_idle_probe()
+    if idle_probe is not None:
+        executor.register(COMMAND_INPUT_IDLE, NoArguments, InputIdle(idle_probe).read)
     text_controller = text or build_text_controller()
     if text_controller is not None:
         text_entry = TextEntry(text_controller, apps=app_controller)
