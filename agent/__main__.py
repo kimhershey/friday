@@ -11,10 +11,13 @@
 import asyncio
 import logging
 import signal
+from collections.abc import Sequence
 from types import FrameType
 
 from pydantic import BaseModel
 
+from agent.audio.alarm_player import AlarmPlayer
+from agent.audio.ports import Speaker
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
 from agent.control.local_file_manager import LocalFileManager
@@ -39,9 +42,11 @@ from agent.control.windows_power_controller import build_power_controller
 from agent.control.windows_settings_controller import build_settings_controller
 from agent.control.windows_text_controller import build_text_controller
 from agent.link.backend_link import BackendLink
+from agent.link.scheduler_link import SchedulerLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.settings import AgentSettings, load_agent_settings
 from shared.logging.setup import configure_logging
+from shared.protocol.alarm_link import RingingAlarm
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
     COMMAND_APPS_CLOSE,
@@ -195,11 +200,18 @@ def build_command_executor(
     return executor
 
 
-async def run(settings: AgentSettings) -> None:
+def _log_alarms(alarms: Sequence[RingingAlarm]) -> None:
+    """스피커가 없을 때: 울려야 하는 알람이 몇 건인지만 남깁니다."""
+    if alarms:
+        logger.warning("소리 장치가 없어 알람 %d건의 알람음을 내지 못합니다", len(alarms))
+
+
+async def run(settings: AgentSettings, *, speaker: Speaker | None = None) -> None:
     """
     호스트 에이전트를 돌립니다.
 
     @param settings: 검증된 호스트 에이전트 설정
+    @param speaker: 알람음을 낼 스피커. 없으면 알람의 목록만 받고 소리는 내지 않습니다.
     """
     link_settings = settings.backend_link
     backend_link = BackendLink(
@@ -215,11 +227,23 @@ async def run(settings: AgentSettings) -> None:
         backend_link, power_grace_seconds=settings.power.grace_seconds
     )
 
+    # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).
+    parts = [backend_link.run]
+    on_alarms = _log_alarms
+    if speaker is not None:
+        alarm_player = AlarmPlayer(speaker=speaker, settings=settings.alarm)
+        on_alarms = alarm_player.set_alarms
+        parts.append(alarm_player.run)
+    scheduler_link = SchedulerLink(
+        connector=WebSocketConnector(), settings=settings.scheduler_link, on_alarms=on_alarms
+    )
+    parts.append(scheduler_link.run)
+
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)
     logger.info("호스트 에이전트 시작")
     try:
-        await backend_link.run(stop_event)
+        await asyncio.gather(*(part(stop_event) for part in parts))
     finally:
         await executor.aclose()
         logger.info("호스트 에이전트 종료")
