@@ -802,6 +802,36 @@ export const en: LocaleStrings = {
       fallback: "The request could not be handled.",
     },
   },
+  notice: {
+    panelLabel: "Notices and results",
+    ringing: {
+      kinds: {
+        alarm: "Alarm · ringing now",
+        reminder: "Reminder · ringing now",
+      },
+      dismiss: "Turn off",
+      snooze: "Again in {minutes} min",
+      hints: {
+        alarm: "You can also call Friday and say “I'm up” or “five more minutes”.",
+        reminder: "You can also say “turn it off” or “again in five minutes”.",
+      },
+    },
+    result: {
+      label: "Task result",
+      statusAt: "{status} · {time}",
+      statuses: {
+        succeeded: "Done",
+        failed: "Failed",
+      },
+      close: "Close",
+    },
+    notices: {
+      request_failed: "Could not reach the web server. Please try again shortly.",
+      backend_unreachable: "Could not reach the backend. Check that the backend is running.",
+      backend_rejected: "The backend refused the request. Check the service token settings.",
+      fallback: "The request could not be handled.",
+    },
+  },
   errors: {
     forbiddenRequest: "Only requests from this PC are accepted.",
     configInvalid: "The web server settings are not valid. Check the environment variables.",

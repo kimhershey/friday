@@ -793,6 +793,36 @@ export const ko = {
       fallback: "요청을 처리하지 못했습니다.",
     },
   },
+  notice: {
+    panelLabel: "알림과 결과",
+    ringing: {
+      kinds: {
+        alarm: "알람 · 지금 울림",
+        reminder: "알림 · 지금 울림",
+      },
+      dismiss: "끄기",
+      snooze: "{minutes}분 뒤 다시",
+      hints: {
+        alarm: "프라이데이를 부르고 “일어났어”나 “5분만 더”라고 말해도 됩니다.",
+        reminder: "“꺼 줘”나 “5분 뒤에 다시”라고 말해도 됩니다.",
+      },
+    },
+    result: {
+      label: "작업 결과",
+      statusAt: "{status} · {time}",
+      statuses: {
+        succeeded: "완료",
+        failed: "실패",
+      },
+      close: "닫기",
+    },
+    notices: {
+      request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+      backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+      backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+      fallback: "요청을 처리하지 못했습니다.",
+    },
+  },
   errors: {
     forbiddenRequest: "이 PC 안에서 온 요청만 받습니다.",
     configInvalid: "웹 서버의 설정이 올바르지 않습니다. 환경변수를 확인해 주세요.",
