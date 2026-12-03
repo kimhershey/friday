@@ -364,6 +364,7 @@ export const en: LocaleStrings = {
     tabs: {
       screen: "Screen",
       permissions: "Permissions",
+      quietHours: "Quiet hours",
       system: "System",
     },
     screen: {
@@ -415,6 +416,27 @@ export const en: LocaleStrings = {
         invalid_request: "The request is not in the right shape.",
         validation_failed: "The chosen value is not valid.",
         permission_invalid_setting: "That value cannot be accepted. An address is a host name or an IP only.",
+        fallback: "Could not save the setting.",
+      },
+    },
+    quietHours: {
+      loading: "Loading.",
+      isEnabled: "Use quiet hours",
+      start: "Start",
+      end: "End",
+      rings: "What sounds in these hours",
+      ringsChoices: {
+        alarms: "Alarms only",
+        alarms_and_reminders: "Alarms and reminders",
+      },
+      hint: "Alarms still ring in quiet hours. Reminders are spoken only when you choose 'Alarms and reminders'; otherwise they are only shown on screen. Reports of missed schedules are spoken after quiet hours end, and results of command schedules stay as cards on screen.",
+      quietNow: "It is quiet hours now.",
+      notices: {
+        request_failed: "Could not reach the web server. Try again shortly.",
+        backend_unreachable: "Could not reach the backend. Check that it is running.",
+        backend_rejected: "The backend refused the request. Check the service token setting.",
+        invalid_request: "The request is not in the right shape.",
+        validation_failed: "The chosen value is not valid.",
         fallback: "Could not save the setting.",
       },
     },

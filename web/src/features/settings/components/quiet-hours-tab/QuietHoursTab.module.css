@@ -1,0 +1,19 @@
+/* 설정 창의 조용한 시간 탭: 설명과 지금의 상태. */
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
+.now {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--frd-accent);
+}
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}

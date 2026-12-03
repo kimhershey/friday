@@ -362,6 +362,7 @@ export const ko = {
     tabs: {
       screen: "화면",
       permissions: "권한",
+      quietHours: "조용한 시간",
       system: "시스템",
     },
     screen: {
@@ -413,6 +414,27 @@ export const ko = {
         invalid_request: "요청의 모양이 올바르지 않습니다.",
         validation_failed: "고른 값이 올바르지 않습니다.",
         permission_invalid_setting: "받을 수 없는 값입니다. 주소는 호스트 이름이나 IP만 적습니다.",
+        fallback: "설정을 저장하지 못했습니다.",
+      },
+    },
+    quietHours: {
+      loading: "가져오는 중입니다.",
+      isEnabled: "조용한 시간 쓰기",
+      start: "시작",
+      end: "끝",
+      rings: "이 시간에 울리는 것",
+      ringsChoices: {
+        alarms: "알람만",
+        alarms_and_reminders: "알람과 알림",
+      },
+      hint: "조용한 시간에도 알람은 울립니다. 알림은 '알람과 알림'을 골랐을 때만 말하고, 그 밖에는 화면에만 보입니다. 놓친 예약의 보고는 조용한 시간이 끝난 뒤에 말하고, 명령 예약의 결과는 화면의 카드로 남습니다.",
+      quietNow: "지금은 조용한 시간입니다.",
+      notices: {
+        request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+        backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+        backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+        invalid_request: "요청의 모양이 올바르지 않습니다.",
+        validation_failed: "고른 값이 올바르지 않습니다.",
         fallback: "설정을 저장하지 못했습니다.",
       },
     },
