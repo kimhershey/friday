@@ -91,7 +91,7 @@ class ScheduleRunRow(Base):
     @param expected_at: 돌아올 예정이던 시각
     @param was_missed: 제때를 놓쳤는지
     @param status: 상태(shared.domain.schedules.RunStatus)
-    @param resume_at: 다시 울릴 시각(조금 뒤에 다시 울리는 알람)
+    @param ring_at: 알람이 울리기 시작한 시각. 조금 뒤에 다시 울리기로 했으면 다시 울릴 시각
     @param snooze_count: 다시 울리게 한 횟수
     @param result_summary: 수행한 결과의 짧은 글(명령 예약)
     @param reported_at: 사용자에게 알린 시각. 놓친 예약을 다음에 켜졌을 때 알리면 적습니다.
@@ -113,7 +113,7 @@ class ScheduleRunRow(Base):
     expected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     was_missed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
-    resume_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ring_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     snooze_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

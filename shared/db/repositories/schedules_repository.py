@@ -146,3 +146,27 @@ class SchedulesRepository:
         if kinds is not None:
             statement = statement.where(ScheduleRunRow.kind.in_([kind.value for kind in kinds]))
         return (await self._session.execute(statement)).scalars().all()
+
+    async def claim_runs(
+        self, *, statuses: Sequence[RunStatus], kinds: Sequence[ScheduleKind], limit: int = 100
+    ) -> Sequence[ScheduleRunRow]:
+        """
+        수행 기록을 잠가서 내줍니다. 같은 거래 안에서 상태를 고칠 때 씁니다.
+
+        다른 거래가 잡고 있는 줄은 건너뛰므로, 두 곳에서 같은 기록을 함께 고치지 않습니다.
+
+        @param statuses: 이 상태만
+        @param kinds: 이 종류만
+        @param limit: 최대 건수
+        """
+        statement = (
+            select(ScheduleRunRow)
+            .where(
+                ScheduleRunRow.status.in_([status.value for status in statuses]),
+                ScheduleRunRow.kind.in_([kind.value for kind in kinds]),
+            )
+            .order_by(ScheduleRunRow.created_at, ScheduleRunRow.expected_at, ScheduleRunRow.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return (await self._session.execute(statement)).scalars().all()

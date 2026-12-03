@@ -22,8 +22,10 @@ from scheduler.jobs.model_import.download import HttpModelDownloader
 from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
 from scheduler.jobs.runner import JobRunner
+from scheduler.link.agent_server import AgentLinkServer
 from scheduler.settings import SchedulerSettings
 from scheduler.timing.clock import ScheduleClock
+from scheduler.timing.ringer import AlarmRinger
 from scheduler.watch.adapters import (
     AsyncioProcessLauncher,
     HttpHealthChecker,
@@ -51,6 +53,8 @@ class SchedulerParts:
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param schedule_clock: 예약 시계(SCH-TIME)
+    @param alarm_ringer: 알람 울리기(SCH-TIME)
+    @param agent_link: 호스트 에이전트의 연결을 받는 서버(IF-08)
     @param health_checker: 상태 점검에 쓰는 HTTP 연결
     @param database_engine: PostgreSQL 접속
     """
@@ -60,6 +64,8 @@ class SchedulerParts:
     gpu_monitor: GpuMemoryMonitor
     job_runner: JobRunner
     schedule_clock: ScheduleClock
+    alarm_ringer: AlarmRinger
+    agent_link: AgentLinkServer
     health_checker: HttpHealthChecker
     database_engine: AsyncEngine
 
@@ -76,6 +82,8 @@ class SchedulerParts:
                 ("GPU 메모리 감시", self.gpu_monitor.run),
                 ("작업 큐", self.job_runner.run),
                 ("예약 시계", self.schedule_clock.run),
+                ("알람 울리기", self.alarm_ringer.run),
+                ("호스트 에이전트 연결", self.agent_link.run),
             ],
             stop_event,
         )
@@ -186,12 +194,23 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         settings=settings.schedules,
     )
 
+    # 5) 알람 울리기: 울려야 하는 알람의 목록을 호스트 에이전트에 알립니다(IF-08, SC-02).
+    agent_link = AgentLinkServer(settings.agent_link)
+    alarm_ringer = AlarmRinger(
+        session_factory=session_factory,
+        bell=agent_link,
+        settings=settings.alarm,
+        tick_seconds=settings.schedules.tick_seconds,
+    )
+
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
         gpu_monitor=gpu_monitor,
         job_runner=job_runner,
         schedule_clock=schedule_clock,
+        alarm_ringer=alarm_ringer,
+        agent_link=agent_link,
         health_checker=health_checker,
         database_engine=database_engine,
     )

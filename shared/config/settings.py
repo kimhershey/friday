@@ -508,6 +508,48 @@ class ScheduleClockSettings(FridaySettings):
     batch_size: Annotated[int, Field(ge=1, le=500)] = 50
 
 
+class AlarmSettings(FridaySettings):
+    """
+    알람이 울리는 방식(SC-02).
+
+    @param max_ring_seconds: 대답이 없을 때 울리기를 그치는 시간. 그친 알람은 대답 없음으로 남깁니다.
+    @param snooze_minutes: "조금만 더"라고만 했을 때 다시 울리기까지의 시간(분)
+    @param max_snooze_minutes: 다시 울리게 미룰 수 있는 가장 긴 시간(분)
+    @param start_volume: 울리기 시작할 때의 소리 크기(0~1)
+    @param ramp_seconds: 소리가 가장 커질 때까지 걸리는 시간
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_ALARM_")
+
+    max_ring_seconds: Annotated[float, Field(gt=0, le=7200)] = 1800.0
+    snooze_minutes: Annotated[int, Field(ge=1, le=60)] = 5
+    max_snooze_minutes: Annotated[int, Field(ge=1, le=180)] = 60
+    start_volume: Annotated[float, Field(gt=0, le=1)] = 0.2
+    ramp_seconds: Annotated[float, Field(ge=0, le=600)] = 60.0
+
+
+class SchedulerAgentLinkSettings(FridaySettings):
+    """
+    IF-08 작업 실행기 ↔ 호스트 에이전트 연결. 작업 실행기가 듣고 호스트 에이전트가 붙습니다.
+
+    이 PC 안에서만 접속을 받습니다. 알람을 울리라는 지시가 이 연결로 갑니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_IF08_SCHEDULER_AGENT_")
+
+    token: ServiceToken
+    host: str = "127.0.0.1"
+    # 0이면 비어 있는 포트를 잡습니다(테스트에서 씁니다).
+    port: Annotated[int, Field(ge=0, le=65535)] = 8120
+    reconnect_min_seconds: Annotated[float, Field(gt=0)] = 1.0
+    reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
+
+    @property
+    def url(self) -> str:
+        """호스트 에이전트가 붙을 주소."""
+        return f"ws://{self.host}:{self.port}"
+
+
 class InferenceServerSettings(FridaySettings):
     """
     대화·시각 추론 서버(EU-08, llama.cpp 서버)를 띄우는 방법.

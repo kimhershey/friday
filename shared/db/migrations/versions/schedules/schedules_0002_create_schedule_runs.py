@@ -33,7 +33,7 @@ def upgrade() -> None:
         sa.Column("expected_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("was_missed", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),
-        sa.Column("resume_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ring_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("snooze_count", sa.Integer(), server_default="0", nullable=False),
         sa.Column("result_summary", sa.Text(), nullable=True),
         sa.Column("reported_at", sa.DateTime(timezone=True), nullable=True),
