@@ -4,8 +4,9 @@
 @module backend.tests.test_schedules
 """
 
+import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import httpx
@@ -20,8 +21,9 @@ from backend.app.schemas.schedules import ScheduleCreateBody, ScheduleWhen
 from backend.app.services.schedule_service import ScheduleService
 from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
 from shared.db.engine import create_session_factory, session_scope
-from shared.db.tables.schedules import ScheduleRow
-from shared.domain.schedules import Repeat, ScheduleKind, ScheduleTime
+from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
+from shared.domain.schedules import Repeat, RunStatus, ScheduleKind, ScheduleTime
 from shared.protocol.host_control import PowerAction
 from shared.protocol.service_token import build_authorization_value
 
@@ -34,6 +36,12 @@ _NOW = datetime(2026, 12, 3, 5, 30, tzinfo=UTC)
 
 _DAILY_7 = {"repeat": "daily", "at": "07:00:00"}
 _ALARM = {"kind": "alarm", "title": "기상", "when": _DAILY_7}
+_COMMAND = {
+    "kind": "command",
+    "title": "뉴스",
+    "command": "오늘 아침 주요 뉴스를 찾아 요약해서 읽어 줘",
+    "when": _DAILY_7,
+}
 
 
 async def _clear(db_engine: AsyncEngine) -> None:
@@ -398,6 +406,109 @@ async def test_schedules_survive_a_restart(
 
     assert [item["id"] for item in listed["items"]] == [created["id"]]
     assert listed["items"][0]["when"] == created["when"]
+
+
+# ── 마지막 수행과 지금 실행 ────────────────────────────────────
+
+
+async def _clear_runs(db_engine: AsyncEngine) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await session.execute(delete(ScheduleRunRow))
+
+
+@pytest.fixture
+async def clean_runs(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    await _clear_runs(db_engine)
+    yield
+    await _clear_runs(db_engine)
+
+
+async def _add_run(db_engine: AsyncEngine, schedule: dict[str, Any], **values: Any) -> None:
+    """예약이 한 번 돌아온 수행 기록을 넣습니다."""
+    defaults: dict[str, Any] = {
+        "schedule_id": uuid.UUID(schedule["id"]),
+        "kind": schedule["kind"],
+        "title": schedule["title"],
+        "expected_at": _NOW,
+        "status": RunStatus.SUCCEEDED.value,
+    }
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SchedulesRepository(session).add_run(ScheduleRunRow(**{**defaults, **values}))
+
+
+@pytest.mark.usefixtures("clean_runs")
+async def test_a_schedule_shows_how_it_last_went(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    news = await _create(client, {**_COMMAND, "title": "아침 뉴스 요약"})
+    alarm = await _create(client, _ALARM)
+    yesterday = _NOW - timedelta(days=1)
+    await _add_run(
+        db_engine, news, expected_at=yesterday, created_at=yesterday, result_summary="어제의 요약"
+    )
+    await _add_run(
+        db_engine,
+        news,
+        status=RunStatus.MISSED.value,
+        was_missed=True,
+        finished_at=_NOW,
+        created_at=_NOW,
+    )
+
+    listed = {item["id"]: item for item in (await client.get(_PATH)).json()["items"]}
+    one = (await client.get(f"{_PATH}/{news['id']}")).json()
+    renamed = (await client.patch(f"{_PATH}/{news['id']}", json={"title": "뉴스"})).json()
+
+    # 가장 나중에 돌아온 것 하나만 싣습니다. 돌아온 적이 없으면 비어 있습니다.
+    expected = {
+        "status": "missed",
+        "was_missed": True,
+        "expected_at": "2026-12-03T05:30:00Z",
+        "finished_at": "2026-12-03T05:30:00Z",
+        "result_summary": None,
+    }
+    assert listed[news["id"]]["last_run"] == expected
+    assert listed[alarm["id"]]["last_run"] is None
+    assert (one["last_run"], renamed["last_run"]) == (expected, expected)
+    assert news["last_run"] is None
+
+
+@pytest.mark.usefixtures("clean_runs")
+async def test_a_command_schedule_is_run_once_right_now(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    body = {**_COMMAND, "title": "아침 뉴스 요약", "unattended_grade": 1, "shuts_down_after": True}
+    news = await _create(client, body)
+    path = f"{_PATH}/{news['id']}/run"
+
+    started = await client.post(path)
+    again = await client.post(path)
+
+    assert started.status_code == 202
+    assert (again.status_code, _error_code(again)) == (409, "schedule_already_waiting")
+    async with session_scope(create_session_factory(db_engine)) as session:
+        [run] = await SchedulesRepository(session).list_runs()
+    assert str(run.id) == started.json()["run_id"]
+    assert (run.kind, run.title, run.command) == ("command", "아침 뉴스 요약", news["command"])
+    assert (run.status, run.was_missed, run.expected_at) == ("pending", False, _NOW)
+    # 허락한 등급은 그대로 따르고, PC 앞에서 시킨 것이므로 끝나도 끄지 않습니다.
+    assert (run.unattended_grade, run.shuts_down_after) == (1, False)
+
+    # 다음에 돌아오는 시각은 그대로이고, 기다리는 것이 마지막 수행으로 보입니다.
+    after = (await client.get(f"{_PATH}/{news['id']}")).json()
+    assert after["next_run_at"] == news["next_run_at"]
+    assert after["last_run"]["status"] == "pending"
+
+
+@pytest.mark.usefixtures("clean_runs")
+async def test_only_command_schedules_can_be_run_right_now(client: httpx.AsyncClient) -> None:
+    alarm = await _create(client, _ALARM)
+
+    not_command = await client.post(f"{_PATH}/{alarm['id']}/run")
+    missing = await client.post(f"{_PATH}/{uuid.uuid4()}/run")
+
+    assert (not_command.status_code, _error_code(not_command)) == (422, "schedule_not_runnable")
+    assert (missing.status_code, _error_code(missing)) == (404, "schedule_not_found")
 
 
 # ── 권한 ───────────────────────────────────────────────

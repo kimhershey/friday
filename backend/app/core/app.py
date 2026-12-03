@@ -29,6 +29,7 @@ from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     activities,
+    alarms,
     approvals,
     conversations,
     display,
@@ -419,6 +420,7 @@ def create_app(
     app.include_router(tools.router)
     app.include_router(mcp_servers.router)
     app.include_router(schedules.router)
+    app.include_router(alarms.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)

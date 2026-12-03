@@ -20,6 +20,7 @@ from shared.domain.schedules import (
     InvalidScheduleTimeError,
     MissedPolicy,
     Repeat,
+    RunStatus,
     ScheduleKind,
     ScheduleTime,
 )
@@ -82,6 +83,24 @@ class ScheduleWhen(_Schema):
         return cls(repeat=spec.repeat, at=spec.at, on=spec.on, weekdays=spec.weekdays)
 
 
+class ScheduleLastRun(_Schema):
+    """
+    예약이 마지막으로 돌아온 것(수행 기록)의 요약.
+
+    @param status: 상태. 놓쳐서 건너뛴 것은 missed입니다.
+    @param was_missed: 제때를 놓쳤는지(늦게라도 수행한 것을 포함)
+    @param expected_at: 돌아올 예정이던 시각
+    @param finished_at: 끝난 시각. 아직 끝나지 않았으면 None
+    @param result_summary: 수행한 결과의 글(명령 예약)
+    """
+
+    status: RunStatus
+    was_missed: bool
+    expected_at: datetime
+    finished_at: datetime | None
+    result_summary: str | None
+
+
 class ScheduleView(_Schema):
     """
     예약 하나.
@@ -91,6 +110,7 @@ class ScheduleView(_Schema):
     @param shuts_down_after: 끝나면 PC를 원래 상태로 되돌릴지
     @param unattended_grade: 사람이 없을 때 써도 되는 도구의 가장 높은 등급
     @param next_run_at: 다음에 돌아오는 시각. 꺼져 있거나 다시 오지 않으면 None
+    @param last_run: 마지막으로 돌아온 것의 요약. 아직 돌아온 적이 없으면 None
     """
 
     id: uuid.UUID
@@ -107,6 +127,7 @@ class ScheduleView(_Schema):
     last_run_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    last_run: ScheduleLastRun | None = None
 
 
 class ScheduleList(_Schema):
@@ -121,6 +142,16 @@ class ScheduleList(_Schema):
     items: list[ScheduleView]
     next_wake_at: datetime | None
     max_count: int
+
+
+class ScheduleRunStarted(_Schema):
+    """
+    "지금 한 번 실행"으로 넣은 수행 기록.
+
+    @param run_id: 수행 기록의 번호. 결과가 나오면 같은 번호로 화면에 알립니다.
+    """
+
+    run_id: uuid.UUID
 
 
 class ScheduleCreateBody(_Schema):

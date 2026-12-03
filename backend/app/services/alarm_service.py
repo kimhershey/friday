@@ -10,13 +10,16 @@
 알림은 소리가 이어지지 않으므로, 말한 뒤 잠깐 동안만 대답을 듣고 그 뒤에는 보통의 대화로 넘깁니다.
 """
 
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.errors import ApiError
 from backend.app.services.alarm_phrases import (
     AlarmAnswerKind,
     classify_alarm_answer,
@@ -58,6 +61,12 @@ def _is_alarm(run: ScheduleRunRow) -> bool:
     return run.kind == ScheduleKind.ALARM.value
 
 
+def _not_ringing() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND, "alarm_not_ringing", "울리고 있는 알람이나 알림이 아닙니다"
+    )
+
+
 class AlarmService:
     """
     알람 서비스.
@@ -82,6 +91,16 @@ class AlarmService:
         self._now = now
         # 이 시각까지는 말로 한 대답을 알림에도 받습니다. 알림을 말할 때마다 다시 정합니다.
         self._reminder_answers_until: datetime | None = None
+        # 끄거나 미룬 뒤에 부르는 함수. 화면에 알리는 쪽이 바로 다시 살피도록 걸어 둡니다.
+        self._on_changed: Callable[[], None] | None = None
+
+    def set_change_listener(self, listener: Callable[[], None]) -> None:
+        """
+        알람이나 알림을 끄거나 미룬 뒤에 부를 함수를 정합니다.
+
+        @param listener: 기다리지 않고 바로 돌아오는 함수
+        """
+        self._on_changed = listener
 
     def listen_for_reminder_answers(self) -> None:
         """알림을 말했음을 적습니다. 지금부터 잠깐 동안은 말로 한 대답을 알림에도 받습니다."""
@@ -106,6 +125,32 @@ class AlarmService:
         actual = self._snooze_minutes(minutes)
         answered = await self._snooze(_Scope.ALL, actual)
         return actual if answered.count else None
+
+    async def dismiss_one(self, run_id: uuid.UUID) -> None:
+        """
+        울리고 있는 알람이나 알림 하나를 끕니다(화면의 "끄기" 단추).
+
+        @param run_id: 수행 기록의 번호
+        @raises ApiError 그 번호가 지금 울리고 있지 않을 때(404)
+        """
+        dismissed = await self._dismiss(_Scope.ALL, run_id=run_id)
+        if not dismissed.count:
+            raise _not_ringing()
+
+    async def snooze_one(self, run_id: uuid.UUID, minutes: int | None = None) -> int:
+        """
+        울리고 있는 알람이나 알림 하나를 조금 뒤로 미룹니다(화면의 "5분 뒤 다시" 단추).
+
+        @param run_id: 수행 기록의 번호
+        @param minutes: 미루는 시간(분). 비우면 기본값, 한도를 넘으면 한도까지
+        @returns: 실제로 미룬 시간(분)
+        @raises ApiError 그 번호가 지금 울리고 있지 않을 때(404)
+        """
+        actual = self._snooze_minutes(minutes)
+        snoozed = await self._snooze(_Scope.ALL, actual, run_id=run_id)
+        if not snoozed.count:
+            raise _not_ringing()
+        return actual
 
     async def answer_by_voice(self, text: str) -> str | None:
         """
@@ -138,11 +183,15 @@ class AlarmService:
         wanted = minutes if minutes is not None else self._settings.snooze_minutes
         return max(1, min(wanted, self._settings.max_snooze_minutes))
 
-    async def _claim(self, session: AsyncSession, scope: _Scope) -> Sequence[ScheduleRunRow]:
-        """대답이 닿는 수행 기록을 잠가서 내줍니다."""
+    async def _claim(
+        self, session: AsyncSession, scope: _Scope, run_id: uuid.UUID | None
+    ) -> Sequence[ScheduleRunRow]:
+        """대답이 닿는 수행 기록을 잠가서 내줍니다. 번호를 적으면 그 하나만 내줍니다."""
         runs = await SchedulesRepository(session).claim_runs(
             statuses=_RINGING, kinds=_KINDS, skip_locked=False
         )
+        if run_id is not None:
+            return [run for run in runs if run.id == run_id]
         if scope is _Scope.ALL:
             return runs
         if scope is _Scope.ALARMS:
@@ -154,23 +203,34 @@ class AlarmService:
             return runs
         return [run for run in runs if _is_alarm(run)]
 
-    async def _dismiss(self, scope: _Scope) -> _Answered:
+    def _notify_changed(self, answered: _Answered) -> None:
+        """끄거나 미룬 것이 있으면 걸어 둔 함수를 부릅니다."""
+        if answered.count and self._on_changed is not None:
+            self._on_changed()
+
+    async def _dismiss(self, scope: _Scope, *, run_id: uuid.UUID | None = None) -> _Answered:
         """범위 안의 울리는 알람과 알림을 끕니다."""
         now = self._now()
         async with session_scope(self._session_factory) as session:
-            runs = await self._claim(session, scope)
+            runs = await self._claim(session, scope, run_id)
             for run in runs:
                 run.status = RunStatus.DISMISSED.value
                 run.finished_at = now
-            return _Answered(count=len(runs), has_alarm=any(map(_is_alarm, runs)))
+            answered = _Answered(count=len(runs), has_alarm=any(map(_is_alarm, runs)))
+        self._notify_changed(answered)
+        return answered
 
-    async def _snooze(self, scope: _Scope, minutes: int) -> _Answered:
+    async def _snooze(
+        self, scope: _Scope, minutes: int, *, run_id: uuid.UUID | None = None
+    ) -> _Answered:
         """범위 안의 울리는 알람과 알림을 그만큼 뒤로 미룹니다."""
         ring_at = self._now() + timedelta(minutes=minutes)
         async with session_scope(self._session_factory) as session:
-            runs = await self._claim(session, scope)
+            runs = await self._claim(session, scope, run_id)
             for run in runs:
                 run.status = RunStatus.SNOOZED.value
                 run.ring_at = ring_at
                 run.snooze_count += 1
-            return _Answered(count=len(runs), has_alarm=any(map(_is_alarm, runs)))
+            answered = _Answered(count=len(runs), has_alarm=any(map(_is_alarm, runs)))
+        self._notify_changed(answered)
+        return answered

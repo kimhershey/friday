@@ -8,7 +8,7 @@
 
 - 한 번에 하나만 수행합니다. 추론 엔진이 하나이고, 두 명령이 PC를 함께 다루면 섞이기 때문입니다.
 - 모델이 준비되지 않았으면 한동안 기다렸다 다시 해 봅니다(모델이 올라온 뒤 실행).
-- 결과는 수행 기록에 적고, 프라이데이가 말해도 되는 틈에 소리 내어 알립니다.
+- 결과는 수행 기록에 적고, 화면에 카드로 띄우고, 프라이데이가 말해도 되는 틈에 소리 내어 알립니다.
 - 수행하던 중에 백엔드가 내려가면 다시 수행하지 않습니다. 반쯤 한 일을 되풀이하지 않기 위해서입니다.
 - 전원 예약("30분 뒤에 꺼 줘")도 같은 줄에 섭니다. 명령을 수행하는 도중에 PC가 꺼지지 않게 하기 위해서입니다.
   승인은 예약을 맞출 때 받았으므로 다시 묻지 않고, 곧 한다고 말한 뒤 호스트 에이전트에 시킵니다.
@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.schemas.alarms import ResultView
 from backend.app.services.host_control_service import HostControlError, HostControlService
 from backend.app.services.schedule_notice_phrases import (
     SUMMARY_ERROR,
@@ -289,6 +290,7 @@ class ScheduleCommandService:
         @param summary: 결과의 글. 다시 기다리게 할 때는 None
         """
         is_finished = status is not RunStatus.PENDING
+        finished_at = self._now()
         async with session_scope(self._session_factory) as session:
             run = await SchedulesRepository(session).get_run(job.run_id)
             if run is None:
@@ -297,4 +299,23 @@ class ScheduleCommandService:
             if summary is not None:
                 run.result_summary = summary[:_MAX_SUMMARY_CHARACTERS]
             if is_finished:
-                run.finished_at = self._now()
+                run.finished_at = finished_at
+        if is_finished and summary is not None:
+            self._show(job, status, summary[:_MAX_SUMMARY_CHARACTERS], finished_at)
+
+    def _show(self, job: _Job, status: RunStatus, summary: str, finished_at: datetime) -> None:
+        """끝난 결과를 화면에 띄웁니다. 잘 끝난 전원 동작은 PC가 곧 꺼지므로 띄우지 않습니다."""
+        is_succeeded = status is RunStatus.SUCCEEDED
+        is_power = job.kind is ScheduleKind.POWER
+        if is_power and is_succeeded:
+            return
+        self._notices.show_result(
+            ResultView(
+                id=job.run_id,
+                kind="power" if is_power else "command",
+                title=job.title,
+                status="succeeded" if is_succeeded else "failed",
+                summary=summary,
+                finished_at=finished_at,
+            )
+        )

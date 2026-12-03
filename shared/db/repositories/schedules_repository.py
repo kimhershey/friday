@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
-from shared.domain.schedules import RunStatus, ScheduleKind
+from shared.domain.schedules import FINISHED_RUN_STATUSES, RunStatus, ScheduleKind
 
 
 class SchedulesRepository:
@@ -146,6 +146,52 @@ class SchedulesRepository:
         if kinds is not None:
             statement = statement.where(ScheduleRunRow.kind.in_([kind.value for kind in kinds]))
         return (await self._session.execute(statement)).scalars().all()
+
+    async def latest_runs(
+        self, schedule_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, ScheduleRunRow]:
+        """
+        예약마다 가장 나중에 생긴 수행 기록을 내줍니다.
+
+        @param schedule_ids: 예약의 번호
+        @returns: 예약의 번호에서 수행 기록으로. 돌아온 적이 없는 예약은 빠집니다.
+        """
+        if not schedule_ids:
+            return {}
+        # 예약마다 나중에 생긴 것부터 차례를 매겨, 첫째만 고릅니다.
+        newest_first = (ScheduleRunRow.created_at.desc(), ScheduleRunRow.expected_at.desc())
+        order = func.row_number().over(
+            partition_by=ScheduleRunRow.schedule_id, order_by=newest_first
+        )
+        ranked = (
+            select(ScheduleRunRow.id, order.label("order"))
+            .where(ScheduleRunRow.schedule_id.in_(schedule_ids))
+            .subquery()
+        )
+        statement = (
+            select(ScheduleRunRow)
+            .join(ranked, ScheduleRunRow.id == ranked.c.id)
+            .where(ranked.c.order == 1)
+        )
+        runs = (await self._session.execute(statement)).scalars().all()
+        return {run.schedule_id: run for run in runs if run.schedule_id is not None}
+
+    async def has_open_run(self, schedule_id: uuid.UUID) -> bool:
+        """
+        그 예약에 아직 끝나지 않은 수행 기록이 있는지 봅니다.
+
+        @param schedule_id: 예약의 번호
+        """
+        finished = [status.value for status in FINISHED_RUN_STATUSES]
+        statement = (
+            select(ScheduleRunRow.id)
+            .where(
+                ScheduleRunRow.schedule_id == schedule_id,
+                ScheduleRunRow.status.not_in(finished),
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).first() is not None
 
     async def claim_runs(
         self,

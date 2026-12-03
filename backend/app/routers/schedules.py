@@ -14,6 +14,7 @@ from backend.app.schemas.errors import ErrorResponse
 from backend.app.schemas.schedules import (
     ScheduleCreateBody,
     ScheduleList,
+    ScheduleRunStarted,
     ScheduleUpdateBody,
     ScheduleView,
 )
@@ -71,6 +72,14 @@ async def update_schedule(
 ) -> ScheduleView:
     """예약에서 적은 항목만 고칩니다."""
     return await service.update_schedule(schedule_id, body)
+
+
+@router.post("/{schedule_id}/run", status_code=status.HTTP_202_ACCEPTED)
+async def run_schedule_now(
+    service: ServiceDependency, schedule_id: uuid.UUID
+) -> ScheduleRunStarted:
+    """명령 예약을 지금 한 번 수행하게 합니다. 수행은 기다리지 않고, 결과는 상태 스트림으로 알립니다."""
+    return await service.run_now(schedule_id)
 
 
 @router.delete("/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)

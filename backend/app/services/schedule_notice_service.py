@@ -1,6 +1,6 @@
 """
 @file schedule_notice_service.py
-@description service 계층(SVC-SCHD-04) — 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
+@description service 계층(SVC-SCHD-04) — 울리는 알람과 알림, 예약을 수행한 결과를 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-04, SC-06).
 @module backend.app.services.schedule_notice_service
 
 알람과 알림의 상태는 작업 실행기가 수행 기록(schedule_runs)에 적습니다. 여기서는 간격마다 그 기록을
@@ -9,6 +9,9 @@
 1. 지금 울리는 알람과 알림의 목록이 바뀌면 상태 스트림으로 화면에 알립니다.
 2. 새로 울리기 시작한 알림을 한 번 말합니다. 알람의 소리는 호스트 에이전트가 따로 냅니다.
 3. PC가 꺼져 있거나 잠들어 있어 제때 하지 못한 예약을 다음에 켜졌을 때 한 번 말합니다.
+
+명령 예약을 수행한 결과는 수행한 쪽이 맡기면 화면에 카드로 띄워 두고, 사용자가 닫으면 거둡니다.
+카드는 백엔드가 떠 있는 동안에만 들고 있습니다. 결과의 글은 수행 기록에 남아 예약 창에서 다시 볼 수 있습니다.
 
 모델을 쓰지 않으므로 추론 엔진이 내려가 있어도 알림은 나갑니다.
 """
@@ -20,7 +23,14 @@ from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from backend.app.schemas.alarms import EVENT_ALARMS, RingingList, RingingView
+from backend.app.schemas.alarms import (
+    EVENT_ALARMS,
+    EVENT_SCHEDULE_RESULTS,
+    ResultList,
+    ResultView,
+    RingingList,
+    RingingView,
+)
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.schedule_notice_phrases import missed_report, reminder_notice
@@ -44,6 +54,8 @@ _FREE_STATES = frozenset({VoiceState.IDLE, VoiceState.MUTED})
 _FRESH = timedelta(minutes=2)
 # 맡은 안내(명령 예약의 결과)를 말할 틈을 기다리는 시간. 지나면 말하지 않고 기록에만 둡니다.
 _ANNOUNCE_KEEP = timedelta(minutes=10)
+# 화면에 띄워 두는 결과의 최대 건수. 넘으면 오래된 것부터 거둡니다.
+_MAX_SHOWN_RESULTS = 5
 
 type _Spoken = tuple[uuid.UUID, datetime]
 
@@ -101,14 +113,51 @@ class ScheduleNoticeService:
         self._speaking: set[asyncio.Task[None]] = set()
         # 말할 틈을 기다리는 안내와, 그 안내를 버리는 시각.
         self._waiting: deque[tuple[str, datetime]] = deque()
+        # 화면에서 아직 닫지 않은 결과(새로 끝난 것부터).
+        self._results: tuple[ResultView, ...] = ()
         self._stop = asyncio.Event()
+        # 알람이나 알림을 끄거나 미뤘다는 알림. 다음 간격을 기다리지 않고 바로 다시 살핍니다.
+        self._wake = asyncio.Event()
         self._loop: asyncio.Task[None] | None = None
+        self._alarms.set_change_listener(self._wake.set)
         self._stream.publish(EVENT_ALARMS, self._ringing, keep=True)
+        self._stream.publish(EVENT_SCHEDULE_RESULTS, ResultList(), keep=True)
 
     @property
     def ringing(self) -> RingingList:
         """마지막으로 본, 울리는 알람과 알림의 목록."""
         return self._ringing
+
+    @property
+    def results(self) -> ResultList:
+        """화면에서 아직 닫지 않은 결과의 목록."""
+        return ResultList(items=self._results)
+
+    def show_result(self, result: ResultView) -> None:
+        """
+        예약을 수행한 결과 하나를 화면에 띄웁니다. 사용자가 닫을 때까지 둡니다.
+
+        @param result: 끝난 수행 기록의 요약
+        """
+        others = tuple(item for item in self._results if item.id != result.id)
+        self._results = (result, *others)[:_MAX_SHOWN_RESULTS]
+        self._publish_results()
+
+    def dismiss_result(self, run_id: uuid.UUID) -> None:
+        """
+        화면에 띄워 둔 결과 하나를 거둡니다. 이미 거둔 것이면 아무 일도 하지 않습니다.
+
+        @param run_id: 수행 기록의 번호
+        """
+        kept = tuple(item for item in self._results if item.id != run_id)
+        if len(kept) == len(self._results):
+            return
+        self._results = kept
+        self._publish_results()
+
+    def _publish_results(self) -> None:
+        """결과의 목록을 화면에 알립니다."""
+        self._stream.publish(EVENT_SCHEDULE_RESULTS, self.results, keep=True)
 
     def announce(self, text: str) -> None:
         """
@@ -130,6 +179,7 @@ class ScheduleNoticeService:
     async def aclose(self) -> None:
         """살피기를 그만둡니다. 하던 말은 말하기 서비스가 끝냅니다."""
         self._stop.set()
+        self._wake.set()
         tasks = [*self._speaking]
         if self._loop is not None:
             tasks.append(self._loop)
@@ -154,10 +204,15 @@ class ScheduleNoticeService:
                 if not is_failing:
                     logger.exception("알람과 알림을 살피지 못했습니다. 다음 간격에 다시 봅니다")
                 is_failing = True
-            try:
-                await asyncio.wait_for(self._stop.wait(), self._settings.notice_tick_seconds)
-            except TimeoutError:
-                continue
+            await self._pause()
+
+    async def _pause(self) -> None:
+        """다음에 살필 때까지 쉽니다. 알람이나 알림을 끄거나 미뤘다는 알림이 오면 바로 깹니다."""
+        try:
+            await asyncio.wait_for(self._wake.wait(), self._settings.notice_tick_seconds)
+        except TimeoutError:
+            return
+        self._wake.clear()
 
     async def tick(self) -> None:
         """수행 기록을 한 번 살펴 화면에 알리고, 말할 것을 말합니다."""

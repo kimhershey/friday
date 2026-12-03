@@ -17,18 +17,21 @@ from fastapi import status
 from backend.app.core.errors import ApiError
 from backend.app.schemas.schedules import (
     ScheduleCreateBody,
+    ScheduleLastRun,
     ScheduleList,
+    ScheduleRunStarted,
     ScheduleUpdateBody,
     ScheduleView,
     ScheduleWhen,
 )
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
-from shared.db.tables.schedules import ScheduleRow
+from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
 from shared.domain.schedules import (
     MAX_SCHEDULES,
     MissedPolicy,
     Repeat,
+    RunStatus,
     ScheduleKind,
     ScheduleTime,
     next_occurrence,
@@ -49,8 +52,21 @@ def _time_of(row: ScheduleRow) -> ScheduleTime:
     )
 
 
-def _view(row: ScheduleRow) -> ScheduleView:
-    """테이블의 줄을 화면용으로 바꿉니다."""
+def _last_run_view(run: ScheduleRunRow | None) -> ScheduleLastRun | None:
+    """마지막 수행 기록을 화면용으로 줄입니다."""
+    if run is None:
+        return None
+    return ScheduleLastRun(
+        status=RunStatus(run.status),
+        was_missed=run.was_missed,
+        expected_at=run.expected_at,
+        finished_at=run.finished_at,
+        result_summary=run.result_summary,
+    )
+
+
+def _view(row: ScheduleRow, last_run: ScheduleRunRow | None = None) -> ScheduleView:
+    """테이블의 줄을 화면용으로 바꿉니다. 마지막 수행 기록을 넘기면 함께 싣습니다."""
     return ScheduleView(
         id=row.id,
         kind=ScheduleKind(row.kind),
@@ -66,6 +82,7 @@ def _view(row: ScheduleRow) -> ScheduleView:
         last_run_at=row.last_run_at,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        last_run=_last_run_view(last_run),
     )
 
 
@@ -80,6 +97,22 @@ def _invalid(message: str) -> ApiError:
 def _time_passed() -> ApiError:
     return ApiError(
         status.HTTP_422_UNPROCESSABLE_CONTENT, "schedule_time_passed", "이미 지난 시각입니다"
+    )
+
+
+def _not_runnable() -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "schedule_not_runnable",
+        "명령 예약만 지금 실행할 수 있습니다",
+    )
+
+
+def _already_waiting() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "schedule_already_waiting",
+        "이 예약은 이미 수행을 기다리거나 수행하고 있습니다",
     )
 
 
@@ -166,8 +199,9 @@ class ScheduleService:
             repository = SchedulesRepository(session)
             rows = await repository.list_rows(kinds=kinds)
             next_wake_at = await repository.next_wake_at()
+            last_runs = await repository.latest_runs([row.id for row in rows])
             return ScheduleList(
-                items=[_view(row) for row in rows],
+                items=[_view(row, last_runs.get(row.id)) for row in rows],
                 next_wake_at=next_wake_at,
                 max_count=self._max_count,
             )
@@ -179,10 +213,12 @@ class ScheduleService:
         @raises ApiError 없는 예약일 때(404)
         """
         async with session_scope(self._session_factory) as session:
-            row = await SchedulesRepository(session).get(schedule_id)
+            repository = SchedulesRepository(session)
+            row = await repository.get(schedule_id)
             if row is None:
                 raise _not_found()
-            return _view(row)
+            last_runs = await repository.latest_runs([row.id])
+            return _view(row, last_runs.get(row.id))
 
     async def create_schedule(self, body: ScheduleCreateBody) -> ScheduleView:
         """
@@ -290,7 +326,44 @@ class ScheduleService:
             # 때나 켜짐이 바뀌었을 때만 다음 시각을 다시 셈합니다. 이름만 고칠 때는 그대로 둡니다.
             if body.when is not None or body.is_enabled is not None:
                 self._set_next_run(row)
-            return _view(await repository.save(row))
+            saved = await repository.save(row)
+            last_runs = await repository.latest_runs([saved.id])
+            return _view(saved, last_runs.get(saved.id))
+
+    async def run_now(self, schedule_id: uuid.UUID) -> ScheduleRunStarted:
+        """
+        명령 예약을 지금 한 번 수행하게 합니다(예약 창의 "지금 한 번 실행").
+
+        수행 기록 한 줄을 넣기만 합니다. 수행은 명령 예약을 수행하는 서비스가 차례대로 맡고,
+        결과는 여느 때처럼 기록하고 알립니다. 다음에 돌아오는 시각은 그대로 둡니다.
+        사용자가 PC 앞에서 시킨 것이므로 "끝나면 다시 끄기"는 따르지 않습니다.
+
+        @raises ApiError 없는 예약일 때(404), 명령 예약이 아닐 때(422),
+            이미 수행을 기다리거나 수행하고 있을 때(409)
+        """
+        async with session_scope(self._session_factory) as session:
+            repository = SchedulesRepository(session)
+            row = await repository.get(schedule_id)
+            if row is None:
+                raise _not_found()
+            if row.kind != ScheduleKind.COMMAND.value:
+                raise _not_runnable()
+            if await repository.has_open_run(row.id):
+                raise _already_waiting()
+            run = await repository.add_run(
+                ScheduleRunRow(
+                    schedule_id=row.id,
+                    kind=row.kind,
+                    title=row.title,
+                    command=row.command,
+                    unattended_grade=row.unattended_grade,
+                    shuts_down_after=False,
+                    expected_at=self._now(),
+                    was_missed=False,
+                    status=RunStatus.PENDING.value,
+                )
+            )
+            return ScheduleRunStarted(run_id=run.id)
 
     async def delete_schedule(self, schedule_id: uuid.UUID) -> None:
         """
