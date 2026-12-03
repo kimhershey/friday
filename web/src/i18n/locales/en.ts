@@ -484,6 +484,11 @@ export const en: LocaleStrings = {
   },
   tools: {
     window: {
+      tabsLabel: "Tabs of the tools window",
+      tabs: {
+        builtin: "Built-in tools",
+        mcp: "MCP servers {count}",
+      },
       builtinHeading: "Built-in tools",
       tableLabel: "Groups of built-in tools and their base grades",
       columns: {
@@ -527,6 +532,127 @@ export const en: LocaleStrings = {
       backend_unreachable: "Could not reach the backend. Check that it is running.",
       backend_rejected: "The backend refused the request. Check the service token setting.",
       fallback: "Could not load the tool list.",
+    },
+    mcp: {
+      loading: "Loading.",
+      empty: "No MCP servers are registered.",
+      note: "A server's tools are not used until you review them. If a definition changes, the tool is blocked until you review it again.",
+      listLabel: "Registered MCP servers",
+      badges: {
+        connected: "Connected",
+        idle: "Starts when used",
+        reviewNeeded: "Needs review",
+        disabled: "Turned off",
+        failed: "Could not connect",
+      },
+      network: {
+        yes: "Talks outside this PC",
+        no: "Stays on this PC",
+      },
+      toolCount: "{count} tools",
+      usage: {
+        enabled: "each tool has its own grade",
+        review_needed: "not used before review",
+        disabled: "not used while turned off",
+      },
+      changed: "{count} tools blocked because their definition changed",
+      unreviewed: "{count} tools not reviewed yet",
+      failedReason: "Why it could not connect",
+      removeQuestion:
+        "Remove the {name} server from the registry? Its working folder is left as it is.",
+      actions: {
+        add: "Add server",
+        review: "Review",
+        reviewAgain: "Review again",
+        turnOff: "Turn off",
+        turnOn: "Turn on",
+        inspect: "Inspect again",
+        remove: "Remove",
+        confirmRemove: "Remove",
+        cancel: "Cancel",
+      },
+      form: {
+        heading: "Add server",
+        name: "Name",
+        nameHint:
+          "Start with a lowercase letter; use up to 32 lowercase letters, digits, underscores and hyphens. It becomes the prefix of tool names (for example notes.search).",
+        command: "Command",
+        commandHint:
+          "One line that starts the server on this PC. Pin the version (for example npx -y some-server@1.2.3). No shell is involved.",
+        envNames: "Names of environment variables to pass (leave empty if none)",
+        envHint:
+          "Do not enter values. They are read from the environment the backend runs in. Separate names with commas.",
+        usesNetwork: "This server talks outside this PC",
+        usesNetworkHint:
+          "When marked, this server's tools need approval after outside text such as a web page has been read.",
+        next: "Next",
+        back: "Edit",
+        cancel: "Cancel",
+        confirmHeading: "This command will run on this PC",
+        confirmNote:
+          "Registering starts the server with this command right away to read its tool list. Make sure you trust the server. Its tools are not used until you review them.",
+        confirmEnv: "Environment variables passed: {names}",
+        confirmNoEnv: "No environment variables passed",
+        submit: "Run and register",
+        submitting: "Starting the server.",
+        problems: {
+          name: "Start the name with a lowercase letter; use up to 32 lowercase letters, digits, underscores and hyphens.",
+          command: "Enter the command on one line.",
+          envNames: "An environment variable name is not valid, or there are too many (up to 16).",
+          reservedEnv:
+            "Values starting with FRIDAY_ are FRIDAY's own settings and are not passed to servers.",
+        },
+      },
+      review: {
+        heading: "Review {name}",
+        back: "Back to list",
+        reported: "Server reports name {name} · version {version}",
+        unknown: "unknown",
+        command: "Command",
+        intro:
+          "Read each tool's description and input format, then decide whether to use it and at which grade. If a definition changes afterwards, the tool is blocked until you review it again.",
+        empty: "The server reported no tools.",
+        toolsLabel: "Tools of the server",
+        states: {
+          unreviewed: "Not reviewed",
+          approved: "Approved",
+          excluded: "Not used",
+          changed: "Definition changed",
+          unusable: "Unusable",
+        },
+        noDescription: "(no description)",
+        serverTitle: "Title given by the server: {title}",
+        inputSchema: "Input format",
+        annotations: "Annotations from the server (for reference only, not used for the grade)",
+        unusableNote: "The name or input format cannot be accepted, so this tool cannot be used.",
+        changedNote:
+          "The definition changed after you approved it. Read what changed and decide again.",
+        choiceLabel: "Whether to use {name} and its grade",
+        choices: {
+          undecided: "Not decided",
+          exclude: "Do not use",
+          grade0: "0 · Lookup (runs at once)",
+          grade1: "1 · Light change (runs at once)",
+          grade2: "2 · Reversible change (asks first)",
+          grade3: "3 · Irreversible change (asks first)",
+        },
+        pending: "{count} tools to change",
+        save: "Finish review",
+      },
+      notices: {
+        request_failed: "Could not reach the web server. Try again in a moment.",
+        backend_unreachable: "Could not reach the backend. Check that it is running.",
+        backend_rejected: "The backend refused the request. Check the service token setting.",
+        mcp_invalid_server: "The name or command is not in an accepted form.",
+        mcp_server_name_taken:
+          "That name is already in use. A name equal to a built-in tool cannot be used either.",
+        mcp_server_not_found: "That server is not in the registry.",
+        mcp_server_disabled: "A server that is turned off is not inspected. Turn it on first.",
+        mcp_definition_changed:
+          "A tool's definition changed while you were reviewing. Check what changed and decide again.",
+        mcp_invalid_review: "The review could not be accepted. Check the list again.",
+        fallback: "The request could not be handled.",
+      },
     },
   },
   approval: {

@@ -1,0 +1,117 @@
+/* 검토 화면의 도구 한 줄: 이름과 상태, 설명 전문, 접어 둔 입력 형식, 등급을 고르는 칸. */
+
+.row {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--frd-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.ok {
+  color: var(--frd-ok);
+}
+
+.warn {
+  color: var(--frd-warn);
+}
+
+.danger {
+  color: var(--frd-danger);
+}
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.caption {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  overflow-wrap: anywhere;
+}
+
+.alert {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-danger);
+}
+
+.description {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.details {
+  margin-top: 6px;
+}
+
+.summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--frd-accent);
+  cursor: pointer;
+}
+
+.code {
+  max-height: 200px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: var(--frd-select);
+}
+
+.choice {
+  margin-top: 8px;
+}
+
+.choiceLabel {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.select {
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.select:focus-visible,
+.summary:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
