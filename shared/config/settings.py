@@ -358,6 +358,28 @@ class ToolGatewaySettings(FridaySettings):
     operating_mark_seconds: Annotated[float, Field(ge=0, le=60)] = 4.0
 
 
+class McpSettings(FridaySettings):
+    """MCP 서버 연동의 한도와 위치(EX-03). 서버는 이 PC에서 띄운 프로세스만 씁니다(D8)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_MCP_")
+
+    # 서버를 띄워 도구 목록을 받을 때까지 기다리는 시간(초).
+    connect_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
+    # 서버마다 따로 주는 작업 폴더의 루트. 서버 이름의 폴더를 그 아래에 만듭니다.
+    work_root: Path = Path("var/mcp")
+    # 모델에 알려 주는 도구 설명의 최대 글자 수. 검토 화면에는 전문을 보입니다.
+    description_max_characters: Annotated[int, Field(ge=100, le=20_000)] = 2000
+    # 서버 하나에서 받아들이는 도구의 최대 수.
+    max_tools_per_server: Annotated[int, Field(ge=1, le=1000)] = 100
+    # 도구 정의 하나(설명, 입력 형식, 출력 형식, 주석)의 최대 크기(글자 수). 넘으면 쓸 수 없는 도구로 둡니다.
+    definition_max_characters: Annotated[int, Field(ge=1000, le=1_000_000)] = 50_000
+
+    @property
+    def resolved_work_root(self) -> Path:
+        """저장소 루트 기준으로 푼 작업 폴더의 루트."""
+        return resolve_project_path(self.work_root)
+
+
 class BrowserSettings(FridaySettings):
     """
     웹 검색과 페이지 읽기에 쓰는 Chrome(EU-10)의 설정(SVC-BLT-09, SVC-BLT-13).

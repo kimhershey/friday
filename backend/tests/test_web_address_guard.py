@@ -9,7 +9,11 @@ import ipaddress
 import pytest
 
 from backend.app.ports.web_browser import WebBlockedError, WebHostNotFoundError
-from backend.app.services.web_address_guard import IpAddress, WebAddressGuard
+from backend.app.services.web_address_guard import (
+    IpAddress,
+    WebAddressGuard,
+    normalize_internal_host,
+)
 
 _HOSTS: dict[str, tuple[str, ...]] = {
     "example.com": ("93.184.215.14",),
@@ -113,3 +117,54 @@ async def test_connection_to_internal_addresses_is_blocked(host: str) -> None:
 async def test_connection_to_an_unknown_name_is_not_found() -> None:
     with pytest.raises(WebHostNotFoundError):
         await _guard().connect_address("no-such-host.test")
+
+
+async def test_hosts_added_in_the_settings_window_pass_until_they_are_taken_out() -> None:
+    guard = _guard("router.home")
+
+    guard.set_added_hosts(["192.168.0.20"])
+    await guard.check("http://192.168.0.20:8123/")
+    assert await guard.connect_address("192.168.0.20") == "192.168.0.20"
+
+    guard.set_added_hosts([])
+    with pytest.raises(WebBlockedError):
+        await guard.check("http://192.168.0.20:8123/")
+    # 환경변수로 허용한 주소는 그대로입니다.
+    await guard.check("http://router.home/status")
+    assert guard.fixed_hosts == ("router.home",)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("router.home", "router.home"),
+        ("  NAS.Local ", "nas.local"),
+        ("192.168.0.20", "192.168.0.20"),
+        ("localhost", "localhost"),
+        ("FE80::1", "fe80::1"),
+        ("my-printer", "my-printer"),
+    ],
+)
+def test_a_host_name_or_an_address_is_tidied(text: str, expected: str) -> None:
+    assert normalize_internal_host(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "http://router.home",
+        "router.home:8080",
+        "router.home/admin",
+        "[fe80::1]",
+        "-bad.home",
+        "bad-.home",
+        "two words",
+        "a..b",
+        "*.home",
+        "192.168.0.0/24",
+        "x" * 254,
+    ],
+)
+def test_anything_but_a_host_name_or_an_address_is_refused(text: str) -> None:
+    assert normalize_internal_host(text) is None

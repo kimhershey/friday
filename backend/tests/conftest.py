@@ -22,6 +22,7 @@ from shared.config.settings import (
     Environment,
     GpuSettings,
     LoggingSettings,
+    McpSettings,
     SpeechLinkSettings,
     StorageSettings,
     ToolGatewaySettings,
@@ -46,6 +47,7 @@ def build_test_settings(
     upload_link: UploadLinkSettings | None = None,
     voice: VoiceSettings | None = None,
     tools: ToolGatewaySettings | None = None,
+    mcp: McpSettings | None = None,
 ) -> BackendSettings:
     """
     환경변수와 .env를 읽지 않는 테스트용 백엔드 설정을 만듭니다.
@@ -55,6 +57,7 @@ def build_test_settings(
     @param upload_link: 올리기 표와 크기 한도. 비우면 기본값
     @param voice: 음성 대화의 한도. 비우면 기본값
     @param tools: 도구 게이트웨이와 승인의 한도. 비우면 기본값
+    @param mcp: MCP 서버 연동의 한도와 위치. 비우면 기본값
     @returns: 테스트용 설정
     """
     return BackendSettings(
@@ -70,6 +73,7 @@ def build_test_settings(
         tools=tools if tools is not None else ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),
+        mcp=mcp if mcp is not None else McpSettings(_env_file=None),
         web_endpoint=WebEndpointSettings(_env_file=None),
         upload_link=upload_link if upload_link is not None else UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),

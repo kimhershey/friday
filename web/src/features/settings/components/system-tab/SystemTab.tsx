@@ -8,7 +8,7 @@
 
 import type { ReactNode } from "react";
 
-import { SelectRow } from "@/features/settings/components/setting-row/SettingRow";
+import { InfoRow, SelectRow } from "@/features/settings/components/setting-row/SettingRow";
 import { isLocaleId, LOCALE_IDS, type LocaleId } from "@/i18n/config";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -24,7 +24,7 @@ type SystemTabProps = {
 /**
  * 시스템 탭을 그립니다.
  * @param {SystemTabProps} props - 표시 언어, 상태, 고르는 함수
- * @returns {ReactNode} 표시 언어 줄
+ * @returns {ReactNode} 표시 언어 줄과, 보기만 하는 추론 엔진 설정 줄
  */
 export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps): ReactNode {
   const { strings } = useLocale();
@@ -38,12 +38,15 @@ export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps):
   };
 
   return (
-    <SelectRow
-      label={labels.locale}
-      value={locale}
-      options={options}
-      isDisabled={isSaving}
-      onChange={change}
-    />
+    <>
+      <SelectRow
+        label={labels.locale}
+        value={locale}
+        options={options}
+        isDisabled={isSaving}
+        onChange={change}
+      />
+      <InfoRow label={labels.engines} value={labels.enginesValue} />
+    </>
   );
 }

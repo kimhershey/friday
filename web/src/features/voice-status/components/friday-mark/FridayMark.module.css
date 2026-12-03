@@ -129,8 +129,13 @@
   }
 }
 
+/* 움직임 줄이기: 설정 창에서 고른 값이 <html>의 data-motion에 입혀집니다. 입혀지기 전에는 운영체제의 설정을 따릅니다. */
 @media (prefers-reduced-motion: reduce) {
-  .followUp .ticks line {
+  :global(:root:not([data-motion])) .followUp .ticks line {
     animation: none;
   }
+}
+
+:global(:root[data-motion="reduced"]) .followUp .ticks line {
+  animation: none;
 }

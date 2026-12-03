@@ -1,9 +1,10 @@
 /**
  * @file uiSettings.ts
- * @description 화면 설정(테마, 표시 언어)의 모양과 그것을 읽는 함수입니다. 서버, 제공자, 설정 창이 함께 씁니다.
+ * @description 화면 설정(테마, 표시 언어, 움직임 줄이기)의 모양과 그것을 읽는 함수입니다. 서버, 제공자, 설정 창이 함께 씁니다.
  * @module common/theme/uiSettings
  */
 
+import { isMotionChoice, type MotionChoice } from "@/common/theme/motion";
 import { isThemeChoice, type ThemeChoice } from "@/common/theme/themes";
 import { isLocaleId, type LocaleId } from "@/i18n/config";
 
@@ -15,6 +16,8 @@ export type UiSettings = {
   theme: ThemeChoice;
   /** 표시 언어 */
   locale: LocaleId;
+  /** 움직임 줄이기 */
+  motion: MotionChoice;
 };
 
 /**
@@ -26,11 +29,11 @@ export function parseUiSettings(data: unknown): UiSettings | null {
   if (typeof data !== "object" || data === null) {
     return null;
   }
-  const { theme, locale } = data as Record<string, unknown>;
-  if (!isThemeChoice(theme) || !isLocaleId(locale)) {
+  const { theme, locale, motion } = data as Record<string, unknown>;
+  if (!isThemeChoice(theme) || !isLocaleId(locale) || !isMotionChoice(motion)) {
     return null;
   }
-  return { theme, locale };
+  return { theme, locale, motion };
 }
 
 /**
@@ -47,6 +50,10 @@ export function sanitizeUiSettingsPatch(body: Record<string, unknown>): Partial<
     }
     if (name === "locale" && isLocaleId(value)) {
       patch.locale = value;
+      continue;
+    }
+    if (name === "motion" && isMotionChoice(value)) {
+      patch.motion = value;
       continue;
     }
     return null;

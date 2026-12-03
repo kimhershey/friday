@@ -52,7 +52,9 @@ def test_every_group_has_at_least_one_tool(client: TestClient, web_headers: dict
     items = client.get(_PATH, headers=web_headers).json()["items"]
 
     # 묶음은 속한 도구가 생길 때 더합니다. 빈 묶음이 있으면 화면에 빈 줄이 생깁니다.
-    assert {item["group"] for item in items} == {group.value for group in ToolGroup}
+    # MCP 서버의 도구는 이 목록에 넣지 않고 MCP 서버 목록에서 따로 보입니다.
+    builtin_groups = {group.value for group in ToolGroup} - {ToolGroup.MCP.value}
+    assert {item["group"] for item in items} == builtin_groups
 
 
 def test_tool_descriptions_and_schemas_are_not_exposed(

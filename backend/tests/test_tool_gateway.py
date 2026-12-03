@@ -362,6 +362,39 @@ async def test_unanswered_request_times_out_and_is_not_run(db_engine: AsyncEngin
     assert record.approval_channel is None
 
 
+async def test_a_changed_waiting_time_applies_to_requests_opened_after_it(
+    db_engine: AsyncEngine,
+) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool])
+
+    kit.approvals.set_wait_seconds(0.05)
+    with _in_turn(kit):
+        result = await kit.call("delete")
+
+    assert kit.approvals.wait_seconds == 0.05
+    assert "대답이 없어" in result.text
+    assert tool.calls == []
+
+
+async def test_a_request_keeps_the_waiting_time_it_was_opened_with(
+    db_engine: AsyncEngine,
+) -> None:
+    tool = FakeTool("delete", PermissionGrade.REVERSIBLE)
+    kit = _build(db_engine, [tool], approval_wait_seconds=0.2)
+
+    with _in_turn(kit):
+        pending_call = asyncio.create_task(kit.call("delete"))
+        request = await kit.wait_for_pending()
+        # 기다리는 중에 설정을 길게 바꿔도, 화면에 알린 때에 끝납니다.
+        kit.approvals.set_wait_seconds(600)
+        result = await asyncio.wait_for(pending_call, timeout=_WAIT_SECONDS)
+
+    assert (request.expires_at - request.created_at).total_seconds() == pytest.approx(0.2)
+    assert "대답이 없어" in result.text
+    assert tool.calls == []
+
+
 async def test_stopping_the_turn_cancels_the_request_and_records_it(
     db_engine: AsyncEngine,
 ) -> None:

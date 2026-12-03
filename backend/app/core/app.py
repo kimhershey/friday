@@ -15,6 +15,7 @@ from backend.app.adapters.database_trace_sink import DatabaseTraceSink
 from backend.app.adapters.guarded_http_proxy import GuardedHttpProxy
 from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpSpeechSynthesizer
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
+from backend.app.adapters.mcp_sdk_connector import SdkMcpConnector
 from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
 from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
 from backend.app.adapters.tcp_internet_probe import TcpInternetProbe
@@ -22,6 +23,7 @@ from backend.app.core.errors import install_error_handlers
 from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.ports.internet_probe import InternetProbe
+from backend.app.ports.mcp import McpConnector
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
@@ -32,9 +34,11 @@ from backend.app.routers import (
     display,
     health,
     host_link,
+    mcp_servers,
     memories,
     model_uploads,
     models,
+    permission_settings,
     system,
     tools,
     ui_settings,
@@ -49,10 +53,13 @@ from backend.app.services.display_service import DisplayService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
+from backend.app.services.mcp_connection_service import McpConnectionService
+from backend.app.services.mcp_server_service import McpServerService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
+from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -85,6 +92,7 @@ def create_app(
     browser: WebBrowser | None = None,
     operated_browser: OperatedBrowser | None = None,
     internet_probe: InternetProbe | None = None,
+    mcp_connector: McpConnector | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -98,6 +106,7 @@ def create_app(
     @param browser: 웹 페이지를 여는 브라우저 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
     @param operated_browser: Chrome 창을 조작하는 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
     @param internet_probe: 인터넷에 닿는지 알아보는 탐침. 테스트에서 넣고, 비우면 검색 주소에 접속해 봅니다.
+    @param mcp_connector: MCP 서버를 띄워 붙는 어댑터. 테스트에서 넣고, 비우면 공식 SDK로 프로세스를 띄웁니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -140,12 +149,18 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # 앞선 실행에서 대답을 기다리다 남은 승인 요청은 취소로 닫습니다.
         await approval_service.close_stale()
+        # 설정 창에서 바꾼 권한 설정(기다리는 시간, 열어도 되는 내부 주소)을 입힙니다.
+        await permission_settings_service.load()
+        # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
+        await mcp_server_service.load()
         yield
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
         await voice_turn_service.aclose()
         # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
         await approval_service.aclose()
         await operating_mark_service.aclose()
+        # 띄워 둔 MCP 서버 프로세스를 내립니다.
+        await mcp_connection_service.aclose()
         # 돌고 있는 요약 작업이 엔진을 쓰고 있을 수 있으므로 먼저 기다립니다.
         await conversation_service.drain()
         await engine_provider.aclose()
@@ -205,6 +220,13 @@ def create_app(
         wait_seconds=settings.tools.approval_wait_seconds,
         voice=voice_session_service,
     )
+    # 설정 창의 권한 탭이 바꾸는 값. 뜰 때 저장된 값을 읽어 승인 서비스와 웹 주소 문지기에 입힙니다.
+    permission_settings_service = PermissionSettingsService(
+        session_factory=session_factory,
+        approvals=approval_service,
+        guard=web_guard,
+        default_wait_seconds=settings.tools.approval_wait_seconds,
+    )
     activity_service = ActivityService(session_factory=session_factory)
     web_service = WebService(
         browser=web_browser,
@@ -225,6 +247,19 @@ def create_app(
             overview=system_overview_service,
             timezone=settings.app.timezone,
         )
+    )
+    # MCP 서버: 사용자가 도구 창에서 더하고 검토한 서버의 도구만 같은 등록부에 올립니다(EX-03).
+    if mcp_connector is None:
+        mcp_connector = SdkMcpConnector(
+            connect_timeout_seconds=settings.mcp.connect_timeout_seconds
+        )
+    mcp_connection_service = McpConnectionService(mcp_connector)
+    mcp_server_service = McpServerService(
+        session_factory=session_factory,
+        connections=mcp_connection_service,
+        registry=tool_registry,
+        settings=settings.mcp,
+        tool_timeout_seconds=settings.tools.mcp_timeout_seconds,
     )
     # 도구가 다룬 창을 화면에 알립니다(UI-16).
     operating_mark_service = OperatingMarkService(
@@ -290,6 +325,7 @@ def create_app(
     app.state.memory_service = memory_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
+    app.state.mcp_server_service = mcp_server_service
     app.state.approval_service = approval_service
     app.state.activity_service = activity_service
     app.state.model_service = model_service
@@ -301,6 +337,7 @@ def create_app(
     app.state.voice_turn_service = voice_turn_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
+    app.state.permission_settings_service = permission_settings_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.connectivity_service = connectivity_service
@@ -324,10 +361,12 @@ def create_app(
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)
+    app.include_router(mcp_servers.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)
     app.include_router(voice_session.router)
     app.include_router(display.router)
     app.include_router(ui_settings.router)
+    app.include_router(permission_settings.router)
     return app

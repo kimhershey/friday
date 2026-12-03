@@ -1,6 +1,6 @@
 /**
  * @file SettingsWindowBody.tsx
- * @description 설정 창(ST-01)의 내용 — 화면 탭과 시스템 탭을 그립니다. 다른 탭은 그 기능을 만드는 단계에서 더합니다.
+ * @description 설정 창(ST-01)의 내용 — 화면 탭, 권한 탭, 시스템 탭을 그립니다. 다른 탭은 그 기능을 만드는 단계에서 더합니다.
  * @module features/settings/components/settings-window/SettingsWindowBody
  *
  * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
@@ -11,6 +11,7 @@
 import { useId, useState, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
+import { PermissionsTab } from "@/features/settings/components/permissions-tab/PermissionsTab";
 import { ScreenTab } from "@/features/settings/components/screen-tab/ScreenTab";
 import { SystemTab } from "@/features/settings/components/system-tab/SystemTab";
 import { useUiSettings } from "@/features/settings/hooks/useUiSettings";
@@ -18,15 +19,21 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./SettingsWindowBody.module.css";
 
-const TABS = ["screen", "system"] as const;
+const TABS = ["screen", "permissions", "system"] as const;
 
 type TabId = (typeof TABS)[number];
 
+type SettingsWindowBodyProps = {
+  /** 승인과 권한 창을 엽니다. */
+  onOpenApprovals: () => void;
+};
+
 /**
  * 설정 창의 내용을 그립니다.
+ * @param {SettingsWindowBodyProps} props - 승인과 권한 창을 여는 함수
  * @returns {ReactNode} 탭과 고른 탭의 내용
  */
-export function SettingsWindowBody(): ReactNode {
+export function SettingsWindowBody({ onOpenApprovals }: SettingsWindowBodyProps): ReactNode {
   const { strings } = useLocale();
   const view = useUiSettings();
   const [activeTab, setActiveTab] = useState<TabId>("screen");
@@ -60,8 +67,15 @@ export function SettingsWindowBody(): ReactNode {
         className={styles.panel}
       >
         {activeTab === "screen" && (
-          <ScreenTab theme={view.theme} isSaving={view.isSaving} onChangeTheme={view.changeTheme} />
+          <ScreenTab
+            theme={view.theme}
+            motion={view.motion}
+            isSaving={view.isSaving}
+            onChangeTheme={view.changeTheme}
+            onChangeMotion={view.changeMotion}
+          />
         )}
+        {activeTab === "permissions" && <PermissionsTab onOpenApprovals={onOpenApprovals} />}
         {activeTab === "system" && (
           <SystemTab
             locale={view.locale}

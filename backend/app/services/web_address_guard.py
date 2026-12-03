@@ -9,6 +9,7 @@
 
 import asyncio
 import ipaddress
+import re
 import socket
 from collections.abc import Awaitable, Callable, Iterable
 from urllib.parse import urlsplit
@@ -23,6 +24,11 @@ _INTERNAL = "이 PC 안이나 내부 네트워크의 주소는 열 수 없습니
 _NOT_FOUND = "사이트의 이름을 찾지 못했습니다: {host}"
 
 IpAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+# 호스트 이름의 모양: 점으로 나눈 마디마다 영문 소문자, 숫자, 붙임표(양 끝은 붙임표가 아님).
+_HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST_NAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*")
+_MAX_HOST_CHARACTERS = 253
 
 # 호스트 이름을 IP 주소로 바꾸는 함수. 찾지 못하면 빈 목록을 냅니다.
 HostResolver = Callable[[str], Awaitable[tuple[IpAddress, ...]]]
@@ -65,6 +71,23 @@ def _literal_address(host: str) -> IpAddress | None:
         return None
 
 
+def normalize_internal_host(text: str) -> str | None:
+    """
+    설정 창에서 적은 내부 주소를 다듬습니다. 호스트 이름이나 IP만 받습니다.
+
+    @param text: 사용자가 적은 글
+    @returns: 소문자로 다듬은 호스트. `http://`, 포트, 경로가 붙었거나 이름의 모양이 아니면 None
+    """
+    host = text.strip().lower()
+    # IPv6 주소는 대괄호 없이 적은 것만 받습니다(주소 줄의 호스트를 읽으면 대괄호가 빠집니다).
+    literal = _literal_address(host)
+    if literal is not None:
+        return str(literal)
+    if len(host) > _MAX_HOST_CHARACTERS or _HOST_NAME.fullmatch(host) is None:
+        return None
+    return host
+
+
 class WebAddressGuard:
     """웹 도구가 가도 되는 주소인지 확인하는 문지기."""
 
@@ -75,8 +98,26 @@ class WebAddressGuard:
         @param allowed_internal_hosts: 접속을 허용하는 내부 주소(호스트 이름이나 IP)
         @param resolver: 호스트 이름을 IP 주소로 바꾸는 함수
         """
-        self._allowed = frozenset(host.strip().lower() for host in allowed_internal_hosts)
+        # 환경변수로 정한 주소. 실행하는 동안 바뀌지 않습니다.
+        self._fixed = frozenset(host.strip().lower() for host in allowed_internal_hosts)
+        # 설정 창에서 더한 주소.
+        self._added: frozenset[str] = frozenset()
+        self._allowed = self._fixed
         self._resolver = resolver
+
+    @property
+    def fixed_hosts(self) -> tuple[str, ...]:
+        """환경변수로 허용한 내부 주소(이름순)."""
+        return tuple(sorted(self._fixed))
+
+    def set_added_hosts(self, hosts: Iterable[str]) -> None:
+        """
+        설정 창에서 더한 내부 주소를 바꿉니다. 환경변수로 정한 주소는 그대로 둡니다.
+
+        @param hosts: 다듬은 호스트 이름이나 IP(`normalize_internal_host`를 지난 값)
+        """
+        self._added = frozenset(hosts)
+        self._allowed = self._fixed | self._added
 
     async def check(self, url: str) -> None:
         """

@@ -1,6 +1,6 @@
 /**
  * @file SettingRow.tsx
- * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸을 놓습니다(시안 WSettings의 .sr).
+ * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
  * @module features/settings/components/setting-row/SettingRow
  */
 
@@ -56,5 +56,31 @@ export function SelectRow({
         ))}
       </select>
     </label>
+  );
+}
+
+type InfoRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 이름 아래에 작게 적는 설명 */
+  hint?: string;
+  /** 오른쪽에 보이는, 바꿀 수 없는 값 */
+  value: string;
+};
+
+/**
+ * 바꿀 수 없는 값을 보이는 설정 한 줄을 그립니다.
+ * @param {InfoRowProps} props - 이름, 설명, 값
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function InfoRow({ label, hint, value }: InfoRowProps): ReactNode {
+  return (
+    <div className={styles.row}>
+      <span className={styles.label}>
+        {label}
+        {hint !== undefined && <span className={styles.hint}>{hint}</span>}
+      </span>
+      <span className={styles.value}>{value}</span>
+    </div>
   );
 }

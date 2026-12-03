@@ -165,7 +165,7 @@ export function HudWindows({
           onOpenMenu={openMenu}
           onClose={close}
         >
-          <SettingsWindowBody />
+          <SettingsWindowBody onOpenApprovals={openApprovals} />
         </FloatingWindow>
       )}
     </>
