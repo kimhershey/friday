@@ -24,6 +24,7 @@ from shared.protocol.host_control import (
     ShellRunData,
     SystemStatusData,
 )
+from shared.protocol.host_input import PointerButton
 
 
 class ControlError(Exception):
@@ -297,4 +298,41 @@ class TextController(Protocol):
 
     def set_clipboard_text(self, text: str) -> None:
         """클립보드의 내용을 이 글로 바꿉니다."""
+        ...
+
+
+class InputDevice(Protocol):
+    """
+    마우스와 키보드 입력을 운영체제에 넣는 쪽의 약속(HST-CTL-07).
+
+    입력은 이동, 버튼 누름, 버튼 놓음, 휠, 키 누름, 키 놓음의 기본 동작으로 나눠 둡니다(PRE-01).
+    이 약속은 입력 출구(`InputExit`)만 부릅니다. 자리는 모든 모니터를 잇는 하나의 좌표계(실제 화소)입니다.
+    """
+
+    def move_pointer(self, x: int, y: int) -> None:
+        """
+        마우스를 화면 위의 자리로 옮깁니다.
+
+        @raises OSError: 운영체제가 입력을 넣지 못하게 했을 때(권한이 더 높은 창 등)
+        """
+        ...
+
+    def press_button(self, button: PointerButton) -> None:
+        """마우스의 버튼을 누릅니다. 놓을 때까지 눌려 있습니다."""
+        ...
+
+    def release_button(self, button: PointerButton) -> None:
+        """마우스의 버튼을 놓습니다."""
+        ...
+
+    def turn_wheel(self, notches: int) -> None:
+        """휠을 굴립니다. 양수는 위로, 음수는 아래로."""
+        ...
+
+    def press_key(self, key: str) -> None:
+        """키를 누릅니다(`shared.protocol.host_input.INPUT_KEYS`의 이름). 놓을 때까지 눌려 있습니다."""
+        ...
+
+    def release_key(self, key: str) -> None:
+        """키를 놓습니다."""
         ...

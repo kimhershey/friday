@@ -20,6 +20,8 @@ from agent.audio.alarm_player import AlarmPlayer
 from agent.audio.ports import Speaker
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
+from agent.control.input_actions import InputActions
+from agent.control.input_exit import InputExit
 from agent.control.input_idle import InputIdle
 from agent.control.local_file_manager import LocalFileManager
 from agent.control.media_control import MediaControl
@@ -27,6 +29,7 @@ from agent.control.ports import (
     AppController,
     FileManager,
     IdleProbe,
+    InputDevice,
     MediaController,
     PowerController,
     SettingsController,
@@ -39,6 +42,7 @@ from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
 from agent.control.text_entry import TextEntry
 from agent.control.windows_app_controller import build_app_controller
+from agent.control.windows_input_device import build_input_device
 from agent.control.windows_input_idle import build_idle_probe
 from agent.control.windows_media_keys import build_media_controller
 from agent.control.windows_power_controller import build_power_controller
@@ -102,6 +106,7 @@ from shared.protocol.host_control import (
     TextTypeArguments,
     WindowArrangeArguments,
 )
+from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
 
 logger = logging.getLogger(__name__)
@@ -133,6 +138,7 @@ def build_command_executor(
     power_grace_seconds: float = 0.0,
     idle: IdleProbe | None = None,
     text: TextController | None = None,
+    pointer: InputDevice | None = None,
     grabber: ScreenGrabber | None = None,
     elements: ElementReader | None = None,
     own_window_titles: Sequence[str] = (),
@@ -150,6 +156,7 @@ def build_command_executor(
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
     @param idle: 사용자가 PC를 쓰지 않은 시간을 재는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
+    @param pointer: 마우스와 키 입력을 넣는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면 조작의 입력 명령을 받지 않습니다.
     @param grabber: 화면을 찍는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면을 찍으라는 명령을 받지 않습니다.
     @param elements: 화면 요소를 읽는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그림만 돌려줍니다.
     @param own_window_titles: 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 뺍니다.
@@ -209,9 +216,12 @@ def build_command_executor(
     idle_probe = idle or build_idle_probe()
     if idle_probe is not None:
         executor.register(COMMAND_INPUT_IDLE, NoArguments, InputIdle(idle_probe).read)
+    # 마우스, 키, 글 입력은 모두 이 출구 하나로만 나갑니다(PRE-01).
     text_controller = text or build_text_controller()
+    input_device = pointer or build_input_device()
+    input_exit = InputExit(device=input_device, typist=text_controller)
     if text_controller is not None:
-        text_entry = TextEntry(text_controller, apps=app_controller)
+        text_entry = TextEntry(text_controller, apps=app_controller, exit_=input_exit)
         executor.register(COMMAND_TEXT_TYPE, TextTypeArguments, text_entry.type)
         executor.register(COMMAND_CLIPBOARD_READ, ClipboardReadArguments, text_entry.read_clipboard)
         executor.register(
@@ -219,14 +229,21 @@ def build_command_executor(
         )
     # 화면을 찍으려면 창을 알아보는 구현도 있어야 합니다(지금 쓰는 창을 고름).
     screen_grabber = grabber or build_screen_grabber()
+    own_windows = OwnWindows(titles=own_window_titles)
     if screen_grabber is not None and app_controller is not None:
         screen_capture = ScreenCapture(
             screen_grabber,
             app_controller,
-            own=OwnWindows(titles=own_window_titles),
+            own=own_windows,
             elements=elements or build_element_reader(),
         )
         executor.register(COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments, screen_capture.capture)
+    # 화면 조작의 입력은 누를 자리의 창을 알아볼 수 있을 때만 받습니다.
+    if input_device is not None and screen_grabber is not None and app_controller is not None:
+        input_actions = InputActions(
+            input_exit, grabber=screen_grabber, apps=app_controller, own=own_windows
+        )
+        executor.register(COMMAND_INPUT_ACT, InputActArguments, input_actions.act)
     executor.attach(backend_link.router)
     return executor
 
