@@ -1,6 +1,6 @@
 """
 @file schedule_notice_phrases.py
-@description service 계층(SVC-SCHD) — 알림을 말할 때와 놓친 예약을 알릴 때 하는 말입니다(SC-03, SC-06).
+@description service 계층(SVC-SCHD) — 알림, 놓친 예약, 명령 예약의 결과를 알릴 때 하는 말입니다(SC-03, SC-04, SC-06).
 @module backend.app.services.schedule_notice_phrases
 
 모델을 쓰지 않고 정해 둔 틀로 말합니다. 모델이 내려가 있어도 알림은 나가야 하기 때문입니다.
@@ -18,6 +18,16 @@ _MISSED_BOTH = "{skipped}건은 건너뛰었고 {late}건은 지금 수행해요
 _MISSED_SKIPPED = "건너뛰었어요."
 _MISSED_LATE = "지금 수행해요."
 _MORE = " 외 {count}건"
+_COMMAND_DONE = "예약해 둔 {title} 결과예요. {answer}"
+_COMMAND_FAILED = "예약해 둔 일을 끝내지 못했어요. {title}. {reason}"
+
+# 명령 예약을 끝내지 못했을 때 수행 기록에 남기는 까닭.
+SUMMARY_NOT_READY = "모델이 준비되지 않아 수행하지 못했어요."
+SUMMARY_TIMED_OUT = "정해 둔 시간 안에 끝내지 못했어요."
+SUMMARY_STOPPED = "도중에 멈춰서 끝내지 못했어요."
+SUMMARY_ERROR = "수행하다 오류가 났어요."
+SUMMARY_RESTARTED = "수행하던 중에 프라이데이가 다시 시작됐어요."
+SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없어요."
 
 
 def reminder_notice(title: str) -> str:
@@ -54,3 +64,23 @@ def missed_report(titles: Sequence[str], *, skipped: int) -> str:
     else:
         tail = _MISSED_LATE
     return f"{head} {tail}"
+
+
+def command_done_notice(title: str, answer: str) -> str:
+    """
+    명령 예약을 끝냈을 때 하는 말. 모델이 남긴 답을 이어서 읽어 줍니다.
+
+    @param title: 예약의 이름
+    @param answer: 모델이 남긴 답
+    """
+    return _COMMAND_DONE.format(title=title.strip(), answer=answer)
+
+
+def command_failed_notice(title: str, reason: str) -> str:
+    """
+    명령 예약을 끝내지 못했을 때 하는 말.
+
+    @param title: 예약의 이름
+    @param reason: 끝내지 못한 까닭(수행 기록에 남긴 글)
+    """
+    return _COMMAND_FAILED.format(title=title.strip(), reason=reason)

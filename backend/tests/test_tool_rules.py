@@ -20,6 +20,7 @@ from backend.app.services.tool_grading import (
     EXTERNAL_CONTENT_REASON,
     EXTERNAL_SEND_REASON,
     FORBIDDEN_REASON,
+    UNATTENDED_EXTERNAL_REASON,
     UNATTENDED_GRADE_REASON,
     UNATTENDED_TOOL_REASON,
     decide_grade,
@@ -258,6 +259,95 @@ def test_unattended_runs_only_allowed_tools_without_approval() -> None:
     assert reason(needs_asking) == UNATTENDED_GRADE_REASON
 
 
+def _unattended_reason(
+    tool: FakeTool, allowed: PermissionGrade, *, after_external_content: bool = False
+) -> str | None:
+    """예약에 허락해 둔 등급으로 무인 실행의 거부 까닭을 냅니다."""
+    decision = decide_grade(tool, {}, after_external_content=after_external_content)
+    return refusal_reason(
+        tool,
+        decision,
+        RequestChannel.UNATTENDED,
+        unattended_grade=allowed,
+        after_external_content=after_external_content,
+    )
+
+
+def test_a_schedule_opens_tools_up_to_the_grade_it_was_given() -> None:
+    """예약마다 허락해 둔 등급까지만 묻지 않고 수행합니다(SC-04)."""
+    look = FakeTool("look", PermissionGrade.READ, unattended_allowed=True)
+    peek = FakeTool("peek", PermissionGrade.READ)
+    note = FakeTool("note", PermissionGrade.LIGHT)
+    move = FakeTool("move", PermissionGrade.REVERSIBLE)
+    wipe = FakeTool("wipe", PermissionGrade.IRREVERSIBLE)
+
+    # 0등급만: 사람이 없어도 되는 것으로 표시해 둔 조회 도구만 씁니다.
+    read_only = PermissionGrade.READ
+    assert _unattended_reason(look, read_only) is None
+    assert _unattended_reason(peek, read_only) == UNATTENDED_TOOL_REASON
+    assert _unattended_reason(note, read_only) == UNATTENDED_TOOL_REASON
+
+    # 1등급까지: 그 밖의 내장 도구도 1등급까지 씁니다.
+    light = PermissionGrade.LIGHT
+    assert _unattended_reason(peek, light) is None
+    assert _unattended_reason(note, light) is None
+    assert _unattended_reason(move, light) == UNATTENDED_TOOL_REASON
+
+    # 2등급까지: 승인이 필요하던 동작도 미리 허락한 것으로 봅니다. 3등급은 고를 수 없습니다.
+    reversible = PermissionGrade.REVERSIBLE
+    assert _unattended_reason(move, reversible) is None
+    assert _unattended_reason(wipe, reversible) == UNATTENDED_TOOL_REASON
+
+
+def test_a_schedule_never_opens_a_grade_raised_past_its_limit() -> None:
+    raised = FakeTool(
+        "clean",
+        PermissionGrade.LIGHT,
+        raise_to=lambda _arguments: GradeRaise(PermissionGrade.REVERSIBLE, "여러 파일을 옮깁니다."),
+    )
+
+    assert _unattended_reason(raised, PermissionGrade.LIGHT) == UNATTENDED_GRADE_REASON
+    assert _unattended_reason(raised, PermissionGrade.REVERSIBLE) is None
+
+
+def test_a_schedule_never_runs_mcp_tools() -> None:
+    outside = FakeTool("outside", PermissionGrade.READ, location=ExecutionLocation.MCP)
+
+    assert _unattended_reason(outside, PermissionGrade.REVERSIBLE) == UNATTENDED_TOOL_REASON
+
+
+def test_a_schedule_only_looks_after_reading_outside_content() -> None:
+    """읽은 글 속의 지시로 움직이지 않도록, 외부 내용을 읽은 뒤에는 허락한 등급이 높아도 조회만 합니다."""
+    look = FakeTool("look", PermissionGrade.READ, unattended_allowed=True)
+    note = FakeTool("note", PermissionGrade.LIGHT)
+    move = FakeTool("move", PermissionGrade.REVERSIBLE)
+    allowed = PermissionGrade.REVERSIBLE
+
+    assert _unattended_reason(look, allowed, after_external_content=True) is None
+    for tool in (note, move):
+        reason = _unattended_reason(tool, allowed, after_external_content=True)
+        assert reason == UNATTENDED_EXTERNAL_REASON
+
+
+def test_registry_tells_an_unattended_turn_only_what_it_may_use() -> None:
+    registry = ToolRegistry(
+        [
+            FakeTool("look", PermissionGrade.READ, unattended_allowed=True),
+            FakeTool("note", PermissionGrade.LIGHT),
+            FakeTool("move", PermissionGrade.REVERSIBLE),
+            FakeTool("outside", PermissionGrade.READ, location=ExecutionLocation.MCP),
+        ]
+    )
+
+    def names(allowed: PermissionGrade) -> list[str]:
+        return [d.name for d in registry.definitions(unattended_grade=allowed)]
+
+    assert names(PermissionGrade.READ) == ["look"]
+    assert names(PermissionGrade.LIGHT) == ["look", "note"]
+    assert names(PermissionGrade.REVERSIBLE) == ["look", "note", "move"]
+    assert len(registry.definitions()) == 4
+
+
 # ── 등록부 ─────────────────────────────────────────────────
 
 
@@ -269,8 +359,10 @@ def test_registry_keeps_registration_order() -> None:
         ]
     )
 
-    assert [d.name for d in registry.definitions(unattended_only=False)] == ["b_tool", "a_tool"]
-    assert [d.name for d in registry.definitions(unattended_only=True)] == ["a_tool"]
+    assert [d.name for d in registry.definitions()] == ["b_tool", "a_tool"]
+    assert [d.name for d in registry.definitions(unattended_grade=PermissionGrade.READ)] == [
+        "a_tool"
+    ]
     assert registry.get("a_tool") is not None
     assert registry.get("missing") is None
 
@@ -309,7 +401,7 @@ def test_catalog_leaves_out_mcp_tools() -> None:
     )
 
     assert [item.name for item in registry.catalog().items] == ["open"]
-    assert [d.name for d in registry.definitions(unattended_only=False)] == [
+    assert [d.name for d in registry.definitions()] == [
         "open",
         "notes.search",
     ]

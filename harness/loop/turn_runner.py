@@ -273,11 +273,11 @@ class TurnRunner:
         texts = [*previous[-_LANGUAGE_CONTEXT_USER_TURNS:], request.input_message.plain_text]
         return allowed_scripts(texts)
 
-    async def _tool_definitions(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+    async def _tool_definitions(self, request: TurnRequest) -> Sequence[ToolDefinition]:
         """이 턴에 모델에 알려 줄 도구를 정합니다."""
         if self._spec.tools.bundle == "none" or not self._engine.profile.supports_tools:
             return ()
-        return await self._tools.list_tools(mode)
+        return await self._tools.list_tools(request.mode, turn_id=request.turn_id)
 
     def _build_trace(
         self,
@@ -491,7 +491,7 @@ class TurnRunner:
         stop: list[StopReason],
     ) -> AsyncGenerator[TurnEvent]:
         """모델 호출과 도구 실행을 답이 나올 때까지 되풀이합니다."""
-        tools = await self._tool_definitions(request.mode)
+        tools = await self._tool_definitions(request)
         allowed = self._allowed_scripts(request)
         turn_index = request.input_message.meta.turn_index
         extra_messages: list[Message] = []

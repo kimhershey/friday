@@ -499,6 +499,10 @@ class ScheduleClockSettings(FridaySettings):
     @param tick_seconds: 시각이 된 예약을 살피는 간격
     @param grace_seconds: 이만큼까지 늦은 것은 제때로 치고 그대로 수행합니다. 더 늦으면 놓친 예약입니다.
     @param batch_size: 한 번에 처리하는 예약의 최대 건수
+    @param command_wait_seconds: 명령 예약(SC-04)의 시각에 모델이 준비되지 않았을 때 기다리는 시간.
+        이 시간이 지나도 준비되지 않으면 실패로 남깁니다.
+    @param command_retry_seconds: 모델이 준비됐는지 다시 보는 간격
+    @param command_timeout_seconds: 명령 예약 하나를 수행하는 시간의 한도
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_SCHEDULES_")
@@ -506,6 +510,9 @@ class ScheduleClockSettings(FridaySettings):
     tick_seconds: Annotated[float, Field(gt=0, le=30)] = 1.0
     grace_seconds: Annotated[float, Field(ge=0, le=3600)] = 300.0
     batch_size: Annotated[int, Field(ge=1, le=500)] = 50
+    command_wait_seconds: Annotated[float, Field(ge=0, le=7200)] = 600.0
+    command_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 10.0
+    command_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900.0
 
 
 class AlarmSettings(FridaySettings):

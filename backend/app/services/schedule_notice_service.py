@@ -16,6 +16,7 @@
 import asyncio
 import logging
 import uuid
+from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -41,6 +42,8 @@ _RINGING = (RunStatus.RINGING,)
 _FREE_STATES = frozenset({VoiceState.IDLE, VoiceState.MUTED})
 # 울리기 시작한 지 이만큼 지난 알림은 말하지 않고 화면에만 둡니다(백엔드가 내려가 있다 늦게 본 것).
 _FRESH = timedelta(minutes=2)
+# 맡은 안내(명령 예약의 결과)를 말할 틈을 기다리는 시간. 지나면 말하지 않고 기록에만 둡니다.
+_ANNOUNCE_KEEP = timedelta(minutes=10)
 
 type _Spoken = tuple[uuid.UUID, datetime]
 
@@ -96,6 +99,8 @@ class ScheduleNoticeService:
         # 이미 말한 알림. 미뤘다 다시 울리면 울리기 시작한 시각이 달라져 다시 말합니다.
         self._spoken: set[_Spoken] = set()
         self._speaking: set[asyncio.Task[None]] = set()
+        # 말할 틈을 기다리는 안내와, 그 안내를 버리는 시각.
+        self._waiting: deque[tuple[str, datetime]] = deque()
         self._stop = asyncio.Event()
         self._loop: asyncio.Task[None] | None = None
         self._stream.publish(EVENT_ALARMS, self._ringing, keep=True)
@@ -104,6 +109,16 @@ class ScheduleNoticeService:
     def ringing(self) -> RingingList:
         """마지막으로 본, 울리는 알람과 알림의 목록."""
         return self._ringing
+
+    def announce(self, text: str) -> None:
+        """
+        안내 하나를 맡깁니다. 프라이데이가 말해도 되는 틈에 차례대로 말합니다.
+
+        듣거나 답하는 중이면 기다렸다 말하고, 너무 오래 틈이 없으면 말하지 않습니다.
+
+        @param text: 말할 글. 대화 기록에는 남기지 않습니다.
+        """
+        self._waiting.append((text, self._now() + _ANNOUNCE_KEEP))
 
     # ── 돌리기 ───────────────────────────────────────────────
 
@@ -150,6 +165,7 @@ class ScheduleNoticeService:
         self._show(runs)
         self._speak_new_reminders(runs)
         await self._report_missed()
+        self._speak_waiting()
 
     # ── 울리는 목록 ────────────────────────────────────────────
 
@@ -225,6 +241,17 @@ class ScheduleNoticeService:
         self._alarms.listen_for_reminder_answers()
         await speech.wait()
         self._alarms.listen_for_reminder_answers()
+
+    def _speak_waiting(self) -> None:
+        """맡아 둔 안내를 틈이 날 때 하나씩 말합니다."""
+        now = self._now()
+        # 너무 오래 기다린 안내는 버립니다.
+        while self._waiting and self._waiting[0][1] < now:
+            self._waiting.popleft()
+        if not self._waiting or not self._can_speak():
+            return
+        text, _expires_at = self._waiting.popleft()
+        self._say(text)
 
     # ── 놓친 예약의 보고 ─────────────────────────────────────────
 
