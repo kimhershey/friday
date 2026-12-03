@@ -52,6 +52,24 @@ class SecretRedactor:
         with self._lock:
             self._literals.add(secret)
 
+    def find_registered(self, text: str) -> list[tuple[int, int]]:
+        """
+        글에서 값 그대로 등록된 비밀이 있는 자리를 찾습니다. 학습 데이터를 내보내기 전의 검사가 씁니다.
+
+        @param text: 살펴볼 글
+        @returns: (시작, 끝) 자리의 목록. 끝은 포함하지 않습니다.
+        """
+        with self._lock:
+            literals = sorted(self._literals, key=len, reverse=True)
+
+        spans: list[tuple[int, int]] = []
+        for literal in literals:
+            start = text.find(literal)
+            while start != -1:
+                spans.append((start, start + len(literal)))
+                start = text.find(literal, start + len(literal))
+        return spans
+
     def redact(self, text: str) -> str:
         """
         글에서 비밀 값을 가립니다.
@@ -93,3 +111,13 @@ def redact_text(text: str) -> str:
     @returns: 비밀 값이 가려진 글
     """
     return _default_redactor.redact(text)
+
+
+def find_registered_secrets(text: str) -> list[tuple[int, int]]:
+    """
+    기본 가리개에 등록된 비밀 값이 글의 어디에 있는지 찾습니다.
+
+    @param text: 살펴볼 글
+    @returns: (시작, 끝) 자리의 목록. 끝은 포함하지 않습니다.
+    """
+    return _default_redactor.find_registered(text)

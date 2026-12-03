@@ -26,6 +26,11 @@ export const SAMPLE_TABS = ["candidate", "confirmed", "excluded"] as const;
 
 export type SampleTab = (typeof SAMPLE_TABS)[number];
 
+/** 학습 데이터 창의 탭 전부: 표본 탭 셋과 내보내기. */
+export const DATA_TABS = [...SAMPLE_TABS, "export"] as const;
+
+export type DataTab = (typeof DATA_TABS)[number];
+
 /** 학습 표본 하나. */
 export type TrainingSample = {
   id: string;

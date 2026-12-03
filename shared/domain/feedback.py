@@ -98,3 +98,7 @@ class ExclusionReason(StrEnum):
     USER = "user"
     # 질문과 답이 같은 표본이 이미 있음.
     DUPLICATE = "duplicate"
+
+
+# 설정 테이블의 키. 백엔드가 쓰고, 작업 실행기는 묶음을 만들 때 읽습니다.
+MASKED_PHRASES_SETTING_KEY = "feedback.masked_phrases"

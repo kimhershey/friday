@@ -916,10 +916,10 @@ async def test_first_spoken_turn_starts_a_conversation(
     await assign_model(db_engine)
     engines.scripts.append(text_script("안녕하세요."))
     recognizer.results.append(Transcript(text="안녕, 프라이데이"))
-    # 대화가 하나도 없는 처음 상태를 만듭니다.
-    existing = (await client.get("/conversations", params={"limit": 100})).json()["items"]
-    for conversation in existing:
-        await client.delete(f"/conversations/{conversation['id']}")
+    # 대화가 하나도 없는 처음 상태를 만듭니다. 다른 테스트가 남긴 대화가 한 쪽을 넘을 수 있어 빌 때까지 지웁니다.
+    while existing := (await client.get("/conversations", params={"limit": 100})).json()["items"]:
+        for conversation in existing:
+            await client.delete(f"/conversations/{conversation['id']}")
     assert (await client.get("/conversations")).json()["items"] == []
 
     await _say(agent, "u1")

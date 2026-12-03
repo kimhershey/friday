@@ -1,6 +1,6 @@
 /**
  * @file DataWindowBody.tsx
- * @description 학습 데이터 창(FW-08)의 내용 — 모으기 스위치와 후보, 확정, 제외의 세 탭을 그립니다(TR-11, TR-13).
+ * @description 학습 데이터 창(FW-08)의 내용 — 모으기 스위치와 후보, 확정, 제외, 내보내기의 네 탭을 그립니다(TR-11, TR-12, TR-13).
  * @module features/feedback/components/data-window/DataWindowBody
  *
  * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
@@ -15,9 +15,10 @@ import { CandidateList } from "@/features/feedback/components/candidate-list/Can
 import { CollectionToggle } from "@/features/feedback/components/collection-toggle/CollectionToggle";
 import { ConfirmedList } from "@/features/feedback/components/confirmed-list/ConfirmedList";
 import { ExcludedList } from "@/features/feedback/components/excluded-list/ExcludedList";
+import { ExportPanel } from "@/features/feedback/components/export-panel/ExportPanel";
 import { useTrainingSamples } from "@/features/feedback/hooks/useTrainingSamples";
 import { countOfTab, formatSampleCount } from "@/features/feedback/lib/sampleView";
-import { SAMPLE_TABS, type SampleTab } from "@/features/feedback/types/sample";
+import { DATA_TABS, type DataTab, type SampleTab } from "@/features/feedback/types/sample";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./DataWindowBody.module.css";
@@ -28,16 +29,18 @@ import styles from "./DataWindowBody.module.css";
  */
 export function DataWindowBody(): ReactNode {
   const { strings, t, locale } = useLocale();
-  const [activeTab, setActiveTab] = useState<SampleTab>("candidate");
+  const [activeTab, setActiveTab] = useState<DataTab>("candidate");
+  // 내보내기 탭에서는 확정한 표본을 물어 탭의 수를 최신으로 둡니다.
+  const sampleTab: SampleTab = activeTab === "export" ? "confirmed" : activeTab;
   const { items, counts, isCollecting, noticeCode, decide, changeCollection } =
-    useTrainingSamples(activeTab);
+    useTrainingSamples(sampleTab);
   const idPrefix = useId();
   const labels = strings.feedback.data;
   const panelId = `${idPrefix}-panel`;
 
-  /** 탭의 이름. 수를 알면 뒤에 붙입니다. */
-  const tabLabel = (tab: SampleTab): string => {
-    if (counts === null) {
+  /** 탭의 이름. 표본 탭은 수를 알면 뒤에 붙입니다. */
+  const tabLabel = (tab: DataTab): string => {
+    if (tab === "export" || counts === null) {
       return labels.tabNames[tab];
     }
     const count = formatSampleCount(countOfTab(counts, tab), locale);
@@ -46,7 +49,9 @@ export function DataWindowBody(): ReactNode {
 
   // 한 번에 가져오는 수보다 많으면 일부만 보인다고 알립니다.
   const shownCount = items?.length ?? 0;
-  const isTruncated = counts !== null && items !== null && countOfTab(counts, activeTab) > shownCount;
+  const isSampleTab = activeTab !== "export";
+  const isTruncated =
+    isSampleTab && counts !== null && items !== null && countOfTab(counts, sampleTab) > shownCount;
 
   return (
     <div>
@@ -55,7 +60,7 @@ export function DataWindowBody(): ReactNode {
       )}
 
       <div className={styles.tabs} role="tablist" aria-label={labels.tabsLabel}>
-        {SAMPLE_TABS.map((tab) => (
+        {DATA_TABS.map((tab) => (
           <button
             key={tab}
             type="button"
@@ -72,7 +77,9 @@ export function DataWindowBody(): ReactNode {
       </div>
 
       <div id={panelId} role="tabpanel" aria-labelledby={`${idPrefix}-${activeTab}`} className={styles.panel}>
-        {items === null && noticeCode === null && <p className={styles.muted}>{labels.loading}</p>}
+        {isSampleTab && items === null && noticeCode === null && (
+          <p className={styles.muted}>{labels.loading}</p>
+        )}
         {items !== null && activeTab === "candidate" && (
           <CandidateList items={items} onDecide={decide} />
         )}
@@ -82,6 +89,7 @@ export function DataWindowBody(): ReactNode {
         {items !== null && activeTab === "excluded" && (
           <ExcludedList items={items} onDecide={decide} />
         )}
+        {activeTab === "export" && <ExportPanel onDecide={decide} />}
         {isTruncated && (
           <p className={styles.muted}>
             {t("feedback.data.truncated", { count: formatSampleCount(shownCount, locale) })}

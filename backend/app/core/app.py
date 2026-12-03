@@ -32,6 +32,7 @@ from backend.app.routers import (
     alarms,
     approvals,
     conversations,
+    dataset_exports,
     display,
     feedback,
     health,
@@ -56,6 +57,7 @@ from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
+from backend.app.services.export_preview_service import ExportPreviewService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
@@ -242,6 +244,7 @@ def create_app(
         collection_default=settings.feedback.collection_default,
     )
     sample_service = SampleService(session_factory=session_factory, feedback=feedback_service)
+    export_preview_service = ExportPreviewService(session_factory=session_factory)
     ui_settings_service = UiSettingsService(
         session_factory=session_factory,
         stream=status_stream_service,
@@ -427,6 +430,7 @@ def create_app(
     app.state.memory_service = memory_service
     app.state.feedback_service = feedback_service
     app.state.sample_service = sample_service
+    app.state.export_preview_service = export_preview_service
     app.state.input_record_service = input_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
@@ -472,6 +476,7 @@ def create_app(
     app.include_router(memories.router)
     app.include_router(feedback.router)
     app.include_router(training_samples.router)
+    app.include_router(dataset_exports.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)
