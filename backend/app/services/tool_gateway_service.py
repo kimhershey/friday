@@ -134,6 +134,7 @@ class _TurnState:
     @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴에만 있습니다.
     @param progress: 이 턴이 도구로 어디까지 했는지. 턴이 멈추면 부른 쪽이 읽습니다(AG-03).
     @param has_external_content: 이 턴에서 외부 내용을 읽었는지
+    @param unattended_grade: 무인 실행에서 써도 되는 가장 높은 등급. 예약에 허락해 둔 값입니다(SC-04).
     """
 
     conversation_id: uuid.UUID | None = None
@@ -141,6 +142,7 @@ class _TurnState:
     dialog: ActionDialog | None = None
     progress: TurnProgress = field(default_factory=TurnProgress)
     has_external_content: bool = False
+    unattended_grade: PermissionGrade = PermissionGrade.READ
 
 
 @dataclass
@@ -211,6 +213,7 @@ class ToolGatewayService:
         request_text: str | None,
         dialog: ActionDialog | None = None,
         progress: TurnProgress | None = None,
+        unattended_grade: PermissionGrade = PermissionGrade.READ,
     ) -> Iterator[None]:
         """
         턴 하나가 도는 동안을 감쌉니다. 감싼 동안의 도구 호출에 대화와 사용자의 말을 이어 붙입니다.
@@ -220,12 +223,14 @@ class ToolGatewayService:
         @param request_text: 사용자가 한 말. 승인 요청과 활동 기록에 남깁니다.
         @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
         @param progress: 어디까지 했는지 적어 둘 곳. 넘기면 턴이 멈춘 뒤에도 부른 쪽이 읽을 수 있습니다.
+        @param unattended_grade: 무인 실행에서 써도 되는 가장 높은 등급. 사람이 있는 턴에서는 쓰지 않습니다.
         """
         self._turns[turn_id] = _TurnState(
             conversation_id=conversation_id,
             request_text=request_text,
             dialog=dialog,
             progress=progress if progress is not None else TurnProgress(),
+            unattended_grade=unattended_grade,
         )
         try:
             yield
@@ -244,9 +249,13 @@ class ToolGatewayService:
 
     # ── 도구 제공자의 약속 ─────────────────────────────────────────
 
-    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
-        """이 모드에서 모델에 알려 줄 도구를 등록한 순서대로 내줍니다."""
-        return self._registry.definitions(unattended_only=mode is ExecutionMode.UNATTENDED)
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
+        """이 턴에서 모델에 알려 줄 도구를 등록한 순서대로 내줍니다."""
+        if mode is not ExecutionMode.UNATTENDED:
+            return self._registry.definitions()
+        # 무인 실행: 예약에 허락해 둔 등급 안에서 써도 되는 도구만 알려 줍니다.
+        state = self._turns.get(turn_id) or _TurnState()
+        return self._registry.definitions(unattended_grade=state.unattended_grade)
 
     async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
         """
@@ -315,7 +324,13 @@ class ToolGatewayService:
         attempt.step = attempt.state.progress.begin(summary.title)
 
         # 4. 거부: 금지된 동작과 이 실행 모드에서 할 수 없는 동작은 묻지 않고 거부합니다.
-        reason = refusal_reason(tool, decision, attempt.channel)
+        reason = refusal_reason(
+            tool,
+            decision,
+            attempt.channel,
+            unattended_grade=attempt.state.unattended_grade,
+            after_external_content=attempt.state.has_external_content,
+        )
         if reason is not None:
             attempt.outcome = ExecutionOutcome.REFUSED
             attempt.result_summary = reason

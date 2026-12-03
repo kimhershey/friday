@@ -29,7 +29,7 @@ class MockToolProvider:
         self._results = dict(results)
         self.calls: list[ToolCall] = []
 
-    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
         """정해 둔 도구 정의를 내줍니다."""
         return self._definitions
 

@@ -29,6 +29,7 @@ from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     activities,
+    alarms,
     approvals,
     conversations,
     display,
@@ -39,6 +40,8 @@ from backend.app.routers import (
     model_uploads,
     models,
     permission_settings,
+    quiet_hours,
+    schedules,
     system,
     tools,
     ui_settings,
@@ -46,6 +49,7 @@ from backend.app.routers import (
     voice_status,
 )
 from backend.app.services.activity_service import ActivityService
+from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
@@ -60,6 +64,10 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
+from backend.app.services.quiet_hours_service import QuietHoursService
+from backend.app.services.schedule_command_service import ScheduleCommandService
+from backend.app.services.schedule_notice_service import ScheduleNoticeService
+from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -68,6 +76,7 @@ from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.ui_settings_service import UiSettingsService
+from backend.app.services.unattended_turn_service import UnattendedTurnService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
@@ -151,9 +160,18 @@ def create_app(
         await approval_service.close_stale()
         # 설정 창에서 바꾼 권한 설정(기다리는 시간, 열어도 되는 내부 주소)을 입힙니다.
         await permission_settings_service.load()
+        # 설정 창에서 정한 조용한 시간을 읽어 듭니다.
+        await quiet_hours_service.load()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
+        # 앞선 실행에서 수행하다 남은 명령 예약은 실패로 닫습니다. 반쯤 한 일을 되풀이하지 않습니다.
+        await schedule_command_service.close_stale()
+        # 울리는 알람과 알림, 놓친 예약, 시각이 된 명령 예약을 살피기 시작합니다.
+        schedule_notice_service.start()
+        schedule_command_service.start()
         yield
+        await schedule_command_service.aclose()
+        await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
         await voice_turn_service.aclose()
         # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
@@ -238,13 +256,19 @@ def create_app(
     system_overview_service = SystemOverviewService(
         session_factory=session_factory, gpu=settings.gpu
     )
+    # 알람과 예약: 화면(예약 창)과 음성(예약 도구)이 함께 씁니다. 시각이 되면 작업 실행기가 수행합니다.
+    schedule_service = ScheduleService(
+        session_factory=session_factory, timezone=settings.app.timezone
+    )
+    host_control_service = HostControlService(host=host_connection_service)
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
-            host=HostControlService(host=host_connection_service),
+            host=host_control_service,
             overview=system_overview_service,
+            schedules=schedule_service,
             timezone=settings.app.timezone,
         )
     )
@@ -294,6 +318,41 @@ def create_app(
         synthesizer=speech_synthesizer,
         playback_margin_seconds=settings.voice.playback_margin_seconds,
     )
+    # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
+    alarm_service = AlarmService(
+        session_factory=session_factory,
+        settings=settings.alarm,
+        call_name=settings.voice.call_name,
+    )
+    # 조용한 시간: 그 시간에는 알람만 울리고, 그 밖의 안내는 화면에만 알립니다(설정 창의 조용한 시간 탭).
+    quiet_hours_service = QuietHoursService(
+        session_factory=session_factory, timezone=settings.app.timezone
+    )
+    # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
+    schedule_notice_service = ScheduleNoticeService(
+        session_factory=session_factory,
+        speech=speech_service,
+        voice=voice_session_service,
+        host=host_connection_service,
+        stream=status_stream_service,
+        alarms=alarm_service,
+        quiet=quiet_hours_service,
+        settings=settings.alarm,
+    )
+    # 명령 예약: 시각이 되면 사람 없이 수행하고, 결과를 기록하고 말로 알립니다(SC-04).
+    unattended_turn_service = UnattendedTurnService(
+        slot_runtime=slot_runtime_service,
+        memory=memory_service,
+        tools=tool_gateway_service,
+        timezone=settings.app.timezone,
+    )
+    schedule_command_service = ScheduleCommandService(
+        session_factory=session_factory,
+        turns=unattended_turn_service,
+        host=host_control_service,
+        notices=schedule_notice_service,
+        settings=settings.schedules,
+    )
     voice_turn_service = VoiceTurnService(
         host=host_connection_service,
         voice=voice_session_service,
@@ -303,6 +362,7 @@ def create_app(
         stream=status_stream_service,
         settings=settings.voice,
         approvals=approval_service,
+        alarms=alarm_service,
     )
 
     data_storage = (
@@ -323,6 +383,12 @@ def create_app(
     app.state.slot_runtime_service = slot_runtime_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
+    app.state.schedule_service = schedule_service
+    app.state.alarm_service = alarm_service
+    app.state.schedule_notice_service = schedule_notice_service
+    app.state.schedule_command_service = schedule_command_service
+    app.state.unattended_turn_service = unattended_turn_service
+    app.state.host_control_service = host_control_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
     app.state.mcp_server_service = mcp_server_service
@@ -338,6 +404,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.permission_settings_service = permission_settings_service
+    app.state.quiet_hours_service = quiet_hours_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.connectivity_service = connectivity_service
@@ -362,6 +429,8 @@ def create_app(
     app.include_router(activities.router)
     app.include_router(tools.router)
     app.include_router(mcp_servers.router)
+    app.include_router(schedules.router)
+    app.include_router(alarms.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)
@@ -369,4 +438,5 @@ def create_app(
     app.include_router(display.router)
     app.include_router(ui_settings.router)
     app.include_router(permission_settings.router)
+    app.include_router(quiet_hours.router)
     return app

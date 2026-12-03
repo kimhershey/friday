@@ -8,16 +8,19 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.ports.speech_engines import SpeechEngineError, Transcript
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnView
+from backend.app.services.alarm_phrases import NOTICE_DISMISSED
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
     NOTICE_NO_ANSWER,
@@ -39,6 +42,10 @@ from backend.tests.voice_fakes import (
 from harness.engines.errors import EngineUnavailableError
 from harness.engines.scripted import text_script
 from shared.config.settings import VoiceSettings
+from shared.db.engine import create_session_factory, session_scope
+from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.tables.schedules import ScheduleRunRow
+from shared.domain.schedules import RunStatus
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
     ListeningState,
@@ -519,6 +526,51 @@ async def test_stop_command_is_not_sent_to_the_model(
     assert synthesizer.texts == [NOTICE_STOPPED]
     assert engines.engines == []
     assert await _messages(client, conversation_id) == []
+
+
+async def test_an_answer_to_a_ringing_alarm_turns_it_off_without_the_model(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    factory = create_session_factory(db_engine)
+    now = datetime.now(UTC)
+    async with session_scope(factory) as session:
+        await session.execute(delete(ScheduleRunRow))
+        run = await SchedulesRepository(session).add_run(
+            ScheduleRunRow(
+                kind="alarm",
+                title="기상",
+                expected_at=now,
+                ring_at=now,
+                status=RunStatus.RINGING.value,
+            )
+        )
+    recognizer.results.append(Transcript(text="프라이데이, 그만!"))
+    conversation_id = await _new_conversation(client)
+
+    try:
+        await _say(agent, "u1")
+        await _accepted(agent, "u1")
+        await _play_to_the_end(agent)
+        await app.state.voice_turn_service.drain()
+
+        # 알람이 울리는 동안의 "그만"은 알람을 끄라는 말입니다(SC-02). 모델을 부르지 않습니다.
+        assert synthesizer.texts == [NOTICE_DISMISSED]
+        assert engines.engines == []
+        assert await _messages(client, conversation_id) == []
+        async with session_scope(factory) as session:
+            answered = await SchedulesRepository(session).get_run(run.id)
+            assert answered is not None
+            assert answered.status == RunStatus.DISMISSED.value
+    finally:
+        async with session_scope(factory) as session:
+            await session.execute(delete(ScheduleRunRow))
 
 
 async def test_failed_synthesis_is_retried_once(

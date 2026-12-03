@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.app.tools.base import Tool
-from shared.domain.tools import PermissionGrade, RequestChannel
+from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel
 
 # 외부에서 읽은 내용 뒤의 가벼운 변경을 확인으로 올릴 때 적는 까닭(WB-05).
 EXTERNAL_CONTENT_REASON = "외부에서 읽은 내용이 있어, 바꾸는 동작은 확인을 받습니다."
@@ -18,7 +18,12 @@ EXTERNAL_CONTENT_REASON = "외부에서 읽은 내용이 있어, 바꾸는 동�
 EXTERNAL_SEND_REASON = "외부에서 읽은 내용이 있어, PC 밖과 통신하는 도구는 확인을 받습니다."
 # 무인 실행에서 막을 때 적는 까닭.
 UNATTENDED_TOOL_REASON = "사용자가 없는 무인 실행에서는 쓸 수 없는 도구입니다."
-UNATTENDED_GRADE_REASON = "사용자가 없는 무인 실행에서는 승인이 필요한 동작을 하지 않습니다."
+UNATTENDED_GRADE_REASON = (
+    "사용자가 없는 무인 실행에서는 미리 허락한 등급을 넘는 동작을 하지 않습니다."
+)
+UNATTENDED_EXTERNAL_REASON = (
+    "사용자가 없는 무인 실행에서는 외부에서 읽은 내용이 있으면 조회만 합니다."
+)
 # 금지 등급의 까닭을 도구가 알려 주지 않았을 때 적는 말.
 FORBIDDEN_REASON = "금지 목록에 있는 동작입니다."
 
@@ -76,13 +81,40 @@ def decide_grade(
     return GradeDecision(base=base, grade=grade, reasons=tuple(reasons))
 
 
-def refusal_reason(tool: Tool, decision: GradeDecision, channel: RequestChannel) -> str | None:
+def is_offered_unattended(tool: Tool, allowed: PermissionGrade) -> bool:
+    """
+    무인 실행에서 모델에 알려 줄 도구인지 봅니다(SC-04).
+
+    조회만 허락한 예약은 사람이 없어도 되는 것으로 표시해 둔 도구만 씁니다. 1등급 이상을 허락한 예약은
+    기본 등급이 그 안에 드는 내장 도구를 더 씁니다. MCP 서버의 도구는 바깥 프로그램이라 쓰지 않습니다.
+
+    @param tool: 도구
+    @param allowed: 예약에 허락해 둔 가장 높은 등급
+    @returns: 알려 줘도 되면 True
+    """
+    if tool.spec.unattended_allowed:
+        return True
+    if allowed < PermissionGrade.LIGHT or tool.spec.location is ExecutionLocation.MCP:
+        return False
+    return tool.spec.base_grade <= allowed
+
+
+def refusal_reason(
+    tool: Tool,
+    decision: GradeDecision,
+    channel: RequestChannel,
+    *,
+    unattended_grade: PermissionGrade = PermissionGrade.READ,
+    after_external_content: bool = False,
+) -> str | None:
     """
     승인을 묻지 않고 거부해야 하는 호출이면 그 까닭을 내줍니다.
 
     @param tool: 부르려는 도구
     @param decision: 등급 판정의 결과
     @param channel: 요청한 길
+    @param unattended_grade: 무인 실행에서 써도 되는 가장 높은 등급. 예약에 허락해 둔 값입니다.
+    @param after_external_content: 이 턴에서 외부 내용을 읽었는지
     @returns: 거부하는 까닭. 거부하지 않으면 None
     """
     # 4등급은 누가 요청해도 수행하지 않습니다.
@@ -92,9 +124,12 @@ def refusal_reason(tool: Tool, decision: GradeDecision, channel: RequestChannel)
     if channel is not RequestChannel.UNATTENDED:
         return None
 
-    # 무인 실행: 허용된 도구의 0·1등급 동작만 합니다. 등록 때 승인받은 2등급은 예약 단계에서 엽니다.
-    if not tool.spec.unattended_allowed:
+    # 무인 실행: 승인을 받을 수 없으므로, 예약에 허락해 둔 등급까지만 묻지 않고 수행합니다.
+    if not is_offered_unattended(tool, unattended_grade):
         return UNATTENDED_TOOL_REASON
-    if decision.grade >= PermissionGrade.REVERSIBLE:
+    # 외부에서 읽은 글 속의 지시로 움직이는 일을 막습니다. 허락한 등급이 높아도 조회만 합니다.
+    if after_external_content and decision.grade >= PermissionGrade.LIGHT:
+        return UNATTENDED_EXTERNAL_REASON
+    if decision.grade > unattended_grade:
         return UNATTENDED_GRADE_REASON
     return None

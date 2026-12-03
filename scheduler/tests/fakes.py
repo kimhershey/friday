@@ -15,6 +15,7 @@ from scheduler.settings import SchedulerSettings
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
 from scheduler.watch.registry import ExecutionUnitSpec
 from shared.config.settings import (
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     DatabaseSettings,
@@ -23,6 +24,8 @@ from shared.config.settings import (
     InferenceServerSettings,
     JobQueueSettings,
     LoggingSettings,
+    ScheduleClockSettings,
+    SchedulerAgentLinkSettings,
     StorageSettings,
     WatchSettings,
     WebEndpointSettings,
@@ -142,6 +145,9 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "database": DatabaseSettings(password=SecretStr("test-only"), _env_file=None),
         "storage": StorageSettings(_env_file=None),
         "jobs": JobQueueSettings(_env_file=None),
+        "schedules": ScheduleClockSettings(_env_file=None),
+        "alarm": AlarmSettings(_env_file=None),
+        "agent_link": SchedulerAgentLinkSettings(token="s" * 43, port=0, _env_file=None),
         "inference_server": InferenceServerSettings(_env_file=None),
         "engine_link": EngineLinkSettings(_env_file=None),
         "gpu": GpuSettings(_env_file=None),

@@ -35,6 +35,7 @@ from backend.app.core.settings import BackendSettings
 from backend.app.tools.base import ToolContext, ToolError
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     BrowserSettings,
@@ -44,6 +45,7 @@ from shared.config.settings import (
     GpuSettings,
     LoggingSettings,
     McpSettings,
+    ScheduleClockSettings,
     SpeechLinkSettings,
     StorageSettings,
     ToolGatewaySettings,
@@ -86,6 +88,8 @@ def _build_settings(port: int) -> BackendSettings:
         engine_link=EngineLinkSettings(_env_file=None),
         speech_link=SpeechLinkSettings(_env_file=None),
         voice=VoiceSettings(_env_file=None),
+        alarm=AlarmSettings(_env_file=None),
+        schedules=ScheduleClockSettings(_env_file=None),
         tools=ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),

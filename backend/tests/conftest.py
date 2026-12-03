@@ -14,6 +14,7 @@ from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     BrowserSettings,
@@ -23,6 +24,7 @@ from shared.config.settings import (
     GpuSettings,
     LoggingSettings,
     McpSettings,
+    ScheduleClockSettings,
     SpeechLinkSettings,
     StorageSettings,
     ToolGatewaySettings,
@@ -48,6 +50,7 @@ def build_test_settings(
     voice: VoiceSettings | None = None,
     tools: ToolGatewaySettings | None = None,
     mcp: McpSettings | None = None,
+    schedules: ScheduleClockSettings | None = None,
 ) -> BackendSettings:
     """
     환경변수와 .env를 읽지 않는 테스트용 백엔드 설정을 만듭니다.
@@ -58,6 +61,7 @@ def build_test_settings(
     @param voice: 음성 대화의 한도. 비우면 기본값
     @param tools: 도구 게이트웨이와 승인의 한도. 비우면 기본값
     @param mcp: MCP 서버 연동의 한도와 위치. 비우면 기본값
+    @param schedules: 명령 예약을 수행하는 시간의 한도. 비우면 기본값
     @returns: 테스트용 설정
     """
     return BackendSettings(
@@ -70,6 +74,8 @@ def build_test_settings(
         engine_link=EngineLinkSettings(_env_file=None),
         speech_link=SpeechLinkSettings(_env_file=None),
         voice=voice if voice is not None else VoiceSettings(_env_file=None),
+        alarm=AlarmSettings(_env_file=None),
+        schedules=(schedules if schedules is not None else ScheduleClockSettings(_env_file=None)),
         tools=tools if tools is not None else ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),

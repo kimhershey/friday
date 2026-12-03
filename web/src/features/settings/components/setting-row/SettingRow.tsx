@@ -1,6 +1,6 @@
 /**
  * @file SettingRow.tsx
- * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
+ * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸, 켜고 끄는 칸, 시각을 적는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
  * @module features/settings/components/setting-row/SettingRow
  */
 
@@ -55,6 +55,80 @@ export function SelectRow({
           </option>
         ))}
       </select>
+    </label>
+  );
+}
+
+type CheckRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 켜져 있는지 */
+  isChecked: boolean;
+  /** 바꾸지 못하게 막을지 */
+  isDisabled: boolean;
+  /** 켜거나 껐을 때 */
+  onChange: (isChecked: boolean) => void;
+};
+
+/**
+ * 켜고 끄는 칸이 있는 설정 한 줄을 그립니다.
+ * @param {CheckRowProps} props - 이름, 켜져 있는지, 바꾸는 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function CheckRow({ label, isChecked, isDisabled, onChange }: CheckRowProps): ReactNode {
+  return (
+    <label className={styles.row}>
+      <span className={styles.label}>{label}</span>
+      <input
+        className={styles.check}
+        type="checkbox"
+        checked={isChecked}
+        disabled={isDisabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+/** 시각을 적는 칸이 내는 글의 모양(HH:MM). */
+const CLOCK_TEXT = /^\d{2}:\d{2}$/;
+
+type TimeRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 지금의 시각(HH:MM) */
+  value: string;
+  /** 다른 시각을 적고 칸을 떠났을 때 */
+  onChange: (value: string) => void;
+};
+
+/**
+ * 시각을 적는 칸이 있는 설정 한 줄을 그립니다. 적는 동안에는 저장하지 않고, 칸을 떠날 때 한 번 알립니다.
+ * @param {TimeRowProps} props - 이름, 시각, 바꾸는 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function TimeRow({ label, value, onChange }: TimeRowProps): ReactNode {
+  const commit = (input: HTMLInputElement): void => {
+    // 다 적지 않고 떠났으면 지금의 시각으로 되돌립니다.
+    if (!CLOCK_TEXT.test(input.value)) {
+      input.value = value;
+      return;
+    }
+    if (input.value !== value) {
+      onChange(input.value);
+    }
+  };
+
+  return (
+    <label className={styles.row}>
+      <span className={styles.label}>{label}</span>
+      <input
+        key={value}
+        className={styles.time}
+        type="time"
+        defaultValue={value}
+        onBlur={(event) => commit(event.target)}
+      />
     </label>
   );
 }

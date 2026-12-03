@@ -10,9 +10,11 @@ from shared.config.settings import (
     AgentBackendLinkSettings,
     AgentPowerSettings,
     AgentVoiceSettings,
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     LoggingSettings,
+    SchedulerAgentLinkSettings,
 )
 from shared.logging.redaction import register_secret
 
@@ -28,6 +30,8 @@ class AgentSettings:
     @param backend_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰과 재연결 간격
     @param voice: 듣기 상태를 정하는 시간 값
     @param power: 전원 동작에 쓰는 시간 값
+    @param scheduler_link: IF-08(작업 실행기 ↔ 호스트 에이전트)의 주소와 서비스 토큰
+    @param alarm: 알람음의 크기와 스스로 그치는 한도
     """
 
     app: AppSettings
@@ -36,10 +40,13 @@ class AgentSettings:
     backend_link: AgentBackendLinkSettings
     voice: AgentVoiceSettings
     power: AgentPowerSettings
+    scheduler_link: SchedulerAgentLinkSettings
+    alarm: AlarmSettings
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록합니다(규칙 8)."""
         register_secret(self.backend_link.token.get_secret_value())
+        register_secret(self.scheduler_link.token.get_secret_value())
 
 
 def load_agent_settings() -> AgentSettings:
@@ -55,4 +62,6 @@ def load_agent_settings() -> AgentSettings:
         backend_link=AgentBackendLinkSettings(),
         voice=AgentVoiceSettings(),
         power=AgentPowerSettings(),
+        scheduler_link=SchedulerAgentLinkSettings(),
+        alarm=AlarmSettings(),
     )

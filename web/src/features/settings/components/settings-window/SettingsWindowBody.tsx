@@ -1,6 +1,6 @@
 /**
  * @file SettingsWindowBody.tsx
- * @description 설정 창(ST-01)의 내용 — 화면 탭, 권한 탭, 시스템 탭을 그립니다. 다른 탭은 그 기능을 만드는 단계에서 더합니다.
+ * @description 설정 창(ST-01)의 내용 — 화면 탭, 권한 탭, 조용한 시간 탭, 시스템 탭을 그립니다. 다른 탭은 그 기능을 만드는 단계에서 더합니다.
  * @module features/settings/components/settings-window/SettingsWindowBody
  *
  * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
@@ -12,6 +12,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { PermissionsTab } from "@/features/settings/components/permissions-tab/PermissionsTab";
+import { QuietHoursTab } from "@/features/settings/components/quiet-hours-tab/QuietHoursTab";
 import { ScreenTab } from "@/features/settings/components/screen-tab/ScreenTab";
 import { SystemTab } from "@/features/settings/components/system-tab/SystemTab";
 import { useUiSettings } from "@/features/settings/hooks/useUiSettings";
@@ -19,7 +20,7 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./SettingsWindowBody.module.css";
 
-const TABS = ["screen", "permissions", "system"] as const;
+const TABS = ["screen", "permissions", "quietHours", "system"] as const;
 
 type TabId = (typeof TABS)[number];
 
@@ -76,6 +77,7 @@ export function SettingsWindowBody({ onOpenApprovals }: SettingsWindowBodyProps)
           />
         )}
         {activeTab === "permissions" && <PermissionsTab onOpenApprovals={onOpenApprovals} />}
+        {activeTab === "quietHours" && <QuietHoursTab />}
         {activeTab === "system" && (
           <SystemTab
             locale={view.locale}

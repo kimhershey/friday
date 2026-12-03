@@ -1,0 +1,99 @@
+"""
+@file schedule_notice_phrases.py
+@description service 계층(SVC-SCHD) — 알림, 놓친 예약, 명령 예약의 결과를 알릴 때 하는 말입니다(SC-03, SC-04, SC-06).
+@module backend.app.services.schedule_notice_phrases
+
+모델을 쓰지 않고 정해 둔 틀로 말합니다. 모델이 내려가 있어도 알림은 나가야 하기 때문입니다.
+"""
+
+from collections.abc import Sequence
+
+# 소리 내어 읽는 이름의 최대 건수. 넘는 것은 "외 N건"으로 줄입니다.
+_MAX_SPOKEN_TITLES = 3
+
+_REMINDER = "알림이에요. {title} 시간이에요."
+_REMINDER_UNNAMED = "알림이에요. 맞춰 둔 시간이 됐어요."
+_MISSED = "제때 하지 못한 예약이 {count}건 있어요. {names}."
+_MISSED_BOTH = "{skipped}건은 건너뛰었고 {late}건은 지금 수행해요."
+_MISSED_SKIPPED = "건너뛰었어요."
+_MISSED_LATE = "지금 수행해요."
+_MORE = " 외 {count}건"
+_COMMAND_DONE = "예약해 둔 {title} 결과예요. {answer}"
+_COMMAND_FAILED = "예약해 둔 일을 끝내지 못했어요. {title}. {reason}"
+
+# 명령 예약을 끝내지 못했을 때 수행 기록에 남기는 까닭.
+SUMMARY_NOT_READY = "모델이 준비되지 않아 수행하지 못했어요."
+SUMMARY_TIMED_OUT = "정해 둔 시간 안에 끝내지 못했어요."
+SUMMARY_STOPPED = "도중에 멈춰서 끝내지 못했어요."
+SUMMARY_ERROR = "수행하다 오류가 났어요."
+SUMMARY_RESTARTED = "수행하던 중에 프라이데이가 다시 시작됐어요."
+SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없어요."
+# 전원 예약의 결과로 수행 기록에 남기는 글.
+SUMMARY_POWER_DONE = "예약한 대로 수행했어요."
+SUMMARY_POWER_FAILED = "호스트 에이전트가 전원 동작을 수행하지 못했어요."
+_POWER_DUE = "예약해 둔 {title} 시간이에요. 곧 수행합니다."
+
+
+def reminder_notice(title: str) -> str:
+    """
+    알림이 돌아왔을 때 하는 말.
+
+    @param title: 알림의 이름
+    """
+    name = title.strip()
+    if not name:
+        return _REMINDER_UNNAMED
+    return _REMINDER.format(title=name)
+
+
+def missed_report(titles: Sequence[str], *, skipped: int) -> str:
+    """
+    PC가 꺼져 있거나 잠들어 있어 제때 하지 못한 예약을 알리는 말.
+
+    @param titles: 놓친 예약의 이름(돌아올 예정이던 순서)
+    @param skipped: 그 가운데 건너뛴 건수. 나머지는 늦게라도 수행하는 것입니다.
+    """
+    count = len(titles)
+    names = ", ".join(titles[:_MAX_SPOKEN_TITLES])
+    if count > _MAX_SPOKEN_TITLES:
+        names += _MORE.format(count=count - _MAX_SPOKEN_TITLES)
+    head = _MISSED.format(count=count, names=names)
+
+    # 건너뛴 것과 늦게라도 수행하는 것을 나눠 말합니다.
+    late = count - skipped
+    if skipped and late:
+        tail = _MISSED_BOTH.format(skipped=skipped, late=late)
+    elif skipped:
+        tail = _MISSED_SKIPPED
+    else:
+        tail = _MISSED_LATE
+    return f"{head} {tail}"
+
+
+def command_done_notice(title: str, answer: str) -> str:
+    """
+    명령 예약을 끝냈을 때 하는 말. 모델이 남긴 답을 이어서 읽어 줍니다.
+
+    @param title: 예약의 이름
+    @param answer: 모델이 남긴 답
+    """
+    return _COMMAND_DONE.format(title=title.strip(), answer=answer)
+
+
+def command_failed_notice(title: str, reason: str) -> str:
+    """
+    명령 예약을 끝내지 못했을 때 하는 말.
+
+    @param title: 예약의 이름
+    @param reason: 끝내지 못한 까닭(수행 기록에 남긴 글)
+    """
+    return _COMMAND_FAILED.format(title=title.strip(), reason=reason)
+
+
+def power_due_notice(title: str) -> str:
+    """
+    미뤄 둔 전원 동작의 시각이 됐을 때 하는 말.
+
+    @param title: 예약의 이름(예: "PC 종료")
+    """
+    return _POWER_DUE.format(title=title.strip())

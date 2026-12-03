@@ -48,7 +48,7 @@ class _EchoTools:
         self.calls: list[ToolCall] = []
         self._result = result if result is not None else ToolResult(text="21:14")
 
-    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
         return (ToolDefinition(name="clock", description="지금 시각을 알려 줍니다."),)
 
     async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:

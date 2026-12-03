@@ -36,8 +36,12 @@ class ToolResult:
 class ToolProvider(Protocol):
     """도구 제공자의 인터페이스."""
 
-    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
-        """이 모드에서 모델에 알려 줄 도구를 내줍니다. 순서는 늘 같아야 합니다."""
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
+        """
+        이 턴에서 모델에 알려 줄 도구를 내줍니다. 순서는 늘 같아야 합니다.
+
+        무인 예약처럼 턴마다 써도 되는 도구가 다를 수 있어 턴의 번호를 함께 받습니다.
+        """
         ...
 
     async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
@@ -48,7 +52,7 @@ class ToolProvider(Protocol):
 class NullToolProvider:
     """도구가 없는 제공자. 대화만 하는 자리와 도구 단계 전의 구성에 씁니다."""
 
-    async def list_tools(self, mode: ExecutionMode) -> Sequence[ToolDefinition]:
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
         """도구가 없습니다."""
         return ()
 

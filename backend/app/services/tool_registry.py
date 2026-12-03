@@ -10,9 +10,10 @@ from collections.abc import Sequence
 
 from backend.app.schemas.tools import ToolList, ToolView
 from backend.app.services.tool_arguments import check_schema
+from backend.app.services.tool_grading import is_offered_unattended
 from backend.app.tools.base import Tool
 from harness.engines.ports import ToolDefinition
-from shared.domain.tools import ExecutionLocation
+from shared.domain.tools import ExecutionLocation, PermissionGrade
 
 
 class DuplicateToolError(Exception):
@@ -86,16 +87,19 @@ class ToolRegistry:
         ]
         return ToolList(items=items)
 
-    def definitions(self, *, unattended_only: bool) -> tuple[ToolDefinition, ...]:
+    def definitions(
+        self, *, unattended_grade: PermissionGrade | None = None
+    ) -> tuple[ToolDefinition, ...]:
         """
         모델에 알려 줄 도구 정의를 등록한 순서대로 내줍니다.
 
-        @param unattended_only: True면 무인 실행에서 써도 되는 도구만 내줍니다.
+        @param unattended_grade: 무인 실행이면 예약에 허락해 둔 가장 높은 등급. 그 안에서 써도 되는
+            도구만 내줍니다. 사람이 있는 턴이면 None
         """
         return tuple(
             _definition(tool)
             for tool in self._tools.values()
-            if tool.spec.unattended_allowed or not unattended_only
+            if unattended_grade is None or is_offered_unattended(tool, unattended_grade)
         )
 
 

@@ -79,14 +79,40 @@
   max-width: 100%;
 }
 
-/* 승인 판의 자리: 가운데 마크의 오른쪽(시안 Approve: 1600px 화면에서 왼쪽 1040px, 위 228px, 너비 500px). 좁은 화면에서는 화면 안으로 줄어든다. 대답을 기다리는 요청이 기능 창(10)에 가려지지 않게 그 위에 놓는다. */
-.approvalSlot {
+/* 오른쪽 열: 알림 판과 승인 판을 위에서부터 쌓는다(시안 Notice: 1600px 화면에서 왼쪽 1040px, 위 84px, 너비 536px). 대답을 기다리는 카드가 기능 창(10)에 가려지지 않게 그 위에 놓는다. 열의 빈 자리는 아래의 창과 단추를 가리지 않도록 누름을 받지 않는다. */
+.rightColumn {
   position: absolute;
-  top: 228px;
-  right: 60px;
+  top: 84px;
+  right: 24px;
   z-index: 20;
-  width: 500px;
+  display: grid;
+  /* 첫 줄은 알림 판의 자리다. 알림이 없어도 132px를 비워 승인 판이 시안의 자리(위 228px)에 놓이고, 알림이 그보다 길면 승인 판이 아래로 밀린다. */
+  grid-template-rows: minmax(132px, auto) auto;
+  row-gap: 12px;
+  width: 536px;
   max-width: calc(100% - 48px);
+  max-height: calc(100vh - 108px);
+  pointer-events: none;
+}
+
+/* 알림 판의 자리. 카드가 많으면 이 안에서 굴린다. */
+.noticeSlot {
+  min-height: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.noticeSlot > *,
+.approvalSlot > * {
+  pointer-events: auto;
+}
+
+/* 승인 판의 자리: 가운데 마크의 오른쪽(시안 Approve: 왼쪽 1040px, 위 228px, 너비 500px). 좁은 화면에서는 화면 안으로 줄어든다. */
+.approvalSlot {
+  justify-self: end;
+  width: 500px;
+  max-width: 100%;
+  margin-right: 36px;
 }
 
 /* 최소화·음성 모드에서 화면을 다시 여는 단추. 트레이 아이콘이 없는 곳(브라우저로 연 화면)에서 쓴다. */

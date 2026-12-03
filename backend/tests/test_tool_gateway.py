@@ -258,9 +258,9 @@ async def test_unattended_mode_never_asks_and_never_runs_approval_grades(
         ExecutionOutcome.REFUSED,
     ]
     # 모델에도 무인 실행에서 쓸 수 있는 도구만 알려 줍니다.
-    listed = await kit.gateway.list_tools(ExecutionMode.UNATTENDED)
+    listed = await kit.gateway.list_tools(ExecutionMode.UNATTENDED, turn_id=kit.turn_id)
     assert [definition.name for definition in listed] == ["search", "sleep"]
-    assert len(await kit.gateway.list_tools(ExecutionMode.SCREEN_CHAT)) == 3
+    assert len(await kit.gateway.list_tools(ExecutionMode.SCREEN_CHAT, turn_id=kit.turn_id)) == 3
 
 
 async def test_missing_target_fails_before_asking(db_engine: AsyncEngine) -> None:
