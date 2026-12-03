@@ -862,6 +862,12 @@ export const ko = {
     list: {
       nextWake: "다음에 PC를 깨우는 시각",
       noWake: "없음",
+      wakeProblems: {
+        unsupported:
+          "이 PC는 깨우기 타이머를 쓸 수 없습니다. PC가 잠들어 있으면 예약이 PC를 깨우지 못합니다.",
+        failed:
+          "깨우기 타이머를 걸지 못했습니다. PC가 잠들어 있으면 예약이 PC를 깨우지 못할 수 있습니다.",
+      },
       filterLabel: "예약의 종류",
       filters: {
         all: "전체 {count}",

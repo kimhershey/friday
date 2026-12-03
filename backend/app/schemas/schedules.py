@@ -24,6 +24,7 @@ from shared.domain.schedules import (
     ScheduleKind,
     ScheduleTime,
 )
+from shared.domain.wake_status import WakeTimerState
 
 _Title = Annotated[
     str,
@@ -136,11 +137,14 @@ class ScheduleList(_Schema):
 
     @param items: 조건에 맞는 예약(먼저 돌아오는 것부터)
     @param next_wake_at: 다음에 PC를 깨우는 시각. 깨울 예약이 없으면 None
+    @param wake_timer: 작업 실행기가 건 깨우기 타이머의 상태. 아직 알려 온 적이 없으면 None.
+        unsupported나 failed면 잠든 PC를 예약이 깨우지 못합니다.
     @param max_count: 둘 수 있는 최대 건수
     """
 
     items: list[ScheduleView]
     next_wake_at: datetime | None
+    wake_timer: WakeTimerState | None = None
     max_count: int
 
 

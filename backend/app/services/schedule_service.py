@@ -27,6 +27,7 @@ from backend.app.schemas.schedules import (
 )
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
 from shared.domain.schedules import (
     MAX_SCHEDULES,
@@ -37,6 +38,7 @@ from shared.domain.schedules import (
     ScheduleTime,
     next_occurrence,
 )
+from shared.domain.wake_status import WAKE_STATUS_SETTING_KEY, parse_wake_status
 from shared.protocol.host_control import PowerAction
 
 # 전원 예약이 시킬 일의 자리에 적어 두는 전원 동작의 부호.
@@ -214,9 +216,14 @@ class ScheduleService:
             rows = await repository.list_rows(kinds=kinds)
             next_wake_at = await repository.next_wake_at()
             last_runs = await repository.latest_runs([row.id for row in rows])
+            # 작업 실행기가 적어 둔 깨우기 타이머의 상태(SC-05). 적은 적이 없으면 모르는 것입니다.
+            wake_status = parse_wake_status(
+                await SettingsRepository(session).get(WAKE_STATUS_SETTING_KEY)
+            )
             return ScheduleList(
                 items=[_view(row, last_runs.get(row.id)) for row in rows],
                 next_wake_at=next_wake_at,
+                wake_timer=wake_status.state if wake_status is not None else None,
                 max_count=self._max_count,
             )
 

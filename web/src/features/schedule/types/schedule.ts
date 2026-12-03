@@ -87,11 +87,18 @@ export type Schedule = {
   lastRun: LastRun | null;
 };
 
+/** 작업 실행기가 건 깨우기 타이머의 상태. 백엔드(shared/domain/wake_status.py)와 같습니다. */
+export const WAKE_TIMER_STATES = ["idle", "armed", "unsupported", "failed"] as const;
+
+export type WakeTimerState = (typeof WAKE_TIMER_STATES)[number];
+
 export type ScheduleBoard = {
   /** 예약(먼저 돌아오는 것부터) */
   items: readonly Schedule[];
   /** 다음에 PC를 깨우는 때(ISO 8601). 깨울 예약이 없으면 null */
   nextWakeAt: string | null;
+  /** 깨우기 타이머의 상태. 아직 알려 온 적이 없으면 null */
+  wakeTimer: WakeTimerState | null;
   /** 둘 수 있는 최대 건수 */
   maxCount: number;
 };

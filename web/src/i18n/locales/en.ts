@@ -871,6 +871,12 @@ export const en: LocaleStrings = {
     list: {
       nextWake: "Next time the PC is woken",
       noWake: "None",
+      wakeProblems: {
+        unsupported:
+          "This PC cannot use wake timers. A schedule cannot wake the PC while it sleeps.",
+        failed:
+          "The wake timer could not be set. A schedule may not wake the PC while it sleeps.",
+      },
       filterLabel: "Kind of schedule",
       filters: {
         all: "All {count}",

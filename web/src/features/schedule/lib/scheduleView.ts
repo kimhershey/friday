@@ -147,3 +147,21 @@ export function wakingSchedule(board: ScheduleBoard): Schedule | null {
   });
   return found ?? null;
 }
+
+/** 잠든 PC를 예약이 깨우지 못할 때의 까닭. */
+export type WakeProblem = "unsupported" | "failed";
+
+/**
+ * 깨워야 하는 예약이 있는데 깨우기 타이머를 걸지 못했는지 봅니다.
+ * @param {ScheduleBoard} board - 예약 목록
+ * @returns {WakeProblem | null} 걸지 못한 까닭. 깨울 예약이 없거나 걸었으면 null
+ */
+export function wakeProblem(board: ScheduleBoard): WakeProblem | null {
+  if (board.nextWakeAt === null) {
+    return null;
+  }
+  if (board.wakeTimer === "unsupported" || board.wakeTimer === "failed") {
+    return board.wakeTimer;
+  }
+  return null;
+}
