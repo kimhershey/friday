@@ -583,6 +583,7 @@ export const ko = {
           name: "Chrome 조작",
           raises: "제출, 로그인, 내용을 바꾸는 단추는 2. 보내거나 지우는 단추는 3. 결제는 4",
         },
+        screen: { name: "화면 보기와 조작", raises: "화면 조작은 2" },
       },
       toolsOf: "{group}에 속한 도구와 기본 등급",
       forbidden: { name: "금지 목록", raises: "항상 거부" },
@@ -862,6 +863,12 @@ export const ko = {
     list: {
       nextWake: "다음에 PC를 깨우는 시각",
       noWake: "없음",
+      wakeProblems: {
+        unsupported:
+          "이 PC는 깨우기 타이머를 쓸 수 없습니다. PC가 잠들어 있으면 예약이 PC를 깨우지 못합니다.",
+        failed:
+          "깨우기 타이머를 걸지 못했습니다. PC가 잠들어 있으면 예약이 PC를 깨우지 못할 수 있습니다.",
+      },
       filterLabel: "예약의 종류",
       filters: {
         all: "전체 {count}",

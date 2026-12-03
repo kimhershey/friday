@@ -588,6 +588,7 @@ export const en: LocaleStrings = {
           raises:
             "Submitting, signing in and buttons that change content are 2. Buttons that send or delete are 3. Payment is 4",
         },
+        screen: { name: "Seeing and operating the screen", raises: "Operating the screen is 2" },
       },
       toolsOf: "Tools in {group} and their base grades",
       forbidden: { name: "Forbidden list", raises: "Always refused" },
@@ -871,6 +872,12 @@ export const en: LocaleStrings = {
     list: {
       nextWake: "Next time the PC is woken",
       noWake: "None",
+      wakeProblems: {
+        unsupported:
+          "This PC cannot use wake timers. A schedule cannot wake the PC while it sleeps.",
+        failed:
+          "The wake timer could not be set. A schedule may not wake the PC while it sleeps.",
+      },
       filterLabel: "Kind of schedule",
       filters: {
         all: "All {count}",

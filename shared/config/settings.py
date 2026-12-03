@@ -252,6 +252,16 @@ class AgentPowerSettings(FridaySettings):
     grace_seconds: Annotated[float, Field(ge=0, le=120)] = 8.0
 
 
+class AgentScreenSettings(FridaySettings):
+    """호스트 에이전트가 화면을 찍을 때 쓰는 값(HST-SCR-01)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_SCREEN_")
+
+    # 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 빼고, "지금 쓰는 창"을 고를 때도 건너뜁니다(PRE-09).
+    # 제목이 이 글과 같거나, 이 글 뒤에 " - 프로그램 이름"이 붙은 창을 프라이데이의 창으로 봅니다.
+    own_window_titles: tuple[str, ...] = ("FRIDAY",)
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
@@ -356,6 +366,32 @@ class ToolGatewaySettings(FridaySettings):
     progress_repeat_seconds: Annotated[float, Field(gt=0, le=3600)] = 30.0
     # 프라이데이가 조작한 창에 테두리와 꼬리표를 남겨 두는 시간(초, UI-16). 0이면 표시하지 않습니다.
     operating_mark_seconds: Annotated[float, Field(ge=0, le=60)] = 4.0
+
+
+class ScreenSettings(FridaySettings):
+    """화면 보기와 화면 조작의 한도(SVC-BLT-08, VI-01, PC-06)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_SCREEN_")
+
+    # 호스트 에이전트가 화면을 찍고 화면 요소를 읽는 데 주는 시간(초).
+    capture_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 15.0
+    # 모델 프로필이 그림의 크기를 정하지 않았을 때 쓰는 긴 변의 화소 수.
+    default_long_side: Annotated[int, Field(ge=256, le=4096)] = 1280
+    # Data Storage에 남겨 두는 캡처의 장수. 넘으면 오래된 것부터 덮어씁니다. 0이면 남기지 않습니다.
+    capture_keep: Annotated[int, Field(ge=0, le=1000)] = 50
+    # 모델에 알려 주는 화면 요소의 최대 수.
+    max_elements: Annotated[int, Field(ge=1, le=200)] = 60
+    # 화면 조작 한 번에 하는 동작의 최대 수. 넘으면 멈추고 보고합니다.
+    max_actions: Annotated[int, Field(ge=1, le=30)] = 10
+    # 동작 하나를 한 뒤 화면이 바뀌기를 기다리는 시간(초).
+    settle_seconds: Annotated[float, Field(ge=0, le=10)] = 0.8
+    # 호스트 에이전트가 동작 하나를 하는 데 주는 시간(초).
+    action_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+    # 화면 조작 한 번 전체에 주는 시간(초). 넘으면 멈춥니다.
+    operate_timeout_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
+    # 화면 조작으로 다루지 않는 프로그램(실행 파일의 이름, .exe는 빼고 적음).
+    # 브라우저는 제출, 보내기, 결제에 등급을 따로 매기는 웹 도구로만 다룹니다.
+    blocked_apps: tuple[str, ...] = ("chrome", "msedge", "firefox", "whale", "brave", "opera")
 
 
 class McpSettings(FridaySettings):
@@ -503,6 +539,8 @@ class ScheduleClockSettings(FridaySettings):
         이 시간이 지나도 준비되지 않으면 실패로 남깁니다.
     @param command_retry_seconds: 모델이 준비됐는지 다시 보는 간격
     @param command_timeout_seconds: 명령 예약 하나를 수행하는 시간의 한도
+    @param shutdown_idle_seconds: "끝나면 다시 끄기"(PW-04)를 할 때, 사용자의 입력이 이만큼 없었어야 끕니다.
+        그보다 최근에 키보드나 마우스를 썼으면 PC를 쓰고 있는 것으로 보고 끄지 않습니다.
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_SCHEDULES_")
@@ -513,6 +551,24 @@ class ScheduleClockSettings(FridaySettings):
     command_wait_seconds: Annotated[float, Field(ge=0, le=7200)] = 600.0
     command_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 10.0
     command_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900.0
+    shutdown_idle_seconds: Annotated[float, Field(ge=0, le=86400)] = 300.0
+
+
+class WakeSettings(FridaySettings):
+    """
+    예약의 시각에 PC를 깨우는 방식(SCH-PWR, SC-05, PW-02).
+
+    @param lead_seconds: 예약보다 이만큼 먼저 깨웁니다. PC가 절전이나 최대 절전에서 돌아오는 데 드는 시간입니다.
+    @param tick_seconds: 깨울 시각과, 깨워 둘 일이 있는지를 다시 살피는 간격
+    @param hold_seconds: 끝나지 않은 채 남은 수행 기록이 PC를 깨워 두는 가장 긴 시간.
+        백엔드가 내려가 있어 끝나지 않는 기록 때문에 PC가 내내 잠들지 못하는 일을 막습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_WAKE_")
+
+    lead_seconds: Annotated[float, Field(ge=0, le=1800)] = 120.0
+    tick_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+    hold_seconds: Annotated[float, Field(gt=0, le=86400)] = 3600.0
 
 
 class AlarmSettings(FridaySettings):

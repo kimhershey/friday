@@ -124,6 +124,24 @@ class CompressionSettings(_SpecPart):
     keep_ratio: float = Field(default=0.5, gt=0.0, lt=1.0)
 
 
+class VisionSettings(_SpecPart):
+    """
+    화면 보기와 화면 조작 설정(VI-01, PC-06).
+
+    @param reading_prompt: 화면을 읽는 지시문 조각(`screen_reading`)의 버전
+    @param answer_max_tokens: 화면을 읽은 답의 최대 토큰 수
+    @param control_prompt: 화면 조작용 지시문 조각(`screen_control`)의 버전
+    @param control_max_tokens: 화면 조작에서 동작 하나를 고르는 답의 최대 토큰 수
+    @param control_recent_steps: 화면 조작에서 모델에 보일 최근 동작의 수
+    """
+
+    reading_prompt: str = "v1"
+    answer_max_tokens: int = Field(default=800, gt=0)
+    control_prompt: str = "v1"
+    control_max_tokens: int = Field(default=400, gt=0)
+    control_recent_steps: int = Field(default=5, ge=0)
+
+
 class RunSpec(_SpecPart):
     """
     자리별 실행 명세.
@@ -146,6 +164,7 @@ class RunSpec(_SpecPart):
     memory: MemorySettings = Field(default_factory=MemorySettings)
     compression: CompressionSettings = Field(default_factory=CompressionSettings)
     tools: ToolSettings = Field(default_factory=ToolSettings)
+    vision: VisionSettings = Field(default_factory=VisionSettings)
 
     @model_validator(mode="after")
     def _check_pieces(self) -> Self:

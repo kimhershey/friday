@@ -84,6 +84,69 @@ class SchedulesRepository:
         found: datetime | None = (await self._session.execute(statement)).scalar_one_or_none()
         return found
 
+    async def next_waking_row(self, *, after: datetime) -> ScheduleRow | None:
+        """
+        PC를 깨워서 하기로 한 예약 가운데 가장 먼저 돌아오는 것. 없으면 None입니다.
+
+        @param after: 이 시각 뒤에 돌아오는 것만 봅니다.
+        """
+        statement = (
+            select(ScheduleRow)
+            .where(
+                ScheduleRow.is_enabled.is_(True),
+                ScheduleRow.wakes_pc.is_(True),
+                ScheduleRow.next_run_at > after,
+            )
+            .order_by(ScheduleRow.next_run_at, ScheduleRow.id)
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first()
+
+    async def next_snoozed_ring_at(self) -> datetime | None:
+        """미뤄 둔 알람과 알림 가운데 가장 먼저 다시 울리는 시각. 없으면 None입니다."""
+        statement = select(func.min(ScheduleRunRow.ring_at)).where(
+            ScheduleRunRow.status == RunStatus.SNOOZED.value
+        )
+        found: datetime | None = (await self._session.execute(statement)).scalar_one_or_none()
+        return found
+
+    async def active_run_statuses(self, *, since: datetime) -> set[RunStatus]:
+        """
+        지금 울리거나 수행하고 있거나, 그러기를 기다리는 수행 기록의 상태를 모읍니다.
+
+        @param since: 이 시각 뒤에 생겼거나 울리기 시작한 기록만 봅니다. 오래 남은 기록은 치지 않습니다.
+        @returns: PENDING, RINGING, RUNNING 가운데 있는 것
+        """
+        active = (RunStatus.PENDING, RunStatus.RINGING, RunStatus.RUNNING)
+        started_at = func.coalesce(ScheduleRunRow.ring_at, ScheduleRunRow.created_at)
+        statement = (
+            select(ScheduleRunRow.status)
+            .where(
+                ScheduleRunRow.status.in_([status.value for status in active]),
+                started_at >= since,
+            )
+            .distinct()
+        )
+        found = (await self._session.execute(statement)).scalars().all()
+        return {RunStatus(status) for status in found}
+
+    async def has_other_active_runs(self, run_id: uuid.UUID) -> bool:
+        """
+        이 수행 기록 말고도 울리거나 수행하고 있거나, 그러기를 기다리는 것이 있는지 봅니다.
+
+        @param run_id: 빼고 볼 수행 기록의 번호
+        """
+        active = (RunStatus.PENDING, RunStatus.RINGING, RunStatus.RUNNING)
+        statement = (
+            select(ScheduleRunRow.id)
+            .where(
+                ScheduleRunRow.id != run_id,
+                ScheduleRunRow.status.in_([status.value for status in active]),
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).first() is not None
+
     # ── 시각이 된 예약과 수행 기록 (작업 실행기) ─────────────────────
 
     async def claim_due(self, now: datetime, *, limit: int) -> Sequence[ScheduleRow]:

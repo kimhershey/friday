@@ -8,6 +8,8 @@
 
 from collections.abc import Sequence
 
+from shared.protocol.host_control import PowerAction
+
 # 소리 내어 읽는 이름의 최대 건수. 넘는 것은 "외 N건"으로 줄입니다.
 _MAX_SPOKEN_TITLES = 3
 
@@ -32,6 +34,15 @@ SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없어요."
 SUMMARY_POWER_DONE = "예약한 대로 수행했어요."
 SUMMARY_POWER_FAILED = "호스트 에이전트가 전원 동작을 수행하지 못했어요."
 _POWER_DUE = "예약해 둔 {title} 시간이에요. 곧 수행합니다."
+# "끝나면 다시 끄기"(PW-04)를 고른 명령 예약의 결과 뒤에 붙이는 글.
+AFTER_PUT_BACK = {
+    PowerAction.HIBERNATE: "끝난 뒤 PC를 다시 최대 절전으로 내렸어요.",
+    PowerAction.SLEEP: "끝난 뒤 PC를 다시 절전으로 내렸어요.",
+}
+AFTER_IN_USE = "PC를 쓰고 계셔서 다시 끄지 않았어요."
+AFTER_BUSY = "다른 예약이 남아 있어 PC를 다시 끄지 않았어요."
+AFTER_UNKNOWN = "PC를 쓰고 계신지 확인하지 못해 다시 끄지 않았어요."
+AFTER_FAILED = "PC를 다시 끄지 못했어요."
 
 
 def reminder_notice(title: str) -> str:
@@ -90,10 +101,12 @@ def command_failed_notice(title: str, reason: str) -> str:
     return _COMMAND_FAILED.format(title=title.strip(), reason=reason)
 
 
-def power_due_notice(title: str) -> str:
+def power_due_notice(title: str, reason: str | None = None) -> str:
     """
     미뤄 둔 전원 동작의 시각이 됐을 때 하는 말.
 
     @param title: 예약의 이름(예: "PC 종료")
+    @param reason: 시킨 것과 다르게 하는 까닭(종료를 최대 절전으로 바꿀 때). 없으면 None
     """
-    return _POWER_DUE.format(title=title.strip())
+    notice = _POWER_DUE.format(title=title.strip())
+    return notice if reason is None else f"{notice} {reason}"

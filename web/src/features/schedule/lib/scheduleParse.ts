@@ -11,10 +11,12 @@ import {
   RUN_STATUSES,
   SCHEDULE_KINDS,
   UNATTENDED_GRADES,
+  WAKE_TIMER_STATES,
   type LastRun,
   type Schedule,
   type ScheduleBoard,
   type ScheduleWhen,
+  type WakeTimerState,
 } from "@/features/schedule/types/schedule";
 
 const CLOCK_LENGTH = "07:00".length;
@@ -106,6 +108,16 @@ export function parseSchedule(data: unknown): Schedule | null {
 }
 
 /**
+ * 깨우기 타이머의 상태를 읽습니다.
+ * @param {unknown} value - 상태의 이름
+ * @returns {WakeTimerState | null} 아는 상태. 없거나 모르는 값이면 null
+ */
+function parseWakeTimer(value: unknown): WakeTimerState | null {
+  const found = WAKE_TIMER_STATES.find((state) => state === value);
+  return found ?? null;
+}
+
+/**
  * 예약 목록을 읽습니다. 하나라도 모양이 다르면 전체를 받지 않습니다.
  * @param {unknown} data - 목록의 JSON
  * @returns {ScheduleBoard | null} 읽은 목록. 모양이 다르면 null
@@ -122,5 +134,10 @@ export function parseScheduleBoard(data: unknown): ScheduleBoard | null {
     }
     items.push(schedule);
   }
-  return { items, nextWakeAt: optionalText(data.next_wake_at), maxCount: data.max_count };
+  return {
+    items,
+    nextWakeAt: optionalText(data.next_wake_at),
+    wakeTimer: parseWakeTimer(data.wake_timer),
+    maxCount: data.max_count,
+  };
 }

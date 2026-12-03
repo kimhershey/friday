@@ -15,6 +15,7 @@ import {
   filterSchedules,
   lastRunNote,
   readMoment,
+  wakeProblem,
   wakingSchedule,
 } from "@/features/schedule/lib/scheduleView";
 import {
@@ -113,6 +114,7 @@ export function ScheduleList({ board, now, onCreate, onEdit }: ScheduleListProps
   const shown = filterSchedules(board.items, filter);
   const waking = wakingSchedule(board);
   const wakeText = whenText(board.nextWakeAt, now, texts);
+  const problem = wakeProblem(board);
   const isFull = board.items.length >= board.maxCount;
 
   return (
@@ -132,6 +134,12 @@ export function ScheduleList({ board, now, onCreate, onEdit }: ScheduleListProps
           </span>
         )}
       </div>
+
+      {problem !== null && (
+        <p className={styles.wakeProblem} role="status">
+          {labels.list.wakeProblems[problem]}
+        </p>
+      )}
 
       <div className={styles.toolbar}>
         <select

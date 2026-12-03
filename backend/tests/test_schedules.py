@@ -22,8 +22,10 @@ from backend.app.services.schedule_service import ScheduleService
 from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
 from shared.domain.schedules import Repeat, RunStatus, ScheduleKind, ScheduleTime
+from shared.domain.wake_status import WAKE_STATUS_SETTING_KEY, WakeStatus, WakeTimerState
 from shared.protocol.host_control import PowerAction
 from shared.protocol.service_token import build_authorization_value
 
@@ -262,6 +264,34 @@ async def test_schedules_can_be_filtered_by_kind(client: httpx.AsyncClient) -> N
     assert {item["kind"] for item in alarms_and_reminders.json()["items"]} == {"alarm", "reminder"}
     assert [item["title"] for item in commands.json()["items"]] == ["뉴스"]
     assert unknown.status_code == 422
+
+
+async def test_the_list_tells_whether_the_wake_timer_could_be_set(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    factory = create_session_factory(db_engine)
+
+    async def store(value: object) -> None:
+        async with session_scope(factory) as session:
+            await SettingsRepository(session).set(WAKE_STATUS_SETTING_KEY, value)
+
+    try:
+        # 작업 실행기가 알려 온 적이 없으면 모르는 것입니다.
+        async with session_scope(factory) as session:
+            await SettingsRepository(session).delete(WAKE_STATUS_SETTING_KEY)
+        assert (await client.get(_PATH)).json()["wake_timer"] is None
+
+        now = datetime(2026, 12, 3, 9, tzinfo=UTC)
+        for state in WakeTimerState:
+            await store(WakeStatus(state=state, wake_at=None, updated_at=now).to_setting())
+            assert (await client.get(_PATH)).json()["wake_timer"] == state.value
+
+        # 모양이 다른 값은 모르는 것으로 봅니다.
+        await store({"state": "dreaming"})
+        assert (await client.get(_PATH)).json()["wake_timer"] is None
+    finally:
+        async with session_scope(factory) as session:
+            await SettingsRepository(session).delete(WAKE_STATUS_SETTING_KEY)
 
 
 async def test_no_wake_time_when_nothing_wakes_the_pc(client: httpx.AsyncClient) -> None:

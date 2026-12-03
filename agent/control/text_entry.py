@@ -13,6 +13,7 @@ import asyncio
 from functools import partial
 
 from agent.control.app_names import fold_name
+from agent.control.input_exit import ACTOR_TEXT_ENTRY, InputBusyError, InputExit
 from agent.control.ports import AppController, AppWindow, ControlError, TextController
 from shared.protocol.host_control import (
     ClipboardReadArguments,
@@ -53,6 +54,7 @@ _TERMINAL_LINE_BREAK = (
     "터미널 창({name})에는 줄바꿈이 든 글을 적지 않습니다. 줄바꿈이 곧 명령 실행이기 때문입니다. "
     "명령을 돌리려면 셸 명령 도구를 써야 합니다."
 )
+_INPUT_BUSY = "다른 입력이 나가는 중이라 글을 적지 못했습니다. 조금 뒤에 다시 해야 합니다."
 
 
 def clean_text(text: str) -> str:
@@ -75,13 +77,29 @@ def is_terminal(app_name: str) -> bool:
 class TextEntry:
     """받아 적기와 클립보드 명령을 받아 운영체제에 시킵니다."""
 
-    def __init__(self, controller: TextController, *, apps: AppController | None = None) -> None:
+    def __init__(
+        self,
+        controller: TextController,
+        *,
+        apps: AppController | None = None,
+        exit_: InputExit | None = None,
+    ) -> None:
         """
         @param controller: 글을 적고 클립보드를 다루는 구현
         @param apps: 창을 알아보는 구현. 있으면 글을 받는 창을 확인하고 결과에 적습니다.
+        @param exit_: 입력 출구. 비우면 이 글 적기만 쓰는 출구를 만듭니다. 글은 늘 출구로만 나갑니다(PRE-01).
         """
         self._controller = controller
         self._apps = apps
+        self._exit = exit_ or InputExit(typist=controller)
+
+    def _type_through_exit(self, text: str) -> None:
+        """입력 출구를 잡고 글을 적습니다. 다른 주체가 입력을 내는 중이면 적지 않습니다."""
+        try:
+            with self._exit.hold(ACTOR_TEXT_ENTRY) as hold:
+                hold.type_text(text)
+        except InputBusyError as error:
+            raise ControlError(ControlErrorCode.FAILED, _INPUT_BUSY) from error
 
     async def _call[ResultT](self, action: str, work: partial[ResultT]) -> ResultT:
         """운영체제를 다루는 일을 다른 스레드에서 하고, 오류를 사람이 읽는 까닭으로 옮깁니다."""
@@ -121,7 +139,7 @@ class TextEntry:
             raise ControlError(ControlErrorCode.FAILED, detail)
 
         # 3. 적습니다.
-        await self._call("글을 적지", partial(self._controller.type_text, text))
+        await self._call("글을 적지", partial(self._type_through_exit, text))
         typed = len(text) - line_breaks
         if window is None or self._apps is None:
             return TextTypeData(typed_characters=typed, line_breaks=line_breaks)

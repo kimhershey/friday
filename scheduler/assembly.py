@@ -1,6 +1,6 @@
 """
 @file assembly.py
-@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 예약 시계)을 설정으로 조립하고 함께 돌립니다.
+@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
 @module scheduler.assembly
 
 세 부분은 같은 프로세스 안에서 돌지만 서로를 부르지 않습니다. 예외는 하나로, 모델 가져오기의
@@ -23,6 +23,8 @@ from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
 from scheduler.jobs.runner import JobRunner
 from scheduler.link.agent_server import AgentLinkServer
+from scheduler.power.wake_keeper import WakeKeeper
+from scheduler.power.windows_wake import build_awake_lock, build_wake_timer
 from scheduler.settings import SchedulerSettings
 from scheduler.timing.clock import ScheduleClock
 from scheduler.timing.ringer import AlarmRinger
@@ -54,6 +56,7 @@ class SchedulerParts:
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param schedule_clock: 예약 시계(SCH-TIME)
     @param alarm_ringer: 알람 울리기(SCH-TIME)
+    @param wake_keeper: PC를 깨우고 깨워 두기(SCH-PWR)
     @param agent_link: 호스트 에이전트의 연결을 받는 서버(IF-08)
     @param health_checker: 상태 점검에 쓰는 HTTP 연결
     @param database_engine: PostgreSQL 접속
@@ -65,6 +68,7 @@ class SchedulerParts:
     job_runner: JobRunner
     schedule_clock: ScheduleClock
     alarm_ringer: AlarmRinger
+    wake_keeper: WakeKeeper
     agent_link: AgentLinkServer
     health_checker: HttpHealthChecker
     database_engine: AsyncEngine
@@ -83,6 +87,7 @@ class SchedulerParts:
                 ("작업 큐", self.job_runner.run),
                 ("예약 시계", self.schedule_clock.run),
                 ("알람 울리기", self.alarm_ringer.run),
+                ("PC 깨우기", self.wake_keeper.run),
                 ("호스트 에이전트 연결", self.agent_link.run),
             ],
             stop_event,
@@ -203,6 +208,14 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         tick_seconds=settings.schedules.tick_seconds,
     )
 
+    # 6) PC 깨우기: 예약보다 조금 먼저 PC를 깨우고, 울리거나 수행하는 동안 깨워 둡니다(SC-05, PW-02).
+    wake_keeper = WakeKeeper(
+        session_factory=session_factory,
+        timer=build_wake_timer(),
+        lock=build_awake_lock(),
+        settings=settings.wake,
+    )
+
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
@@ -210,6 +223,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         job_runner=job_runner,
         schedule_clock=schedule_clock,
         alarm_ringer=alarm_ringer,
+        wake_keeper=wake_keeper,
         agent_link=agent_link,
         health_checker=health_checker,
         database_engine=database_engine,

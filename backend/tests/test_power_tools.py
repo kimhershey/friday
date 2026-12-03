@@ -8,7 +8,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
 import pytest
@@ -396,3 +396,169 @@ async def test_a_time_that_cannot_be_read_is_refused(
 
     async with session_scope(session_factory) as session:
         assert await SchedulesRepository(session).list_rows() == []
+
+
+# ── 깨울 예약이 있을 때의 종료 (PW-02) ─────────────────────────────
+
+# 서울의 2026년 12월 2일 수요일 오전 7시. 도구의 지금(12월 1일 오후 6시)보다 뒤입니다.
+_ALARM_AT = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
+_REPLACED = (
+    "12월 2일 수요일 오전 7시에 PC를 깨워야 하는 '기상' 예약이 있어, "
+    "완전히 끄지 않고 최대 절전으로 내립니다."
+)
+
+
+async def _add_alarm(factory: SessionFactory, **values: Any) -> None:
+    """내일 아침 7시에 PC를 깨워 울리는 알람을 바탕으로 예약 하나를 넣습니다."""
+    defaults: dict[str, Any] = {
+        "kind": "alarm",
+        "title": "기상",
+        "repeat": "daily",
+        "at_time": time(7),
+        "weekdays": [],
+        "wakes_pc": True,
+        "next_run_at": _ALARM_AT,
+    }
+    async with session_scope(factory) as session:
+        await SchedulesRepository(session).add(ScheduleRow(**{**defaults, **values}))
+
+
+async def _answer(agent: FakeAgentLink, result: PowerData | ControlErrorCode) -> dict[str, Any]:
+    """호스트 에이전트가 받은 전원 명령 하나에 답하고, 받은 인자를 돌려줍니다."""
+    request = await agent.receive()
+    assert request.payload["command"] == COMMAND_POWER_RUN
+    if isinstance(result, PowerData):
+        reply = ControlResult(ok=True, data=result.model_dump(mode="json"))
+    else:
+        reply = ControlResult(ok=False, error_code=result, error_detail="할 수 없습니다.")
+    await agent.send(KIND_CONTROL_RESULT, reply, reply_to=request.id)
+    arguments: dict[str, Any] = request.payload["arguments"]
+    return arguments
+
+
+@pytest.mark.db
+async def test_shutdown_becomes_hibernation_when_an_alarm_must_wake_the_pc(
+    scheduling_tool: ControlPowerTool, agent: FakeAgentLink, session_factory: SessionFactory
+) -> None:
+    await _add_alarm(session_factory)
+
+    # 승인 내용에 까닭을 적습니다. 프로그램이 닫히지 않으므로 열려 있는 프로그램은 알아보지 않습니다.
+    summary = await scheduling_tool.summarize({"action": "shutdown"})
+    assert summary.title == "PC 종료"
+    assert summary.impact == f"{_REPLACED} 열려 있는 프로그램은 그대로 남습니다."
+    assert agent.pending_kinds() == []
+
+    running = asyncio.create_task(scheduling_tool.run({"action": "shutdown"}, _CONTEXT))
+    sent = await _answer(agent, PowerData(action=PowerAction.HIBERNATE, delay_seconds=8))
+    output = await running
+
+    assert sent == {"action": "hibernate"}
+    assert output.text.startswith(f"8초 뒤에 PC를 최대 절전으로 보냅니다. {_REPLACED}")
+    assert "이 까닭도 함께 알리세요" in output.text
+    assert output.summary == "PC 최대 절전 · 8초 뒤에"
+
+
+@pytest.mark.db
+async def test_a_pc_without_hibernation_sleeps_instead(
+    scheduling_tool: ControlPowerTool, agent: FakeAgentLink, session_factory: SessionFactory
+) -> None:
+    await _add_alarm(session_factory)
+
+    running = asyncio.create_task(scheduling_tool.run({"action": "shutdown"}, _CONTEXT))
+    first = await _answer(agent, ControlErrorCode.UNSUPPORTED)
+    second = await _answer(agent, PowerData(action=PowerAction.SLEEP, delay_seconds=8))
+    output = await running
+
+    assert (first, second) == ({"action": "hibernate"}, {"action": "sleep"})
+    assert "최대 절전을 쓸 수 없어, 완전히 끄지 않고 절전으로 내립니다." in output.text
+    assert output.summary == "PC 절전 · 8초 뒤에"
+
+
+@pytest.mark.db
+async def test_a_pc_that_can_do_neither_is_shut_down_with_a_warning(
+    scheduling_tool: ControlPowerTool, agent: FakeAgentLink, session_factory: SessionFactory
+) -> None:
+    await _add_alarm(session_factory)
+
+    running = asyncio.create_task(scheduling_tool.run({"action": "shutdown"}, _CONTEXT))
+    tried = [
+        await _answer(agent, ControlErrorCode.UNSUPPORTED),
+        await _answer(agent, ControlErrorCode.UNSUPPORTED),
+        await _answer(agent, PowerData(action=PowerAction.SHUTDOWN, delay_seconds=8)),
+    ]
+    output = await running
+
+    assert [sent["action"] for sent in tried] == ["hibernate", "sleep", "shutdown"]
+    assert "완전히 끕니다. 12월 2일 수요일 오전 7시의 '기상' 예약은 PC를 직접 켜야" in output.text
+    assert output.summary == "PC 종료 · 8초 뒤에"
+
+
+@pytest.mark.db
+async def test_another_failure_of_hibernation_is_not_covered_up(
+    scheduling_tool: ControlPowerTool, agent: FakeAgentLink, session_factory: SessionFactory
+) -> None:
+    await _add_alarm(session_factory)
+
+    running = asyncio.create_task(scheduling_tool.run({"action": "shutdown"}, _CONTEXT))
+    await _answer(agent, ControlErrorCode.FAILED)
+
+    # 쓸 수 없는 것이 아니라 하다가 실패한 것이면, 다른 동작으로 넘어가지 않고 알립니다.
+    with pytest.raises(ToolError, match="전원 동작을 하지 못했습니다"):
+        await running
+    assert agent.pending_kinds() == []
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "alarm",
+    [
+        {"wakes_pc": False},
+        {"is_enabled": False},
+        # 이미 지난 시각(예약 시계가 곧 넘길 것).
+        {"next_run_at": datetime(2026, 12, 1, 8, 0, tzinfo=UTC)},
+    ],
+)
+async def test_shutdown_stays_shutdown_when_nothing_must_wake_the_pc(
+    scheduling_tool: ControlPowerTool,
+    agent: FakeAgentLink,
+    session_factory: SessionFactory,
+    alarm: dict[str, Any],
+) -> None:
+    await _add_alarm(session_factory, **alarm)
+
+    running = asyncio.create_task(scheduling_tool.run({"action": "shutdown"}, _CONTEXT))
+    sent = await _answer(agent, PowerData(action=PowerAction.SHUTDOWN, delay_seconds=8))
+    output = await running
+
+    assert sent == {"action": "shutdown"}
+    assert "예약" not in output.text
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("action", ["restart", "sleep", "hibernate", "lock"])
+async def test_only_shutdown_is_replaced(
+    scheduling_tool: ControlPowerTool,
+    agent: FakeAgentLink,
+    session_factory: SessionFactory,
+    action: str,
+) -> None:
+    await _add_alarm(session_factory)
+
+    running = asyncio.create_task(scheduling_tool.run({"action": action}, _CONTEXT))
+    sent = await _answer(agent, PowerData(action=PowerAction(action), delay_seconds=0))
+    output = await running
+
+    assert sent == {"action": action}
+    assert "예약" not in output.text
+
+
+async def test_shutdown_still_works_when_schedules_cannot_be_read(
+    tool: ControlPowerTool, agent: FakeAgentLink
+) -> None:
+    # 닿지 않는 DB의 예약 서비스를 쓰는 도구입니다. 사용자가 시킨 종료는 그대로 합니다.
+    running = asyncio.create_task(tool.run({"action": "shutdown"}, _CONTEXT))
+    sent = await _answer(agent, PowerData(action=PowerAction.SHUTDOWN, delay_seconds=8))
+    output = await running
+
+    assert sent == {"action": "shutdown"}
+    assert output.summary == "PC 종료 · 8초 뒤에"

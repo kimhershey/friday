@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from shared.config.settings import (
     AgentBackendLinkSettings,
     AgentPowerSettings,
+    AgentScreenSettings,
     AgentVoiceSettings,
     AlarmSettings,
     AppSettings,
@@ -30,6 +31,7 @@ class AgentSettings:
     @param backend_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰과 재연결 간격
     @param voice: 듣기 상태를 정하는 시간 값
     @param power: 전원 동작에 쓰는 시간 값
+    @param screen: 화면을 찍을 때 쓰는 값
     @param scheduler_link: IF-08(작업 실행기 ↔ 호스트 에이전트)의 주소와 서비스 토큰
     @param alarm: 알람음의 크기와 스스로 그치는 한도
     """
@@ -40,6 +42,7 @@ class AgentSettings:
     backend_link: AgentBackendLinkSettings
     voice: AgentVoiceSettings
     power: AgentPowerSettings
+    screen: AgentScreenSettings
     scheduler_link: SchedulerAgentLinkSettings
     alarm: AlarmSettings
 
@@ -62,6 +65,7 @@ def load_agent_settings() -> AgentSettings:
         backend_link=AgentBackendLinkSettings(),
         voice=AgentVoiceSettings(),
         power=AgentPowerSettings(),
+        screen=AgentScreenSettings(),
         scheduler_link=SchedulerAgentLinkSettings(),
         alarm=AlarmSettings(),
     )

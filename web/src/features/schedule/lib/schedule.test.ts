@@ -22,6 +22,7 @@ import {
   dayMark,
   filterSchedules,
   lastRunNote,
+  wakeProblem,
   wakingSchedule,
 } from "@/features/schedule/lib/scheduleView";
 import type { Schedule, ScheduleBoard } from "@/features/schedule/types/schedule";
@@ -61,8 +62,17 @@ const ALARM = {
 };
 
 /** 테스트에 쓸 예약 목록을 읽습니다. */
-function board(items: unknown[], nextWakeAt: string | null = null): ScheduleBoard {
-  const parsed = parseScheduleBoard({ items, next_wake_at: nextWakeAt, max_count: 200 });
+function board(
+  items: unknown[],
+  nextWakeAt: string | null = null,
+  wakeTimer: unknown = null,
+): ScheduleBoard {
+  const parsed = parseScheduleBoard({
+    items,
+    next_wake_at: nextWakeAt,
+    wake_timer: wakeTimer,
+    max_count: 200,
+  });
   if (parsed === null) {
     throw new Error("읽을 수 없는 목록");
   }
@@ -234,5 +244,21 @@ describe("양식 값", () => {
     });
     // 전원 예약은 이름과 때, 켜짐만 고칩니다. 동작의 부호는 보내지 않습니다.
     expect(Object.keys(toUpdateBody(power))).toEqual(["title", "when", "is_enabled"]);
+  });
+});
+
+describe("wakeProblem", () => {
+  const wakeAt = "2026-12-03T22:00:00Z";
+
+  it("깨울 예약이 있는데 타이머를 걸지 못했으면 까닭을 알린다", () => {
+    expect(wakeProblem(board([ALARM], wakeAt, "unsupported"))).toBe("unsupported");
+    expect(wakeProblem(board([ALARM], wakeAt, "failed"))).toBe("failed");
+  });
+
+  it("걸었거나, 아직 모르거나, 깨울 예약이 없으면 알리지 않는다", () => {
+    expect(wakeProblem(board([ALARM], wakeAt, "armed"))).toBeNull();
+    expect(wakeProblem(board([ALARM], wakeAt, null))).toBeNull();
+    expect(wakeProblem(board([ALARM], wakeAt, "dreaming"))).toBeNull();
+    expect(wakeProblem(board([], null, "unsupported"))).toBeNull();
   });
 });

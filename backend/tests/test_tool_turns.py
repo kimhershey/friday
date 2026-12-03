@@ -158,6 +158,8 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "create_schedule",
         "update_schedule",
         "delete_schedule",
+        "look_at_screen",
+        "operate_screen",
     ]
 
 

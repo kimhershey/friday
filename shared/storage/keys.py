@@ -18,6 +18,7 @@ STORAGE_KINDS: frozenset[str] = frozenset(
         "exports",  # 내보내기 묶음
         "speech",  # 미리 합성한 음성
         "backups",  # 백업
+        "captures",  # 화면을 찍은 그림
     }
 )
 
@@ -86,3 +87,13 @@ def model_file_key(model_id: str, extension: str) -> StorageKey:
     @returns "models/<모델 번호>/model.<확장자>" 꼴의 저장 키
     """
     return StorageKey(kind="models", name=f"{model_id}/model.{extension}")
+
+
+def screen_capture_key(index: int) -> StorageKey:
+    """
+    화면을 찍은 그림의 저장 키를 만듭니다. 정해 둔 장수만 돌려 가며 써서 오래된 그림은 덮어씁니다.
+
+    @param index: 돌려 쓰는 자리의 번호(0부터)
+    @returns "captures/screen/<번호>.png" 꼴의 저장 키
+    """
+    return StorageKey(kind="captures", name=f"screen/{index:04d}.png")

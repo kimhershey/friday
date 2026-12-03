@@ -27,6 +27,7 @@ from shared.config.settings import (
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
     StorageSettings,
+    WakeSettings,
     WatchSettings,
     WebEndpointSettings,
 )
@@ -147,6 +148,7 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "jobs": JobQueueSettings(_env_file=None),
         "schedules": ScheduleClockSettings(_env_file=None),
         "alarm": AlarmSettings(_env_file=None),
+        "wake": WakeSettings(_env_file=None),
         "agent_link": SchedulerAgentLinkSettings(token="s" * 43, port=0, _env_file=None),
         "inference_server": InferenceServerSettings(_env_file=None),
         "engine_link": EngineLinkSettings(_env_file=None),

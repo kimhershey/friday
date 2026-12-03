@@ -42,6 +42,7 @@ COMMAND_MEDIA_CONTROL = "media.control"
 COMMAND_SETTINGS_GET = "settings.get"
 COMMAND_SETTINGS_SET = "settings.set"
 COMMAND_POWER_RUN = "power.run"
+COMMAND_INPUT_IDLE = "input.idle"
 COMMAND_TEXT_TYPE = "text.type"
 COMMAND_CLIPBOARD_READ = "clipboard.read"
 COMMAND_CLIPBOARD_WRITE = "clipboard.write"
@@ -661,6 +662,17 @@ class PowerData(_Message):
 
     action: PowerAction
     delay_seconds: Annotated[float, Field(ge=0)] = 0.0
+
+
+# ── input.idle: 사용자가 PC를 쓰지 않은 시간 (PW-04, HST-CTL-05) ──
+
+
+class InputIdleData(_Message):
+    """
+    @param idle_seconds: 사용자가 키보드와 마우스를 마지막으로 쓴 뒤로 흐른 시간(초)
+    """
+
+    idle_seconds: Annotated[float, Field(ge=0)]
 
 
 # 한 번에 받아 적는 글과, 클립보드로 오가는 글의 가장 긴 길이(글자 수).

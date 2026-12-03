@@ -10,6 +10,8 @@
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.schedule_service import ScheduleService
+from backend.app.services.screen_operation_service import ScreenOperationService
+from backend.app.services.screen_service import ScreenService
 from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
@@ -46,11 +48,13 @@ from backend.app.tools.schedule_tools import (
     ListSchedulesTool,
     UpdateScheduleTool,
 )
+from backend.app.tools.screen_tools import LookAtScreenTool, OperateScreenTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
+from shared.config.settings import ScreenSettings
 
 
 def create_builtin_tools(
@@ -111,4 +115,28 @@ def create_builtin_tools(
         CreateScheduleTool(schedules=schedules),
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
+    ]
+
+
+def create_screen_tools(
+    *, screen: ScreenService, operation: ScreenOperationService, settings: ScreenSettings
+) -> list[Tool]:
+    """
+    화면을 보고 조작하는 내장 도구를 만들어 등록할 순서대로 내줍니다.
+
+    이 도구들은 자리의 모델을 부릅니다. 자리 서비스는 도구 게이트웨이가 생긴 뒤에 만들어지므로,
+    나머지 내장 도구를 등록한 뒤에 따로 더합니다.
+
+    @param screen: 화면을 찍고 읽는 서비스
+    @param operation: 화면을 보며 한 동작씩 수행하는 서비스
+    @param settings: 화면 보기와 화면 조작의 한도
+    @returns: 내장 도구의 목록
+    """
+    return [
+        LookAtScreenTool(screen=screen),
+        OperateScreenTool(
+            operation=operation,
+            max_actions=settings.max_actions,
+            timeout_seconds=settings.operate_timeout_seconds,
+        ),
     ]
