@@ -47,6 +47,11 @@ from agent.control.windows_text_controller import build_text_controller
 from agent.link.backend_link import BackendLink
 from agent.link.scheduler_link import SchedulerLink
 from agent.link.websocket_connector import WebSocketConnector
+from agent.screen.own_windows import OwnWindows
+from agent.screen.ports import ElementReader, ScreenGrabber
+from agent.screen.screen_capture import ScreenCapture
+from agent.screen.windows_element_reader import build_element_reader
+from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
@@ -97,6 +102,7 @@ from shared.protocol.host_control import (
     TextTypeArguments,
     WindowArrangeArguments,
 )
+from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +133,9 @@ def build_command_executor(
     power_grace_seconds: float = 0.0,
     idle: IdleProbe | None = None,
     text: TextController | None = None,
+    grabber: ScreenGrabber | None = None,
+    elements: ElementReader | None = None,
+    own_window_titles: Sequence[str] = (),
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -141,6 +150,9 @@ def build_command_executor(
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
     @param idle: 사용자가 PC를 쓰지 않은 시간을 재는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
+    @param grabber: 화면을 찍는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면을 찍으라는 명령을 받지 않습니다.
+    @param elements: 화면 요소를 읽는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그림만 돌려줍니다.
+    @param own_window_titles: 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 뺍니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -205,6 +217,16 @@ def build_command_executor(
         executor.register(
             COMMAND_CLIPBOARD_WRITE, ClipboardWriteArguments, text_entry.write_clipboard
         )
+    # 화면을 찍으려면 창을 알아보는 구현도 있어야 합니다(지금 쓰는 창을 고름).
+    screen_grabber = grabber or build_screen_grabber()
+    if screen_grabber is not None and app_controller is not None:
+        screen_capture = ScreenCapture(
+            screen_grabber,
+            app_controller,
+            own=OwnWindows(titles=own_window_titles),
+            elements=elements or build_element_reader(),
+        )
+        executor.register(COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments, screen_capture.capture)
     executor.attach(backend_link.router)
     return executor
 
@@ -233,7 +255,9 @@ async def run(settings: AgentSettings, *, speaker: Speaker | None = None) -> Non
         capabilities=[CAPABILITY_CONTROL],
     )
     executor = build_command_executor(
-        backend_link, power_grace_seconds=settings.power.grace_seconds
+        backend_link,
+        power_grace_seconds=settings.power.grace_seconds,
+        own_window_titles=settings.screen.own_window_titles,
     )
 
     # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).

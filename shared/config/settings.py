@@ -252,6 +252,16 @@ class AgentPowerSettings(FridaySettings):
     grace_seconds: Annotated[float, Field(ge=0, le=120)] = 8.0
 
 
+class AgentScreenSettings(FridaySettings):
+    """호스트 에이전트가 화면을 찍을 때 쓰는 값(HST-SCR-01)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_SCREEN_")
+
+    # 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 빼고, "지금 쓰는 창"을 고를 때도 건너뜁니다(PRE-09).
+    # 제목이 이 글과 같거나, 이 글 뒤에 " - 프로그램 이름"이 붙은 창을 프라이데이의 창으로 봅니다.
+    own_window_titles: tuple[str, ...] = ("FRIDAY",)
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.
