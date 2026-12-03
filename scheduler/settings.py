@@ -19,6 +19,7 @@ from shared.config.settings import (
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
     StorageSettings,
+    WakeSettings,
     WatchSettings,
     WebEndpointSettings,
 )
@@ -39,6 +40,7 @@ class SchedulerSettings:
     @param jobs: 작업 큐를 살피는 간격과 내려받기의 제한
     @param schedules: 예약 시계가 살피는 간격과 놓친 것으로 치는 기준
     @param alarm: 알람이 울리는 방식
+    @param wake: 예약의 시각에 PC를 깨우는 방식
     @param agent_link: 호스트 에이전트의 연결을 받는 주소와 서비스 토큰(IF-08)
     @param inference_server: 대화·시각 추론 서버를 띄우는 방법
     @param engine_link: 추론 서버의 주소와 포트(IF-06)
@@ -55,6 +57,7 @@ class SchedulerSettings:
     jobs: JobQueueSettings
     schedules: ScheduleClockSettings
     alarm: AlarmSettings
+    wake: WakeSettings
     agent_link: SchedulerAgentLinkSettings
     inference_server: InferenceServerSettings
     engine_link: EngineLinkSettings
@@ -78,6 +81,7 @@ def load_scheduler_settings() -> SchedulerSettings:
         jobs=JobQueueSettings(),
         schedules=ScheduleClockSettings(),
         alarm=AlarmSettings(),
+        wake=WakeSettings(),
         agent_link=SchedulerAgentLinkSettings(),
         inference_server=InferenceServerSettings(),
         engine_link=EngineLinkSettings(),

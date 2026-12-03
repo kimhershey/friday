@@ -515,6 +515,23 @@ class ScheduleClockSettings(FridaySettings):
     command_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900.0
 
 
+class WakeSettings(FridaySettings):
+    """
+    예약의 시각에 PC를 깨우는 방식(SCH-PWR, SC-05, PW-02).
+
+    @param lead_seconds: 예약보다 이만큼 먼저 깨웁니다. PC가 절전이나 최대 절전에서 돌아오는 데 드는 시간입니다.
+    @param tick_seconds: 깨울 시각과, 깨워 둘 일이 있는지를 다시 살피는 간격
+    @param hold_seconds: 끝나지 않은 채 남은 수행 기록이 PC를 깨워 두는 가장 긴 시간.
+        백엔드가 내려가 있어 끝나지 않는 기록 때문에 PC가 내내 잠들지 못하는 일을 막습니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_WAKE_")
+
+    lead_seconds: Annotated[float, Field(ge=0, le=1800)] = 120.0
+    tick_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+    hold_seconds: Annotated[float, Field(gt=0, le=86400)] = 3600.0
+
+
 class AlarmSettings(FridaySettings):
     """
     알람이 울리는 방식(SC-02).
