@@ -19,6 +19,7 @@ from harness.context.memory import FactExtractor
 from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
+from harness.loop.screen_reader import ScreenReader
 from harness.loop.tools import NullToolProvider, ToolProvider
 from harness.loop.trace import TraceSink
 from harness.loop.turn_runner import TurnRunner
@@ -32,6 +33,7 @@ from shared.domain.operating_mode import OperatingMode
 # 요약과 사실 추출 지시문 조각의 이름. 버전은 실행 명세가 정합니다.
 _SUMMARY_PIECE = "conversation_summary"
 _FACT_EXTRACTION_PIECE = "fact_extraction"
+_SCREEN_READING_PIECE = "screen_reading"
 
 
 class SlotEmptyError(Exception):
@@ -57,6 +59,7 @@ class SlotRuntime:
     @param summarizer: 오래된 턴을 요약으로 접는 요약기
     @param fact_extractor: 턴에서 오래 기억할 사실을 뽑는 추출기
     @param counter: 토큰 수를 세는 도구
+    @param screen_reader: 화면을 찍은 그림을 읽어 주는 호출
     """
 
     slot: str
@@ -69,6 +72,7 @@ class SlotRuntime:
     summarizer: ConversationSummarizer
     fact_extractor: FactExtractor
     counter: TokenCounter
+    screen_reader: ScreenReader
 
 
 class SlotRuntimeService:
@@ -139,6 +143,12 @@ class SlotRuntimeService:
             max_characters=spec.memory.max_fact_characters,
             max_tokens=spec.memory.extraction_max_tokens,
         )
+        # 화면을 읽는 일도 같은 자리의 모델에 맡깁니다(시각 자리는 이 자리와 모델을 함께 씁니다).
+        screen_reader = ScreenReader(
+            engine=engine,
+            prompt=load_piece(_SCREEN_READING_PIECE, spec.vision.reading_prompt),
+            max_tokens=spec.vision.answer_max_tokens,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -150,6 +160,7 @@ class SlotRuntimeService:
             summarizer=summarizer,
             fact_extractor=fact_extractor,
             counter=counter,
+            screen_reader=screen_reader,
         )
 
     async def get(self, slot: str) -> SlotRuntime:

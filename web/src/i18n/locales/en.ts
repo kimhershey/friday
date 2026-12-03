@@ -588,6 +588,7 @@ export const en: LocaleStrings = {
           raises:
             "Submitting, signing in and buttons that change content are 2. Buttons that send or delete are 3. Payment is 4",
         },
+        screen: { name: "Seeing and operating the screen", raises: "Never" },
       },
       toolsOf: "Tools in {group} and their base grades",
       forbidden: { name: "Forbidden list", raises: "Always refused" },

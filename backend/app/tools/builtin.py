@@ -10,6 +10,7 @@
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.schedule_service import ScheduleService
+from backend.app.services.screen_service import ScreenService
 from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
@@ -46,6 +47,7 @@ from backend.app.tools.schedule_tools import (
     ListSchedulesTool,
     UpdateScheduleTool,
 )
+from backend.app.tools.screen_tools import LookAtScreenTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
@@ -112,3 +114,16 @@ def create_builtin_tools(
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
     ]
+
+
+def create_screen_tools(*, screen: ScreenService) -> list[Tool]:
+    """
+    화면을 보는 내장 도구를 만들어 등록할 순서대로 내줍니다.
+
+    이 도구들은 자리의 모델을 부릅니다. 자리 서비스는 도구 게이트웨이가 생긴 뒤에 만들어지므로,
+    나머지 내장 도구를 등록한 뒤에 따로 더합니다.
+
+    @param screen: 화면을 찍고 읽는 서비스
+    @returns: 내장 도구의 목록
+    """
+    return [LookAtScreenTool(screen=screen)]

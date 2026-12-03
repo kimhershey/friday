@@ -368,6 +368,21 @@ class ToolGatewaySettings(FridaySettings):
     operating_mark_seconds: Annotated[float, Field(ge=0, le=60)] = 4.0
 
 
+class ScreenSettings(FridaySettings):
+    """화면 보기와 화면 조작의 한도(SVC-BLT-08, VI-01, PC-06)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_SCREEN_")
+
+    # 호스트 에이전트가 화면을 찍고 화면 요소를 읽는 데 주는 시간(초).
+    capture_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 15.0
+    # 모델 프로필이 그림의 크기를 정하지 않았을 때 쓰는 긴 변의 화소 수.
+    default_long_side: Annotated[int, Field(ge=256, le=4096)] = 1280
+    # Data Storage에 남겨 두는 캡처의 장수. 넘으면 오래된 것부터 덮어씁니다. 0이면 남기지 않습니다.
+    capture_keep: Annotated[int, Field(ge=0, le=1000)] = 50
+    # 모델에 알려 주는 화면 요소의 최대 수.
+    max_elements: Annotated[int, Field(ge=1, le=200)] = 60
+
+
 class McpSettings(FridaySettings):
     """MCP 서버 연동의 한도와 위치(EX-03). 서버는 이 PC에서 띄운 프로세스만 씁니다(D8)."""
 

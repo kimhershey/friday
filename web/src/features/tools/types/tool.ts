@@ -16,6 +16,7 @@ export const TOOL_GROUPS = [
   "power",
   "shell",
   "browser",
+  "screen",
 ] as const;
 
 export type ToolGroupId = (typeof TOOL_GROUPS)[number];

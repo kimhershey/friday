@@ -69,6 +69,7 @@ from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
+from backend.app.services.screen_service import ScreenService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -83,7 +84,7 @@ from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
-from backend.app.tools.builtin import create_builtin_tools
+from backend.app.tools.builtin import create_builtin_tools, create_screen_tools
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
@@ -304,6 +305,18 @@ def create_app(
         trace_sink=DatabaseTraceSink(session_factory),
         tools=tool_gateway_service,
     )
+    data_storage = (
+        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
+    )
+    # 화면을 보는 도구는 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 등록부에 더합니다(VI-01).
+    screen_service = ScreenService(
+        host=host_control_service,
+        storage=data_storage,
+        slots=slot_runtime_service,
+        settings=settings.screen,
+    )
+    for screen_tool in create_screen_tools(screen=screen_service):
+        tool_registry.register(screen_tool)
     conversation_service = ConversationService(
         session_factory=session_factory,
         slot_runtime=slot_runtime_service,
@@ -366,9 +379,6 @@ def create_app(
         alarms=alarm_service,
     )
 
-    data_storage = (
-        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
-    )
     model_service = ModelService(session_factory=session_factory, storage=data_storage)
     model_upload_service = ModelUploadService(
         session_factory=session_factory,
@@ -382,6 +392,7 @@ def create_app(
     app.state.engine = database_engine
     app.state.session_factory = session_factory
     app.state.slot_runtime_service = slot_runtime_service
+    app.state.screen_service = screen_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
     app.state.schedule_service = schedule_service
