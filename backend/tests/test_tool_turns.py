@@ -154,6 +154,10 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "type_text",
         "read_clipboard",
         "write_clipboard",
+        "list_schedules",
+        "create_schedule",
+        "update_schedule",
+        "delete_schedule",
     ]
 
 
@@ -481,3 +485,89 @@ async def test_clock_converts_to_another_timezone_and_refuses_unknown_ones() -> 
     assert output.text == "2026년 11월 30일 월요일 23시 31분 (America/New_York)"
     with pytest.raises(ToolError, match="알 수 없는 시간대"):
         await tool.run({"timezone": "Mars/Olympus"}, _context())
+
+
+# ── 알람과 예약 (SC-01, SC-04) ─────────────────────────────────
+
+
+async def _schedule_titles(client: httpx.AsyncClient) -> list[str]:
+    response = await client.get("/schedules")
+    assert response.status_code == 200
+    return [item["title"] for item in response.json()["items"]]
+
+
+async def _delete_schedules(client: httpx.AsyncClient) -> None:
+    for item in (await client.get("/schedules")).json()["items"]:
+        await client.delete(f"/schedules/{item['id']}")
+
+
+async def test_an_alarm_asked_in_a_turn_is_set_at_once(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    await _delete_schedules(client)
+    title = f"기상 {uuid.uuid4().hex[:8]}"
+    arguments = json.dumps(
+        {"kind": "alarm", "when": "매일 아침 7시", "title": title}, ensure_ascii=False
+    )
+    engines.scripts.extend(
+        [tool_call_script("create_schedule", arguments), text_script("매일 오전 7시에 깨울게요.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    try:
+        await client.post(
+            f"/conversations/{conversation_id}/turns", json={"text": "매일 아침 7시에 깨워 줘"}
+        )
+
+        assert await _schedule_titles(client) == [title]
+        [result] = _tool_results(engines)
+        assert f'알람 "{title}"을(를) 맞췄습니다. 때: 매일 오전 7시.' in result
+        [record] = await _activities(client, conversation_id)
+        assert (record["tool_name"], record["grade"], record["outcome"]) == (
+            "create_schedule",
+            1,
+            "succeeded",
+        )
+        assert record["target"] == f"{title} · 매일 오전 7시"
+        assert record["approval_status"] is None
+    finally:
+        await _delete_schedules(client)
+
+
+async def test_a_command_schedule_waits_for_approval_and_is_not_made_when_denied(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    await _delete_schedules(client)
+    arguments = json.dumps(
+        {"kind": "command", "when": "매일 8시", "command": "오늘의 뉴스를 요약해 줘"},
+        ensure_ascii=False,
+    )
+    engines.scripts.extend(
+        [tool_call_script("create_schedule", arguments), text_script("예약하지 않았습니다.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    try:
+        turn = asyncio.create_task(
+            client.post(
+                f"/conversations/{conversation_id}/turns",
+                json={"text": "매일 8시에 뉴스 요약해 줘"},
+            )
+        )
+        request = await _pending(client)
+
+        assert (request["title"], request["target"]) == ("명령 예약 만들기", "매일 오전 8시")
+        assert request["detail"] == "오늘의 뉴스를 요약해 줘"
+        assert (request["grade"], request["status"]) == (2, "pending")
+        assert await _schedule_titles(client) == []
+
+        await client.post(f"/approvals/{request['id']}/decision", json={"decision": "deny"})
+        await turn
+
+        assert await _schedule_titles(client) == []
+        [record] = await _activities(client, conversation_id)
+        assert (record["grade"], record["approval_status"]) == (2, "denied")
+    finally:
+        await _delete_schedules(client)

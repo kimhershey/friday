@@ -8,7 +8,7 @@
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
 from shared.domain.schedules import (
@@ -58,7 +58,10 @@ _HALF_HOUR_LATER = re.compile(rf"반\s*시간\s*{_LATER}")
 _DAYS_LATER = re.compile(rf"(?P<days>\d+)\s*일\s*{_LATER}")
 _WEEKS_LATER = re.compile(rf"(?P<weeks>\d+)\s*주(?:일)?\s*{_LATER}")
 
-_CLOCK = re.compile(r"(?P<hour>\d{1,2})\s*시(?!간)\s*(?:(?P<minute>\d{1,2})\s*분|(?P<half>반))?")
+_CLOCK = re.compile(
+    r"(?P<hour>\d{1,2})\s*시(?!간)\s*(?:(?P<minute>\d{1,2})\s*분|(?P<half>반))?"
+    r"\s*(?:(?P<second>\d{1,2})\s*초)?"
+)
 _COLON_CLOCK = re.compile(r"(?<!\d)(?P<hour>\d{1,2}):(?P<minute>\d{2})(?!\d)")
 _MONTH_DAY = re.compile(r"(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일")
 _DAY_OF_MONTH = re.compile(
@@ -68,7 +71,7 @@ _DAY_OF_MONTH = re.compile(
 _WEEKDAY_LETTERS = "월화수목금토일"
 _WEEKDAY_NAME = re.compile(r"([월화수목금토일])\s*(?:요일|욜)")
 _WEEKDAY_RUN = re.compile(
-    r"(?<![가-힣])([월화수목금토일](?:\s*,?\s*[월화수목금토일])+)(?![가-힣]*요일)"
+    r"(?<![가-힣])([월화수목금토일](?:\s*[,·]?\s*[월화수목금토일])+)(?![가-힣]*요일)"
 )
 
 _DAY_WORDS = (("내일모레", 2), ("모레", 2), ("글피", 3), ("내일", 1), ("오늘", 0))
@@ -87,6 +90,12 @@ class _Clock:
     is_fixed: bool
     # 자정이나 "밤 12시"처럼 그날이 끝나는 때를 가리켜 날짜를 하루 넘겨야 하는지
     is_next_day: bool = False
+    second: int = 0
+
+    @property
+    def minute_and_second(self) -> tuple[int, int]:
+        """분과 초."""
+        return (self.minute, self.second)
 
 
 def _to_digits(text: str) -> str:
@@ -157,8 +166,15 @@ def _read_clock(text: str) -> _Clock | None:
     hour = int(match.group("hour"))
     groups = match.groupdict()
     minute = _HALF_HOUR_MINUTES if groups.get("half") else int(groups.get("minute") or 0)
-    if hour > 24 or minute > 59:
+    second = int(groups.get("second") or 0)
+    if hour > 24 or minute > 59 or second > 59:
         return None
+    clock = _clock_of(hour, minute, text)
+    return replace(clock, second=second)
+
+
+def _clock_of(hour: int, minute: int, text: str) -> _Clock:
+    """읽은 시와 분을, 오전과 오후를 가리키는 말에 따라 24시간으로 정합니다."""
     if hour == 24:
         return _Clock(hour=0, minute=minute, is_fixed=True, is_next_day=True)
     if hour > _HALF_DAY_HOURS or hour == 0:
@@ -278,7 +294,7 @@ def _nearest_future(clock: _Clock, now: datetime) -> datetime:
     )
     candidates = []
     for hour in hours:
-        moment = now.replace(hour=hour, minute=clock.minute, second=0, microsecond=0)
+        moment = now.replace(hour=hour, minute=clock.minute, second=clock.second, microsecond=0)
         if moment <= now:
             moment += timedelta(days=1)
         candidates.append(moment)
@@ -304,7 +320,7 @@ def parse_time_phrase(
     if repeat is not Repeat.ONCE:
         if clock is None:
             return None
-        at = time(_resolve_hour(clock, prefer_morning=prefer_morning), clock.minute)
+        at = time(_resolve_hour(clock, prefer_morning=prefer_morning), *clock.minute_and_second)
         return ScheduleTime(repeat=repeat, at=at, weekdays=weekdays)
 
     # 지금부터 얼마 뒤: 초까지 그대로 셉니다.
@@ -344,7 +360,72 @@ def _once_on(
     if not clock.is_fixed and hours[0] < _HALF_DAY_HOURS:
         hours.append(hours[0] + _HALF_DAY_HOURS)
     for hour in hours:
-        moment = datetime.combine(day, time(hour, clock.minute), tzinfo=now.tzinfo)
+        moment = datetime.combine(day, time(hour, *clock.minute_and_second), tzinfo=now.tzinfo)
         if moment > now:
             return ScheduleTime(repeat=Repeat.ONCE, at=moment.time().replace(tzinfo=None), on=day)
     return None
+
+
+# ── 때를 말로 적기 ───────────────────────────────────────────
+
+
+def say_clock(at: time) -> str:
+    """
+    시각을 말로 적습니다(예: "오전 7시", "오후 2시 40분", "낮 12시", "0시 30분").
+
+    @param at: 시각
+    @returns: 한국어로 적은 시각
+    """
+    # 시: 자정은 0시, 정오는 낮 12시로 적어 오전과 오후를 헷갈리지 않게 합니다.
+    if at.hour == 0:
+        words = ["0시"]
+    elif at.hour == _HALF_DAY_HOURS:
+        words = ["낮 12시"]
+    elif at.hour < _HALF_DAY_HOURS:
+        words = [f"오전 {at.hour}시"]
+    else:
+        words = [f"오후 {at.hour - _HALF_DAY_HOURS}시"]
+
+    # 분과 초: 0이면 적지 않습니다.
+    if at.minute:
+        words.append(f"{at.minute}분")
+    if at.second:
+        words.append(f"{at.second}초")
+    return " ".join(words)
+
+
+def say_date(day: date) -> str:
+    """날짜를 말로 적습니다(예: "12월 4일 금요일")."""
+    return f"{day.month}월 {day.day}일 {_WEEKDAY_LETTERS[day.weekday()]}요일"
+
+
+def say_moment(moment: datetime) -> str:
+    """
+    날짜와 시각을 말로 적습니다(예: "12월 4일 금요일 오전 7시").
+
+    @param moment: 사용자가 있는 곳의 시간대로 바꾼 시각
+    @returns: 한국어로 적은 날짜와 시각
+    """
+    return f"{say_date(moment.date())} {say_clock(moment.time())}"
+
+
+def say_schedule_time(spec: ScheduleTime) -> str:
+    """
+    예약이 돌아오는 때를 말로 적습니다(예: "매일 오전 7시", "매주 월·수·금 오후 7시").
+
+    @param spec: 예약이 돌아오는 때
+    @returns: 한국어로 적은 때
+    """
+    clock = say_clock(spec.at)
+    if spec.repeat is Repeat.ONCE:
+        assert spec.on is not None  # noqa: S101
+        return f"{say_date(spec.on)} {clock}"
+    if spec.repeat is Repeat.DAILY:
+        return f"매일 {clock}"
+    if spec.repeat is Repeat.WEEKDAYS:
+        return f"평일 {clock}"
+    # 요일이 하나면 "월요일", 여럿이면 "월·수·금"으로 적습니다.
+    if len(spec.weekdays) == 1:
+        return f"매주 {_WEEKDAY_LETTERS[spec.weekdays[0]]}요일 {clock}"
+    days = "·".join(_WEEKDAY_LETTERS[day] for day in spec.weekdays)
+    return f"매주 {days} {clock}"

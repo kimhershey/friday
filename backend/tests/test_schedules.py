@@ -1,0 +1,384 @@
+"""
+@file test_schedules.py
+@description 예약 API(SVC-SCHD)가 알람, 알림, 명령 예약을 만들고 고치고 지우며 다음 시각을 세는지 실제 PostgreSQL로 확인합니다(SC-01, SC-07).
+@module backend.tests.test_schedules
+"""
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, time
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from backend.app.core.app import create_app
+from backend.app.core.errors import ApiError
+from backend.app.schemas.schedules import ScheduleCreateBody, ScheduleWhen
+from backend.app.services.schedule_service import ScheduleService
+from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
+from shared.db.engine import create_session_factory, session_scope
+from shared.db.tables.schedules import ScheduleRow
+from shared.domain.schedules import Repeat, ScheduleKind
+from shared.protocol.service_token import build_authorization_value
+
+pytestmark = pytest.mark.db
+
+_HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
+_PATH = "/schedules"
+# 서울의 2026년 12월 3일 목요일 오후 2시 30분.
+_NOW = datetime(2026, 12, 3, 5, 30, tzinfo=UTC)
+
+_DAILY_7 = {"repeat": "daily", "at": "07:00:00"}
+_ALARM = {"kind": "alarm", "title": "기상", "when": _DAILY_7}
+
+
+async def _clear(db_engine: AsyncEngine) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await session.execute(delete(ScheduleRow))
+
+
+@pytest.fixture(autouse=True)
+async def clean_schedules(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    """예약은 모두가 함께 쓰므로, 테스트마다 앞뒤로 비웁니다."""
+    await _clear(db_engine)
+    yield
+    await _clear(db_engine)
+
+
+@pytest.fixture
+def app(db_engine: AsyncEngine) -> FastAPI:
+    application = create_app(build_test_settings(), engine=db_engine)
+    # 지금 시각을 고정한 서비스로 바꿔, 다음 시각을 날짜에 상관없이 확인합니다.
+    application.state.schedule_service = ScheduleService(
+        session_factory=create_session_factory(db_engine),
+        timezone="Asia/Seoul",
+        now=lambda: _NOW,
+    )
+    return application
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as http_client:
+        yield http_client
+
+
+async def _create(client: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, Any]:
+    response = await client.post(_PATH, json=body)
+    assert response.status_code == 201, response.text
+    created: dict[str, Any] = response.json()
+    return created
+
+
+def _error_code(response: httpx.Response) -> str:
+    code: str = response.json()["error"]["code"]
+    return code
+
+
+# ── 만들기 ───────────────────────────────────────────────
+
+
+async def test_an_alarm_is_created_with_its_next_time(client: httpx.AsyncClient) -> None:
+    created = await _create(client, _ALARM)
+
+    assert created["kind"] == "alarm"
+    assert created["title"] == "기상"
+    assert created["command"] is None
+    assert created["when"] == {"repeat": "daily", "at": "07:00:00", "on": None, "weekdays": []}
+    assert created["is_enabled"] is True
+    # 오후 2시 30분에 맞춘 매일 7시는 내일 아침에 처음 돌아옵니다(서울의 7시는 UTC로 전날 22시).
+    assert datetime.fromisoformat(created["next_run_at"]) == datetime(2026, 12, 3, 22, tzinfo=UTC)
+    assert created["last_run_at"] is None
+
+
+async def test_an_alarm_wakes_the_pc_by_default_and_other_kinds_do_not(
+    client: httpx.AsyncClient,
+) -> None:
+    alarm = await _create(client, _ALARM)
+    reminder = await _create(client, {"kind": "reminder", "title": "회의", "when": _DAILY_7})
+    quiet_alarm = await _create(client, {**_ALARM, "wakes_pc": False})
+
+    assert (alarm["wakes_pc"], reminder["wakes_pc"], quiet_alarm["wakes_pc"]) == (
+        True,
+        False,
+        False,
+    )
+    assert alarm["missed_policy"] == "skip"
+    assert alarm["unattended_grade"] == 0
+
+
+async def test_a_command_schedule_keeps_what_to_do_and_its_limits(
+    client: httpx.AsyncClient,
+) -> None:
+    created = await _create(
+        client,
+        {
+            "kind": "command",
+            "title": "뉴스",
+            "command": "오늘의 뉴스를 요약해 줘",
+            "when": {"repeat": "weekly", "at": "08:00", "weekdays": [0, 2, 4]},
+            "wakes_pc": True,
+            "shuts_down_after": True,
+            "missed_policy": "run",
+            "unattended_grade": 1,
+        },
+    )
+
+    assert created["command"] == "오늘의 뉴스를 요약해 줘"
+    assert created["when"]["weekdays"] == [0, 2, 4]
+    assert (created["shuts_down_after"], created["missed_policy"]) == (True, "run")
+    assert created["unattended_grade"] == 1
+    # 목요일 오후이므로 다음은 금요일 8시(UTC로 목요일 23시)입니다.
+    assert datetime.fromisoformat(created["next_run_at"]) == datetime(2026, 12, 3, 23, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"kind": "command", "title": "뉴스", "when": _DAILY_7},
+        {"kind": "alarm", "title": "기상", "command": "뉴스 요약", "when": _DAILY_7},
+        {"kind": "reminder", "title": "회의", "when": _DAILY_7, "shuts_down_after": True},
+        {"kind": "alarm", "title": "기상", "when": _DAILY_7, "unattended_grade": 1},
+    ],
+)
+async def test_command_only_values_must_match_the_kind(
+    client: httpx.AsyncClient, body: dict[str, Any]
+) -> None:
+    response = await client.post(_PATH, json=body)
+
+    assert response.status_code == 422
+    assert _error_code(response) == "schedule_invalid"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**_ALARM, "kind": "power"},
+        {**_ALARM, "title": "  "},
+        {**_ALARM, "when": {"repeat": "once", "at": "07:00"}},
+        {**_ALARM, "when": {"repeat": "daily", "at": "07:00", "on": "2026-12-04"}},
+        {**_ALARM, "when": {"repeat": "weekly", "at": "07:00"}},
+        {**_ALARM, "when": {"repeat": "weekly", "at": "07:00", "weekdays": [7]}},
+        {**_ALARM, "when": {"repeat": "daily", "at": "25:00"}},
+        {**_ALARM, "when": {"repeat": "daily", "at": "07:00:00+09:00"}},
+        {
+            "kind": "command",
+            "title": "뉴스",
+            "command": "요약",
+            "when": _DAILY_7,
+            "unattended_grade": 3,
+        },
+    ],
+)
+async def test_malformed_schedules_are_refused(
+    client: httpx.AsyncClient, body: dict[str, Any]
+) -> None:
+    response = await client.post(_PATH, json=body)
+
+    assert response.status_code == 422
+    listed = await client.get(_PATH)
+    assert listed.json()["items"] == []
+
+
+async def test_a_one_time_schedule_in_the_past_is_refused(client: httpx.AsyncClient) -> None:
+    passed = {"repeat": "once", "at": "14:00", "on": "2026-12-03"}
+    ahead = {"repeat": "once", "at": "15:00", "on": "2026-12-03"}
+
+    refused = await client.post(_PATH, json={**_ALARM, "when": passed})
+    created = await _create(client, {**_ALARM, "when": ahead})
+
+    assert (refused.status_code, _error_code(refused)) == (422, "schedule_time_passed")
+    assert datetime.fromisoformat(created["next_run_at"]) == datetime(2026, 12, 3, 6, tzinfo=UTC)
+
+
+async def test_no_more_than_the_limit_can_be_kept(db_engine: AsyncEngine) -> None:
+    service = ScheduleService(
+        session_factory=create_session_factory(db_engine),
+        timezone="Asia/Seoul",
+        max_count=2,
+        now=lambda: _NOW,
+    )
+    body = ScheduleCreateBody(
+        kind=ScheduleKind.ALARM, title="기상", when=ScheduleWhen(repeat=Repeat.DAILY, at=time(7))
+    )
+    await service.create_schedule(body)
+    await service.create_schedule(body)
+
+    with pytest.raises(ApiError) as raised:
+        await service.create_schedule(body)
+
+    assert (raised.value.status_code, raised.value.code) == (409, "schedule_limit_reached")
+    assert (await service.list_schedules()).max_count == 2
+
+
+# ── 보기 ───────────────────────────────────────────────
+
+
+async def test_schedules_are_listed_soonest_first_with_the_next_wake_time(
+    client: httpx.AsyncClient,
+) -> None:
+    await _create(client, {**_ALARM, "title": "아침", "when": {"repeat": "daily", "at": "07:00"}})
+    await _create(
+        client,
+        {"kind": "reminder", "title": "약", "when": {"repeat": "daily", "at": "15:00"}},
+    )
+    await _create(client, {**_ALARM, "title": "쉬는 것", "is_enabled": False})
+    await _create(client, {**_ALARM, "title": "저녁", "when": {"repeat": "daily", "at": "19:00"}})
+
+    listed = (await client.get(_PATH)).json()
+
+    assert [item["title"] for item in listed["items"]] == ["약", "저녁", "아침", "쉬는 것"]
+    # 깨우는 것은 알람뿐이고, 꺼진 알람은 깨우지 않습니다. 가장 이른 것은 저녁 7시(UTC 10시)입니다.
+    assert datetime.fromisoformat(listed["next_wake_at"]) == datetime(2026, 12, 3, 10, tzinfo=UTC)
+    assert listed["max_count"] == 200
+
+
+async def test_schedules_can_be_filtered_by_kind(client: httpx.AsyncClient) -> None:
+    await _create(client, _ALARM)
+    await _create(client, {"kind": "reminder", "title": "회의", "when": _DAILY_7})
+    await _create(
+        client, {"kind": "command", "title": "뉴스", "command": "요약해 줘", "when": _DAILY_7}
+    )
+
+    alarms_and_reminders = await client.get(_PATH, params={"kind": ["alarm", "reminder"]})
+    commands = await client.get(_PATH, params={"kind": "command"})
+    unknown = await client.get(_PATH, params={"kind": "party"})
+
+    assert {item["kind"] for item in alarms_and_reminders.json()["items"]} == {"alarm", "reminder"}
+    assert [item["title"] for item in commands.json()["items"]] == ["뉴스"]
+    assert unknown.status_code == 422
+
+
+async def test_no_wake_time_when_nothing_wakes_the_pc(client: httpx.AsyncClient) -> None:
+    await _create(client, {"kind": "reminder", "title": "회의", "when": _DAILY_7})
+
+    assert (await client.get(_PATH)).json()["next_wake_at"] is None
+
+
+async def test_one_schedule_can_be_read(client: httpx.AsyncClient) -> None:
+    created = await _create(client, _ALARM)
+
+    found = await client.get(f"{_PATH}/{created['id']}")
+    missing = await client.get(f"{_PATH}/00000000-0000-0000-0000-000000000000")
+
+    assert found.json() == created
+    assert (missing.status_code, _error_code(missing)) == (404, "schedule_not_found")
+
+
+# ── 고치기와 지우기 ─────────────────────────────────────────
+
+
+async def test_changing_the_time_recomputes_the_next_time(client: httpx.AsyncClient) -> None:
+    created = await _create(client, _ALARM)
+
+    response = await client.patch(
+        f"{_PATH}/{created['id']}",
+        json={"when": {"repeat": "weekdays", "at": "18:30"}, "title": "퇴근"},
+    )
+
+    updated = response.json()
+    assert response.status_code == 200
+    assert (updated["title"], updated["when"]["repeat"]) == ("퇴근", "weekdays")
+    assert datetime.fromisoformat(updated["next_run_at"]) == datetime(
+        2026, 12, 3, 9, 30, tzinfo=UTC
+    )
+    # 적지 않은 값은 그대로입니다.
+    assert updated["wakes_pc"] is True
+
+
+async def test_turning_a_schedule_off_and_on(client: httpx.AsyncClient) -> None:
+    created = await _create(client, _ALARM)
+    path = f"{_PATH}/{created['id']}"
+
+    turned_off = (await client.patch(path, json={"is_enabled": False})).json()
+    turned_on = (await client.patch(path, json={"is_enabled": True})).json()
+
+    assert (turned_off["is_enabled"], turned_off["next_run_at"]) == (False, None)
+    assert turned_on["next_run_at"] == created["next_run_at"]
+
+
+async def test_a_passed_one_time_schedule_cannot_be_turned_on_again(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    ahead = {"repeat": "once", "at": "15:00", "on": "2026-12-03"}
+    created = await _create(client, {**_ALARM, "when": ahead, "is_enabled": False})
+    # 꺼 둔 사이에 시각이 지난 것처럼 날짜를 어제로 돌립니다.
+    async with session_scope(create_session_factory(db_engine)) as session:
+        row = await session.get(ScheduleRow, created["id"])
+        assert row is not None
+        row.on_date = datetime(2026, 12, 2, tzinfo=UTC).date()
+
+    response = await client.patch(f"{_PATH}/{created['id']}", json={"is_enabled": True})
+
+    assert (response.status_code, _error_code(response)) == (422, "schedule_time_passed")
+    assert (await client.get(f"{_PATH}/{created['id']}")).json()["is_enabled"] is False
+
+
+async def test_command_only_values_are_checked_when_changing(client: httpx.AsyncClient) -> None:
+    alarm = await _create(client, _ALARM)
+    command = await _create(
+        client, {"kind": "command", "title": "뉴스", "command": "요약해 줘", "when": _DAILY_7}
+    )
+
+    on_alarm = await client.patch(f"{_PATH}/{alarm['id']}", json={"command": "뉴스 요약"})
+    emptied = await client.patch(f"{_PATH}/{command['id']}", json={"command": None})
+    raised = await client.patch(f"{_PATH}/{command['id']}", json={"unattended_grade": 2})
+    too_high = await client.patch(f"{_PATH}/{command['id']}", json={"unattended_grade": 3})
+    kind = await client.patch(f"{_PATH}/{alarm['id']}", json={"kind": "command"})
+
+    assert (on_alarm.status_code, _error_code(on_alarm)) == (422, "schedule_invalid")
+    assert (emptied.status_code, _error_code(emptied)) == (422, "schedule_invalid")
+    assert raised.json()["unattended_grade"] == 2
+    assert too_high.status_code == 422
+    assert kind.status_code == 422
+
+
+async def test_a_schedule_is_deleted(client: httpx.AsyncClient) -> None:
+    created = await _create(client, _ALARM)
+    path = f"{_PATH}/{created['id']}"
+
+    deleted = await client.delete(path)
+    again = await client.delete(path)
+    patched = await client.patch(path, json={"title": "없음"})
+
+    assert deleted.status_code == 204
+    assert (again.status_code, _error_code(again)) == (404, "schedule_not_found")
+    assert patched.status_code == 404
+    assert (await client.get(_PATH)).json()["items"] == []
+
+
+async def test_schedules_survive_a_restart(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    created = await _create(client, _ALARM)
+
+    # 백엔드를 새로 띄워도 같은 예약이 그대로 있습니다(SC-07).
+    restarted = create_app(build_test_settings(), engine=db_engine)
+    transport = httpx.ASGITransport(app=restarted)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as fresh:
+        listed = (await fresh.get(_PATH)).json()
+
+    assert [item["id"] for item in listed["items"]] == [created["id"]]
+    assert listed["items"][0]["when"] == created["when"]
+
+
+# ── 권한 ───────────────────────────────────────────────
+
+
+async def test_the_web_service_token_is_required(app: FastAPI) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as anonymous:
+        no_token = await anonymous.get(_PATH)
+        as_agent = await anonymous.post(
+            _PATH, json=_ALARM, headers={"Authorization": build_authorization_value(AGENT_TOKEN)}
+        )
+
+    assert (no_token.status_code, as_agent.status_code) == (401, 401)

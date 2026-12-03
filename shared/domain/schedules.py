@@ -22,6 +22,14 @@ WEEKEND: tuple[int, ...] = (SATURDAY, SUNDAY)
 
 _DAYS_IN_WEEK = 7
 
+# 둘 수 있는 예약의 최대 건수.
+MAX_SCHEDULES = 200
+# 예약의 이름과, 명령 예약이 시킬 일의 최대 글자 수.
+MAX_SCHEDULE_TITLE_CHARACTERS = 100
+MAX_SCHEDULE_COMMAND_CHARACTERS = 1000
+# 사람이 없을 때 써도 되는 도구의 가장 높은 등급. 3등급 이상은 고를 수 없습니다(시안 WSched).
+MAX_UNATTENDED_GRADE = 2
+
 
 class ScheduleKind(StrEnum):
     """

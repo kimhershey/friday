@@ -9,6 +9,7 @@
 
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
@@ -39,6 +40,12 @@ from backend.app.tools.file_tools import (
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
 from backend.app.tools.power_tools import ControlPowerTool
+from backend.app.tools.schedule_tools import (
+    CreateScheduleTool,
+    DeleteScheduleTool,
+    ListSchedulesTool,
+    UpdateScheduleTool,
+)
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
 from backend.app.tools.system_tools import SystemStatusTool
@@ -53,6 +60,7 @@ def create_builtin_tools(
     operations: WebOperationService,
     host: HostControlService,
     overview: SystemOverviewService,
+    schedules: ScheduleService,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -62,6 +70,8 @@ def create_builtin_tools(
     @param web: 웹 검색과 페이지 읽기 서비스
     @param operations: Chrome 창을 조작하는 서비스
     @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
+    @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
+    @param schedules: 알람과 예약 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -97,4 +107,8 @@ def create_builtin_tools(
         TypeTextTool(host=host),
         ReadClipboardTool(host=host),
         WriteClipboardTool(host=host),
+        ListSchedulesTool(schedules=schedules),
+        CreateScheduleTool(schedules=schedules),
+        UpdateScheduleTool(schedules=schedules),
+        DeleteScheduleTool(schedules=schedules),
     ]

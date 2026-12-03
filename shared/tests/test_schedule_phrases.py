@@ -9,7 +9,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from shared.domain.schedule_phrases import parse_time_phrase
+from shared.domain.schedule_phrases import (
+    parse_time_phrase,
+    say_clock,
+    say_moment,
+    say_schedule_time,
+)
 from shared.domain.schedules import Repeat, ScheduleTime
 
 _SEOUL = ZoneInfo("Asia/Seoul")
@@ -169,3 +174,36 @@ def test_words_around_the_time_do_not_matter() -> None:
         2026, 12, 4, 7
     )
     assert parse_time_phrase("회의가 있으니 매주 월요일 9시에", _NOW) == _weekly((0,), 9)
+
+
+# ── 때를 말로 적기 ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("at", "expected"),
+    [
+        (time(7), "오전 7시"),
+        (time(14, 40), "오후 2시 40분"),
+        (time(14, 40, 20), "오후 2시 40분 20초"),
+        (time(12), "낮 12시"),
+        (time(0, 30), "0시 30분"),
+        (time(23, 0, 5), "오후 11시 5초"),
+    ],
+)
+def test_clock_times_are_written_in_words(at: time, expected: str) -> None:
+    assert say_clock(at) == expected
+
+
+def test_schedule_times_are_written_in_words() -> None:
+    assert say_schedule_time(_once(2026, 12, 4, 7)) == "12월 4일 금요일 오전 7시"
+    assert say_schedule_time(_daily(22)) == "매일 오후 10시"
+    assert say_schedule_time(_weekdays(6, 30)) == "평일 오전 6시 30분"
+    assert say_schedule_time(_weekly((0, 2, 4), 19)) == "매주 월·수·금 오후 7시"
+    assert say_moment(datetime(2026, 12, 7, 9, tzinfo=_SEOUL)) == "12월 7일 월요일 오전 9시"
+
+
+def test_what_is_written_can_be_read_back() -> None:
+    # 도구가 알려 준 때를 모델이 그대로 다시 넣어도 같은 때로 읽혀야 합니다.
+    for _, spec in _ACCEPTANCE:
+        written = say_schedule_time(spec)
+        assert parse_time_phrase(written, _NOW) == spec, written

@@ -554,6 +554,7 @@ export const en: LocaleStrings = {
             "Opening runnable files and startup places is 2, permanent deletion is 3, system folders are 4",
         },
         system_settings: { name: "System settings", raises: "Never" },
+        schedules: { name: "Alarms and schedules", raises: "Creating a command schedule is 2" },
         power: { name: "Power", raises: "Sleep, hibernate, shut down and restart are 2" },
         shell: {
           name: "Shell commands",

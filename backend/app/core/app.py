@@ -39,6 +39,7 @@ from backend.app.routers import (
     model_uploads,
     models,
     permission_settings,
+    schedules,
     system,
     tools,
     ui_settings,
@@ -60,6 +61,7 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
+from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -238,6 +240,10 @@ def create_app(
     system_overview_service = SystemOverviewService(
         session_factory=session_factory, gpu=settings.gpu
     )
+    # 알람과 예약: 화면(예약 창)과 음성(예약 도구)이 함께 씁니다. 시각이 되면 작업 실행기가 수행합니다.
+    schedule_service = ScheduleService(
+        session_factory=session_factory, timezone=settings.app.timezone
+    )
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
@@ -245,6 +251,7 @@ def create_app(
             operations=WebOperationService(browser=web_operator, guard=web_guard),
             host=HostControlService(host=host_connection_service),
             overview=system_overview_service,
+            schedules=schedule_service,
             timezone=settings.app.timezone,
         )
     )
@@ -323,6 +330,7 @@ def create_app(
     app.state.slot_runtime_service = slot_runtime_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
+    app.state.schedule_service = schedule_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
     app.state.mcp_server_service = mcp_server_service
@@ -362,6 +370,7 @@ def create_app(
     app.include_router(activities.router)
     app.include_router(tools.router)
     app.include_router(mcp_servers.router)
+    app.include_router(schedules.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)
     app.include_router(voice_status.router)
