@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     BrowserSettings,
@@ -41,6 +42,7 @@ class BackendSettings:
     @param engine_link: IF-06(백엔드 → 추론 서버)의 주소와 제한 시간
     @param speech_link: IF-07(백엔드 → 음성 인식·합성 서버)의 주소와 제한 시간
     @param voice: 음성 대화의 한도
+    @param alarm: 알람을 미루는 시간의 기본값과 한도
     @param tools: 도구 게이트웨이와 승인의 한도
     @param browser: 웹 검색과 페이지 읽기에 쓰는 Chrome의 설정
     @param mcp: MCP 서버 연동의 한도와 위치
@@ -59,6 +61,7 @@ class BackendSettings:
     engine_link: EngineLinkSettings
     speech_link: SpeechLinkSettings
     voice: VoiceSettings
+    alarm: AlarmSettings
     tools: ToolGatewaySettings
     browser: BrowserSettings
     mcp: McpSettings
@@ -91,6 +94,7 @@ def load_backend_settings() -> BackendSettings:
         engine_link=EngineLinkSettings(),
         speech_link=SpeechLinkSettings(),
         voice=VoiceSettings(),
+        alarm=AlarmSettings(),
         tools=ToolGatewaySettings(),
         browser=BrowserSettings(),
         mcp=McpSettings(),

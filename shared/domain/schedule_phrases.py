@@ -98,8 +98,13 @@ class _Clock:
         return (self.minute, self.second)
 
 
-def _to_digits(text: str) -> str:
-    """한글로 적은 수(일곱 시, 십오 분, 이틀)를 숫자로 바꿉니다."""
+def to_digits(text: str) -> str:
+    """
+    한글로 적은 수(일곱 시, 십오 분, 이틀)를 숫자로 바꿉니다.
+
+    @param text: 사용자가 말한 글
+    @returns: 시, 분, 초, 날 앞의 수를 숫자로 바꾼 글
+    """
 
     def sino(match: re.Match[str]) -> str:
         word = match.group(1)
@@ -312,7 +317,7 @@ def parse_time_phrase(
     @param prefer_morning: 오전과 오후를 말하지 않은 1~5시를 오전으로 읽을지. 깨우는 알람에 씁니다.
     @returns: 읽은 때. 읽지 못했거나 이미 지난 때면 None
     """
-    phrase = _to_digits(text.strip())
+    phrase = to_digits(text.strip())
     repeat, weekdays = _read_repeat(phrase)
     clock = _read_clock(phrase)
 

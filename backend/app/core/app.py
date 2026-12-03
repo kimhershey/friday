@@ -47,6 +47,7 @@ from backend.app.routers import (
     voice_status,
 )
 from backend.app.services.activity_service import ActivityService
+from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
@@ -301,6 +302,12 @@ def create_app(
         synthesizer=speech_synthesizer,
         playback_margin_seconds=settings.voice.playback_margin_seconds,
     )
+    # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
+    alarm_service = AlarmService(
+        session_factory=session_factory,
+        settings=settings.alarm,
+        call_name=settings.voice.call_name,
+    )
     voice_turn_service = VoiceTurnService(
         host=host_connection_service,
         voice=voice_session_service,
@@ -310,6 +317,7 @@ def create_app(
         stream=status_stream_service,
         settings=settings.voice,
         approvals=approval_service,
+        alarms=alarm_service,
     )
 
     data_storage = (
@@ -331,6 +339,7 @@ def create_app(
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
     app.state.schedule_service = schedule_service
+    app.state.alarm_service = alarm_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
     app.state.mcp_server_service = mcp_server_service

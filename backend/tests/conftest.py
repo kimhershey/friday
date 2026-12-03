@@ -14,6 +14,7 @@ from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
 from shared.config.settings import (
     AgentBackendLinkSettings,
+    AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
     BrowserSettings,
@@ -70,6 +71,7 @@ def build_test_settings(
         engine_link=EngineLinkSettings(_env_file=None),
         speech_link=SpeechLinkSettings(_env_file=None),
         voice=voice if voice is not None else VoiceSettings(_env_file=None),
+        alarm=AlarmSettings(_env_file=None),
         tools=tools if tools is not None else ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),

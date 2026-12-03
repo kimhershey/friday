@@ -148,16 +148,23 @@ class SchedulesRepository:
         return (await self._session.execute(statement)).scalars().all()
 
     async def claim_runs(
-        self, *, statuses: Sequence[RunStatus], kinds: Sequence[ScheduleKind], limit: int = 100
+        self,
+        *,
+        statuses: Sequence[RunStatus],
+        kinds: Sequence[ScheduleKind],
+        limit: int = 100,
+        skip_locked: bool = True,
     ) -> Sequence[ScheduleRunRow]:
         """
         수행 기록을 잠가서 내줍니다. 같은 거래 안에서 상태를 고칠 때 씁니다.
 
-        다른 거래가 잡고 있는 줄은 건너뛰므로, 두 곳에서 같은 기록을 함께 고치지 않습니다.
+        간격마다 살피는 쪽은 다른 거래가 잡고 있는 줄을 건너뛰고 다음에 다시 봅니다. 사용자의 대답처럼
+        한 번뿐인 일은 건너뛰지 않고 풀릴 때까지 기다려, 대답이 빠지지 않게 합니다.
 
         @param statuses: 이 상태만
         @param kinds: 이 종류만
         @param limit: 최대 건수
+        @param skip_locked: 다른 거래가 잡고 있는 줄을 건너뛸지. False면 풀릴 때까지 기다립니다.
         """
         statement = (
             select(ScheduleRunRow)
@@ -167,6 +174,8 @@ class SchedulesRepository:
             )
             .order_by(ScheduleRunRow.created_at, ScheduleRunRow.expected_at, ScheduleRunRow.id)
             .limit(limit)
-            .with_for_update(skip_locked=True)
+            .with_for_update(skip_locked=skip_locked)
         )
+        # 기다린 사이에 고쳐진 값을 다시 읽도록, 이미 들고 있던 줄도 새로 채웁니다.
+        statement = statement.execution_options(populate_existing=True)
         return (await self._session.execute(statement)).scalars().all()

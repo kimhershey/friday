@@ -30,6 +30,7 @@ from backend.app.schemas.conversations import (
     TurnRequestBody,
 )
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnPhase, VoiceTurnView
+from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService, SpokenInput
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
@@ -269,6 +270,7 @@ class VoiceTurnService:
         stream: StatusStreamService,
         settings: VoiceSettings,
         approvals: ApprovalService | None = None,
+        alarms: AlarmService | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
@@ -280,6 +282,7 @@ class VoiceTurnService:
         @param stream: 음성 턴의 모습을 화면으로 넘기는 상태 전달 서비스
         @param settings: 음성 대화의 한도(환경변수에서 읽은 값)
         @param approvals: 승인 서비스. 넘기면 승인을 묻는 말에 음성으로 한 대답을 받습니다.
+        @param alarms: 알람 서비스. 넘기면 울리는 알람에 한 대답("일어났어", "5분만 더")을 받습니다.
         @param now: 지금 시각(UTC)을 주는 함수. 대답을 기다릴 남은 시간을 셉니다.
         """
         self._host = host
@@ -290,6 +293,7 @@ class VoiceTurnService:
         self._stream = stream
         self._settings = settings
         self._approvals = approvals
+        self._alarms = alarms
         self._now = now
         self._current: _Utterance | None = None
         # 턴이 돌고 있는 말. 승인의 대답을 받는 동안에는 `_current`와 다릅니다.
@@ -469,13 +473,21 @@ class VoiceTurnService:
             return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
 
-        # 3) 멈춤 명령은 대화로 넘기지 않습니다. 하던 답은 말이 시작될 때 이미 멈췄습니다(VR-21).
+        # 3) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
+        #    "그만"도 알람이 울리는 동안에는 알람을 끄라는 말이므로 멈춤 명령보다 먼저 봅니다.
+        if self._alarms is not None:
+            alarm_notice = await self._alarms.answer_by_voice(text)
+            if alarm_notice is not None:
+                await self._say_notice(utterance, alarm_notice)
+                return
+
+        # 4) 멈춤 명령은 대화로 넘기지 않습니다. 하던 답은 말이 시작될 때 이미 멈췄습니다(VR-21).
         #    방금 멈춘 턴이 도구를 썼으면 어디까지 했는지도 말합니다(AG-03).
         if is_stop_command(text, call_name=self._settings.call_name):
             await self._say_notice(utterance, stop_notice(_report_of(utterance.interrupted)))
             return
 
-        # 4) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
+        # 5) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
         if previous is not None and not previous.done():
             await asyncio.wait([previous])
         await self._answer(utterance, text, transcript.confidence)
