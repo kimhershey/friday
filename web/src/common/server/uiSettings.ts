@@ -7,6 +7,7 @@
 import "server-only";
 
 import { requestBackendJson } from "@/common/server/backendClient";
+import { DEFAULT_MOTION_CHOICE } from "@/common/theme/motion";
 import { DEFAULT_THEME_CHOICE } from "@/common/theme/themes";
 import { parseUiSettings, type UiSettings } from "@/common/theme/uiSettings";
 import type { BackendResult } from "@/common/types/backend";
@@ -38,7 +39,11 @@ export function saveUiSettings(patch: Partial<UiSettings>): Promise<BackendResul
  * @returns {Promise<UiSettings>} 처음 그릴 때의 테마와 표시 언어
  */
 export async function readInitialUiSettings(): Promise<UiSettings> {
-  const fallback: UiSettings = { theme: DEFAULT_THEME_CHOICE, locale: getServerLocale() };
+  const fallback: UiSettings = {
+    theme: DEFAULT_THEME_CHOICE,
+    locale: getServerLocale(),
+    motion: DEFAULT_MOTION_CHOICE,
+  };
   try {
     const result = await requestBackendJson("GET", UI_SETTINGS_PATH, {
       timeoutMs: FIRST_PAINT_TIMEOUT_MS,

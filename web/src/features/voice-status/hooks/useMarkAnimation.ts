@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 
+import { useTheme } from "@/common/theme/useTheme";
 import { BAR_COUNT, BAR_MIN_LENGTH, barEndY } from "@/features/voice-status/lib/markGeometry";
 import {
   easeLengths,
@@ -18,7 +19,6 @@ import {
 } from "@/features/voice-status/lib/markMotion";
 import type { LevelReading, VoiceState } from "@/features/voice-status/types/voiceStatus";
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 /** 창이 가려졌다가 돌아왔을 때 한 번에 크게 움직이지 않도록 두는, 그림 사이 시간의 위쪽 한도(ms). */
 const MAX_FRAME_MS = 100;
 
@@ -48,6 +48,8 @@ export function useMarkAnimation(
   const barsRef = useRef<SVGGElement | null>(null);
   // 상태가 바뀌어도 막대가 튀지 않게 지금 길이를 이어 씁니다.
   const lengthsRef = useRef<Float32Array | null>(null);
+  // 설정 창에서 고른 움직임. 운영체제를 따를 때는 그 설정에 맞춘 값입니다.
+  const { motion } = useTheme();
 
   useEffect(() => {
     const group = barsRef.current;
@@ -60,8 +62,8 @@ export function useMarkAnimation(
     const lengths = lengthsRef.current;
     const target = new Float32Array(BAR_COUNT);
 
-    // 움직임 줄이기를 켠 사용자에게는 상태의 모양만 멈춘 그림으로 보입니다.
-    if (window.matchMedia(REDUCED_MOTION_QUERY).matches) {
+    // 움직임을 줄일 때는 상태의 모양만 멈춘 그림으로 보입니다.
+    if (motion === "reduced") {
       fillTargetLengths(state, 0, null, target);
       lengths.set(target);
       drawBars(group, lengths);
@@ -83,7 +85,7 @@ export function useMarkAnimation(
     frame = window.requestAnimationFrame(step);
 
     return () => window.cancelAnimationFrame(frame);
-  }, [state, levels]);
+  }, [state, levels, motion]);
 
   return barsRef;
 }

@@ -95,6 +95,8 @@ class _Waiter:
     view: ApprovalView
     # 대답이 오면 켜집니다.
     answered: asyncio.Event
+    # 이 요청을 열 때 정한, 대답을 기다리는 시간(초). 그 뒤에 설정이 바뀌어도 그대로입니다.
+    wait_seconds: float
     # 받은 대답. 아직 없으면 None
     result: ApprovalResult | None = None
 
@@ -150,6 +152,19 @@ class ApprovalService:
         self._publish()
 
     @property
+    def wait_seconds(self) -> float:
+        """새로 여는 요청이 대답을 기다리는 시간(초)."""
+        return self._wait_seconds
+
+    def set_wait_seconds(self, seconds: float) -> None:
+        """
+        대답을 기다리는 시간을 바꿉니다. 이미 기다리고 있는 요청은 열 때 정한 시간을 그대로 씁니다.
+
+        @param seconds: 새로 여는 요청부터 쓸 시간(초)
+        """
+        self._wait_seconds = seconds
+
+    @property
     def pending(self) -> tuple[ApprovalView, ...]:
         """지금 대답을 기다리는 요청들(먼저 요청한 것부터)."""
         return tuple(waiter.view for waiter in self._waiting.values())
@@ -192,6 +207,7 @@ class ApprovalService:
         @returns: 대답을 기다리는 요청
         """
         created_at = self._now()
+        wait_seconds = self._wait_seconds
         row = ApprovalRow(
             turn_id=draft.turn_id,
             conversation_id=draft.conversation_id,
@@ -206,11 +222,13 @@ class ApprovalService:
             request_text=draft.request_text,
             status=ApprovalStatus.PENDING.value,
             created_at=created_at,
-            expires_at=created_at + timedelta(seconds=self._wait_seconds),
+            expires_at=created_at + timedelta(seconds=wait_seconds),
         )
         async with session_scope(self._session_factory) as session:
             view = _view(await ApprovalRepository(session).add(row))
-        self._waiting[view.id] = _Waiter(view=view, answered=asyncio.Event())
+        self._waiting[view.id] = _Waiter(
+            view=view, answered=asyncio.Event(), wait_seconds=wait_seconds
+        )
         self._publish()
         return view
 
@@ -231,7 +249,7 @@ class ApprovalService:
 
         try:
             with self._awaiting_approval():
-                async with asyncio.timeout(self._wait_seconds):
+                async with asyncio.timeout(waiter.wait_seconds):
                     await waiter.answered.wait()
         except TimeoutError:
             # 시간이 다 된 바로 그때 대답이 왔으면 대답을 따릅니다.

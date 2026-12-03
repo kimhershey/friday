@@ -38,6 +38,7 @@ from backend.app.routers import (
     memories,
     model_uploads,
     models,
+    permission_settings,
     system,
     tools,
     ui_settings,
@@ -58,6 +59,7 @@ from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
+from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -147,6 +149,8 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # 앞선 실행에서 대답을 기다리다 남은 승인 요청은 취소로 닫습니다.
         await approval_service.close_stale()
+        # 설정 창에서 바꾼 권한 설정(기다리는 시간, 열어도 되는 내부 주소)을 입힙니다.
+        await permission_settings_service.load()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
         yield
@@ -215,6 +219,13 @@ def create_app(
         stream=status_stream_service,
         wait_seconds=settings.tools.approval_wait_seconds,
         voice=voice_session_service,
+    )
+    # 설정 창의 권한 탭이 바꾸는 값. 뜰 때 저장된 값을 읽어 승인 서비스와 웹 주소 문지기에 입힙니다.
+    permission_settings_service = PermissionSettingsService(
+        session_factory=session_factory,
+        approvals=approval_service,
+        guard=web_guard,
+        default_wait_seconds=settings.tools.approval_wait_seconds,
     )
     activity_service = ActivityService(session_factory=session_factory)
     web_service = WebService(
@@ -326,6 +337,7 @@ def create_app(
     app.state.voice_turn_service = voice_turn_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
+    app.state.permission_settings_service = permission_settings_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.connectivity_service = connectivity_service
@@ -356,4 +368,5 @@ def create_app(
     app.include_router(voice_session.router)
     app.include_router(display.router)
     app.include_router(ui_settings.router)
+    app.include_router(permission_settings.router)
     return app

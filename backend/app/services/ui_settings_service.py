@@ -1,10 +1,10 @@
 """
 @file ui_settings_service.py
-@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어)을 맡습니다(UI-08, UI-20).
+@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어, 움직임 줄이기)을 맡습니다(UI-08, UI-20).
 @module backend.app.services.ui_settings_service
 
 값은 settings 테이블에 두고, 바뀌면 상태 전달 서비스로 열려 있는 모든 화면(주 화면, 오버레이)에 알립니다.
-저장된 값이 없으면 테마는 어두운 주황, 표시 언어는 환경변수(FRIDAY_LOCALE)의 값입니다.
+저장된 값이 없으면 테마는 어두운 주황, 표시 언어는 환경변수(FRIDAY_LOCALE)의 값, 움직임은 운영체제의 설정을 따릅니다.
 """
 
 import logging
@@ -15,13 +15,14 @@ from backend.app.services.status_stream_service import StatusStreamService
 from shared.config.settings import Locale
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.ui import ThemeChoice
+from shared.domain.ui import MotionChoice, ThemeChoice
 
 logger = logging.getLogger(__name__)
 
 _PREFIX = "ui."
 _THEME_KEY = "ui.theme"
 _LOCALE_KEY = "ui.locale"
+_MOTION_KEY = "ui.motion"
 
 
 def _read_theme(stored: Any) -> ThemeChoice:
@@ -38,6 +39,14 @@ def _read_locale(stored: Any, default: Locale) -> Locale:
         return Locale(stored)
     except ValueError:
         return default
+
+
+def _read_motion(stored: Any) -> MotionChoice:
+    """저장된 값을 움직임 줄이기로 읽습니다. 없거나 모르는 값이면 운영체제를 따릅니다."""
+    try:
+        return MotionChoice(stored)
+    except ValueError:
+        return MotionChoice.OS
 
 
 class UiSettingsService:
@@ -66,6 +75,7 @@ class UiSettingsService:
         return UiSettingsView(
             theme=_read_theme(stored.get(_THEME_KEY)),
             locale=_read_locale(stored.get(_LOCALE_KEY), self._default_locale),
+            motion=_read_motion(stored.get(_MOTION_KEY)),
         )
 
     async def update_settings(self, body: UiSettingsBody) -> UiSettingsView:
@@ -81,9 +91,16 @@ class UiSettingsService:
                 await repository.set(_THEME_KEY, body.theme.value)
             if body.locale is not None:
                 await repository.set(_LOCALE_KEY, body.locale.value)
+            if body.motion is not None:
+                await repository.set(_MOTION_KEY, body.motion.value)
 
         view = await self.get_settings()
         # 나중에 붙는 화면도 받도록 지금 값으로 남깁니다.
         self._stream.publish(EVENT_UI_SETTINGS, view, keep=True)
-        logger.info("화면 설정을 바꿨습니다 (theme=%s, locale=%s)", view.theme, view.locale)
+        logger.info(
+            "화면 설정을 바꿨습니다 (theme=%s, locale=%s, motion=%s)",
+            view.theme,
+            view.locale,
+            view.motion,
+        )
         return view

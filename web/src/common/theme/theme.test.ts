@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { isMotionChoice, MOTION_CHOICES, resolveMotion } from "@/common/theme/motion";
 import { isThemeChoice, resolveTheme } from "@/common/theme/themes";
 import { parseUiSettings, sanitizeUiSettingsPatch } from "@/common/theme/uiSettings";
 
@@ -31,8 +32,10 @@ describe("isThemeChoice", () => {
 });
 
 describe("parseUiSettings", () => {
-  it("테마와 표시 언어를 읽는다", () => {
-    expect(parseUiSettings({ theme: "light", locale: "en" })).toEqual({ theme: "light", locale: "en" });
+  it("테마, 표시 언어, 움직임 줄이기를 읽는다", () => {
+    const data = { theme: "light", locale: "en", motion: "reduced" };
+
+    expect(parseUiSettings(data)).toEqual(data);
   });
 
   it("모양이 다르거나 모르는 값이면 받지 않는다", () => {
@@ -40,8 +43,10 @@ describe("parseUiSettings", () => {
       null,
       "light",
       { theme: "light" },
-      { theme: "sepia", locale: "ko" },
-      { theme: "dark", locale: "jp" },
+      { theme: "sepia", locale: "ko", motion: "os" },
+      { theme: "dark", locale: "jp", motion: "os" },
+      { theme: "dark", locale: "ko" },
+      { theme: "dark", locale: "ko", motion: "slow" },
     ];
 
     for (const data of cases) {
@@ -53,6 +58,7 @@ describe("parseUiSettings", () => {
 describe("sanitizeUiSettingsPatch", () => {
   it("적은 항목만 고른다", () => {
     expect(sanitizeUiSettingsPatch({ theme: "os" })).toEqual({ theme: "os" });
+    expect(sanitizeUiSettingsPatch({ motion: "full" })).toEqual({ motion: "full" });
     expect(sanitizeUiSettingsPatch({ theme: "dark", locale: "en" })).toEqual({
       theme: "dark",
       locale: "en",
@@ -62,10 +68,29 @@ describe("sanitizeUiSettingsPatch", () => {
   it("모르는 항목이나 값이 하나라도 있으면 받지 않는다", () => {
     expect(sanitizeUiSettingsPatch({ theme: "sepia" })).toBeNull();
     expect(sanitizeUiSettingsPatch({ locale: 3 })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ motion: "slow" })).toBeNull();
     expect(sanitizeUiSettingsPatch({ theme: "light", accent: "red" })).toBeNull();
   });
 
   it("바꿀 것이 없으면 받지 않는다", () => {
     expect(sanitizeUiSettingsPatch({})).toBeNull();
+  });
+});
+
+describe("resolveMotion", () => {
+  it("줄이기와 그대로는 고른 대로 입힌다", () => {
+    expect(resolveMotion("reduced", false)).toBe("reduced");
+    expect(resolveMotion("full", true)).toBe("full");
+  });
+
+  it("운영체제를 따르면 그 설정에 맞춘다", () => {
+    expect(resolveMotion("os", true)).toBe("reduced");
+    expect(resolveMotion("os", false)).toBe("full");
+  });
+
+  it("고를 수 있는 세 가지만 받는다", () => {
+    expect(MOTION_CHOICES.every((choice) => isMotionChoice(choice))).toBe(true);
+    expect(isMotionChoice("slow")).toBe(false);
+    expect(isMotionChoice(undefined)).toBe(false);
   });
 });
