@@ -63,6 +63,8 @@ class ToolGroup(StrEnum):
     SYSTEM_SETTINGS = "system_settings"
     POWER = "power"
     SHELL = "shell"
+    # 사용자가 붙인 MCP 서버의 도구. 도구 창의 MCP 서버 탭에 따로 보입니다.
+    MCP = "mcp"
 
 
 class ToolCapability(StrEnum):

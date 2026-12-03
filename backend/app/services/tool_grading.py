@@ -14,6 +14,8 @@ from shared.domain.tools import PermissionGrade, RequestChannel
 
 # 외부에서 읽은 내용 뒤의 가벼운 변경을 확인으로 올릴 때 적는 까닭(WB-05).
 EXTERNAL_CONTENT_REASON = "외부에서 읽은 내용이 있어, 바꾸는 동작은 확인을 받습니다."
+# 외부에서 읽은 내용 뒤에 PC 밖과 통신하는 도구를 부를 때 적는 까닭(EX-03).
+EXTERNAL_SEND_REASON = "외부에서 읽은 내용이 있어, PC 밖과 통신하는 도구는 확인을 받습니다."
 # 무인 실행에서 막을 때 적는 까닭.
 UNATTENDED_TOOL_REASON = "사용자가 없는 무인 실행에서는 쓸 수 없는 도구입니다."
 UNATTENDED_GRADE_REASON = "사용자가 없는 무인 실행에서는 승인이 필요한 동작을 하지 않습니다."
@@ -56,6 +58,13 @@ def decide_grade(
     if raised is not None and raised.grade > grade:
         grade = raised.grade
         reasons.append(raised.reason)
+
+    # 외부 내용을 읽은 뒤에 PC 밖과 통신하는 도구를 부르면 조회라도 확인을 받습니다.
+    # 읽은 글 속의 지시로 다른 곳에서 얻은 자료가 밖으로 나가는 일을 막습니다.
+    is_below_approval = grade < PermissionGrade.REVERSIBLE
+    if after_external_content and tool.spec.sends_external and is_below_approval:
+        grade = PermissionGrade.REVERSIBLE
+        reasons.append(EXTERNAL_SEND_REASON)
 
     # 외부 내용을 읽은 뒤의 가벼운 변경은 확인을 받습니다. 읽은 글 속의 지시로 움직이는 일을 막습니다.
     # 보는 화면을 옮기기만 하는 동작(링크 이동, 검색)은 읽기와 같아서 올리지 않습니다.

@@ -18,6 +18,7 @@
 | websockets | 호스트 에이전트의 연결 | BSD-3-Clause |
 | tzdata | 시간대 정보(Windows에는 따로 없음) | Apache-2.0 |
 | Playwright for Python | 웹 검색과 페이지 읽기에서 설치된 Chrome 제어 | Apache-2.0 |
+| MCP Python SDK(`mcp`) | 백엔드가 이 PC의 MCP 서버 프로세스에 표준 입출력으로 붙음. 시험용 서버에도 씀 | MIT |
 | psutil | 호스트 에이전트가 PC의 상태(CPU, 메모리, 디스크, 네트워크, 프로그램)를 읽음 | BSD-3-Clause |
 | Send2Trash | 호스트 에이전트가 파일과 폴더를 휴지통으로 옮김 | BSD-3-Clause |
 | pycaw, comtypes | 호스트 에이전트가 Windows의 음량과 음소거를 읽고 바꿈(Windows에서만 설치) | MIT |

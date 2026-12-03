@@ -41,6 +41,8 @@ class ToolSpec:
     @param timeout_seconds: 실행 시간 제한. None이면 게이트웨이의 기본값을 씁니다.
     @param reads_external: 결과가 외부에서 온 내용인지(웹, 파일, 화면에서 읽은 글).
         그런 결과는 믿지 않는 자료로 넘기고, 그 뒤의 1등급 동작은 확인을 받습니다.
+    @param sends_external: 인자가 PC 밖으로 나갈 수 있는지(PC 밖과 통신하는 MCP 서버의 도구).
+        외부에서 읽은 내용이 있는 턴에서는 조회라도 확인을 받습니다.
     @param secret_fields: 활동 기록에 남길 때 가릴 인자의 이름
     """
 
@@ -55,6 +57,7 @@ class ToolSpec:
     capabilities: frozenset[ToolCapability] = frozenset()
     timeout_seconds: float | None = None
     reads_external: bool = False
+    sends_external: bool = False
     secret_fields: frozenset[str] = field(default_factory=frozenset)
 
 

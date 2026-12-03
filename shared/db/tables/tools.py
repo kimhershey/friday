@@ -7,14 +7,25 @@
 활동 기록(tool_executions)은 도구 게이트웨이를 거친 모든 호출의 기록입니다.
 활동 기록은 넣기만 하고 고치거나 지우지 않습니다. 인자의 비밀 값은 가려서 남깁니다.
 대화는 다른 묶음이라 번호만 적고 외래 키는 두지 않습니다(PRE-07). 대화를 지워도 기록은 남습니다.
-MCP 서버와 도구별 설정(mcp_servers, mcp_tools, tools)은 MCP 연동에서 이 묶음에 더합니다.
+MCP 서버 등록부(mcp_servers)와 서버가 알려 준 도구의 정의(mcp_tools)도 이 묶음입니다. 실행 명령은 적지만
+환경변수의 값은 적지 않고 이름만 적습니다(규칙 8).
 """
 
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -109,4 +120,88 @@ class ToolExecutionRow(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class McpServerRow(Base):
+    """
+    등록한 MCP 서버 하나(EX-03).
+
+    @param name: 사용자가 붙인 이름. 도구 이름의 앞머리가 됩니다(예: notes.search).
+    @param transport: 서버와 말하는 길(stdio)
+    @param command: 서버를 띄우는 실행 파일
+    @param arguments: 실행 파일에 넘기는 인자
+    @param env_names: 서버에 넘겨줄 환경변수의 이름. 값은 적지 않습니다.
+    @param uses_network: 사용자가 "PC 밖과 통신한다"고 표시했는지
+    @param status: 상태(review_needed, enabled, disabled)
+    @param reported_name: 서버가 스스로 알린 이름
+    @param reported_version: 서버가 스스로 알린 버전
+    @param protocol_version: 맞춘 MCP 규격의 판
+    @param last_error: 마지막으로 조회하다 난 오류. 없으면 None
+    @param inspected_at: 마지막으로 도구 목록을 조회한 시각
+    """
+
+    __tablename__ = "mcp_servers"
+    __table_args__ = (UniqueConstraint("name", name="uq_mcp_servers_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    transport: Mapped[str] = mapped_column(String(16), nullable=False)
+    command: Mapped[str] = mapped_column(Text, nullable=False)
+    arguments: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
+    env_names: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
+    uses_network: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    reported_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reported_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    protocol_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    inspected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class McpToolRow(Base):
+    """
+    MCP 서버가 알려 준 도구 하나의 정의와 검토 결과.
+
+    @param server_id: 도구를 가진 서버
+    @param name: 서버가 알려 준 도구 이름
+    @param title: 사람이 읽는 이름
+    @param description: 도구 설명의 전문. 검토할 때 줄이지 않고 보입니다.
+    @param input_schema: 인자의 JSON 스키마
+    @param output_schema: 결과의 JSON 스키마
+    @param annotations: 서버가 붙인 주석. 화면에 참고로만 보이고 등급에는 쓰지 않습니다.
+    @param definition_hash: 마지막으로 조회한 정의의 해시
+    @param approved_hash: 사용자가 승인한 정의의 해시. 승인한 적이 없으면 None
+    @param grade: 사용자가 정한 등급(0~3). 정한 적이 없으면 None
+    @param state: 상태(unreviewed, approved, excluded, changed, unusable)
+    """
+
+    __tablename__ = "mcp_tools"
+    __table_args__ = (UniqueConstraint("server_id", "name", name="uq_mcp_tools_server_id_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    server_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("mcp_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    output_schema: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    annotations: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    definition_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    approved_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    grade: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

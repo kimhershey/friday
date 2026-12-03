@@ -12,6 +12,7 @@ from backend.app.schemas.tools import ToolList, ToolView
 from backend.app.services.tool_arguments import check_schema
 from backend.app.tools.base import Tool
 from harness.engines.ports import ToolDefinition
+from shared.domain.tools import ExecutionLocation
 
 
 class DuplicateToolError(Exception):
@@ -46,6 +47,14 @@ class ToolRegistry:
         _definition(tool)
         self._tools[spec.name] = tool
 
+    def unregister(self, name: str) -> None:
+        """
+        도구 하나를 등록부에서 뺍니다. 없는 이름이면 아무 일도 하지 않습니다.
+
+        @param name: 뺄 도구의 이름
+        """
+        self._tools.pop(name, None)
+
     def get(self, name: str) -> Tool | None:
         """
         이름으로 도구를 찾습니다.
@@ -60,7 +69,11 @@ class ToolRegistry:
         return tuple(self._tools.values())
 
     def catalog(self) -> ToolList:
-        """화면에 보일 도구 목록을 등록한 순서대로 내줍니다. 모델용 설명과 인자 스키마는 뺍니다."""
+        """
+        화면에 보일 내장 도구의 목록을 등록한 순서대로 내줍니다. 모델용 설명과 인자 스키마는 뺍니다.
+
+        MCP 서버의 도구는 넣지 않습니다. 그 도구는 MCP 서버 목록(서버별 검토 결과)에서 보입니다.
+        """
         items = [
             ToolView(
                 name=tool.spec.name,
@@ -69,6 +82,7 @@ class ToolRegistry:
                 base_grade=tool.spec.base_grade,
             )
             for tool in self._tools.values()
+            if tool.spec.location is not ExecutionLocation.MCP
         ]
         return ToolList(items=items)
 

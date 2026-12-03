@@ -43,6 +43,7 @@ from shared.config.settings import (
     Environment,
     GpuSettings,
     LoggingSettings,
+    McpSettings,
     SpeechLinkSettings,
     StorageSettings,
     ToolGatewaySettings,
@@ -88,6 +89,7 @@ def _build_settings(port: int) -> BackendSettings:
         tools=ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),
+        mcp=McpSettings(_env_file=None),
         web_endpoint=WebEndpointSettings(_env_file=None),
         upload_link=UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),

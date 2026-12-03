@@ -18,6 +18,7 @@ from backend.app.services.tool_arguments import (
 )
 from backend.app.services.tool_grading import (
     EXTERNAL_CONTENT_REASON,
+    EXTERNAL_SEND_REASON,
     FORBIDDEN_REASON,
     UNATTENDED_GRADE_REASON,
     UNATTENDED_TOOL_REASON,
@@ -27,7 +28,12 @@ from backend.app.services.tool_grading import (
 from backend.app.services.tool_registry import DuplicateToolError, ToolRegistry
 from backend.app.tools.base import GradeRaise
 from backend.tests.tool_fakes import FakeTool
-from shared.domain.tools import PermissionGrade, RequestChannel, needs_approval
+from shared.domain.tools import (
+    ExecutionLocation,
+    PermissionGrade,
+    RequestChannel,
+    needs_approval,
+)
 
 _PATH_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -173,6 +179,29 @@ def test_lookup_after_external_content_stays_a_lookup() -> None:
     assert decision.grade is PermissionGrade.READ
 
 
+@pytest.mark.parametrize("grade", [PermissionGrade.READ, PermissionGrade.LIGHT])
+def test_tool_that_sends_outside_needs_approval_after_external_content(
+    grade: PermissionGrade,
+) -> None:
+    """PC 밖과 통신하는 도구는 외부 내용을 읽은 뒤에는 조회라도 확인을 받습니다(EX-03)."""
+    tool = FakeTool("lookup_online", grade, sends_external=True)
+
+    before = decide_grade(tool, {}, after_external_content=False)
+    after = decide_grade(tool, {}, after_external_content=True)
+
+    assert (before.grade, before.reasons) == (grade, ())
+    assert after.grade is PermissionGrade.REVERSIBLE
+    assert after.reasons == (EXTERNAL_SEND_REASON,)
+
+
+def test_tool_that_sends_outside_keeps_a_higher_grade() -> None:
+    tool = FakeTool("post_online", PermissionGrade.IRREVERSIBLE, sends_external=True)
+
+    decision = decide_grade(tool, {}, after_external_content=True)
+
+    assert (decision.grade, decision.reasons) == (PermissionGrade.IRREVERSIBLE, ())
+
+
 @pytest.mark.parametrize(
     ("grade", "expected"),
     [
@@ -256,3 +285,31 @@ def test_registry_refuses_duplicates_and_bad_definitions() -> None:
     with pytest.raises(ValidationError):
         registry.register(FakeTool("이름 틀림", PermissionGrade.READ))
     assert [tool.spec.name for tool in registry.all()] == ["open"]
+
+
+def test_registry_can_take_a_tool_out() -> None:
+    registry = ToolRegistry(
+        [FakeTool("open", PermissionGrade.LIGHT), FakeTool("close", PermissionGrade.LIGHT)]
+    )
+
+    registry.unregister("open")
+    registry.unregister("missing")
+
+    assert [tool.spec.name for tool in registry.all()] == ["close"]
+    assert registry.get("open") is None
+
+
+def test_catalog_leaves_out_mcp_tools() -> None:
+    """도구 창의 내장 도구 탭에는 MCP 서버의 도구를 보이지 않습니다. MCP 서버 탭이 따로 보입니다."""
+    registry = ToolRegistry(
+        [
+            FakeTool("open", PermissionGrade.LIGHT),
+            FakeTool("notes.search", PermissionGrade.READ, location=ExecutionLocation.MCP),
+        ]
+    )
+
+    assert [item.name for item in registry.catalog().items] == ["open"]
+    assert [d.name for d in registry.definitions(unattended_only=False)] == [
+        "open",
+        "notes.search",
+    ]
