@@ -33,6 +33,7 @@ from backend.app.routers import (
     approvals,
     conversations,
     display,
+    feedback,
     health,
     host_link,
     mcp_servers,
@@ -54,6 +55,7 @@ from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.display_service import DisplayService
+from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
@@ -229,6 +231,10 @@ def create_app(
     )
     session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
+    feedback_service = FeedbackService(
+        session_factory=session_factory,
+        collection_default=settings.feedback.collection_default,
+    )
     ui_settings_service = UiSettingsService(
         session_factory=session_factory,
         stream=status_stream_service,
@@ -267,6 +273,7 @@ def create_app(
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
+            feedback=feedback_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
             host=host_control_service,
@@ -402,6 +409,7 @@ def create_app(
     app.state.screen_service = screen_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
+    app.state.feedback_service = feedback_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
     app.state.schedule_notice_service = schedule_notice_service
@@ -444,6 +452,7 @@ def create_app(
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)
+    app.include_router(feedback.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

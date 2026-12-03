@@ -15,7 +15,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness.messages import Message
+from harness.messages import Message, Role, Trust
 from shared.db.tables.conversations import ConversationRow, MessageRow
 
 
@@ -113,6 +113,44 @@ class ConversationRepository:
         newest_first = statement.order_by(MessageRow.position.desc()).limit(last)
         rows_desc = (await self._session.execute(newest_first)).scalars().all()
         return [_to_stored(row) for row in reversed(rows_desc)]
+
+    async def get_message(self, message_id: uuid.UUID) -> MessageRow | None:
+        """메시지 하나를 읽습니다. 어느 대화의 몇 번째 턴인지 알아볼 때 씁니다."""
+        return await self._session.get(MessageRow, message_id)
+
+    async def last_answer(self, conversation_id: uuid.UUID) -> MessageRow | None:
+        """
+        대화에서 가장 나중에 한 답을 읽습니다.
+
+        @param conversation_id: 대화 번호
+        @returns: 글이 있는 마지막 assistant 메시지. 없으면 None
+        """
+        statement = (
+            select(MessageRow)
+            .where(
+                MessageRow.conversation_id == conversation_id,
+                MessageRow.role == Role.ASSISTANT.value,
+                MessageRow.plain_text != "",
+            )
+            .order_by(MessageRow.position.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def turn_read_external(self, conversation_id: uuid.UUID, turn_index: int) -> bool:
+        """
+        턴 하나에 밖에서 읽은 글(믿지 않는 메시지)이 들어 있는지 봅니다.
+
+        @param conversation_id: 대화 번호
+        @param turn_index: 턴의 번호
+        """
+        statement = select(func.count()).where(
+            MessageRow.conversation_id == conversation_id,
+            MessageRow.turn_index == turn_index,
+            MessageRow.trust == Trust.UNTRUSTED.value,
+        )
+        count: int = (await self._session.execute(statement)).scalar_one()
+        return count > 0
 
     async def set_summary(
         self,

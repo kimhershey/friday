@@ -359,6 +359,43 @@ export const en: LocaleStrings = {
       fallback: "The request could not be handled.",
     },
   },
+  feedback: {
+    answer: {
+      group: "Rate this answer",
+      good: "Good",
+      bad: "Bad",
+      correct: "Rewrite",
+      reasons: "What was wrong",
+      correctedCaption: "Corrected answer",
+      form: {
+        label: "Corrected answer",
+        count: "{count} / {max} characters",
+        save: "Save",
+        cancel: "Cancel",
+        remove: "Remove the correction",
+      },
+    },
+    reasons: {
+      wrong_fact: "Wrong fact",
+      off_topic: "Not what I asked",
+      wrong_action: "Not what I told it to do",
+      wrong_tool: "Wrong tool",
+      too_long: "Too long",
+      too_short: "Too short",
+      awkward: "Awkward wording",
+      other: "Other",
+    },
+    notices: {
+      request_failed: "The web server could not be reached, so the rating was not saved. Try again shortly.",
+      backend_unreachable: "The backend could not be reached, so the rating was not saved.",
+      backend_rejected: "The backend refused the request. Check the service token settings.",
+      invalid_request: "The request is not valid.",
+      validation_failed: "A value is not valid.",
+      feedback_collection_off: "Collecting feedback is turned off, so nothing was saved.",
+      feedback_answer_not_found: "The answer was not found. It may already be deleted.",
+      fallback: "The rating could not be saved.",
+    },
+  },
   settings: {
     tabsLabel: "Tabs of the settings window",
     tabs: {
@@ -568,6 +605,7 @@ export const en: LocaleStrings = {
       groups: {
         lookup: { name: "Lookup", raises: "Never" },
         memory: { name: "Memory", raises: "Never" },
+        feedback: { name: "Rating answers", raises: "Never" },
         web: { name: "Web search", raises: "Never" },
         apps: { name: "Programs and windows", raises: "Force close is 2" },
         files: {

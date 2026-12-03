@@ -14,6 +14,7 @@ from shared.config.settings import (
     BrowserSettings,
     DatabaseSettings,
     EngineLinkSettings,
+    FeedbackSettings,
     GpuSettings,
     LoggingSettings,
     McpSettings,
@@ -50,6 +51,7 @@ class BackendSettings:
     @param browser: 웹 검색과 페이지 읽기에 쓰는 Chrome의 설정
     @param mcp: MCP 서버 연동의 한도와 위치
     @param screen: 화면 보기와 화면 조작의 한도
+    @param feedback: 피드백 수집의 초기값
     @param web_endpoint: 웹 서버의 주소. 화면이 직접 올리는 요청(IF-10)의 출처를 이 주소로만 받습니다.
     @param upload_link: IF-10(화면 → 백엔드 올리기)의 표와 크기 한도
     @param storage: Data Storage의 루트 위치
@@ -71,6 +73,7 @@ class BackendSettings:
     browser: BrowserSettings
     mcp: McpSettings
     screen: ScreenSettings
+    feedback: FeedbackSettings
     web_endpoint: WebEndpointSettings
     upload_link: UploadLinkSettings
     storage: StorageSettings
@@ -106,6 +109,7 @@ def load_backend_settings() -> BackendSettings:
         browser=BrowserSettings(),
         mcp=McpSettings(),
         screen=ScreenSettings(),
+        feedback=FeedbackSettings(),
         web_endpoint=WebEndpointSettings(),
         upload_link=UploadLinkSettings(),
         storage=StorageSettings(),

@@ -65,6 +65,7 @@ class ToolGroup(StrEnum):
     SHELL = "shell"
     SCHEDULES = "schedules"
     SCREEN = "screen"
+    FEEDBACK = "feedback"
     # 사용자가 붙인 MCP 서버의 도구. 도구 창의 MCP 서버 탭에 따로 보입니다.
     MCP = "mcp"
 

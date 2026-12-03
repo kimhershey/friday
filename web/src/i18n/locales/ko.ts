@@ -357,6 +357,43 @@ export const ko = {
       fallback: "요청을 처리하지 못했습니다.",
     },
   },
+  feedback: {
+    answer: {
+      group: "이 답의 평가",
+      good: "좋음",
+      bad: "나쁨",
+      correct: "고쳐 쓰기",
+      reasons: "나쁜 이유",
+      correctedCaption: "고친 답",
+      form: {
+        label: "고친 답",
+        count: "{count} / {max}자",
+        save: "저장",
+        cancel: "취소",
+        remove: "고친 답 지우기",
+      },
+    },
+    reasons: {
+      wrong_fact: "사실이 틀림",
+      off_topic: "물은 것과 다름",
+      wrong_action: "시킨 일과 다름",
+      wrong_tool: "도구를 잘못 씀",
+      too_long: "너무 김",
+      too_short: "너무 짧음",
+      awkward: "말이 어색함",
+      other: "그 밖",
+    },
+    notices: {
+      request_failed: "웹 서버에 닿지 못해 평가를 남기지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+      backend_unreachable: "백엔드에 닿지 못해 평가를 남기지 못했습니다.",
+      backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+      invalid_request: "요청의 모양이 올바르지 않습니다.",
+      validation_failed: "적은 값이 올바르지 않습니다.",
+      feedback_collection_off: "피드백 모으기가 꺼져 있어 남기지 않았습니다.",
+      feedback_answer_not_found: "평가할 답을 찾지 못했습니다. 이미 지워졌을 수 있습니다.",
+      fallback: "평가를 남기지 못했습니다.",
+    },
+  },
   settings: {
     tabsLabel: "설정 창의 탭",
     tabs: {
@@ -566,6 +603,7 @@ export const ko = {
       groups: {
         lookup: { name: "조회", raises: "없음" },
         memory: { name: "기억", raises: "없음" },
+        feedback: { name: "답의 평가", raises: "없음" },
         web: { name: "웹 검색", raises: "없음" },
         apps: { name: "프로그램과 창", raises: "강제 종료는 2" },
         files: {

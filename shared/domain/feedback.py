@@ -1,0 +1,69 @@
+"""
+@file feedback.py
+@description 공용 낱말 — 답의 평가, 고친 답, 점수의 출처입니다. DB, 백엔드, 작업자, 화면이 같은 값을 씁니다(TR-08, TR-09).
+@module shared.domain.feedback
+
+점수는 OpenJarvis의 실행 기록이 쓰는 값(0에서 1, 좋음 1.0, 나쁨 0.0)을 그대로 따릅니다.
+"""
+
+from enum import StrEnum
+
+# 좋음과 나쁨의 점수.
+SCORE_GOOD = 1.0
+SCORE_BAD = 0.0
+# 통계에서 높음과 낮음으로 묶는 경계. 높음의 경계는 표본을 뽑는 기준 점수의 초기값이기도 합니다.
+SCORE_HIGH_FROM = 0.7
+SCORE_LOW_BELOW = 0.4
+
+# 고친 답의 최대 글자 수.
+MAX_CORRECTION_CHARACTERS = 8000
+# 한 번에 붙일 수 있는 이유 태그의 수.
+MAX_REASON_TAGS = 5
+
+
+class FeedbackKind(StrEnum):
+    """피드백의 종류."""
+
+    # 답을 평가함(좋음, 나쁨, 0에서 1 사이의 점수).
+    RATING = "rating"
+    # 답을 고쳐 씀. 원래의 답에는 나쁨(0.0)을 매기고, 고친 답이 정답이 됩니다.
+    CORRECTION = "correction"
+    # 앞서 남긴 평가를 거둠.
+    WITHDRAWAL = "withdrawal"
+
+
+class ScoreOrigin(StrEnum):
+    """점수를 누가 매겼는지. 사용자가 직접 남긴 것이 항상 우선합니다."""
+
+    # 사용자가 좋음이나 나쁨을 누르거나 말함.
+    USER_RATING = "user_rating"
+    # 사용자가 점수를 직접 줌.
+    USER_SCORE = "user_score"
+    # 다시 물음, 끼어들어 정정함, 승인 거부 같은 자동 신호.
+    AUTO_SIGNAL = "auto_signal"
+    # 채점 모델.
+    JUDGE = "judge"
+
+
+USER_ORIGINS: frozenset[ScoreOrigin] = frozenset({ScoreOrigin.USER_RATING, ScoreOrigin.USER_SCORE})
+
+
+class ReasonTag(StrEnum):
+    """나쁜 답이나 고친 답에 붙이는 이유."""
+
+    # 사실이 틀림.
+    WRONG_FACT = "wrong_fact"
+    # 물은 것과 다른 답.
+    OFF_TOPIC = "off_topic"
+    # 시킨 일을 하지 않았거나 다르게 함.
+    WRONG_ACTION = "wrong_action"
+    # 도구를 잘못 고르거나 잘못 부름.
+    WRONG_TOOL = "wrong_tool"
+    # 너무 김.
+    TOO_LONG = "too_long"
+    # 너무 짧거나 빠진 내용이 있음.
+    TOO_SHORT = "too_short"
+    # 말투나 한국어가 어색함.
+    AWKWARD = "awkward"
+    # 그 밖.
+    OTHER = "other"
