@@ -1,6 +1,6 @@
 """
 @file schedule_command_service.py
-@description service 계층(SVC-SCHD-06) — 시각이 된 명령 예약을 사람 없이 수행하고 결과를 기록합니다(SC-04).
+@description service 계층(SVC-SCHD-06) — 시각이 된 명령 예약과 전원 예약을 사람 없이 수행하고 결과를 기록합니다(SC-04, PW-01).
 @module backend.app.services.schedule_command_service
 
 작업 실행기의 예약 시계가 수행 기록(schedule_runs)을 넣으면, 여기서 간격마다 기다리는 명령 예약을
@@ -10,6 +10,8 @@
 - 모델이 준비되지 않았으면 한동안 기다렸다 다시 해 봅니다(모델이 올라온 뒤 실행).
 - 결과는 수행 기록에 적고, 프라이데이가 말해도 되는 틈에 소리 내어 알립니다.
 - 수행하던 중에 백엔드가 내려가면 다시 수행하지 않습니다. 반쯤 한 일을 되풀이하지 않기 위해서입니다.
+- 전원 예약("30분 뒤에 꺼 줘")도 같은 줄에 섭니다. 명령을 수행하는 도중에 PC가 꺼지지 않게 하기 위해서입니다.
+  승인은 예약을 맞출 때 받았으므로 다시 묻지 않고, 곧 한다고 말한 뒤 호스트 에이전트에 시킵니다.
 """
 
 import asyncio
@@ -21,15 +23,19 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.services.host_control_service import HostControlError, HostControlService
 from backend.app.services.schedule_notice_phrases import (
     SUMMARY_ERROR,
     SUMMARY_NO_ANSWER,
     SUMMARY_NOT_READY,
+    SUMMARY_POWER_DONE,
+    SUMMARY_POWER_FAILED,
     SUMMARY_RESTARTED,
     SUMMARY_STOPPED,
     SUMMARY_TIMED_OUT,
     command_done_notice,
     command_failed_notice,
+    power_due_notice,
 )
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.unattended_turn_service import NotReadyError, UnattendedTurnService
@@ -38,10 +44,13 @@ from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.domain.schedules import RunStatus, ScheduleKind
 from shared.domain.tools import PermissionGrade
+from shared.protocol.host_control import COMMAND_POWER_RUN, PowerAction, PowerArguments, PowerData
 
 logger = logging.getLogger(__name__)
 
-_COMMAND = (ScheduleKind.COMMAND,)
+_KINDS = (ScheduleKind.COMMAND, ScheduleKind.POWER)
+# 호스트 에이전트가 전원 동작을 받아들이기를 기다리는 시간(초).
+_POWER_SECONDS = 20.0
 _PENDING = (RunStatus.PENDING,)
 _RUNNING = (RunStatus.RUNNING,)
 # 수행 기록에 남기는 결과 글의 최대 글자 수.
@@ -51,16 +60,18 @@ _MAX_SUMMARY_CHARACTERS = 4000
 @dataclass(frozen=True)
 class _Job:
     """
-    집어 든 명령 예약 하나.
+    집어 든 명령 예약이나 전원 예약 하나.
 
     @param run_id: 수행 기록의 번호
+    @param kind: 명령 예약인지 전원 예약인지
     @param title: 예약의 이름
-    @param command: 시킬 일
+    @param command: 시킬 일. 전원 예약이면 전원 동작의 부호
     @param max_grade: 묻지 않고 써도 되는 도구의 가장 높은 등급
     @param created_at: 수행 기록이 생긴 시각. 모델을 얼마나 기다렸는지 셀 때 씁니다.
     """
 
     run_id: uuid.UUID
+    kind: ScheduleKind
     title: str
     command: str
     max_grade: PermissionGrade
@@ -69,10 +80,11 @@ class _Job:
 
 class ScheduleCommandService:
     """
-    명령 예약을 수행하는 서비스.
+    명령 예약과 전원 예약을 수행하는 서비스.
 
     @param session_factory: DB 세션을 만드는 공장
     @param turns: 사람 없이 명령 하나를 수행하는 서비스
+    @param host: 호스트 에이전트에 명령을 보내는 서비스. 전원 예약이 씁니다.
     @param notices: 결과를 말로 알리는 서비스
     @param settings: 살피는 간격, 모델을 기다리는 시간, 수행하는 시간의 한도
     @param now: 지금 시각(UTC)을 주는 함수. 테스트에서 바꿉니다.
@@ -83,12 +95,14 @@ class ScheduleCommandService:
         *,
         session_factory: SessionFactory,
         turns: UnattendedTurnService,
+        host: HostControlService,
         notices: ScheduleNoticeService,
         settings: ScheduleClockSettings,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._turns = turns
+        self._host = host
         self._notices = notices
         self._settings = settings
         self._now = now
@@ -102,7 +116,7 @@ class ScheduleCommandService:
 
     async def close_stale(self) -> int:
         """
-        앞선 실행에서 수행하다 남은 명령 예약을 실패로 닫습니다. 백엔드가 뜰 때 부릅니다.
+        앞선 실행에서 수행하다 남은 명령 예약과 전원 예약을 실패로 닫습니다. 백엔드가 뜰 때 부릅니다.
 
         DB에 닿지 못해도 백엔드는 뜹니다.
 
@@ -112,7 +126,7 @@ class ScheduleCommandService:
         try:
             async with session_scope(self._session_factory) as session:
                 runs = await SchedulesRepository(session).claim_runs(
-                    statuses=_RUNNING, kinds=_COMMAND, skip_locked=False
+                    statuses=_RUNNING, kinds=_KINDS, skip_locked=False
                 )
                 for run in runs:
                     run.status = RunStatus.FAILED.value
@@ -162,7 +176,7 @@ class ScheduleCommandService:
                 continue
 
     async def tick(self) -> None:
-        """기다리는 명령 예약이 있고 지금 수행하는 것이 없으면 하나를 집어 수행하기 시작합니다."""
+        """기다리는 예약이 있고 지금 수행하는 것이 없으면 하나를 집어 수행하기 시작합니다."""
         if self._working is not None and not self._working.done():
             return
         if self._retry_at is not None and self._now() < self._retry_at:
@@ -175,10 +189,10 @@ class ScheduleCommandService:
     # ── 수행 ────────────────────────────────────────────────
 
     async def _pick(self) -> _Job | None:
-        """기다리는 명령 예약 가운데 가장 먼저 생긴 것을 집어, 수행 중으로 적습니다."""
+        """기다리는 명령 예약과 전원 예약 가운데 가장 먼저 생긴 것을 집어, 수행 중으로 적습니다."""
         async with session_scope(self._session_factory) as session:
             runs = await SchedulesRepository(session).claim_runs(
-                statuses=_PENDING, kinds=_COMMAND, limit=1
+                statuses=_PENDING, kinds=_KINDS, limit=1
             )
             if not runs:
                 return None
@@ -186,6 +200,7 @@ class ScheduleCommandService:
             run.status = RunStatus.RUNNING.value
             return _Job(
                 run_id=run.id,
+                kind=ScheduleKind(run.kind),
                 title=run.title,
                 command=run.command or "",
                 max_grade=PermissionGrade(run.unattended_grade),
@@ -193,6 +208,38 @@ class ScheduleCommandService:
             )
 
     async def _perform(self, job: _Job) -> None:
+        """집어 든 예약 하나를 종류에 맞게 수행하고 결과를 기록합니다."""
+        if job.kind is ScheduleKind.POWER:
+            await self._perform_power(job)
+            return
+        await self._perform_command(job)
+
+    async def _perform_power(self, job: _Job) -> None:
+        """미뤄 둔 전원 동작을 호스트 에이전트에 시킵니다. 승인은 예약을 맞출 때 받았습니다."""
+        try:
+            action = PowerAction(job.command)
+        except ValueError:
+            logger.error("전원 예약에 알 수 없는 동작이 적혀 있습니다")
+            await self._fail(job, SUMMARY_POWER_FAILED)
+            return
+
+        # 호스트 에이전트는 받아들인 뒤 잠깐 틈을 두고 수행합니다. 그 사이에 곧 한다고 말합니다.
+        self._notices.announce(power_due_notice(job.title))
+        try:
+            await self._host.run(
+                COMMAND_POWER_RUN,
+                PowerArguments(action=action),
+                PowerData,
+                timeout_seconds=_POWER_SECONDS,
+            )
+        except HostControlError as error:
+            logger.warning("전원 예약을 수행하지 못했습니다: %s", error.detail)
+            await self._fail(job, SUMMARY_POWER_FAILED)
+            return
+        # PC가 꺼지기 전에 적어 둡니다. 다음에 켜졌을 때 수행하다 만 것으로 보이지 않게 합니다.
+        await self._finish(job, RunStatus.SUCCEEDED, SUMMARY_POWER_DONE)
+
+    async def _perform_command(self, job: _Job) -> None:
         """명령 하나를 수행하고 결과를 기록합니다."""
         try:
             async with asyncio.timeout(self._settings.command_timeout_seconds):

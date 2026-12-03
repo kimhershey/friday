@@ -103,7 +103,7 @@ def create_builtin_tools(
         ControlMediaTool(host=host),
         GetSystemSettingsTool(host=host),
         ChangeSystemSettingTool(host=host),
-        ControlPowerTool(host=host),
+        ControlPowerTool(host=host, schedules=schedules),
         TypeTextTool(host=host),
         ReadClipboardTool(host=host),
         WriteClipboardTool(host=host),

@@ -5,7 +5,7 @@
 """
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 import httpx
@@ -21,7 +21,8 @@ from backend.app.services.schedule_service import ScheduleService
 from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.tables.schedules import ScheduleRow
-from shared.domain.schedules import Repeat, ScheduleKind
+from shared.domain.schedules import Repeat, ScheduleKind, ScheduleTime
+from shared.protocol.host_control import PowerAction
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
@@ -337,6 +338,35 @@ async def test_command_only_values_are_checked_when_changing(client: httpx.Async
     assert raised.json()["unattended_grade"] == 2
     assert too_high.status_code == 422
     assert kind.status_code == 422
+
+
+async def test_a_power_schedule_is_listed_and_moved_but_its_action_is_fixed(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    """미뤄 둔 전원 동작(PW-01)은 전원 도구만 만듭니다. 화면에서는 때를 고치거나 지울 수만 있습니다."""
+    service: ScheduleService = app.state.schedule_service
+    when = ScheduleTime(repeat=Repeat.ONCE, at=time(15, 0), on=date(2026, 12, 3))
+    made = await service.create_power_schedule(
+        title="PC 종료", action=PowerAction.SHUTDOWN, when=when
+    )
+
+    listed = (await client.get(_PATH, params={"kind": "power"})).json()["items"]
+    assert [(item["kind"], item["title"], item["command"]) for item in listed] == [
+        ("power", "PC 종료", "shutdown")
+    ]
+    assert (listed[0]["wakes_pc"], listed[0]["missed_policy"]) == (False, "skip")
+
+    # 화면에서는 전원 예약을 만들 수 없고, 동작을 다른 글로 바꿀 수도 없습니다.
+    created = await client.post(_PATH, json={"kind": "power", "title": "끄기", "when": _DAILY_7})
+    changed = await client.patch(f"{_PATH}/{made.id}", json={"command": "format c:"})
+    assert created.status_code == 422
+    assert (changed.status_code, _error_code(changed)) == (422, "schedule_invalid")
+
+    # 때를 미루거나 지우는 것은 됩니다.
+    later = {"repeat": "once", "at": "16:00:00", "on": "2026-12-03"}
+    moved = await client.patch(f"{_PATH}/{made.id}", json={"when": later})
+    assert moved.json()["next_run_at"] == "2026-12-03T07:00:00Z"
+    assert (await client.delete(f"{_PATH}/{made.id}")).status_code == 204
 
 
 async def test_a_schedule_is_deleted(client: httpx.AsyncClient) -> None:

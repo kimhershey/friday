@@ -255,12 +255,13 @@ def create_app(
     schedule_service = ScheduleService(
         session_factory=session_factory, timezone=settings.app.timezone
     )
+    host_control_service = HostControlService(host=host_connection_service)
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
-            host=HostControlService(host=host_connection_service),
+            host=host_control_service,
             overview=system_overview_service,
             schedules=schedule_service,
             timezone=settings.app.timezone,
@@ -338,6 +339,7 @@ def create_app(
     schedule_command_service = ScheduleCommandService(
         session_factory=session_factory,
         turns=unattended_turn_service,
+        host=host_control_service,
         notices=schedule_notice_service,
         settings=settings.schedules,
     )
@@ -376,6 +378,7 @@ def create_app(
     app.state.schedule_notice_service = schedule_notice_service
     app.state.schedule_command_service = schedule_command_service
     app.state.unattended_turn_service = unattended_turn_service
+    app.state.host_control_service = host_control_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
     app.state.mcp_server_service = mcp_server_service

@@ -1,6 +1,6 @@
 """
 @file schedule_service.py
-@description service 계층(SVC-SCHD-02) — 알람, 알림, 명령 예약을 만들고 보고 고치고 지웁니다(SC-01, SC-03, SC-04, SC-07).
+@description service 계층(SVC-SCHD-02) — 알람, 알림, 명령 예약, 전원 예약을 만들고 보고 고치고 지웁니다(SC-01, SC-03, SC-04, SC-07, PW-01).
 @module backend.app.services.schedule_service
 
 예약을 고칠 때마다 다음에 돌아오는 시각을 다시 셈해 함께 적습니다. 시각이 되었을 때 울리고 수행하는 일은
@@ -33,6 +33,10 @@ from shared.domain.schedules import (
     ScheduleTime,
     next_occurrence,
 )
+from shared.protocol.host_control import PowerAction
+
+# 전원 예약이 시킬 일의 자리에 적어 두는 전원 동작의 부호.
+_POWER_ACTIONS = frozenset(action.value for action in PowerAction)
 
 
 def _time_of(row: ScheduleRow) -> ScheduleTime:
@@ -87,20 +91,27 @@ def _limit_reached() -> ApiError:
 
 def _check_command_fields(row: ScheduleRow) -> None:
     """
-    명령 예약에만 있는 값이 종류와 맞는지 봅니다.
+    명령 예약과 전원 예약에만 있는 값이 종류와 맞는지 봅니다.
 
-    @raises ApiError 명령 예약에 시킬 일이 없거나, 다른 종류에 명령 예약의 값이 있을 때(422)
+    @raises ApiError 명령 예약에 시킬 일이 없거나, 전원 예약의 동작이 틀렸거나,
+        다른 종류에 명령 예약의 값이 있을 때(422)
     """
     is_command = row.kind == ScheduleKind.COMMAND.value
     if is_command and not row.command:
         raise _invalid("명령 예약에는 시킬 일을 적어야 합니다")
     if is_command:
         return
-    has_command_fields = (
-        row.command is not None or row.shuts_down_after or row.unattended_grade != 0
-    )
-    if has_command_fields:
-        raise _invalid("시킬 일, 끝나면 끄기, 도구의 등급은 명령 예약에만 적습니다")
+    has_command_options = row.shuts_down_after or row.unattended_grade != 0
+    if has_command_options:
+        raise _invalid("끝나면 끄기와 도구의 등급은 명령 예약에만 적습니다")
+
+    # 전원 예약: 시킬 일의 자리에 전원 동작의 부호를 적어 둡니다. 다른 글로는 바꿀 수 없습니다.
+    if row.kind == ScheduleKind.POWER.value:
+        if row.command not in _POWER_ACTIONS:
+            raise _invalid("전원 예약의 동작은 바꿀 수 없습니다")
+        return
+    if row.command is not None:
+        raise _invalid("시킬 일은 명령 예약에만 적습니다")
 
 
 class ScheduleService:
@@ -197,6 +208,39 @@ class ScheduleService:
             missed_policy=body.missed_policy.value,
             unattended_grade=body.unattended_grade,
         )
+        return await self._add(row)
+
+    async def create_power_schedule(
+        self, *, title: str, action: PowerAction, when: ScheduleTime
+    ) -> ScheduleView:
+        """
+        미뤄 둔 전원 동작을 예약으로 만듭니다("30분 뒤에 꺼 줘", PW-01). 전원 도구만 부릅니다.
+
+        시각을 놓치면 건너뜁니다. 뒤늦게 PC를 끄지 않기 위해서입니다.
+
+        @param title: 화면에 보일 이름(예: "PC 종료")
+        @param action: 그 시각에 할 전원 동작
+        @param when: 돌아오는 때
+        @raises ApiError 지난 시각일 때(422), 더 만들 수 없을 때(409)
+        """
+        row = ScheduleRow(
+            kind=ScheduleKind.POWER.value,
+            title=title,
+            command=action.value,
+            repeat=when.repeat.value,
+            at_time=when.at,
+            on_date=when.on,
+            weekdays=list(when.weekdays),
+            is_enabled=True,
+            wakes_pc=False,
+            shuts_down_after=False,
+            missed_policy=MissedPolicy.SKIP.value,
+            unattended_grade=0,
+        )
+        return await self._add(row)
+
+    async def _add(self, row: ScheduleRow) -> ScheduleView:
+        """값을 확인하고 다음 시각을 적은 뒤 예약을 넣습니다."""
         _check_command_fields(row)
         self._set_next_run(row)
 

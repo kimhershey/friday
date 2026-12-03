@@ -28,6 +28,10 @@ SUMMARY_STOPPED = "도중에 멈춰서 끝내지 못했어요."
 SUMMARY_ERROR = "수행하다 오류가 났어요."
 SUMMARY_RESTARTED = "수행하던 중에 프라이데이가 다시 시작됐어요."
 SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없어요."
+# 전원 예약의 결과로 수행 기록에 남기는 글.
+SUMMARY_POWER_DONE = "예약한 대로 수행했어요."
+SUMMARY_POWER_FAILED = "호스트 에이전트가 전원 동작을 수행하지 못했어요."
+_POWER_DUE = "예약해 둔 {title} 시간이에요. 곧 수행합니다."
 
 
 def reminder_notice(title: str) -> str:
@@ -84,3 +88,12 @@ def command_failed_notice(title: str, reason: str) -> str:
     @param reason: 끝내지 못한 까닭(수행 기록에 남긴 글)
     """
     return _COMMAND_FAILED.format(title=title.strip(), reason=reason)
+
+
+def power_due_notice(title: str) -> str:
+    """
+    미뤄 둔 전원 동작의 시각이 됐을 때 하는 말.
+
+    @param title: 예약의 이름(예: "PC 종료")
+    """
+    return _POWER_DUE.format(title=title.strip())

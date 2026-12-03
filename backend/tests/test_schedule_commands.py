@@ -22,6 +22,8 @@ from backend.app.ports.chat_engines import EngineState
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_phrases import (
     SUMMARY_NOT_READY,
+    SUMMARY_POWER_DONE,
+    SUMMARY_POWER_FAILED,
     SUMMARY_RESTARTED,
     SUMMARY_TIMED_OUT,
 )
@@ -38,6 +40,14 @@ from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.db.tables.schedules import ScheduleRunRow
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import ListeningState, SpeechEndReason
+from shared.protocol.host_control import (
+    CAPABILITY_CONTROL,
+    COMMAND_POWER_RUN,
+    KIND_CONTROL_RESULT,
+    ControlResult,
+    PowerAction,
+    PowerData,
+)
 from shared.protocol.host_link import (
     KIND_SPEECH_END,
     KIND_SPEECH_FINISHED,
@@ -275,6 +285,7 @@ async def test_a_command_waits_for_the_model_and_gives_up_after_a_while(
     service = ScheduleCommandService(
         session_factory=session_factory,
         turns=app.state.unattended_turn_service,
+        host=app.state.host_control_service,
         notices=app.state.schedule_notice_service,
         settings=ScheduleClockSettings(
             command_wait_seconds=600, command_retry_seconds=10, _env_file=None
@@ -389,3 +400,52 @@ async def test_the_result_is_read_aloud_when_friday_may_speak(
     finally:
         agent.disconnect()
         await serving
+
+
+# ── 전원 예약 (PW-01) ────────────────────────────────────────
+
+
+async def test_a_due_power_schedule_is_carried_out_without_asking_again(
+    app: FastAPI,
+    commands: ScheduleCommandService,
+    session_factory: SessionFactory,
+) -> None:
+    run_id = await _add(session_factory, kind="power", title="PC 종료", command="shutdown")
+    agent = FakeAgentLink()
+    serving = asyncio.create_task(app.state.host_connection_service.serve(agent))
+    await agent.hello(capabilities=(CAPABILITY_CONTROL,))
+
+    try:
+        await commands.tick()
+        request = await agent.receive()
+        accepted = PowerData(action=PowerAction.SHUTDOWN, delay_seconds=8)
+        await agent.send(
+            KIND_CONTROL_RESULT,
+            ControlResult(ok=True, data=accepted.model_dump(mode="json")),
+            reply_to=request.id,
+        )
+        await commands.drain()
+
+        # 승인은 예약을 맞출 때 받았으므로, 그 시각에는 묻지 않고 호스트 에이전트에 시킵니다.
+        assert request.payload["command"] == COMMAND_POWER_RUN
+        assert request.payload["arguments"] == {"action": "shutdown"}
+        assert app.state.approval_service.pending == ()
+        run = await _get(session_factory, run_id)
+        assert (run.status, run.result_summary) == (RunStatus.SUCCEEDED.value, SUMMARY_POWER_DONE)
+    finally:
+        agent.disconnect()
+        await serving
+
+
+async def test_a_power_schedule_fails_when_the_host_agent_is_away(
+    commands: ScheduleCommandService, engines: ScriptedEngines, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, kind="power", title="PC 종료", command="shutdown")
+
+    await commands.tick()
+    await commands.drain()
+
+    run = await _get(session_factory, run_id)
+    assert (run.status, run.result_summary) == (RunStatus.FAILED.value, SUMMARY_POWER_FAILED)
+    # 전원 예약은 모델을 쓰지 않습니다.
+    assert engines.engines == []

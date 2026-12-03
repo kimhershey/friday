@@ -5,12 +5,17 @@
 
 - 화면 잠금은 1등급, 그 밖의 동작은 2등급입니다(승인을 받은 뒤에 함).
 - 종료와 재시작은 승인을 묻기 전에 열려 있는 프로그램을 알아보고, 그 이름을 승인 내용에 적습니다(PW-06).
-- 몇 분 뒤에 끄는 지연 실행은 알람과 예약(P4)에서 다룹니다. 여기서는 바로 하는 동작만 합니다.
+- 때(`when`)를 적으면 바로 하지 않고 전원 예약으로 맞춰 둡니다("30분 뒤에 꺼 줘"). 승인은 맞출 때 받고,
+  그 시각에는 다시 묻지 않습니다. 그 전에는 예약 지우기로 취소합니다.
 """
 
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
+from backend.app.core.errors import ApiError
 from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.schedule_service import ScheduleService
 from backend.app.tools.base import (
     ActionSummary,
     GradeRaise,
@@ -20,6 +25,8 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
+from shared.domain.schedule_phrases import parse_time_phrase, say_schedule_time
+from shared.domain.schedules import ScheduleTime
 from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_control import (
     COMMAND_APPS_RUNNING,
@@ -74,6 +81,22 @@ _AFTER_ACCEPTED = (
 )
 _SHUTDOWN_ACTIONS = frozenset({PowerAction.SHUTDOWN, PowerAction.RESTART})
 
+_BAD_WHEN = (
+    "'{phrase}'에서 앞으로 올 때를 읽지 못했습니다. "
+    "when에는 '30분 뒤', '밤 11시', '내일 오전 1시'처럼 사용자가 한 말을 그대로 적습니다."
+)
+_SCHEDULE_TITLE = "{title} 예약"
+_SCHEDULE_IMPACT = (
+    "그 시각에 다시 묻지 않고 수행합니다. 그 전에는 말이나 예약 창에서 취소할 수 있습니다."
+)
+_SCHEDULE_CLOSES_APPS = " 그때 열려 있는 프로그램은 닫히고, 저장하지 않은 작업은 잃을 수 있습니다."
+_SCHEDULED = (
+    "{when}에 하도록 {title}을(를) 예약했습니다. 번호: {schedule_id}. "
+    "사용자가 취소를 바라면 delete_schedule에 이 번호를 넘깁니다. "
+    "이 뒤에는 다른 도구를 쓰지 말고 사용자에게 언제 하는지와 취소할 수 있음을 짧게 알리세요."
+)
+_SCHEDULE_FAILED = "전원 예약을 만들지 못했습니다. {detail}"
+
 
 def _action_of(arguments: dict[str, Any]) -> PowerAction | None:
     """모델이 준 인자에서 전원 동작을 읽습니다. 모르는 값이면 None."""
@@ -108,21 +131,31 @@ def _delay_text(seconds: float) -> str:
 
 
 class ControlPowerTool(Tool):
-    """화면 잠금, 절전, 최대 절전, 종료, 재시작을 하는 도구."""
+    """화면 잠금, 절전, 최대 절전, 종료, 재시작을 하는 도구. 때를 적으면 그 시각으로 예약합니다."""
 
-    def __init__(self, *, host: HostControlService) -> None:
+    def __init__(
+        self,
+        *,
+        host: HostControlService,
+        schedules: ScheduleService,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         """
         @param host: 호스트 에이전트에 명령을 보내는 서비스
+        @param schedules: 예약 서비스. 미뤄 둔 전원 동작을 전원 예약으로 맞춥니다.
+        @param now: 지금 시각(UTC)을 주는 함수. 승인 내용에 적을 때를 읽을 때 씁니다.
         """
         self._host = host
+        self._schedules = schedules
+        self._now = now
         self._spec = ToolSpec(
             name="control_power",
             title="전원 제어",
             description=(
                 "이 PC의 화면을 잠그거나(lock), 절전(sleep)·최대 절전(hibernate)으로 보내거나, "
                 "끄거나(shutdown), 다시 시작(restart)합니다. 잠금 말고는 사용자의 승인을 받은 뒤에 합니다. "
-                "'30분 뒤에 꺼 줘'처럼 시간을 두고 하는 일은 아직 할 수 없습니다. 그런 부탁에는 "
-                "이 도구를 쓰지 말고, 지금은 바로 끄는 것만 된다고 답합니다."
+                "'30분 뒤에 꺼 줘'처럼 시간을 두고 하는 일은 when에 그 때를 적습니다. 그러면 바로 하지 않고 "
+                "예약해 두며, 그 전에 취소하려면 list_schedules로 번호를 찾아 delete_schedule을 씁니다."
             ),
             parameters={
                 "type": "object",
@@ -134,6 +167,14 @@ class ControlPowerTool(Tool):
                             "lock은 화면 잠금, sleep은 절전, hibernate는 최대 절전, "
                             "shutdown은 종료, restart는 재시작."
                         ),
+                    },
+                    "when": {
+                        "type": "string",
+                        "description": (
+                            "나중에 할 때만 적습니다. '30분 뒤', '밤 11시'처럼 사용자가 한 말 그대로. "
+                            "지금 바로 할 때는 적지 않습니다."
+                        ),
+                        "maxLength": 100,
                     },
                 },
                 "required": ["action"],
@@ -170,23 +211,68 @@ class ControlPowerTool(Tool):
             return _APPS_UNKNOWN
         return _open_apps_text(running.apps)
 
+    def _when_of(self, arguments: dict[str, Any], now: datetime) -> ScheduleTime | None:
+        """
+        인자에서 나중에 할 때를 읽습니다.
+
+        @returns: 읽은 때. 지금 바로 하는 것이면 None
+        @raises ToolError: 때를 적었는데 읽지 못했거나 이미 지난 때일 때
+        """
+        phrase = str(arguments.get("when") or "").strip()
+        if not phrase:
+            return None
+        spec = parse_time_phrase(phrase, now.astimezone(self._schedules.zone))
+        if spec is None:
+            raise ToolError(_BAD_WHEN.format(phrase=phrase))
+        return spec
+
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
-        """무엇을 하는지와, 종료·재시작이면 열려 있는 프로그램을 적습니다."""
+        """무엇을 하는지와, 종료·재시작이면 열려 있는 프로그램을 적습니다. 예약이면 그 때를 적습니다."""
         action = _action_of(arguments)
         if action is None:
             return ActionSummary(title=self._spec.title, target=str(arguments.get("action", "")))
         title = _TITLES[action]
+
+        # 나중에 하는 것: 언제 하는지와, 그 시각에는 다시 묻지 않음을 알립니다.
+        when = self._when_of(arguments, self._now())
+        if when is not None:
+            impact = _SCHEDULE_IMPACT
+            if action in _SHUTDOWN_ACTIONS:
+                impact += _SCHEDULE_CLOSES_APPS
+            return ActionSummary(
+                title=_SCHEDULE_TITLE.format(title=title),
+                target=say_schedule_time(when),
+                impact=impact,
+            )
+
         if action in _SHUTDOWN_ACTIONS:
             return ActionSummary(title=title, impact=await self._open_apps_impact())
         if action is PowerAction.LOCK:
             return ActionSummary(title=title)
         return ActionSummary(title=title, impact=_SUSPEND_IMPACT)
 
+    async def _schedule(self, action: PowerAction, when: ScheduleTime) -> ToolOutput:
+        """전원 동작을 그 시각의 전원 예약으로 맞춥니다."""
+        title = _TITLES[action]
+        try:
+            view = await self._schedules.create_power_schedule(
+                title=title, action=action, when=when
+            )
+        except ApiError as error:
+            raise ToolError(_SCHEDULE_FAILED.format(detail=error.detail)) from error
+        said = say_schedule_time(view.when.to_domain())
+        text = _SCHEDULED.format(when=said, title=title, schedule_id=view.id)
+        return ToolOutput(text=text, summary=f"{title} 예약 · {said}")
+
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
-        """호스트 에이전트에 전원 동작을 시키고, 언제 하는지를 돌려줍니다."""
+        """호스트 에이전트에 전원 동작을 시키고, 언제 하는지를 돌려줍니다. 때를 적었으면 예약합니다."""
         action = _action_of(arguments)
         if action is None:
             raise ToolError(_BAD_ACTION)
+        when = self._when_of(arguments, context.now)
+        if when is not None:
+            return await self._schedule(action, when)
+
         try:
             result = await self._host.run(
                 COMMAND_POWER_RUN,
@@ -199,6 +285,6 @@ class ControlPowerTool(Tool):
 
         if result.action is PowerAction.LOCK:
             return ToolOutput(text=_LOCKED, summary=_TITLES[action])
-        when = _delay_text(result.delay_seconds)
-        text = f"{when} {_ACCEPTED[result.action]}{_AFTER_ACCEPTED}"
-        return ToolOutput(text=text, summary=f"{_TITLES[action]} · {when}")
+        delay = _delay_text(result.delay_seconds)
+        text = f"{delay} {_ACCEPTED[result.action]}{_AFTER_ACCEPTED}"
+        return ToolOutput(text=text, summary=f"{_TITLES[action]} · {delay}")

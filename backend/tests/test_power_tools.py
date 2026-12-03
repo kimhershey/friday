@@ -12,13 +12,20 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
+from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.tool_grading import decide_grade
 from backend.app.tools.base import ActionSummary, ToolContext, ToolError, ToolOutput
 from backend.app.tools.power_tools import REASON_SHUTDOWN, REASON_SUSPEND, ControlPowerTool
+from backend.tests.conftest import build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
+from shared.db.engine import SessionFactory, create_engine, create_session_factory, session_scope
+from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.tables.schedules import ScheduleRow
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
@@ -48,7 +55,10 @@ def host() -> HostConnectionService:
 
 @pytest.fixture
 def tool(host: HostConnectionService) -> ControlPowerTool:
-    return ControlPowerTool(host=HostControlService(host=host))
+    # 바로 하는 동작은 예약을 쓰지 않으므로, 닿지 않는 DB의 예약 서비스를 넘깁니다.
+    unused = create_session_factory(create_engine(build_test_settings().database))
+    schedules = ScheduleService(session_factory=unused, timezone="Asia/Seoul")
+    return ControlPowerTool(host=HostControlService(host=host), schedules=schedules)
 
 
 @pytest.fixture
@@ -93,7 +103,9 @@ async def _summarized(
 # ── 등급 ─────────────────────────────────────────────────────
 
 
-def test_the_tool_is_a_light_host_tool_that_never_runs_unattended(tool: ControlPowerTool) -> None:
+def test_the_tool_is_a_light_host_tool_closed_to_read_only_schedules(
+    tool: ControlPowerTool,
+) -> None:
     spec = tool.spec
 
     assert (spec.name, spec.base_grade, spec.group) == (
@@ -305,3 +317,82 @@ async def test_what_this_pc_cannot_do_is_passed_on(
 
     with pytest.raises(ToolError, match=r"전원 동작을 하지 못했습니다\. 이 PC는 최대 절전을"):
         await running
+
+
+# ── 나중에 하기 (PW-01) ───────────────────────────────────────
+
+
+@pytest.fixture
+async def session_factory(db_engine: AsyncEngine) -> AsyncIterator[SessionFactory]:
+    factory = create_session_factory(db_engine)
+    async with session_scope(factory) as session:
+        await session.execute(delete(ScheduleRow))
+    yield factory
+    async with session_scope(factory) as session:
+        await session.execute(delete(ScheduleRow))
+
+
+@pytest.fixture
+def scheduling_tool(
+    host: HostConnectionService, session_factory: SessionFactory
+) -> ControlPowerTool:
+    """지금 시각을 서울의 2026년 12월 1일 화요일 오후 6시로 고정한 전원 도구."""
+    schedules = ScheduleService(
+        session_factory=session_factory, timezone="Asia/Seoul", now=lambda: _CONTEXT.now
+    )
+    return ControlPowerTool(
+        host=HostControlService(host=host), schedules=schedules, now=lambda: _CONTEXT.now
+    )
+
+
+@pytest.mark.db
+async def test_a_later_shutdown_is_kept_as_a_schedule_and_nothing_happens_now(
+    scheduling_tool: ControlPowerTool, agent: FakeAgentLink, session_factory: SessionFactory
+) -> None:
+    arguments = {"action": "shutdown", "when": "30분 뒤"}
+
+    summary = await scheduling_tool.summarize(arguments)
+    output = await scheduling_tool.run(arguments, _CONTEXT)
+
+    # 승인 내용에 언제 하는지와, 그 시각에는 다시 묻지 않음을 적습니다.
+    assert (summary.title, summary.target) == ("PC 종료 예약", "12월 1일 화요일 오후 6시 30분")
+    assert summary.impact is not None
+    assert "다시 묻지 않고" in summary.impact
+    assert "취소" in summary.impact
+
+    # 호스트 에이전트에는 아무것도 시키지 않고, 전원 예약 하나를 남깁니다.
+    assert agent.pending_kinds() == []
+    async with session_scope(session_factory) as session:
+        [row] = await SchedulesRepository(session).list_rows()
+    assert (row.kind, row.title, row.command) == ("power", "PC 종료", "shutdown")
+    assert (row.repeat, row.wakes_pc, row.missed_policy) == ("once", False, "skip")
+    assert row.next_run_at == datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+    assert str(row.id) in output.text
+    assert "delete_schedule" in output.text
+    assert output.summary == "PC 종료 예약 · 12월 1일 화요일 오후 6시 30분"
+
+
+@pytest.mark.db
+async def test_a_later_action_needs_the_same_approval_as_doing_it_now(
+    scheduling_tool: ControlPowerTool,
+) -> None:
+    later_shutdown = {"action": "shutdown", "when": "30분 뒤"}
+    later_lock = {"action": "lock", "when": "10분 뒤"}
+
+    shutdown = decide_grade(scheduling_tool, later_shutdown, after_external_content=False)
+    lock = decide_grade(scheduling_tool, later_lock, after_external_content=False)
+
+    assert shutdown.grade is PermissionGrade.REVERSIBLE
+    assert lock.grade is PermissionGrade.LIGHT
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("when", ["언젠가", "2월 30일 오전 9시"])
+async def test_a_time_that_cannot_be_read_is_refused(
+    scheduling_tool: ControlPowerTool, session_factory: SessionFactory, when: str
+) -> None:
+    with pytest.raises(ToolError, match="읽지 못했습니다"):
+        await scheduling_tool.run({"action": "shutdown", "when": when}, _CONTEXT)
+
+    async with session_scope(session_factory) as session:
+        assert await SchedulesRepository(session).list_rows() == []
