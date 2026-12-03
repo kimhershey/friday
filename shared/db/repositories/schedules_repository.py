@@ -1,6 +1,6 @@
 """
 @file schedules_repository.py
-@description DB(CMN-DB-10) — 예약 저장소. schedules에 닿는 코드는 여기에만 둡니다.
+@description DB(CMN-DB-10) — 예약 저장소. schedules와 schedule_runs에 닿는 코드는 여기에만 둡니다.
 @module shared.db.repositories.schedules_repository
 
 백엔드는 예약을 등록하고 고치며, 작업 실행기는 시각이 된 예약을 읽어 울리거나 수행합니다.
@@ -14,8 +14,8 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.db.tables.schedules import ScheduleRow
-from shared.domain.schedules import ScheduleKind
+from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
+from shared.domain.schedules import RunStatus, ScheduleKind
 
 
 class SchedulesRepository:
@@ -83,3 +83,66 @@ class SchedulesRepository:
         )
         found: datetime | None = (await self._session.execute(statement)).scalar_one_or_none()
         return found
+
+    # ── 시각이 된 예약과 수행 기록 (작업 실행기) ─────────────────────
+
+    async def claim_due(self, now: datetime, *, limit: int) -> Sequence[ScheduleRow]:
+        """
+        시각이 된 예약을 먼저 된 것부터 잠가서 내줍니다. 같은 거래 안에서 다음 시각을 고쳐야 합니다.
+
+        다른 거래가 잡고 있는 줄은 건너뛰므로, 같은 예약이 두 번 돌아오지 않습니다.
+
+        @param now: 지금 시각
+        @param limit: 한 번에 내줄 최대 건수
+        """
+        statement = (
+            select(ScheduleRow)
+            .where(ScheduleRow.is_enabled.is_(True), ScheduleRow.next_run_at <= now)
+            .order_by(ScheduleRow.next_run_at, ScheduleRow.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return (await self._session.execute(statement)).scalars().all()
+
+    async def add_run(self, run: ScheduleRunRow) -> ScheduleRunRow:
+        """
+        수행 기록 한 줄을 넣습니다.
+
+        @param run: 넣을 기록
+        @returns: 저장된 기록
+        """
+        self._session.add(run)
+        await self._session.flush()
+        await self._session.refresh(run)
+        return run
+
+    async def get_run(self, run_id: uuid.UUID) -> ScheduleRunRow | None:
+        """수행 기록 하나를 읽습니다."""
+        return await self._session.get(ScheduleRunRow, run_id)
+
+    async def list_runs(
+        self,
+        *,
+        statuses: Sequence[RunStatus] | None = None,
+        kinds: Sequence[ScheduleKind] | None = None,
+        limit: int = 100,
+    ) -> Sequence[ScheduleRunRow]:
+        """
+        수행 기록을 먼저 생긴 것부터 내줍니다. 함께 생긴 것은 먼저 돌아올 예정이던 것부터입니다.
+
+        @param statuses: 이 상태만. None이면 전부
+        @param kinds: 이 종류만. None이면 전부
+        @param limit: 최대 건수
+        """
+        statement = (
+            select(ScheduleRunRow)
+            .order_by(ScheduleRunRow.created_at, ScheduleRunRow.expected_at, ScheduleRunRow.id)
+            .limit(limit)
+        )
+        if statuses is not None:
+            statement = statement.where(
+                ScheduleRunRow.status.in_([status.value for status in statuses])
+            )
+        if kinds is not None:
+            statement = statement.where(ScheduleRunRow.kind.in_([kind.value for kind in kinds]))
+        return (await self._session.execute(statement)).scalars().all()

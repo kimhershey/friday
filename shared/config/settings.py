@@ -492,6 +492,22 @@ class JobQueueSettings(FridaySettings):
     download_retries: Annotated[int, Field(ge=0, le=20)] = 5
 
 
+class ScheduleClockSettings(FridaySettings):
+    """
+    예약 시계(SCH-TIME)가 시각이 된 예약을 살피는 간격과, 놓친 것으로 치는 기준.
+
+    @param tick_seconds: 시각이 된 예약을 살피는 간격
+    @param grace_seconds: 이만큼까지 늦은 것은 제때로 치고 그대로 수행합니다. 더 늦으면 놓친 예약입니다.
+    @param batch_size: 한 번에 처리하는 예약의 최대 건수
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_SCHEDULES_")
+
+    tick_seconds: Annotated[float, Field(gt=0, le=30)] = 1.0
+    grace_seconds: Annotated[float, Field(ge=0, le=3600)] = 300.0
+    batch_size: Annotated[int, Field(ge=1, le=500)] = 50
+
+
 class InferenceServerSettings(FridaySettings):
     """
     대화·시각 추론 서버(EU-08, llama.cpp 서버)를 띄우는 방법.

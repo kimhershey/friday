@@ -61,6 +61,43 @@ class MissedPolicy(StrEnum):
     RUN = "run"
 
 
+class RunStatus(StrEnum):
+    """
+    예약이 한 번 돌아온 것(수행 기록)의 상태.
+
+    PENDING은 시각이 되어 울리거나 수행하기를 기다리는 중입니다. 알람은 RINGING(울리는 중)과
+    SNOOZED(조금 뒤에 다시 울림)를 오가다 DISMISSED(대답함)나 UNANSWERED(대답 없이 그침)로 끝납니다.
+    알림은 NOTIFIED, 명령 예약과 전원 예약은 RUNNING을 거쳐 SUCCEEDED나 FAILED로 끝납니다.
+    MISSED는 PC가 꺼져 있어 놓치고 건너뛴 것, CANCELLED는 사용자가 그만두게 한 것입니다.
+    """
+
+    PENDING = "pending"
+    RINGING = "ringing"
+    SNOOZED = "snoozed"
+    DISMISSED = "dismissed"
+    UNANSWERED = "unanswered"
+    NOTIFIED = "notified"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    MISSED = "missed"
+    CANCELLED = "cancelled"
+
+
+# 더 할 일이 없는 상태.
+FINISHED_RUN_STATUSES: frozenset[RunStatus] = frozenset(
+    {
+        RunStatus.DISMISSED,
+        RunStatus.UNANSWERED,
+        RunStatus.NOTIFIED,
+        RunStatus.SUCCEEDED,
+        RunStatus.FAILED,
+        RunStatus.MISSED,
+        RunStatus.CANCELLED,
+    }
+)
+
+
 class InvalidScheduleTimeError(ValueError):
     """반복 방식과 날짜, 요일이 서로 맞지 않을 때."""
 
@@ -155,3 +192,48 @@ def is_missed(expected: datetime, now: datetime, *, grace: timedelta) -> bool:
     @returns: 놓쳤으면 True
     """
     return now - expected > grace
+
+
+@dataclass(frozen=True)
+class DueDecision:
+    """
+    시각이 된 예약 하나를 어떻게 할지.
+
+    @param status: 수행 기록의 첫 상태. PENDING이면 울리거나 수행하고, MISSED면 건너뜁니다.
+    @param was_missed: 제때를 놓쳤는지(늦게라도 수행하는 것을 포함)
+    @param next_run_at: 그다음에 돌아오는 시각. 다시 오지 않으면 None
+    """
+
+    status: RunStatus
+    was_missed: bool
+    next_run_at: datetime | None
+
+
+def decide_due(
+    spec: ScheduleTime,
+    policy: MissedPolicy,
+    *,
+    expected: datetime,
+    now: datetime,
+    zone: ZoneInfo,
+    grace: timedelta,
+) -> DueDecision:
+    """
+    시각이 된 예약을 수행할지 건너뛸지와, 그다음에 돌아오는 시각을 정합니다(SC-06).
+
+    PC가 꺼져 있던 동안 여러 번 지나갔어도 한 번으로 칩니다. 다음 시각은 지금보다 뒤의 것입니다.
+
+    @param spec: 예약이 돌아오는 때
+    @param policy: 놓쳤을 때의 처리
+    @param expected: 돌아올 예정이던 시각
+    @param now: 지금 시각
+    @param zone: 사용자가 있는 곳의 시간대
+    @param grace: 이만큼까지 늦은 것은 제때로 칩니다.
+    @returns: 수행 기록의 첫 상태와 다음 시각
+    """
+    was_missed = is_missed(expected, now, grace=grace)
+    should_skip = was_missed and policy is MissedPolicy.SKIP
+    status = RunStatus.MISSED if should_skip else RunStatus.PENDING
+    return DueDecision(
+        status=status, was_missed=was_missed, next_run_at=next_occurrence(spec, now, zone)
+    )

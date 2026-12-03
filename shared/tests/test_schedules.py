@@ -10,9 +10,14 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from shared.domain.schedules import (
+    FINISHED_RUN_STATUSES,
+    DueDecision,
     InvalidScheduleTimeError,
+    MissedPolicy,
     Repeat,
+    RunStatus,
     ScheduleTime,
+    decide_due,
     is_missed,
     next_occurrence,
 )
@@ -109,3 +114,65 @@ def test_being_a_little_late_is_not_missing_it() -> None:
     assert not is_missed(expected, expected + timedelta(seconds=90), grace=grace)
     assert is_missed(expected, expected + timedelta(minutes=3), grace=grace)
     assert not is_missed(expected, expected - timedelta(hours=1), grace=grace)
+
+
+# ── 시각이 된 예약의 판정 (SC-06) ─────────────────────────────────
+
+_GRACE = timedelta(minutes=5)
+_DAILY_7 = ScheduleTime(Repeat.DAILY, time(7))
+
+
+def test_a_schedule_on_time_is_performed_and_comes_again_tomorrow() -> None:
+    expected = _at(12, 4, 7)
+
+    decision = decide_due(
+        _DAILY_7,
+        MissedPolicy.SKIP,
+        expected=expected,
+        now=expected + timedelta(seconds=2),
+        zone=_SEOUL,
+        grace=_GRACE,
+    )
+
+    assert decision == DueDecision(
+        status=RunStatus.PENDING, was_missed=False, next_run_at=_at(12, 5, 7)
+    )
+
+
+@pytest.mark.parametrize(
+    ("policy", "status"),
+    [(MissedPolicy.SKIP, RunStatus.MISSED), (MissedPolicy.RUN, RunStatus.PENDING)],
+)
+def test_a_missed_schedule_follows_its_policy(policy: MissedPolicy, status: RunStatus) -> None:
+    # 이틀 뒤 낮에 켜졌습니다. 그 사이의 것은 한 번으로 치고, 다음은 지금보다 뒤의 것입니다.
+    decision = decide_due(
+        _DAILY_7,
+        policy,
+        expected=_at(12, 4, 7),
+        now=_at(12, 6, 12),
+        zone=_SEOUL,
+        grace=_GRACE,
+    )
+
+    assert decision == DueDecision(status=status, was_missed=True, next_run_at=_at(12, 7, 7))
+
+
+def test_a_one_time_schedule_does_not_come_again() -> None:
+    spec = ScheduleTime(Repeat.ONCE, time(7), on=date(2026, 12, 4))
+
+    decision = decide_due(
+        spec,
+        MissedPolicy.SKIP,
+        expected=_at(12, 4, 7),
+        now=_at(12, 4, 7),
+        zone=_SEOUL,
+        grace=_GRACE,
+    )
+
+    assert (decision.status, decision.next_run_at) == (RunStatus.PENDING, None)
+
+
+def test_every_run_status_is_either_finished_or_still_going() -> None:
+    going = set(RunStatus) - FINISHED_RUN_STATUSES
+
+    assert going == {RunStatus.PENDING, RunStatus.RINGING, RunStatus.SNOOZED, RunStatus.RUNNING}

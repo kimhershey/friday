@@ -1,6 +1,6 @@
 """
 @file assembly.py
-@description 작업 실행기 — 본체(EU-04)의 세 부분(프로세스 감시, GPU 관리자, 작업 큐)을 설정으로 조립하고 함께 돌립니다.
+@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 예약 시계)을 설정으로 조립하고 함께 돌립니다.
 @module scheduler.assembly
 
 세 부분은 같은 프로세스 안에서 돌지만 서로를 부르지 않습니다. 예외는 하나로, 모델 가져오기의
@@ -23,6 +23,7 @@ from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
 from scheduler.jobs.runner import JobRunner
 from scheduler.settings import SchedulerSettings
+from scheduler.timing.clock import ScheduleClock
 from scheduler.watch.adapters import (
     AsyncioProcessLauncher,
     HttpHealthChecker,
@@ -49,6 +50,7 @@ class SchedulerParts:
     @param gpu_manager: GPU 관리자(SCH-GPU)
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
+    @param schedule_clock: 예약 시계(SCH-TIME)
     @param health_checker: 상태 점검에 쓰는 HTTP 연결
     @param database_engine: PostgreSQL 접속
     """
@@ -57,12 +59,13 @@ class SchedulerParts:
     gpu_manager: InferenceServerManager
     gpu_monitor: GpuMemoryMonitor
     job_runner: JobRunner
+    schedule_clock: ScheduleClock
     health_checker: HttpHealthChecker
     database_engine: AsyncEngine
 
     async def run(self, stop_event: asyncio.Event) -> None:
         """
-        네 부분을 함께 돌립니다. 멈추라는 신호가 오면 모두 내린 뒤 돌아옵니다.
+        모든 부분을 함께 돌립니다. 멈추라는 신호가 오면 모두 내린 뒤 돌아옵니다.
 
         @param stop_event: 켜지면 멈춥니다.
         """
@@ -72,6 +75,7 @@ class SchedulerParts:
                 ("GPU 관리자", self.gpu_manager.run),
                 ("GPU 메모리 감시", self.gpu_monitor.run),
                 ("작업 큐", self.job_runner.run),
+                ("예약 시계", self.schedule_clock.run),
             ],
             stop_event,
         )
@@ -175,11 +179,19 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         session_factory=session_factory, handlers=[model_import], settings=settings.jobs
     )
 
+    # 4) 예약 시계: 시각이 된 알람과 예약의 수행 기록을 만들고 다음 시각을 적습니다(SC-06, SC-07).
+    schedule_clock = ScheduleClock(
+        session_factory=session_factory,
+        timezone=settings.app.timezone,
+        settings=settings.schedules,
+    )
+
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
         gpu_monitor=gpu_monitor,
         job_runner=job_runner,
+        schedule_clock=schedule_clock,
         health_checker=health_checker,
         database_engine=database_engine,
     )
