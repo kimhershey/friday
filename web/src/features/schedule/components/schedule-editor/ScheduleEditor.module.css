@@ -1,0 +1,198 @@
+/* 예약 창의 고치기 탭: 이름과 종류, 양식의 줄, 단추 줄(시안 WSched의 .sr, .sl, .in, .rc). */
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kind {
+  flex: none;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.rowLabel {
+  flex: 1;
+  min-width: 0;
+}
+
+.shortLabel {
+  flex: none;
+  width: 64px;
+}
+
+.select,
+.input,
+.wideInput {
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.select {
+  flex: none;
+  min-width: 180px;
+  max-width: 60%;
+}
+
+.input {
+  flex: none;
+  width: 160px;
+}
+
+.wideInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--frd-accent);
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 10px;
+}
+
+.weekday {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.weekday input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--frd-accent);
+}
+
+.hint,
+.problem {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.hint {
+  color: var(--frd-muted);
+}
+
+.problem {
+  color: var(--frd-danger);
+}
+
+/* 지난번 결과의 글은 길 수 있다. 높이를 묶고 안에서 굴린다. */
+.result {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.resultLabel {
+  margin: 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.resultText {
+  max-height: 96px;
+  margin: 4px 0 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.ask {
+  min-width: 0;
+}
+
+.button,
+.primaryButton,
+.dangerButton {
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  white-space: nowrap;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.primaryButton {
+  font-weight: 600;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+}
+
+.dangerButton {
+  color: var(--frd-danger);
+  background: none;
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.button:disabled,
+.primaryButton:disabled,
+.dangerButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.select:focus-visible,
+.input:focus-visible,
+.wideInput:focus-visible,
+.check:focus-visible,
+.weekday input:focus-visible,
+.button:focus-visible,
+.primaryButton:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

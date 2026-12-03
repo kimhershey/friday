@@ -16,6 +16,7 @@ import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
+import { SchedulesWindowBody } from "@/features/schedule/components/schedules-window/SchedulesWindowBody";
 import { SettingsWindowBody } from "@/features/settings/components/settings-window/SettingsWindowBody";
 import { ToolsWindowBody } from "@/features/tools/components/tools-window/ToolsWindowBody";
 import { useLocale } from "@/i18n/useLocale";
@@ -154,6 +155,18 @@ export function HudWindows({
           onClose={close}
         >
           <ToolsWindowBody onOpenApprovals={openApprovals} />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "schedules" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.schedules.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <SchedulesWindowBody />
         </FloatingWindow>
       )}
 

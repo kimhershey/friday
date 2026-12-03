@@ -1,0 +1,138 @@
+/* 예약 창의 목록 탭: 다음에 PC를 깨우는 시각, 거르는 칸과 새 예약 단추, 예약의 줄(시안 WSched의 .cd, .rc, .sr). */
+
+.wake {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.wakeValue {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.wakeTitle {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--frd-muted);
+}
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.button,
+.primaryButton {
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  white-space: nowrap;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.primaryButton {
+  font-weight: 600;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+}
+
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.select:focus-visible,
+.button:focus-visible,
+.primaryButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  margin: 12px 0 0;
+  color: var(--frd-muted);
+}
+
+.rows {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.when {
+  flex: none;
+  width: 96px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.warn {
+  color: var(--frd-warn);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
