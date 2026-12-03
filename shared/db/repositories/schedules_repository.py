@@ -84,6 +84,24 @@ class SchedulesRepository:
         found: datetime | None = (await self._session.execute(statement)).scalar_one_or_none()
         return found
 
+    async def next_waking_row(self, *, after: datetime) -> ScheduleRow | None:
+        """
+        PC를 깨워서 하기로 한 예약 가운데 가장 먼저 돌아오는 것. 없으면 None입니다.
+
+        @param after: 이 시각 뒤에 돌아오는 것만 봅니다.
+        """
+        statement = (
+            select(ScheduleRow)
+            .where(
+                ScheduleRow.is_enabled.is_(True),
+                ScheduleRow.wakes_pc.is_(True),
+                ScheduleRow.next_run_at > after,
+            )
+            .order_by(ScheduleRow.next_run_at, ScheduleRow.id)
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first()
+
     async def next_snoozed_ring_at(self) -> datetime | None:
         """미뤄 둔 알람과 알림 가운데 가장 먼저 다시 울리는 시각. 없으면 None입니다."""
         statement = select(func.min(ScheduleRunRow.ring_at)).where(

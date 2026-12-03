@@ -90,10 +90,12 @@ def command_failed_notice(title: str, reason: str) -> str:
     return _COMMAND_FAILED.format(title=title.strip(), reason=reason)
 
 
-def power_due_notice(title: str) -> str:
+def power_due_notice(title: str, reason: str | None = None) -> str:
     """
     미뤄 둔 전원 동작의 시각이 됐을 때 하는 말.
 
     @param title: 예약의 이름(예: "PC 종료")
+    @param reason: 시킨 것과 다르게 하는 까닭(종료를 최대 절전으로 바꿀 때). 없으면 None
     """
-    return _POWER_DUE.format(title=title.strip())
+    notice = _POWER_DUE.format(title=title.strip())
+    return notice if reason is None else f"{notice} {reason}"

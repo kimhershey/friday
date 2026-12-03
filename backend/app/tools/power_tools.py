@@ -5,6 +5,7 @@
 
 - 화면 잠금은 1등급, 그 밖의 동작은 2등급입니다(승인을 받은 뒤에 함).
 - 종료와 재시작은 승인을 묻기 전에 열려 있는 프로그램을 알아보고, 그 이름을 승인 내용에 적습니다(PW-06).
+- PC를 깨워야 하는 예약이 남아 있으면 종료를 최대 절전으로 바꿔서 하고, 그 까닭을 승인 내용과 결과에 적습니다(PW-02).
 - 때(`when`)를 적으면 바로 하지 않고 전원 예약으로 맞춰 둡니다("30분 뒤에 꺼 줘"). 승인은 맞출 때 받고,
   그 시각에는 다시 묻지 않습니다. 그 전에는 예약 지우기로 취소합니다.
 """
@@ -15,6 +16,7 @@ from typing import Any
 
 from backend.app.core.errors import ApiError
 from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.tools.base import (
     ActionSummary,
@@ -30,12 +32,9 @@ from shared.domain.schedules import ScheduleTime
 from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_control import (
     COMMAND_APPS_RUNNING,
-    COMMAND_POWER_RUN,
     AppRunningData,
     NoArguments,
     PowerAction,
-    PowerArguments,
-    PowerData,
     RunningApp,
 )
 
@@ -80,6 +79,7 @@ _AFTER_ACCEPTED = (
     "이 뒤에는 다른 도구를 쓰지 말고 사용자에게 짧게 알리세요."
 )
 _SHUTDOWN_ACTIONS = frozenset({PowerAction.SHUTDOWN, PowerAction.RESTART})
+_TELL_WHY = " {note} 사용자에게 이 까닭도 함께 알리세요."
 
 _BAD_WHEN = (
     "'{phrase}'에서 앞으로 올 때를 읽지 못했습니다. "
@@ -147,6 +147,7 @@ class ControlPowerTool(Tool):
         """
         self._host = host
         self._schedules = schedules
+        self._power_off = PowerOffService(host=host, schedules=schedules)
         self._now = now
         self._spec = ToolSpec(
             name="control_power",
@@ -155,7 +156,9 @@ class ControlPowerTool(Tool):
                 "이 PC의 화면을 잠그거나(lock), 절전(sleep)·최대 절전(hibernate)으로 보내거나, "
                 "끄거나(shutdown), 다시 시작(restart)합니다. 잠금 말고는 사용자의 승인을 받은 뒤에 합니다. "
                 "'30분 뒤에 꺼 줘'처럼 시간을 두고 하는 일은 when에 그 때를 적습니다. 그러면 바로 하지 않고 "
-                "예약해 두며, 그 전에 취소하려면 list_schedules로 번호를 찾아 delete_schedule을 씁니다."
+                "예약해 두며, 그 전에 취소하려면 list_schedules로 번호를 찾아 delete_schedule을 씁니다. "
+                "PC를 깨워야 하는 알람이나 예약이 남아 있으면 종료 대신 최대 절전으로 내리고, "
+                "결과에 그 까닭을 적습니다."
             ),
             parameters={
                 "type": "object",
@@ -245,6 +248,11 @@ class ControlPowerTool(Tool):
                 impact=impact,
             )
 
+        # 종료인데 PC를 깨워야 하는 예약이 있으면, 최대 절전으로 바꿔서 한다고 알립니다(PW-02).
+        replaced_impact = (await self._power_off.plan(action)).impact
+        if replaced_impact is not None:
+            return ActionSummary(title=title, impact=replaced_impact)
+
         if action in _SHUTDOWN_ACTIONS:
             return ActionSummary(title=title, impact=await self._open_apps_impact())
         if action is PowerAction.LOCK:
@@ -273,18 +281,19 @@ class ControlPowerTool(Tool):
         if when is not None:
             return await self._schedule(action, when)
 
+        plan = await self._power_off.plan(action)
         try:
-            result = await self._host.run(
-                COMMAND_POWER_RUN,
-                PowerArguments(action=action),
-                PowerData,
-                timeout_seconds=_SECONDS,
-            )
+            outcome = await self._power_off.run(plan, timeout_seconds=_SECONDS)
         except HostControlError as error:
             raise ToolError(_HOST_FAILED.format(detail=error.detail)) from error
 
+        # 실제로 받아들인 동작으로 답합니다. 종료를 최대 절전으로 바꿨으면 그 까닭을 함께 적습니다.
+        result = outcome.data
         if result.action is PowerAction.LOCK:
-            return ToolOutput(text=_LOCKED, summary=_TITLES[action])
+            return ToolOutput(text=_LOCKED, summary=_TITLES[result.action])
         delay = _delay_text(result.delay_seconds)
-        text = f"{delay} {_ACCEPTED[result.action]}{_AFTER_ACCEPTED}"
-        return ToolOutput(text=text, summary=f"{_TITLES[action]} · {delay}")
+        text = f"{delay} {_ACCEPTED[result.action]}"
+        if outcome.note is not None:
+            text += _TELL_WHY.format(note=outcome.note)
+        text += _AFTER_ACCEPTED
+        return ToolOutput(text=text, summary=f"{_TITLES[result.action]} · {delay}")

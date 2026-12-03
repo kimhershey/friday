@@ -8,7 +8,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import httpx
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.ports.chat_engines import EngineState
+from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_phrases import (
     SUMMARY_NOT_READY,
@@ -37,7 +38,7 @@ from harness.messages import BlockKind, Role, TextPart
 from shared.config.settings import ScheduleClockSettings
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
-from shared.db.tables.schedules import ScheduleRunRow
+from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import ListeningState, SpeechEndReason
 from shared.protocol.host_control import (
@@ -285,7 +286,9 @@ async def test_a_command_waits_for_the_model_and_gives_up_after_a_while(
     service = ScheduleCommandService(
         session_factory=session_factory,
         turns=app.state.unattended_turn_service,
-        host=app.state.host_control_service,
+        power_off=PowerOffService(
+            host=app.state.host_control_service, schedules=app.state.schedule_service
+        ),
         notices=app.state.schedule_notice_service,
         settings=ScheduleClockSettings(
             command_wait_seconds=600, command_retry_seconds=10, _env_file=None
@@ -435,6 +438,56 @@ async def test_a_due_power_schedule_is_carried_out_without_asking_again(
     finally:
         agent.disconnect()
         await serving
+
+
+async def test_a_due_shutdown_becomes_hibernation_when_an_alarm_must_wake_the_pc(
+    app: FastAPI,
+    commands: ScheduleCommandService,
+    synthesizer: FakeSynthesizer,
+    session_factory: SessionFactory,
+) -> None:
+    # 내일 아침 7시(서울)에 PC를 깨워 울리는 알람이 남아 있습니다.
+    tomorrow = datetime.now(UTC) + timedelta(days=1)
+    async with session_scope(session_factory) as session:
+        await SchedulesRepository(session).add(
+            ScheduleRow(
+                kind="alarm",
+                title="기상",
+                repeat="daily",
+                at_time=time(7),
+                weekdays=[],
+                wakes_pc=True,
+                next_run_at=tomorrow,
+            )
+        )
+    run_id = await _add(session_factory, kind="power", title="PC 종료", command="shutdown")
+    agent = FakeAgentLink()
+    serving = asyncio.create_task(app.state.host_connection_service.serve(agent))
+    await agent.hello(capabilities=(CAPABILITY_CONTROL,))
+
+    try:
+        await commands.tick()
+        request = await agent.receive()
+        accepted = PowerData(action=PowerAction.HIBERNATE, delay_seconds=8)
+        await agent.send(
+            KIND_CONTROL_RESULT,
+            ControlResult(ok=True, data=accepted.model_dump(mode="json")),
+            reply_to=request.id,
+        )
+        await commands.drain()
+
+        # 완전히 끄면 알람이 PC를 깨우지 못하므로 최대 절전으로 내리고, 까닭을 기록에 남깁니다(PW-02).
+        assert request.payload["arguments"] == {"action": "hibernate"}
+        run = await _get(session_factory, run_id)
+        assert run.status == RunStatus.SUCCEEDED.value
+        assert run.result_summary is not None
+        assert run.result_summary.startswith(SUMMARY_POWER_DONE)
+        assert "'기상' 예약이 있어, 완전히 끄지 않고 최대 절전으로 내립니다." in run.result_summary
+    finally:
+        agent.disconnect()
+        await serving
+        async with session_scope(session_factory) as session:
+            await session.execute(delete(ScheduleRow))
 
 
 async def test_a_power_schedule_fails_when_the_host_agent_is_away(

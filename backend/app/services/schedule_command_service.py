@@ -24,7 +24,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.schemas.alarms import ResultView
-from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.host_control_service import HostControlError
+from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.schedule_notice_phrases import (
     SUMMARY_ERROR,
     SUMMARY_NO_ANSWER,
@@ -45,7 +46,7 @@ from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.domain.schedules import RunStatus, ScheduleKind
 from shared.domain.tools import PermissionGrade
-from shared.protocol.host_control import COMMAND_POWER_RUN, PowerAction, PowerArguments, PowerData
+from shared.protocol.host_control import PowerAction
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class ScheduleCommandService:
 
     @param session_factory: DB 세션을 만드는 공장
     @param turns: 사람 없이 명령 하나를 수행하는 서비스
-    @param host: 호스트 에이전트에 명령을 보내는 서비스. 전원 예약이 씁니다.
+    @param power_off: 전원 동작을 호스트 에이전트에 시키는 서비스. 전원 예약이 씁니다.
     @param notices: 결과를 말로 알리는 서비스
     @param settings: 살피는 간격, 모델을 기다리는 시간, 수행하는 시간의 한도
     @param now: 지금 시각(UTC)을 주는 함수. 테스트에서 바꿉니다.
@@ -96,14 +97,14 @@ class ScheduleCommandService:
         *,
         session_factory: SessionFactory,
         turns: UnattendedTurnService,
-        host: HostControlService,
+        power_off: PowerOffService,
         notices: ScheduleNoticeService,
         settings: ScheduleClockSettings,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._turns = turns
-        self._host = host
+        self._power_off = power_off
         self._notices = notices
         self._settings = settings
         self._now = now
@@ -225,20 +226,20 @@ class ScheduleCommandService:
             return
 
         # 호스트 에이전트는 받아들인 뒤 잠깐 틈을 두고 수행합니다. 그 사이에 곧 한다고 말합니다.
-        self._notices.announce(power_due_notice(job.title))
+        # 종료인데 PC를 깨워야 하는 예약이 있으면 최대 절전으로 바꾸고, 그 까닭도 말합니다(PW-02).
+        plan = await self._power_off.plan(action)
+        self._notices.announce(power_due_notice(job.title, plan.reason))
         try:
-            await self._host.run(
-                COMMAND_POWER_RUN,
-                PowerArguments(action=action),
-                PowerData,
-                timeout_seconds=_POWER_SECONDS,
-            )
+            outcome = await self._power_off.run(plan, timeout_seconds=_POWER_SECONDS)
         except HostControlError as error:
             logger.warning("전원 예약을 수행하지 못했습니다: %s", error.detail)
             await self._fail(job, SUMMARY_POWER_FAILED)
             return
         # PC가 꺼지기 전에 적어 둡니다. 다음에 켜졌을 때 수행하다 만 것으로 보이지 않게 합니다.
-        await self._finish(job, RunStatus.SUCCEEDED, SUMMARY_POWER_DONE)
+        summary = SUMMARY_POWER_DONE
+        if outcome.note is not None:
+            summary = f"{summary} {outcome.note}"
+        await self._finish(job, RunStatus.SUCCEEDED, summary)
 
     async def _perform_command(self, job: _Job) -> None:
         """명령 하나를 수행하고 결과를 기록합니다."""

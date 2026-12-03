@@ -64,6 +64,7 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
+from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
@@ -349,7 +350,7 @@ def create_app(
     schedule_command_service = ScheduleCommandService(
         session_factory=session_factory,
         turns=unattended_turn_service,
-        host=host_control_service,
+        power_off=PowerOffService(host=host_control_service, schedules=schedule_service),
         notices=schedule_notice_service,
         settings=settings.schedules,
     )
