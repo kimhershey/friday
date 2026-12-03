@@ -69,6 +69,7 @@ from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
+from backend.app.services.screen_operation_service import ScreenOperationService
 from backend.app.services.screen_service import ScreenService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
@@ -315,7 +316,13 @@ def create_app(
         slots=slot_runtime_service,
         settings=settings.screen,
     )
-    for screen_tool in create_screen_tools(screen=screen_service):
+    screen_operation_service = ScreenOperationService(
+        screen=screen_service, host=host_control_service, settings=settings.screen
+    )
+    screen_tools = create_screen_tools(
+        screen=screen_service, operation=screen_operation_service, settings=settings.screen
+    )
+    for screen_tool in screen_tools:
         tool_registry.register(screen_tool)
     conversation_service = ConversationService(
         session_factory=session_factory,

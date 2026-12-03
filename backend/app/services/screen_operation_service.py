@@ -1,0 +1,383 @@
+"""
+@file screen_operation_service.py
+@description service 계층(SVC-BLT-08) — 화면을 보며 마우스와 키보드로 한 동작씩 수행하는 되풀이입니다(PC-06).
+@module backend.app.services.screen_operation_service
+
+한 걸음은 "화면을 찍음 → 모델이 동작 하나를 고름 → 호스트 에이전트가 수행 → 화면이 바뀌기를 기다림"입니다.
+- 동작 수에 한도가 있습니다. 넘으면 멈추고 보고합니다.
+- 동작 하나라도 하지 못하면 거기서 멈추고 보고합니다. 다른 길을 찾아 이어 가지 않습니다.
+- 시작할 때 맨 앞에 있던 프로그램만 다룹니다. 다른 프로그램의 창이 앞에 나오면 멈춥니다.
+- 브라우저처럼 설정에 막아 둔 프로그램은 다루지 않습니다(웹 도구의 등급을 비켜 가지 않게).
+"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from pydantic import ValidationError
+
+from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.screen_service import ScreenError, ScreenService, ScreenShot
+from harness.engines.errors import EngineError
+from harness.loop.screen_operator import (
+    ElementLine,
+    PastStep,
+    ScreenStep,
+    ScreenStepError,
+    ScreenView,
+    StepKind,
+)
+from shared.config.settings import ScreenSettings
+from shared.protocol.host_control import ScreenRect
+from shared.protocol.host_input import (
+    COMMAND_INPUT_ACT,
+    InputActArguments,
+    InputActData,
+    InputActionKind,
+    ScreenPoint,
+)
+from shared.protocol.host_screen import ElementKind, ScreenElement
+
+logger = logging.getLogger(__name__)
+
+# 화면 요소의 종류를 모델과 사용자에게 보일 말.
+_KIND_LABELS: dict[ElementKind, str] = {
+    ElementKind.BUTTON: "단추",
+    ElementKind.MENU_ITEM: "메뉴",
+    ElementKind.INPUT: "입력 칸",
+    ElementKind.CHECKBOX: "체크 상자",
+    ElementKind.RADIO: "선택 단추",
+    ElementKind.COMBO_BOX: "고르는 상자",
+    ElementKind.LINK: "링크",
+    ElementKind.TAB: "탭",
+    ElementKind.LIST_ITEM: "목록의 항목",
+    ElementKind.TREE_ITEM: "폴더 목록의 항목",
+    ElementKind.SLIDER: "조절 막대",
+}
+_INPUT_KINDS: dict[StepKind, InputActionKind] = {
+    StepKind.CLICK: InputActionKind.CLICK,
+    StepKind.DOUBLE_CLICK: InputActionKind.DOUBLE_CLICK,
+    StepKind.RIGHT_CLICK: InputActionKind.RIGHT_CLICK,
+    StepKind.HOVER: InputActionKind.HOVER,
+    StepKind.SCROLL: InputActionKind.SCROLL,
+    StepKind.PRESS_KEYS: InputActionKind.KEYS,
+    StepKind.TYPE_TEXT: InputActionKind.TYPE,
+}
+_POINTER_VERBS: dict[StepKind, str] = {
+    StepKind.CLICK: "누름",
+    StepKind.DOUBLE_CLICK: "두 번 누름",
+    StepKind.RIGHT_CLICK: "오른쪽 버튼으로 누름",
+    StepKind.HOVER: "마우스를 올림",
+}
+_TEXT_PREVIEW_CHARACTERS = 40
+
+_ELEMENT_TARGET = '{number}번 {kind} "{name}"'
+_POINT_TARGET = "그림의 자리 ({x}, {y})"
+_POINTER_ACTION = "{target}: {verb}"
+_SCROLL_ACTION = "{direction}로 {amount}칸 굴림"
+_KEYS_ACTION = "{keys} 키를 누름"
+_TYPE_ACTION = '글을 적음: "{text}"'
+_WAIT_ACTION = "화면이 바뀌기를 기다림"
+_PERFORMED = "했습니다"
+_WAITED = "기다렸습니다"
+
+_NO_ELEMENT = "화면 요소에 {number}번이 없습니다."
+_ELEMENT_DISABLED = "{number}번 요소는 지금 쓸 수 없습니다."
+_POINT_OUTSIDE = "그림의 밖({x}, {y})을 가리켰습니다."
+_BAD_KEYS = "누를 수 없는 키입니다: {keys}"
+_BAD_ACTION = "할 수 없는 동작입니다."
+_OTHER_APP = "다른 프로그램({name})의 창이 앞에 나와 멈췄습니다. 다루기로 한 것은 {first}입니다."
+_MODEL_FAILED = "모델이 다음 동작을 정하지 못해 멈췄습니다."
+_MODEL_UNCLEAR = "모델이 다음 동작을 고르지 못해 멈췄습니다({reason})."
+_STEP_FAILED = "{action}: 하지 못했습니다. {detail}"
+_LIMIT_REACHED = "동작을 {count}번 했지만 목표를 이뤘는지 확인하지 못해 멈췄습니다."
+_DONE_WITHOUT_NOTE = "목표를 이뤘다고 봤습니다."
+_FAIL_WITHOUT_NOTE = "할 수 없다고 봤습니다."
+_UNKNOWN_APP = "알 수 없는 프로그램"
+_BLOCKED_APP = "{name}의 창은 화면 조작으로 다루지 않습니다. 웹 페이지는 웹 도구로 다뤄야 합니다."
+_EXECUTABLE_SUFFIX = ".exe"
+
+
+class _StepRefusedError(Exception):
+    """모델이 고른 동작을 수행할 수 없을 때의 오류(없는 번호, 그림의 밖, 누를 수 없는 키)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class ScreenOperation:
+    """
+    화면 조작 한 번의 결과.
+
+    @param succeeded: 모델이 목표를 이뤘다고 봤는지
+    @param summary: 이룬 결과나 멈춘 까닭
+    @param steps: 한 동작과 그 결과(차례대로)
+    @param app_name: 다룬 프로그램의 이름. 모르면 None
+    @param window_title: 다룬 창의 제목. 모르면 None
+    @param rect: 마지막으로 찍은 자리. 찍지 못했으면 None
+    """
+
+    succeeded: bool
+    summary: str
+    steps: tuple[PastStep, ...]
+    app_name: str | None = None
+    window_title: str | None = None
+    rect: ScreenRect | None = None
+
+
+@dataclass(frozen=True)
+class _Planned:
+    """
+    수행할 동작 하나.
+
+    @param action: 무엇을 하는지 사람이 읽는 말
+    @param arguments: 호스트 에이전트에 보낼 인자. 기다리기만 하면 None
+    """
+
+    action: str
+    arguments: InputActArguments | None
+
+
+def to_view(shot: ScreenShot) -> ScreenView:
+    """
+    찍은 화면을 모델에 보일 모양으로 옮깁니다.
+
+    @param shot: 찍은 화면
+    """
+    data = shot.data
+    elements = tuple(
+        ElementLine(
+            number=element.number,
+            kind=_KIND_LABELS[element.kind],
+            name=element.name,
+            is_enabled=element.is_enabled,
+        )
+        for element in data.elements
+    )
+    return ScreenView(
+        storage_key=shot.storage_key,
+        image_url=shot.image_url,
+        image_width=data.image_width,
+        image_height=data.image_height,
+        window=data.window_title or data.app_name,
+        elements=elements,
+        elements_cut=data.elements_cut,
+    )
+
+
+def to_screen_point(x: int, y: int, shot: ScreenShot) -> ScreenPoint:
+    """
+    그림 위의 자리를 화면 위의 자리로 옮깁니다.
+
+    @param x: 그림 위의 가로 자리(화소)
+    @param y: 그림 위의 세로 자리(화소)
+    @param shot: 그 그림을 찍은 화면
+    @raises _StepRefusedError: 그림의 밖일 때
+    """
+    data = shot.data
+    is_inside = 0 <= x < data.image_width and 0 <= y < data.image_height
+    if not is_inside:
+        raise _StepRefusedError(_POINT_OUTSIDE.format(x=x, y=y))
+    # 그림의 화소 하나의 가운데를 화면의 자리로 옮깁니다.
+    screen_x = data.rect.left + int((x + 0.5) * data.rect.width / data.image_width)
+    screen_y = data.rect.top + int((y + 0.5) * data.rect.height / data.image_height)
+    return ScreenPoint(x=screen_x, y=screen_y)
+
+
+def _center(rect: ScreenRect) -> ScreenPoint:
+    return ScreenPoint(x=rect.left + rect.width // 2, y=rect.top + rect.height // 2)
+
+
+def _find_element(number: int, shot: ScreenShot) -> ScreenElement:
+    for element in shot.data.elements:
+        if element.number == number:
+            return element
+    raise _StepRefusedError(_NO_ELEMENT.format(number=number))
+
+
+def _aim(step: ScreenStep, shot: ScreenShot) -> tuple[ScreenPoint | None, str | None]:
+    """모델이 가리킨 곳을 화면 위의 자리와, 사람이 읽는 말로 옮깁니다. 가리키지 않았으면 둘 다 None."""
+    if step.element is not None:
+        element = _find_element(step.element, shot)
+        if not element.is_enabled:
+            raise _StepRefusedError(_ELEMENT_DISABLED.format(number=element.number))
+        target = _ELEMENT_TARGET.format(
+            number=element.number, kind=_KIND_LABELS[element.kind], name=element.name
+        )
+        return _center(element.rect), target
+    if step.x is not None and step.y is not None:
+        point = to_screen_point(step.x, step.y, shot)
+        return point, _POINT_TARGET.format(x=step.x, y=step.y)
+    return None, None
+
+
+def plan_step(step: ScreenStep, shot: ScreenShot) -> _Planned:
+    """
+    모델이 고른 동작을 호스트 에이전트에 보낼 모양으로 옮깁니다.
+
+    @param step: 모델이 고른 동작(끝내기와 그만두기는 넘기지 않습니다)
+    @param shot: 모델이 본 화면
+    @raises _StepRefusedError: 수행할 수 없는 동작일 때
+    """
+    kind = step.kind
+    if kind is StepKind.WAIT:
+        return _Planned(action=_WAIT_ACTION, arguments=None)
+    input_kind = _INPUT_KINDS.get(kind)
+    if input_kind is None:
+        raise _StepRefusedError(_BAD_ACTION)
+    bounds = shot.data.rect
+
+    try:
+        # 1) 키와 글은 지금 쓰는 창이 받습니다.
+        if kind is StepKind.PRESS_KEYS:
+            keys = "+".join(step.keys)
+            arguments = InputActArguments(kind=input_kind, keys=list(step.keys))
+            return _Planned(action=_KEYS_ACTION.format(keys=keys), arguments=arguments)
+        if kind is StepKind.TYPE_TEXT:
+            preview = step.text[:_TEXT_PREVIEW_CHARACTERS]
+            arguments = InputActArguments(kind=input_kind, text=step.text)
+            return _Planned(action=_TYPE_ACTION.format(text=preview), arguments=arguments)
+
+        # 2) 마우스 동작은 가리킨 곳을 화면 위의 자리로 옮깁니다.
+        point, target = _aim(step, shot)
+        if kind is StepKind.SCROLL:
+            direction = "위" if step.notches > 0 else "아래"
+            action = _SCROLL_ACTION.format(direction=direction, amount=abs(step.notches))
+            arguments = InputActArguments(
+                kind=input_kind, point=point or _center(bounds), bounds=bounds, notches=step.notches
+            )
+            return _Planned(action=action, arguments=arguments)
+        if point is None or target is None:
+            raise _StepRefusedError(_BAD_ACTION)
+        action = _POINTER_ACTION.format(target=target, verb=_POINTER_VERBS[kind])
+        arguments = InputActArguments(kind=input_kind, point=point, bounds=bounds)
+        return _Planned(action=action, arguments=arguments)
+    except ValidationError as error:
+        if kind is StepKind.PRESS_KEYS:
+            raise _StepRefusedError(_BAD_KEYS.format(keys="+".join(step.keys))) from error
+        raise _StepRefusedError(_BAD_ACTION) from error
+
+
+class ScreenOperationService:
+    """화면을 보며 한 동작씩 수행하는 서비스."""
+
+    def __init__(
+        self,
+        *,
+        screen: ScreenService,
+        host: HostControlService,
+        settings: ScreenSettings,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        """
+        @param screen: 화면을 찍고 모델을 내주는 서비스
+        @param host: 호스트 에이전트에 명령을 보내는 서비스
+        @param settings: 화면 보기와 화면 조작의 한도
+        @param sleep: 화면이 바뀌기를 기다리는 함수(테스트에서 바꿔 끼움)
+        """
+        self._screen = screen
+        self._host = host
+        self._settings = settings
+        self._sleep = sleep
+        self._blocked = frozenset(app_key(name) for name in settings.blocked_apps)
+
+    async def operate(self, goal: str) -> ScreenOperation:
+        """
+        목표를 이룰 때까지 화면을 보며 한 동작씩 수행합니다.
+
+        @param goal: 이룰 목표
+        @returns: 이룬 결과나 멈춘 까닭, 한 동작의 목록
+        @raises ScreenError: 화면을 볼 모델이 없거나, 첫 화면을 찍지 못했거나, 다루지 않는 프로그램일 때
+        """
+        # 1) 볼 수 있는 모델인지 먼저 봅니다(볼 수 없으면 아무것도 건드리지 않습니다).
+        operator = await self._screen.operator()
+        steps: list[PastStep] = []
+        first: ScreenShot | None = None
+        last: ScreenShot | None = None
+
+        def stopped(summary: str, *, succeeded: bool = False) -> ScreenOperation:
+            shown = last or first
+            return ScreenOperation(
+                succeeded=succeeded,
+                summary=summary,
+                steps=tuple(steps),
+                app_name=first.data.app_name if first else None,
+                window_title=shown.data.window_title if shown else None,
+                rect=shown.data.rect if shown else None,
+            )
+
+        for done in range(self._settings.max_actions):
+            # 2) 지금 화면을 찍습니다. 첫 화면을 찍지 못하면 시작도 못 한 것입니다.
+            try:
+                shot = await self._screen.shoot(long_side=operator.long_side, with_elements=True)
+            except ScreenError as error:
+                if first is None:
+                    raise
+                return stopped(error.detail)
+            if first is None:
+                if app_key(shot.data.app_name) in self._blocked:
+                    name = shot.data.app_name or _UNKNOWN_APP
+                    raise ScreenError(_BLOCKED_APP.format(name=name))
+                first = shot
+            elif not _same_app(first, shot):
+                name = shot.data.app_name or _UNKNOWN_APP
+                return stopped(
+                    _OTHER_APP.format(name=name, first=first.data.app_name or _UNKNOWN_APP)
+                )
+            last = shot
+
+            # 3) 모델이 다음 동작 하나를 고릅니다.
+            try:
+                step = await operator.decide(
+                    goal=goal,
+                    view=to_view(shot),
+                    past=steps,
+                    steps_left=self._settings.max_actions - done,
+                )
+            except ScreenStepError as error:
+                return stopped(_MODEL_UNCLEAR.format(reason=error.reason))
+            except EngineError as error:
+                logger.warning("화면 조작의 모델이 답하지 못했습니다: %s", type(error).__name__)
+                return stopped(_MODEL_FAILED)
+            if step.kind is StepKind.DONE:
+                return stopped(step.note or _DONE_WITHOUT_NOTE, succeeded=True)
+            if step.kind is StepKind.FAIL:
+                return stopped(step.note or _FAIL_WITHOUT_NOTE)
+
+            # 4) 수행합니다. 하지 못하면 거기서 멈춥니다.
+            try:
+                planned = plan_step(step, shot)
+            except _StepRefusedError as error:
+                return stopped(error.detail)
+            if planned.arguments is None:
+                steps.append(PastStep(action=planned.action, result=_WAITED))
+            else:
+                try:
+                    await self._host.run(
+                        COMMAND_INPUT_ACT,
+                        planned.arguments,
+                        InputActData,
+                        timeout_seconds=self._settings.action_timeout_seconds,
+                    )
+                except HostControlError as error:
+                    return stopped(_STEP_FAILED.format(action=planned.action, detail=error.detail))
+                steps.append(PastStep(action=planned.action, result=_PERFORMED))
+
+            # 5) 화면이 바뀌기를 기다립니다.
+            await self._sleep(self._settings.settle_seconds)
+
+        return stopped(_LIMIT_REACHED.format(count=self._settings.max_actions))
+
+
+def app_key(name: str | None) -> str:
+    """프로그램의 이름을 견주기 좋게 줄입니다(크고 작은 글자를 가리지 않고, .exe는 뗌)."""
+    key = (name or "").strip().casefold()
+    return key.removesuffix(_EXECUTABLE_SUFFIX)
+
+
+def _same_app(first: ScreenShot, shot: ScreenShot) -> bool:
+    """같은 프로그램의 창인지 봅니다. 이름의 크고 작은 글자는 가리지 않습니다."""
+    return app_key(first.data.app_name) == app_key(shot.data.app_name)

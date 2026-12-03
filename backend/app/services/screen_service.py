@@ -12,8 +12,13 @@ import logging
 from dataclasses import dataclass
 
 from backend.app.services.host_control_service import HostControlError, HostControlService
-from backend.app.services.slot_runtime_service import SlotEmptyError, SlotRuntimeService
+from backend.app.services.slot_runtime_service import (
+    SlotEmptyError,
+    SlotRuntime,
+    SlotRuntimeService,
+)
 from harness.engines.errors import EngineError
+from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from shared.config.settings import ScreenSettings
 from shared.ports.data_storage import DataStorage
@@ -160,22 +165,41 @@ class ScreenService:
 
     # ── 읽기 ──────────────────────────────────────────────────
 
+    async def _runtime(self) -> SlotRuntime:
+        """
+        화면을 보는 자리의 실행 구성을 내줍니다.
+
+        @raises ScreenError: 모델이 꽂혀 있지 않거나 배정을 읽지 못했을 때
+        """
+        try:
+            return await self._slots.get(SCREEN_MODEL_SLOT)
+        except SlotEmptyError as error:
+            raise ScreenError(_NO_MODEL) from error
+        except Exception as error:
+            logger.warning("화면을 볼 모델의 배정을 읽지 못했습니다", exc_info=True)
+            raise ScreenError(_MODEL_UNKNOWN) from error
+
     async def reader(self) -> ScreenReader:
         """
         화면을 읽어 줄 호출을 내줍니다.
 
         @raises ScreenError: 모델이 꽂혀 있지 않거나 그림을 받지 못하는 모델일 때
         """
-        try:
-            runtime = await self._slots.get(SCREEN_MODEL_SLOT)
-        except SlotEmptyError as error:
-            raise ScreenError(_NO_MODEL) from error
-        except Exception as error:
-            logger.warning("화면을 볼 모델의 배정을 읽지 못했습니다", exc_info=True)
-            raise ScreenError(_MODEL_UNKNOWN) from error
+        runtime = await self._runtime()
         if not runtime.screen_reader.can_see:
             raise ScreenError(_MODEL_CANNOT_SEE.format(model=runtime.model_name))
         return runtime.screen_reader
+
+    async def operator(self) -> ScreenOperator:
+        """
+        화면 조작의 한 걸음을 정할 호출을 내줍니다.
+
+        @raises ScreenError: 모델이 꽂혀 있지 않거나 그림을 받지 못하는 모델일 때
+        """
+        runtime = await self._runtime()
+        if not runtime.screen_operator.can_see:
+            raise ScreenError(_MODEL_CANNOT_SEE.format(model=runtime.model_name))
+        return runtime.screen_operator
 
     async def look(self, question: str | None) -> ScreenAnswer:
         """

@@ -381,6 +381,17 @@ class ScreenSettings(FridaySettings):
     capture_keep: Annotated[int, Field(ge=0, le=1000)] = 50
     # 모델에 알려 주는 화면 요소의 최대 수.
     max_elements: Annotated[int, Field(ge=1, le=200)] = 60
+    # 화면 조작 한 번에 하는 동작의 최대 수. 넘으면 멈추고 보고합니다.
+    max_actions: Annotated[int, Field(ge=1, le=30)] = 10
+    # 동작 하나를 한 뒤 화면이 바뀌기를 기다리는 시간(초).
+    settle_seconds: Annotated[float, Field(ge=0, le=10)] = 0.8
+    # 호스트 에이전트가 동작 하나를 하는 데 주는 시간(초).
+    action_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+    # 화면 조작 한 번 전체에 주는 시간(초). 넘으면 멈춥니다.
+    operate_timeout_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
+    # 화면 조작으로 다루지 않는 프로그램(실행 파일의 이름, .exe는 빼고 적음).
+    # 브라우저는 제출, 보내기, 결제에 등급을 따로 매기는 웹 도구로만 다룹니다.
+    blocked_apps: tuple[str, ...] = ("chrome", "msedge", "firefox", "whale", "brave", "opera")
 
 
 class McpSettings(FridaySettings):

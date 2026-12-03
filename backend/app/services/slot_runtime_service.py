@@ -19,6 +19,7 @@ from harness.context.memory import FactExtractor
 from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
+from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from harness.loop.tools import NullToolProvider, ToolProvider
 from harness.loop.trace import TraceSink
@@ -34,6 +35,7 @@ from shared.domain.operating_mode import OperatingMode
 _SUMMARY_PIECE = "conversation_summary"
 _FACT_EXTRACTION_PIECE = "fact_extraction"
 _SCREEN_READING_PIECE = "screen_reading"
+_SCREEN_CONTROL_PIECE = "screen_control"
 
 
 class SlotEmptyError(Exception):
@@ -60,6 +62,7 @@ class SlotRuntime:
     @param fact_extractor: 턴에서 오래 기억할 사실을 뽑는 추출기
     @param counter: 토큰 수를 세는 도구
     @param screen_reader: 화면을 찍은 그림을 읽어 주는 호출
+    @param screen_operator: 화면 조작의 한 걸음을 정하는 호출
     """
 
     slot: str
@@ -73,6 +76,7 @@ class SlotRuntime:
     fact_extractor: FactExtractor
     counter: TokenCounter
     screen_reader: ScreenReader
+    screen_operator: ScreenOperator
 
 
 class SlotRuntimeService:
@@ -149,6 +153,12 @@ class SlotRuntimeService:
             prompt=load_piece(_SCREEN_READING_PIECE, spec.vision.reading_prompt),
             max_tokens=spec.vision.answer_max_tokens,
         )
+        screen_operator = ScreenOperator(
+            engine=engine,
+            prompt=load_piece(_SCREEN_CONTROL_PIECE, spec.vision.control_prompt),
+            max_tokens=spec.vision.control_max_tokens,
+            recent_steps=spec.vision.control_recent_steps,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -161,6 +171,7 @@ class SlotRuntimeService:
             fact_extractor=fact_extractor,
             counter=counter,
             screen_reader=screen_reader,
+            screen_operator=screen_operator,
         )
 
     async def get(self, slot: str) -> SlotRuntime:

@@ -28,12 +28,14 @@ from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.screen.ports import RawElement, Surface
 from agent.tests.app_fakes import START_FRAME, FakeDesktop
+from agent.tests.input_fakes import FakeInputDevice
 from agent.tests.power_fakes import FakePower
 from agent.tests.screen_fakes import DecodedPng, FakeScreen
 from agent.tests.settings_fakes import FakeSettings
 from agent.tests.text_fakes import FakeTextDevice
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
+from backend.app.services.host_control_service import HostCommandFailedError
 from backend.app.tools.base import ToolContext, ToolError
 from shared.config.settings import (
     AgentBackendLinkSettings,
@@ -63,6 +65,13 @@ from shared.protocol.host_control import (
     MediaAction,
     PowerAction,
     ScreenRect,
+)
+from shared.protocol.host_input import (
+    COMMAND_INPUT_ACT,
+    InputActArguments,
+    InputActData,
+    InputActionKind,
+    ScreenPoint,
 )
 from shared.protocol.host_screen import ElementKind
 from shared.protocol.service_token import build_authorization_value
@@ -560,6 +569,80 @@ async def test_backend_shoots_the_screen_through_the_agent(tmp_path: Path) -> No
     assert picture.rgb(200, 150) == (120, 120, 120)
     assert shot.storage_key == "captures/screen/0000.png"
     assert await storage.read_bytes(StorageKey.parse(shot.storage_key)) == shot.data.image
+
+
+async def test_backend_clicks_and_types_through_the_agents_input_exit() -> None:
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    desktop = FakeDesktop()
+    screen = FakeScreen()
+    pointer = FakeInputDevice()
+    typist = FakeTextDevice()
+    # 크롬이 사용자가 쓰던 창이고, 그 오른쪽 아래에 프라이데이의 창이 겹쳐 떠 있습니다.
+    friday_rect = ScreenRect(left=700, top=500, width=200, height=200)
+    screen.shown = [
+        Surface(handle=1, pid=900, rect=friday_rect, title="FRIDAY"),
+        Surface(handle=11, pid=100, rect=START_FRAME, title="뉴스 - Chrome"),
+    ]
+    executor = build_command_executor(
+        link,
+        apps=desktop,
+        text=typist,
+        pointer=pointer,
+        grabber=screen,
+        elements=screen,
+        own_window_titles=["FRIDAY"],
+    )
+    stop_event = asyncio.Event()
+    control = app.state.host_control_service
+
+    async def act(arguments: InputActArguments) -> InputActData:
+        result: InputActData = await control.run(
+            COMMAND_INPUT_ACT, arguments, InputActData, timeout_seconds=5.0
+        )
+        return result
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+
+            # 백엔드가 시킨 동작이 실제 연결을 지나 호스트 에이전트의 입력 출구로 나갑니다(PC-06, PRE-01).
+            clicked = await act(
+                InputActArguments(
+                    kind=InputActionKind.CLICK, point=ScreenPoint(x=150, y=150), bounds=START_FRAME
+                )
+            )
+            await act(InputActArguments(kind=InputActionKind.TYPE, text="검색어"))
+            await act(InputActArguments(kind=InputActionKind.KEYS, keys=["ctrl", "a"]))
+            # 프라이데이의 창이 덮은 자리는 다루기로 한 창 안이어도 누르지 않습니다.
+            with pytest.raises(HostCommandFailedError) as refused:
+                await act(
+                    InputActArguments(
+                        kind=InputActionKind.CLICK,
+                        point=ScreenPoint(x=750, y=550),
+                        bounds=START_FRAME,
+                    )
+                )
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert (clicked.app_name, clicked.window_title) == ("chrome.exe", "뉴스 - Chrome")
+    assert clicked.rect == START_FRAME
+    assert pointer.events == [
+        ("move", 150, 150),
+        ("press", "left"),
+        ("release", "left"),
+        ("key_down", "ctrl"),
+        ("key_down", "a"),
+        ("key_up", "a"),
+        ("key_up", "ctrl"),
+    ]
+    assert typist.typed == ["검색어"]
+    assert "프라이데이의 창" in refused.value.detail
 
 
 async def test_program_commands_are_refused_where_the_agent_cannot_do_them() -> None:

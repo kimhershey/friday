@@ -182,7 +182,7 @@ def test_the_tool_is_registered_after_the_other_builtin_tools() -> None:
 
     names = [tool.spec.name for tool in registry.all()]
 
-    assert names[-1] == "look_at_screen"
+    assert names[-2] == "look_at_screen"
     assert names[0] == "get_current_time"
 
 

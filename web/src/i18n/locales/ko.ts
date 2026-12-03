@@ -583,7 +583,7 @@ export const ko = {
           name: "Chrome 조작",
           raises: "제출, 로그인, 내용을 바꾸는 단추는 2. 보내거나 지우는 단추는 3. 결제는 4",
         },
-        screen: { name: "화면 보기와 조작", raises: "없음" },
+        screen: { name: "화면 보기와 조작", raises: "화면 조작은 2" },
       },
       toolsOf: "{group}에 속한 도구와 기본 등급",
       forbidden: { name: "금지 목록", raises: "항상 거부" },
