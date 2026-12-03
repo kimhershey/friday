@@ -1,12 +1,15 @@
 """
 @file ringer.py
-@description 작업 실행기(SCH-TIME-02) — 알람 울리기. 시각이 된 알람을 울리게 하고, 대답이 없으면 그칩니다(SC-02).
+@description 작업 실행기(SCH-TIME-02) — 알람과 알림의 발동. 시각이 된 알람을 울리게 하고 알림을 내보내며, 대답이 없으면 그칩니다(SC-02, SC-03).
 @module scheduler.timing.ringer
 
 알람의 상태는 수행 기록(schedule_runs)에만 있습니다. 여기서는 간격마다 기록을 읽어 상태를 넘기고,
 지금 울려야 하는 알람의 목록이 바뀌면 호스트 에이전트에 알립니다. "일어났어"나 "5분만 더" 같은 대답은
 백엔드가 듣고 기록을 고치며, 여기서는 고쳐진 기록을 보고 울리기를 그치거나 다시 울립니다.
 추론 엔진도 백엔드도 쓰지 않으므로, 모델이 내려가 있어도 알람은 울립니다(PW-08).
+
+알림(SC-03)도 같은 상태를 거칩니다. 다만 소리를 되풀이하지 않으므로 호스트 에이전트에는 알리지 않고,
+백엔드가 울리는 중인 알림을 보고 한 번 말하고 화면에 띄웁니다.
 """
 
 import asyncio
@@ -24,7 +27,7 @@ from shared.protocol.alarm_link import MAX_RINGING_ALARMS, RingingAlarm
 
 logger = logging.getLogger(__name__)
 
-_ALARM = (ScheduleKind.ALARM,)
+_KINDS = (ScheduleKind.ALARM, ScheduleKind.REMINDER)
 _LIVE_STATUSES = (RunStatus.PENDING, RunStatus.RINGING, RunStatus.SNOOZED)
 
 
@@ -63,7 +66,7 @@ class AlarmRinger:
         self._shown: tuple[RingingAlarm, ...] | None = None
 
     def _advance(self, run: ScheduleRunRow, now: datetime) -> None:
-        """알람 하나의 상태를 시각에 맞게 넘깁니다."""
+        """알람이나 알림 하나의 상태를 시각에 맞게 넘깁니다."""
         status = RunStatus(run.status)
         # 시각이 된 알람: 울리기 시작합니다.
         if status is RunStatus.PENDING:
@@ -76,26 +79,32 @@ class AlarmRinger:
                 run.status = RunStatus.RINGING.value
                 run.ring_at = now
             return
-        # 울리는 알람: 대답 없이 너무 오래 울렸으면 그칩니다.
+        # 울리는 알람: 대답 없이 너무 오래 울렸으면 그칩니다. 알림은 알린 것으로 치고 화면에서 거둡니다.
         limit = timedelta(seconds=self._settings.max_ring_seconds)
-        if run.ring_at is not None and now - run.ring_at > limit:
-            run.status = RunStatus.UNANSWERED.value
-            run.finished_at = now
-            logger.info("대답이 없어 알람을 그칩니다")
+        if run.ring_at is None or now - run.ring_at <= limit:
+            return
+        is_alarm = run.kind == ScheduleKind.ALARM.value
+        run.status = (RunStatus.UNANSWERED if is_alarm else RunStatus.NOTIFIED).value
+        run.finished_at = now
+        logger.info("대답이 없어 %s을 그칩니다", "알람" if is_alarm else "알림")
 
     async def tick(self) -> tuple[RingingAlarm, ...]:
         """
-        알람의 상태를 넘기고, 울려야 하는 목록이 바뀌었으면 호스트 에이전트에 알립니다.
+        알람과 알림의 상태를 넘기고, 울려야 하는 알람의 목록이 바뀌었으면 호스트 에이전트에 알립니다.
 
-        @returns: 지금 울려야 하는 알람의 목록
+        @returns: 지금 울려야 하는 알람의 목록. 알림은 소리를 되풀이하지 않으므로 넣지 않습니다.
         """
         now = self._now()
         async with session_scope(self._session_factory) as session:
             repository = SchedulesRepository(session)
-            runs = await repository.claim_runs(statuses=_LIVE_STATUSES, kinds=_ALARM)
+            runs = await repository.claim_runs(statuses=_LIVE_STATUSES, kinds=_KINDS)
             for run in runs:
                 self._advance(run, now)
-            ringing = [run for run in runs if run.status == RunStatus.RINGING.value]
+            ringing = [
+                run
+                for run in runs
+                if run.status == RunStatus.RINGING.value and run.kind == ScheduleKind.ALARM.value
+            ]
             ringing.sort(key=lambda run: (run.ring_at, str(run.id)))
             alarms = tuple(_as_ringing(run) for run in ringing[:MAX_RINGING_ALARMS])
 

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.services.alarm_phrases import (
     NOTICE_DISMISSED,
+    NOTICE_REMINDER_DISMISSED,
     AlarmAnswer,
     AlarmAnswerKind,
     classify_alarm_answer,
@@ -28,6 +29,8 @@ from shared.domain.schedules import RunStatus
 
 _NOW = datetime(2026, 12, 3, 22, 0, 30, tzinfo=UTC)
 _DISMISS = AlarmAnswer(kind=AlarmAnswerKind.DISMISS)
+# "그만"처럼 하던 일을 멈추라는 뜻으로도 쓰는 말.
+_STOP = AlarmAnswer(kind=AlarmAnswerKind.DISMISS, is_stop_command=True)
 
 
 def _snooze(minutes: int | None = None) -> AlarmAnswer:
@@ -48,9 +51,12 @@ def _snooze(minutes: int | None = None) -> AlarmAnswer:
         ("알람 꺼 줘", _DISMISS),
         ("알람 좀 꺼", _DISMISS),
         ("알람 그만", _DISMISS),
-        ("그만", _DISMISS),
-        ("프라이데이 그만해", _DISMISS),
+        ("그만", _STOP),
+        ("프라이데이 그만해", _STOP),
         ("꺼 줘", _DISMISS),
+        ("알림 꺼 줘", _DISMISS),
+        ("확인했어", _DISMISS),
+        ("5분 뒤에 다시", _snooze(5)),
         ("알았어 알았어", _DISMISS),
         ("5분만 더", _snooze(5)),
         ("오 분만 더", _snooze(5)),
@@ -212,3 +218,101 @@ async def test_snoozing_twice_counts_twice(
     assert minutes == 3
     assert (await _get(session_factory, run_id)).snooze_count == 2
     assert await service.dismiss_ringing() == 0
+
+
+# ── 알림(SC-03) ────────────────────────────────────────────
+
+
+class _Clock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    return _Clock(_NOW)
+
+
+@pytest.fixture
+def timed_service(session_factory: SessionFactory, clock: _Clock) -> AlarmService:
+    settings = AlarmSettings(snooze_minutes=5, reminder_answer_seconds=30, _env_file=None)
+    return AlarmService(
+        session_factory=session_factory, settings=settings, call_name="프라이데이", now=clock
+    )
+
+
+@pytest.mark.db
+async def test_a_reminder_is_answered_by_voice_right_after_it_is_spoken(
+    timed_service: AlarmService, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, kind="reminder", title="택배 보내기")
+    timed_service.listen_for_reminder_answers()
+
+    notice = await timed_service.answer_by_voice("꺼 줘")
+
+    assert notice == NOTICE_REMINDER_DISMISSED
+    run = await _get(session_factory, run_id)
+    assert (run.status, run.finished_at) == (RunStatus.DISMISSED.value, _NOW)
+
+
+@pytest.mark.db
+async def test_a_reminder_is_put_off_by_voice(
+    timed_service: AlarmService, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, kind="reminder", title="택배 보내기")
+    timed_service.listen_for_reminder_answers()
+
+    notice = await timed_service.answer_by_voice("5분 뒤에 다시")
+
+    assert notice == "네, 5분 뒤에 다시 알려 드릴게요."
+    run = await _get(session_factory, run_id)
+    assert (run.status, run.ring_at) == (RunStatus.SNOOZED.value, _NOW + timedelta(minutes=5))
+
+
+@pytest.mark.db
+async def test_a_reminder_stops_listening_after_a_while(
+    timed_service: AlarmService, clock: _Clock, session_factory: SessionFactory
+) -> None:
+    """알림은 화면에 오래 남으므로, 말한 지 한참 뒤의 말은 대답이 아니라 보통의 대화로 넘깁니다."""
+    run_id = await _add(session_factory, kind="reminder", title="택배 보내기")
+
+    # 아직 말하지 않은 알림에는 대답을 받지 않습니다.
+    assert await timed_service.answer_by_voice("꺼 줘") is None
+
+    timed_service.listen_for_reminder_answers()
+    clock.now = _NOW + timedelta(seconds=31)
+    assert await timed_service.answer_by_voice("꺼 줘") is None
+    assert await timed_service.answer_by_voice("이따가 날씨 알려 줘") is None
+    assert (await _get(session_factory, run_id)).status == RunStatus.RINGING.value
+
+
+@pytest.mark.db
+async def test_stop_is_not_an_answer_to_a_reminder(
+    timed_service: AlarmService, session_factory: SessionFactory
+) -> None:
+    """알림만 떠 있을 때의 "그만"은 하던 일을 멈추라는 말입니다. 알람이 울리면 알람만 끕니다."""
+    reminder = await _add(session_factory, kind="reminder", title="택배 보내기")
+    timed_service.listen_for_reminder_answers()
+
+    assert await timed_service.answer_by_voice("그만") is None
+    assert (await _get(session_factory, reminder)).status == RunStatus.RINGING.value
+
+    alarm = await _add(session_factory)
+    assert await timed_service.answer_by_voice("그만") == NOTICE_DISMISSED
+    assert (await _get(session_factory, alarm)).status == RunStatus.DISMISSED.value
+    assert (await _get(session_factory, reminder)).status == RunStatus.RINGING.value
+
+
+@pytest.mark.db
+async def test_the_buttons_reach_alarms_and_reminders_alike(
+    timed_service: AlarmService, session_factory: SessionFactory
+) -> None:
+    alarm = await _add(session_factory)
+    reminder = await _add(session_factory, kind="reminder", title="택배 보내기")
+
+    assert await timed_service.snooze_ringing(10) == 10
+    for run_id in (alarm, reminder):
+        assert (await _get(session_factory, run_id)).status == RunStatus.SNOOZED.value

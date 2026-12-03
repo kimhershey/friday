@@ -517,6 +517,9 @@ class AlarmSettings(FridaySettings):
     @param max_snooze_minutes: 다시 울리게 미룰 수 있는 가장 긴 시간(분)
     @param start_volume: 울리기 시작할 때의 소리 크기(0~1)
     @param ramp_seconds: 소리가 가장 커질 때까지 걸리는 시간
+    @param reminder_answer_seconds: 알림(SC-03)을 말한 뒤 호출어 없이 대답("꺼 줘", "5분 뒤에 다시")을
+        듣는 시간. 이 시간이 지나면 화면의 단추로만 끄거나 미룹니다.
+    @param notice_tick_seconds: 백엔드가 울리는 알람과 알림, 놓친 예약을 살피는 간격
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_ALARM_")
@@ -526,6 +529,8 @@ class AlarmSettings(FridaySettings):
     max_snooze_minutes: Annotated[int, Field(ge=1, le=180)] = 60
     start_volume: Annotated[float, Field(gt=0, le=1)] = 0.2
     ramp_seconds: Annotated[float, Field(ge=0, le=600)] = 60.0
+    reminder_answer_seconds: Annotated[float, Field(ge=0, le=600)] = 30.0
+    notice_tick_seconds: Annotated[float, Field(gt=0, le=30)] = 1.0
 
 
 class SchedulerAgentLinkSettings(FridaySettings):

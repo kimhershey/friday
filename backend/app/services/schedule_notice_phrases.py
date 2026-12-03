@@ -1,0 +1,56 @@
+"""
+@file schedule_notice_phrases.py
+@description service 계층(SVC-SCHD) — 알림을 말할 때와 놓친 예약을 알릴 때 하는 말입니다(SC-03, SC-06).
+@module backend.app.services.schedule_notice_phrases
+
+모델을 쓰지 않고 정해 둔 틀로 말합니다. 모델이 내려가 있어도 알림은 나가야 하기 때문입니다.
+"""
+
+from collections.abc import Sequence
+
+# 소리 내어 읽는 이름의 최대 건수. 넘는 것은 "외 N건"으로 줄입니다.
+_MAX_SPOKEN_TITLES = 3
+
+_REMINDER = "알림이에요. {title} 시간이에요."
+_REMINDER_UNNAMED = "알림이에요. 맞춰 둔 시간이 됐어요."
+_MISSED = "제때 하지 못한 예약이 {count}건 있어요. {names}."
+_MISSED_BOTH = "{skipped}건은 건너뛰었고 {late}건은 지금 수행해요."
+_MISSED_SKIPPED = "건너뛰었어요."
+_MISSED_LATE = "지금 수행해요."
+_MORE = " 외 {count}건"
+
+
+def reminder_notice(title: str) -> str:
+    """
+    알림이 돌아왔을 때 하는 말.
+
+    @param title: 알림의 이름
+    """
+    name = title.strip()
+    if not name:
+        return _REMINDER_UNNAMED
+    return _REMINDER.format(title=name)
+
+
+def missed_report(titles: Sequence[str], *, skipped: int) -> str:
+    """
+    PC가 꺼져 있거나 잠들어 있어 제때 하지 못한 예약을 알리는 말.
+
+    @param titles: 놓친 예약의 이름(돌아올 예정이던 순서)
+    @param skipped: 그 가운데 건너뛴 건수. 나머지는 늦게라도 수행하는 것입니다.
+    """
+    count = len(titles)
+    names = ", ".join(titles[:_MAX_SPOKEN_TITLES])
+    if count > _MAX_SPOKEN_TITLES:
+        names += _MORE.format(count=count - _MAX_SPOKEN_TITLES)
+    head = _MISSED.format(count=count, names=names)
+
+    # 건너뛴 것과 늦게라도 수행하는 것을 나눠 말합니다.
+    late = count - skipped
+    if skipped and late:
+        tail = _MISSED_BOTH.format(skipped=skipped, late=late)
+    elif skipped:
+        tail = _MISSED_SKIPPED
+    else:
+        tail = _MISSED_LATE
+    return f"{head} {tail}"

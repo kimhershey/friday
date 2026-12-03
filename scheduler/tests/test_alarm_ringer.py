@@ -196,20 +196,63 @@ async def test_several_alarms_ring_in_the_order_they_started(
     assert bell.shown == [("첫째",), ("첫째", "둘째")]
 
 
-async def test_only_alarms_ring(
+async def test_other_kinds_are_left_alone(
     ringer: AlarmRinger, bell: _Bell, session_factory: SessionFactory
 ) -> None:
-    reminder = await _add(session_factory, kind="reminder", title="회의")
     command = await _add(session_factory, kind="command", title="뉴스", command="요약해 줘")
     missed = await _add(session_factory, status=RunStatus.MISSED.value)
 
     assert await ringer.tick() == ()
-    for run_id, status in (
-        (reminder, RunStatus.PENDING),
-        (command, RunStatus.PENDING),
-        (missed, RunStatus.MISSED),
-    ):
+    for run_id, status in ((command, RunStatus.PENDING), (missed, RunStatus.MISSED)):
         assert (await _get(session_factory, run_id)).status == status.value
+
+
+async def test_a_due_reminder_goes_out_without_the_bell(
+    ringer: AlarmRinger, bell: _Bell, session_factory: SessionFactory
+) -> None:
+    """알림은 울리는 중으로 넘기되, 소리를 되풀이하지 않으므로 호스트 에이전트에는 알리지 않습니다."""
+    run_id = await _add(session_factory, kind="reminder", title="회의")
+
+    assert await ringer.tick() == ()
+
+    run = await _get(session_factory, run_id)
+    assert run.status == RunStatus.RINGING.value
+    assert run.ring_at == _SEVEN
+    assert bell.shown == [()]
+
+
+async def test_a_snoozed_reminder_goes_out_again(
+    ringer: AlarmRinger, now: _Clock, session_factory: SessionFactory
+) -> None:
+    run_id = await _add(session_factory, kind="reminder", title="회의")
+    await ringer.tick()
+    again = _SEVEN + timedelta(minutes=5)
+    await _set(session_factory, run_id, status=RunStatus.SNOOZED.value, ring_at=again)
+
+    now.now = again - timedelta(seconds=1)
+    await ringer.tick()
+    assert (await _get(session_factory, run_id)).status == RunStatus.SNOOZED.value
+
+    now.now = again
+    await ringer.tick()
+    run = await _get(session_factory, run_id)
+    assert run.status == RunStatus.RINGING.value
+    assert run.ring_at == again
+
+
+async def test_a_reminder_nobody_answers_counts_as_told(
+    ringer: AlarmRinger, now: _Clock, session_factory: SessionFactory
+) -> None:
+    """알림은 알린 것으로 치고 화면에서 거둡니다. 알람처럼 대답 없음으로 남기지 않습니다."""
+    run_id = await _add(session_factory, kind="reminder", title="회의")
+    await ringer.tick()
+
+    now.now = _SEVEN + timedelta(seconds=601)
+    await ringer.tick()
+
+    run = await _get(session_factory, run_id)
+    assert run.status == RunStatus.NOTIFIED.value
+    assert run.finished_at == now.now
 
 
 async def test_a_restarted_ringer_tells_the_bell_what_is_still_ringing(

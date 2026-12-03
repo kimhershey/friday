@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.tables.schedules import ScheduleRow, ScheduleRunRow
@@ -178,4 +178,24 @@ class SchedulesRepository:
         )
         # 기다린 사이에 고쳐진 값을 다시 읽도록, 이미 들고 있던 줄도 새로 채웁니다.
         statement = statement.execution_options(populate_existing=True)
+        return (await self._session.execute(statement)).scalars().all()
+
+    async def claim_unreported_missed(self, *, limit: int = 50) -> Sequence[ScheduleRunRow]:
+        """
+        제때를 놓쳤는데 아직 사용자에게 알리지 않은 수행 기록을 잠가서 내줍니다(SC-06).
+
+        건너뛴 것과 늦게라도 수행하는 것을 함께 내줍니다. 돌아올 예정이던 순서입니다.
+
+        @param limit: 최대 건수
+        """
+        is_missed = or_(
+            ScheduleRunRow.status == RunStatus.MISSED.value, ScheduleRunRow.was_missed.is_(True)
+        )
+        statement = (
+            select(ScheduleRunRow)
+            .where(ScheduleRunRow.reported_at.is_(None), is_missed)
+            .order_by(ScheduleRunRow.expected_at, ScheduleRunRow.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
         return (await self._session.execute(statement)).scalars().all()

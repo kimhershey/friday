@@ -62,6 +62,7 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
+from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
@@ -156,7 +157,10 @@ def create_app(
         await permission_settings_service.load()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
+        # 울리는 알람과 알림, 놓친 예약을 살피기 시작합니다.
+        schedule_notice_service.start()
         yield
+        await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
         await voice_turn_service.aclose()
         # 대답을 기다리던 승인 요청은 취소로 닫습니다. 기다리던 턴은 수행하지 않고 끝납니다.
@@ -308,6 +312,16 @@ def create_app(
         settings=settings.alarm,
         call_name=settings.voice.call_name,
     )
+    # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
+    schedule_notice_service = ScheduleNoticeService(
+        session_factory=session_factory,
+        speech=speech_service,
+        voice=voice_session_service,
+        host=host_connection_service,
+        stream=status_stream_service,
+        alarms=alarm_service,
+        settings=settings.alarm,
+    )
     voice_turn_service = VoiceTurnService(
         host=host_connection_service,
         voice=voice_session_service,
@@ -340,6 +354,7 @@ def create_app(
     app.state.memory_service = memory_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
+    app.state.schedule_notice_service = schedule_notice_service
     app.state.tool_registry = tool_registry
     app.state.tool_gateway_service = tool_gateway_service
     app.state.mcp_server_service = mcp_server_service
