@@ -69,3 +69,23 @@ class FeedbackRepository:
             .order_by(FeedbackEventRow.turn_index, FeedbackEventRow.sequence)
         )
         return (await self._session.execute(statement)).scalars().all()
+
+    async def latest_for_messages(
+        self, message_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, FeedbackEventRow]:
+        """
+        답 여러 개에 가장 나중에 남긴 피드백을 한 번에 읽습니다.
+
+        @param message_ids: 답의 번호들
+        @returns: 답의 번호로 찾는 표. 남긴 것이 없는 답은 들어 있지 않습니다.
+        """
+        if not message_ids:
+            return {}
+        newest_sequences = (
+            select(func.max(FeedbackEventRow.sequence))
+            .where(FeedbackEventRow.message_id.in_(message_ids))
+            .group_by(FeedbackEventRow.message_id)
+        )
+        statement = select(FeedbackEventRow).where(FeedbackEventRow.sequence.in_(newest_sequences))
+        rows = (await self._session.execute(statement)).scalars().all()
+        return {row.message_id: row for row in rows}

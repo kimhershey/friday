@@ -1,0 +1,220 @@
+/* 학습 데이터 창의 후보 탭: 살펴볼 후보의 카드와 다른 후보의 표(시안 WData의 .cd, .rw). */
+
+.card {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.6);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.question {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  flex: none;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.answer {
+  max-height: 120px;
+  margin: 2px 0 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--frd-warn);
+}
+
+.input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+  resize: vertical;
+}
+
+.input::placeholder {
+  color: var(--frd-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.primaryButton,
+.button,
+.quietButton {
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.primaryButton {
+  font-weight: 600;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+}
+
+.button,
+.quietButton {
+  color: var(--frd-text);
+  background: none;
+}
+
+.button {
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.quietButton {
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.primaryButton:disabled,
+.button:disabled,
+.quietButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 132px 40px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 2px;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.head {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 0;
+}
+
+.rowButton {
+  font: inherit;
+  color: var(--frd-text);
+  text-align: left;
+  background: none;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.rowButton:hover {
+  background: rgba(var(--frd-accent-rgb), 0.08);
+}
+
+.rowQuestion {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMark {
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.scoreCell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreHigh {
+  color: var(--frd-ok);
+}
+
+.scoreMiddle {
+  color: var(--frd-warn);
+}
+
+.scoreLow {
+  color: var(--frd-danger);
+}
+
+.empty {
+  margin: 0;
+  color: var(--frd-muted);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.input:focus-visible,
+.primaryButton:focus-visible,
+.button:focus-visible,
+.quietButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: -2px;
+}

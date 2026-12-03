@@ -22,6 +22,7 @@ from backend.app.schemas.feedback import (
     FeedbackSettingsView,
     FeedbackView,
 )
+from backend.app.services.sample_sync import SampleSynchronizer
 from harness.messages import Role
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.feedback_repository import FeedbackRepository
@@ -82,11 +83,19 @@ class FeedbackService:
 
     @param session_factory: DB 세션을 만드는 공장
     @param collection_default: 사용자가 정한 적이 없을 때 피드백을 모을지(환경변수에서 읽은 값)
+    @param sample_sync: 피드백이 바뀔 때 그 답의 학습 표본을 맞추는 일. 넘기지 않으면 기본 규칙을 씁니다.
     """
 
-    def __init__(self, *, session_factory: SessionFactory, collection_default: bool) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: SessionFactory,
+        collection_default: bool,
+        sample_sync: SampleSynchronizer | None = None,
+    ) -> None:
         self._session_factory = session_factory
         self._collection_default = collection_default
+        self._sample_sync = sample_sync if sample_sync is not None else SampleSynchronizer()
 
     # ── 설정 ───────────────────────────────────────────────
 
@@ -121,7 +130,12 @@ class FeedbackService:
     # ── 남기기 ──────────────────────────────────────────────
 
     async def leave(
-        self, message_id: uuid.UUID, body: FeedbackBody, *, channel: RequestChannel
+        self,
+        message_id: uuid.UUID,
+        body: FeedbackBody,
+        *,
+        channel: RequestChannel,
+        reviewing: bool = False,
     ) -> FeedbackView:
         """
         답 하나에 평가나 고친 답을 남깁니다. 앞서 남긴 것이 있으면 이것이 대신합니다.
@@ -129,9 +143,11 @@ class FeedbackService:
         @param message_id: 답(assistant 메시지)의 번호
         @param body: 평가, 점수, 고친 답 가운데 하나와 이유 태그
         @param channel: 어디서 남겼는지(화면, 음성)
+        @param reviewing: 이미 모은 표본을 검토하며 남기는 것인지. 그러면 수집을 꺼 두었어도 받습니다.
         @raises ApiError 수집이 꺼져 있을 때(409), 그런 답이 없을 때(404)
         """
-        await self._require_collection()
+        if not reviewing:
+            await self._require_collection()
         async with session_scope(self._session_factory) as session:
             conversations = ConversationRepository(session)
             message = await conversations.get_message(message_id)
@@ -148,6 +164,8 @@ class FeedbackService:
             )
             row = _build_row(message, body, channel=channel, needs_review=read_external)
             saved = await FeedbackRepository(session).add(row)
+            # 같은 트랜잭션에서 이 답의 학습 표본을 맞춥니다.
+            await self._sample_sync.sync(session, message)
             return _view(saved)
 
     async def leave_on_last_answer(
@@ -195,6 +213,8 @@ class FeedbackService:
                     needs_review=False,
                 )
             )
+            # 거둔 답의 학습 표본도 없앱니다.
+            await self._sample_sync.sync(session, message)
 
     # ── 읽기 ───────────────────────────────────────────────
 

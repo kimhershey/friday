@@ -45,6 +45,7 @@ from backend.app.routers import (
     schedules,
     system,
     tools,
+    training_samples,
     ui_settings,
     voice_session,
     voice_status,
@@ -69,6 +70,7 @@ from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.quiet_hours_service import QuietHoursService
+from backend.app.services.sample_service import SampleService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
@@ -239,6 +241,7 @@ def create_app(
         session_factory=session_factory,
         collection_default=settings.feedback.collection_default,
     )
+    sample_service = SampleService(session_factory=session_factory, feedback=feedback_service)
     ui_settings_service = UiSettingsService(
         session_factory=session_factory,
         stream=status_stream_service,
@@ -423,6 +426,7 @@ def create_app(
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
     app.state.feedback_service = feedback_service
+    app.state.sample_service = sample_service
     app.state.input_record_service = input_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
@@ -467,6 +471,7 @@ def create_app(
     app.include_router(conversations.router)
     app.include_router(memories.router)
     app.include_router(feedback.router)
+    app.include_router(training_samples.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

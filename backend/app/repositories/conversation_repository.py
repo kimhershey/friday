@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness.messages import Message, Role, Trust
@@ -133,6 +133,46 @@ class ConversationRepository:
     async def get_message(self, message_id: uuid.UUID) -> MessageRow | None:
         """메시지 하나를 읽습니다. 어느 대화의 몇 번째 턴인지 알아볼 때 씁니다."""
         return await self._session.get(MessageRow, message_id)
+
+    async def get_messages(self, message_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, MessageRow]:
+        """
+        메시지 여러 개를 한 번에 읽습니다.
+
+        @param message_ids: 메시지의 번호들
+        @returns: 번호로 찾는 표. 없는 메시지는 들어 있지 않습니다.
+        """
+        if not message_ids:
+            return {}
+        statement = select(MessageRow).where(MessageRow.id.in_(message_ids))
+        rows = (await self._session.execute(statement)).scalars().all()
+        return {row.id: row for row in rows}
+
+    async def turn_questions(
+        self, turns: Sequence[tuple[uuid.UUID, int]]
+    ) -> dict[tuple[uuid.UUID, int], str]:
+        """
+        턴마다 사용자가 한 말을 한 번에 읽습니다. 표본의 질문으로 씁니다.
+
+        @param turns: (대화 번호, 턴 번호)들
+        @returns: (대화 번호, 턴 번호)로 찾는 표. 사용자의 말이 없는 턴은 들어 있지 않습니다.
+        """
+        if not turns:
+            return {}
+        statement = (
+            select(MessageRow.conversation_id, MessageRow.turn_index, MessageRow.plain_text)
+            .where(
+                tuple_(MessageRow.conversation_id, MessageRow.turn_index).in_(turns),
+                MessageRow.role == Role.USER.value,
+            )
+            .order_by(MessageRow.position.desc())
+        )
+        questions: dict[tuple[uuid.UUID, int], str] = {}
+        # 순서를 거꾸로 읽어, 턴의 첫 말이 마지막에 남게 합니다.
+        for conversation_id, turn_index, plain_text in (
+            await self._session.execute(statement)
+        ).all():
+            questions[(conversation_id, turn_index)] = plain_text
+        return questions
 
     async def last_answer(self, conversation_id: uuid.UUID) -> MessageRow | None:
         """

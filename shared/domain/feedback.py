@@ -11,7 +11,7 @@ from enum import StrEnum
 # 좋음과 나쁨의 점수.
 SCORE_GOOD = 1.0
 SCORE_BAD = 0.0
-# 통계에서 높음과 낮음으로 묶는 경계. 높음의 경계는 표본을 뽑는 기준 점수의 초기값이기도 합니다.
+# 통계에서 높음과 낮음으로 묶는 경계. 높음의 경계는 표본을 뽑는 기준 점수이기도 합니다(TR-11).
 SCORE_HIGH_FROM = 0.7
 SCORE_LOW_BELOW = 0.4
 
@@ -67,3 +67,34 @@ class ReasonTag(StrEnum):
     AWKWARD = "awkward"
     # 그 밖.
     OTHER = "other"
+
+
+class SampleStatus(StrEnum):
+    """학습 표본의 상태(TR-11)."""
+
+    # 사용자의 확인을 기다림.
+    CANDIDATE = "candidate"
+    # 학습 묶음에 들어감.
+    CONFIRMED = "confirmed"
+    # 학습 묶음에서 뺌.
+    EXCLUDED = "excluded"
+    # 평가 문항으로 보냄. 학습 묶음에는 넣지 않습니다.
+    EVAL = "eval"
+
+
+class SampleDecider(StrEnum):
+    """표본의 상태를 누가 정했는지."""
+
+    # 규칙이 정함. 피드백이 바뀌면 다시 정합니다.
+    AUTO = "auto"
+    # 사용자가 검토 화면에서 정함. 피드백이 바뀌어도 지킵니다.
+    USER = "user"
+
+
+class ExclusionReason(StrEnum):
+    """표본을 학습 묶음에서 뺀 까닭."""
+
+    # 사용자가 직접 뺌.
+    USER = "user"
+    # 질문과 답이 같은 표본이 이미 있음.
+    DUPLICATE = "duplicate"

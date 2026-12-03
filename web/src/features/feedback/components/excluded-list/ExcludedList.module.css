@@ -1,0 +1,61 @@
+/* 학습 데이터 창의 제외 탭: 뺀 표본과 까닭(시안 WData의 .sr). */
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.question {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caption {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quietButton {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.quietButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  margin: 0;
+  color: var(--frd-muted);
+}
