@@ -14,6 +14,7 @@
 카드는 백엔드가 떠 있는 동안에만 들고 있습니다. 결과의 글은 수행 기록에 남아 예약 창에서 다시 볼 수 있습니다.
 
 모델을 쓰지 않으므로 추론 엔진이 내려가 있어도 알림은 나갑니다.
+조용한 시간에는 화면에만 알립니다. 알림은 설정에 따라 말하기도 하고, 놓친 예약의 보고는 그 시간이 끝난 뒤에 말합니다.
 """
 
 import asyncio
@@ -33,6 +34,7 @@ from backend.app.schemas.alarms import (
 )
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.host_connection_service import HostConnectionService
+from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_notice_phrases import missed_report, reminder_notice
 from backend.app.services.speech_service import SpeechService
 from backend.app.services.status_stream_service import StatusStreamService
@@ -83,6 +85,7 @@ class ScheduleNoticeService:
     @param host: 호스트 에이전트 연결. 붙어 있을 때만 말합니다.
     @param stream: 상태를 화면으로 넘기는 상태 전달 서비스
     @param alarms: 알람 서비스. 알림을 말한 뒤 대답을 듣게 합니다.
+    @param quiet: 조용한 시간 서비스. 지금 소리 내어 알려도 되는지 묻습니다.
     @param settings: 살피는 간격과, 알림을 말한 뒤 대답을 듣는 시간
     @param now: 지금 시각(UTC)을 주는 함수. 테스트에서 바꿉니다.
     """
@@ -96,6 +99,7 @@ class ScheduleNoticeService:
         host: HostConnectionService,
         stream: StatusStreamService,
         alarms: AlarmService,
+        quiet: QuietHoursService,
         settings: AlarmSettings,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -105,6 +109,7 @@ class ScheduleNoticeService:
         self._host = host
         self._stream = stream
         self._alarms = alarms
+        self._quiet = quiet
         self._settings = settings
         self._now = now
         self._ringing = RingingList()
@@ -263,6 +268,10 @@ class ScheduleNoticeService:
             if now - run.ring_at > _FRESH:
                 self._spoken.add(key)
                 continue
+            # 조용한 시간에 알림을 울리지 않기로 했으면 말하지 않습니다. 화면에는 그대로 남습니다.
+            if not self._quiet.speaks_reminders:
+                self._spoken.add(key)
+                continue
             # 듣거나 답하는 중이면 끼어들지 않고 다음에 다시 봅니다.
             if not self._can_speak():
                 continue
@@ -303,6 +312,9 @@ class ScheduleNoticeService:
         # 너무 오래 기다린 안내는 버립니다.
         while self._waiting and self._waiting[0][1] < now:
             self._waiting.popleft()
+        # 조용한 시간에는 말하지 않습니다. 그 사이에 오래된 안내는 위에서 버려집니다.
+        if not self._quiet.speaks_reports:
+            return
         if not self._waiting or not self._can_speak():
             return
         text, _expires_at = self._waiting.popleft()
@@ -311,8 +323,8 @@ class ScheduleNoticeService:
     # ── 놓친 예약의 보고 ─────────────────────────────────────────
 
     async def _report_missed(self) -> None:
-        """제때 하지 못한 예약이 있으면 한 번 말하고, 말했다고 적습니다."""
-        if not self._can_speak():
+        """제때 하지 못한 예약이 있으면 한 번 말하고, 말했다고 적습니다. 조용한 시간에는 미뤄 둡니다."""
+        if not self._quiet.speaks_reports or not self._can_speak():
             return
         async with session_scope(self._session_factory) as session:
             runs = await SchedulesRepository(session).claim_unreported_missed()

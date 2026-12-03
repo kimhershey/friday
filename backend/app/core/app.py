@@ -40,6 +40,7 @@ from backend.app.routers import (
     model_uploads,
     models,
     permission_settings,
+    quiet_hours,
     schedules,
     system,
     tools,
@@ -63,6 +64,7 @@ from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
+from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
@@ -158,6 +160,8 @@ def create_app(
         await approval_service.close_stale()
         # 설정 창에서 바꾼 권한 설정(기다리는 시간, 열어도 되는 내부 주소)을 입힙니다.
         await permission_settings_service.load()
+        # 설정 창에서 정한 조용한 시간을 읽어 듭니다.
+        await quiet_hours_service.load()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
         # 앞선 실행에서 수행하다 남은 명령 예약은 실패로 닫습니다. 반쯤 한 일을 되풀이하지 않습니다.
@@ -320,6 +324,10 @@ def create_app(
         settings=settings.alarm,
         call_name=settings.voice.call_name,
     )
+    # 조용한 시간: 그 시간에는 알람만 울리고, 그 밖의 안내는 화면에만 알립니다(설정 창의 조용한 시간 탭).
+    quiet_hours_service = QuietHoursService(
+        session_factory=session_factory, timezone=settings.app.timezone
+    )
     # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
     schedule_notice_service = ScheduleNoticeService(
         session_factory=session_factory,
@@ -328,6 +336,7 @@ def create_app(
         host=host_connection_service,
         stream=status_stream_service,
         alarms=alarm_service,
+        quiet=quiet_hours_service,
         settings=settings.alarm,
     )
     # 명령 예약: 시각이 되면 사람 없이 수행하고, 결과를 기록하고 말로 알립니다(SC-04).
@@ -395,6 +404,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.permission_settings_service = permission_settings_service
+    app.state.quiet_hours_service = quiet_hours_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.connectivity_service = connectivity_service
@@ -428,4 +438,5 @@ def create_app(
     app.include_router(display.router)
     app.include_router(ui_settings.router)
     app.include_router(permission_settings.router)
+    app.include_router(quiet_hours.router)
     return app

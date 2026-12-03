@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.core.app import create_app
 from backend.app.ports.speech_engines import Transcript
 from backend.app.schemas.alarms import EVENT_ALARMS, RingingList
+from backend.app.schemas.quiet_hours import QuietHoursBody, QuietRings
 from backend.app.services.alarm_phrases import NOTICE_REMINDER_DISMISSED
+from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.tests.chat_fakes import ScriptedEngines
@@ -27,6 +29,7 @@ from backend.tests.voice_fakes import FakeAgentLink, FakeRecognizer, FakeSynthes
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.db.tables.schedules import ScheduleRunRow
+from shared.db.tables.settings import SettingRow
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import ListeningState, SpeechEndReason
 from shared.protocol.host_link import (
@@ -368,3 +371,93 @@ async def test_missed_schedules_are_reported_once(
     ]
     for run_id in (skipped, late):
         assert (await _get(session_factory, run_id)).reported_at is not None
+
+
+# ── 조용한 시간 ────────────────────────────────────────────
+
+
+@pytest.fixture
+async def quiet(app: FastAPI, db_engine: AsyncEngine) -> AsyncIterator[QuietHoursService]:
+    """지금을 가운데에 둔 조용한 시간을 켠 서비스. 끝나면 저장한 값을 지웁니다."""
+    service: QuietHoursService = app.state.quiet_hours_service
+    local = datetime.now(service.zone)
+    start = (local - timedelta(hours=1)).time()
+    end = (local + timedelta(hours=1)).time()
+    await service.update_settings(QuietHoursBody(is_enabled=True, start=start, end=end))
+    yield service
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await session.execute(delete(SettingRow).where(SettingRow.key.like("quiet_hours.%")))
+
+
+async def test_a_reminder_is_only_shown_in_quiet_hours(
+    notices: ScheduleNoticeService,
+    quiet: QuietHoursService,
+    agent: FakeAgentLink,
+    synthesizer: FakeSynthesizer,
+    shown: list[RingingList],
+    session_factory: SessionFactory,
+) -> None:
+    run_id = await _add(session_factory)
+
+    await notices.tick()
+    await notices.drain()
+
+    assert synthesizer.texts == []
+    assert [item.id for item in shown[-1].items] == [run_id]
+
+    # 조용한 시간이 끝나도, 그때 말하지 않은 알림을 뒤늦게 말하지 않습니다.
+    await quiet.update_settings(QuietHoursBody(is_enabled=False))
+    await notices.tick()
+    await notices.drain()
+    assert synthesizer.texts == []
+
+
+async def test_a_reminder_is_spoken_in_quiet_hours_when_chosen(
+    notices: ScheduleNoticeService,
+    quiet: QuietHoursService,
+    agent: FakeAgentLink,
+    synthesizer: FakeSynthesizer,
+    session_factory: SessionFactory,
+) -> None:
+    await quiet.update_settings(QuietHoursBody(rings=QuietRings.ALARMS_AND_REMINDERS))
+    await _add(session_factory)
+
+    await notices.tick()
+    await _play_to_the_end(agent)
+    await notices.drain()
+
+    assert synthesizer.texts == [_REMINDER_TEXT]
+
+
+async def test_reports_wait_until_quiet_hours_end(
+    notices: ScheduleNoticeService,
+    quiet: QuietHoursService,
+    agent: FakeAgentLink,
+    synthesizer: FakeSynthesizer,
+    session_factory: SessionFactory,
+) -> None:
+    missed = await _add(
+        session_factory, kind="alarm", title="기상", ring_at=None, status=RunStatus.MISSED.value
+    )
+    notices.announce("예약해 둔 아침 뉴스 요약 결과예요.")
+
+    await notices.tick()
+    await notices.drain()
+
+    # 조용한 시간에는 놓친 예약도, 명령 예약의 결과도 말하지 않습니다.
+    assert synthesizer.texts == []
+    assert (await _get(session_factory, missed)).reported_at is None
+
+    # 끝나면 차례로 말합니다.
+    await quiet.update_settings(QuietHoursBody(is_enabled=False))
+    await notices.tick()
+    await _play_to_the_end(agent)
+    await notices.drain()
+    await notices.tick()
+    await _play_to_the_end(agent)
+    await notices.drain()
+
+    assert synthesizer.texts == [
+        "제때 하지 못한 예약이 1건 있어요. 기상. 건너뛰었어요.",
+        "예약해 둔 아침 뉴스 요약 결과예요.",
+    ]
