@@ -75,3 +75,22 @@ export async function requestFeedbackLeave(
 export async function requestFeedbackWithdraw(messageId: string): Promise<ApiResult<null>> {
   return discardValue(await requestJson(messageFeedbackPath(messageId), { method: "DELETE" }));
 }
+
+/**
+ * 대화를 기록하지 않는 대화로 정하거나 되돌립니다.
+ * @param {string} conversationId - 대화 번호
+ * @param {boolean} isRecorded - 학습 데이터로 모아도 되는지
+ * @returns {Promise<ApiResult<null>>} 성공 또는 오류 코드
+ */
+export async function requestRecordingChange(
+  conversationId: string,
+  isRecorded: boolean,
+): Promise<ApiResult<null>> {
+  const path = `/api/conversations/${encodeURIComponent(conversationId)}`;
+  const init = {
+    method: "PATCH",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ recorded: isRecorded }),
+  };
+  return discardValue(await requestJson(path, init));
+}

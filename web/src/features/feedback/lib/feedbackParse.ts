@@ -68,7 +68,11 @@ export function parseAnswerFeedback(data: unknown): AnswerFeedback | null {
  * @returns {FeedbackBoard | null} 읽은 목록. 모양이 다르면 null
  */
 export function parseFeedbackBoard(data: unknown): FeedbackBoard | null {
-  if (!isRecord(data) || !Array.isArray(data.items) || typeof data.collection !== "boolean") {
+  if (!isRecord(data) || !Array.isArray(data.items)) {
+    return null;
+  }
+  const { collection, recorded } = data;
+  if (typeof collection !== "boolean" || typeof recorded !== "boolean") {
     return null;
   }
   const items: AnswerFeedback[] = [];
@@ -79,5 +83,5 @@ export function parseFeedbackBoard(data: unknown): FeedbackBoard | null {
     }
     items.push(item);
   }
-  return { items, isCollecting: data.collection };
+  return { items, isCollecting: collection, isRecorded: recorded };
 }

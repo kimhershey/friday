@@ -309,7 +309,7 @@ async def test_collection_can_be_turned_off_and_then_feedback_is_refused(
         "feedback_collection_off",
     )
     # 이미 남긴 것은 그대로 보이고, 화면은 수집이 꺼졌다는 것을 압니다.
-    assert listed.json()["collection"] is False
+    assert (listed.json()["collection"], listed.json()["recorded"]) == (False, True)
     assert [item["score"] for item in listed.json()["items"]] == [1.0]
 
 

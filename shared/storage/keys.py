@@ -19,6 +19,7 @@ STORAGE_KINDS: frozenset[str] = frozenset(
         "speech",  # 미리 합성한 음성
         "backups",  # 백업
         "captures",  # 화면을 찍은 그림
+        "traces",  # 턴마다 모델에 넣은 입력의 전문
     }
 )
 

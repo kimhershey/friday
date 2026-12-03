@@ -75,14 +75,16 @@ describe("parseAnswerFeedback", () => {
 
 describe("parseFeedbackBoard", () => {
   it("reads the items and whether feedback is collected", () => {
-    const board = parseFeedbackBoard({ items: [RATED], collection: false });
+    const board = parseFeedbackBoard({ items: [RATED], collection: true, recorded: false });
 
-    expect(board).toEqual({ items: [feedback()], isCollecting: false });
+    expect(board).toEqual({ items: [feedback()], isCollecting: true, isRecorded: false });
   });
 
   it("refuses the whole board when one item is malformed", () => {
-    expect(parseFeedbackBoard({ items: [RATED, { message_id: 3 }], collection: true })).toBeNull();
-    expect(parseFeedbackBoard({ items: [RATED] })).toBeNull();
+    const malformed = { items: [RATED, { message_id: 3 }], collection: true, recorded: true };
+
+    expect(parseFeedbackBoard(malformed)).toBeNull();
+    expect(parseFeedbackBoard({ items: [RATED], collection: true })).toBeNull();
   });
 });
 

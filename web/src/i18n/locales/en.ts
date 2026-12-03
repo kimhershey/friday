@@ -360,6 +360,11 @@ export const en: LocaleStrings = {
     },
   },
   feedback: {
+    recording: {
+      off: "Don't record",
+      hint: "When on, this conversation is not collected as training data and its saved inputs are deleted.",
+      note: "This conversation is not collected as training data.",
+    },
     answer: {
       group: "Rate this answer",
       good: "Good",

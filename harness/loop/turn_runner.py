@@ -38,10 +38,12 @@ from harness.loop.limits import LimitTracker
 from harness.loop.modes import ExecutionMode, limits_for
 from harness.loop.tools import ToolProvider
 from harness.loop.trace import (
+    InputRecordSink,
     ModelCallTrace,
     StopReason,
     ToolCallTrace,
     TraceSink,
+    TurnInputRecord,
     TurnOutcome,
     TurnTrace,
 )
@@ -201,6 +203,7 @@ class _TurnState:
     model_calls: list[ModelCallTrace] = field(default_factory=list)
     tool_calls: list[ToolCallTrace] = field(default_factory=list)
     context: AssembledContext | None = None
+    last_request: ChatRequest | None = None
     language_retries: int = 0
     language_stripped: bool = False
     answer: str = ""
@@ -234,6 +237,7 @@ class TurnRunner:
     @param assembler: 컨텍스트 조립기
     @param tools: 도구 제공자
     @param trace_sink: 실행 기록을 남기는 곳
+    @param input_sink: 모델에 넣은 입력의 전문을 남기는 곳. 비우면 남기지 않습니다(TR-07).
     @param clock: 흐른 시간을 재는 시계(초)
     @param now: 지금 시각(UTC)을 주는 함수
     """
@@ -250,6 +254,7 @@ class TurnRunner:
         trace_sink: TraceSink,
         clock: Callable[[], float],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        input_sink: InputRecordSink | None = None,
     ) -> None:
         self._slot = slot
         self._engine = engine
@@ -258,6 +263,7 @@ class TurnRunner:
         self._assembler = assembler
         self._tools = tools
         self._trace_sink = trace_sink
+        self._input_sink = input_sink
         self._clock = clock
         self._now = now
 
@@ -324,6 +330,22 @@ class TurnRunner:
             stop_reason=stop_reason,
         )
 
+    async def _record_input(self, request: TurnRequest, state: _TurnState) -> None:
+        """마지막 모델 호출에 넣은 입력의 전문을 남깁니다. 모델을 한 번도 부르지 못했으면 남길 것이 없습니다."""
+        last_request = state.last_request
+        if self._input_sink is None or last_request is None:
+            return
+        record = TurnInputRecord(
+            turn_id=request.turn_id,
+            conversation_id=request.conversation_id,
+            turn_index=request.input_message.meta.turn_index,
+            messages=tuple(last_request.messages),
+            tools=tuple(last_request.tools),
+            generation=last_request.generation,
+            reasoning=last_request.reasoning,
+        )
+        await self._input_sink.record(record)
+
     async def _call_model(
         self,
         request: TurnRequest,
@@ -361,6 +383,7 @@ class TurnRunner:
                 generation=self._generation(),
                 reasoning=request.reasoning,
             )
+            state.last_request = chat_request
 
             async with aclosing(self._engine.stream_chat(chat_request)) as stream:
                 async for event in stream:
@@ -599,6 +622,7 @@ class TurnRunner:
                 stop_reason=stop_reason,
             )
             await self._trace_sink.record(trace)
+            await self._record_input(request, state)
             state.finished = True
 
             yield TurnCompleted(

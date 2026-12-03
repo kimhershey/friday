@@ -22,7 +22,7 @@ from harness.engines.profile_loader import load_profile_or_default, load_spec
 from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from harness.loop.tools import NullToolProvider, ToolProvider
-from harness.loop.trace import TraceSink
+from harness.loop.trace import InputRecordSink, TraceSink
 from harness.loop.turn_runner import TurnRunner
 from harness.prompts.loader import build_system_prompt, load_piece
 from harness.spec import RunSpec
@@ -86,6 +86,7 @@ class SlotRuntimeService:
     @param session_factory: DB 세션을 만드는 공장
     @param engines: 자리별 추론 엔진을 내주는 어댑터
     @param trace_sink: 실행 기록을 남기는 곳
+    @param input_sink: 모델에 넣은 입력의 전문을 남기는 곳. 비우면 남기지 않습니다.
     @param tools: 도구 제공자. 도구 단계 전에는 빈 제공자를 씁니다.
     @param clock: 흐른 시간을 재는 시계(초)
     """
@@ -98,10 +99,12 @@ class SlotRuntimeService:
         trace_sink: TraceSink,
         tools: ToolProvider | None = None,
         clock: Callable[[], float] = time.monotonic,
+        input_sink: InputRecordSink | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._engines = engines
         self._trace_sink = trace_sink
+        self._input_sink = input_sink
         self._tools = tools if tools is not None else NullToolProvider()
         self._clock = clock
         self._cache: dict[str, tuple[tuple[uuid.UUID, str | None], SlotRuntime]] = {}
@@ -131,6 +134,7 @@ class SlotRuntimeService:
             assembler=assembler,
             tools=self._tools,
             trace_sink=self._trace_sink,
+            input_sink=self._input_sink,
             clock=self._clock,
         )
         # 요약은 같은 자리의 모델로 만듭니다. 요약의 길이는 컨텍스트의 대화 요약 예산을 따릅니다.

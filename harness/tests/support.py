@@ -13,7 +13,7 @@ from harness.context.tokens import HeuristicTokenCounter
 from harness.engines.profile import ContextLength, ModelProfile, ToolDelivery
 from harness.engines.scripted import Script, ScriptedEngine
 from harness.loop.tools import NullToolProvider, ToolProvider
-from harness.loop.trace import InMemoryTraceSink
+from harness.loop.trace import InMemoryInputRecordSink, InMemoryTraceSink
 from harness.loop.turn_runner import TurnRunner
 from harness.messages import Message, Source
 from harness.prompts.loader import SystemPrompt
@@ -105,6 +105,7 @@ class RunnerKit:
         self.engine = ScriptedEngine(self.profile, scripts)
         self.assembler = make_assembler(self.spec, self.profile)
         self.sink = InMemoryTraceSink()
+        self.inputs = InMemoryInputRecordSink()
         self.runner = TurnRunner(
             slot="chat_main",
             engine=self.engine,
@@ -113,6 +114,7 @@ class RunnerKit:
             assembler=self.assembler,
             tools=tools if tools is not None else NullToolProvider(),
             trace_sink=self.sink,
+            input_sink=self.inputs,
             clock=clock if clock is not None else FakeClock(),
             now=lambda: FIXED_NOW,
         )

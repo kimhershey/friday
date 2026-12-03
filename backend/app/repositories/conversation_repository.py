@@ -114,6 +114,22 @@ class ConversationRepository:
         rows_desc = (await self._session.execute(newest_first)).scalars().all()
         return [_to_stored(row) for row in reversed(rows_desc)]
 
+    async def set_recorded(
+        self, conversation_id: uuid.UUID, *, recorded: bool
+    ) -> ConversationRow | None:
+        """
+        대화를 기록하지 않는 대화로 정하거나 되돌립니다(TR-13).
+
+        @returns 바뀐 대화. 대화가 없으면 None
+        """
+        conversation = await self._session.get(ConversationRow, conversation_id)
+        if conversation is None:
+            return None
+        conversation.recorded = recorded
+        await self._session.flush()
+        await self._session.refresh(conversation)
+        return conversation
+
     async def get_message(self, message_id: uuid.UUID) -> MessageRow | None:
         """메시지 하나를 읽습니다. 어느 대화의 몇 번째 턴인지 알아볼 때 씁니다."""
         return await self._session.get(MessageRow, message_id)

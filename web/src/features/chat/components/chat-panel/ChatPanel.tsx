@@ -17,6 +17,7 @@ import { MessageList } from "@/features/chat/components/message-list/MessageList
 import { useConversation } from "@/features/chat/hooks/useConversation";
 import type { ChatMessage, SpokenTurn } from "@/features/chat/types/chat";
 import { AnswerFeedback } from "@/features/feedback/components/answer-feedback/AnswerFeedback";
+import { RecordingToggle } from "@/features/feedback/components/recording-toggle/RecordingToggle";
 import { useAnswerFeedback } from "@/features/feedback/hooks/useAnswerFeedback";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -51,7 +52,8 @@ export function ChatPanel({ spokenTurn, onStopSpoken }: ChatPanelProps): ReactNo
 
   /** 저장된 답 아래에 평가 줄을 붙입니다. 피드백을 모으지 않을 때는 붙이지 않습니다. */
   const renderAnswerFeedback = (message: ChatMessage): ReactNode => {
-    if (!feedback.isCollecting) {
+    const takesFeedback = feedback.isCollecting && feedback.isRecorded;
+    if (!takesFeedback) {
       return null;
     }
     return (
@@ -63,14 +65,25 @@ export function ChatPanel({ spokenTurn, onStopSpoken }: ChatPanelProps): ReactNo
     );
   };
 
-  const newConversationButton = (
-    <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
-      {labels.newConversation}
-    </button>
+  // 기록하지 않는 대화로 정하는 단추는 피드백을 모으는 중이고 대화가 있을 때만 보입니다.
+  const showsRecordingToggle = feedback.isCollecting && state.conversationId !== null;
+  const headerActions = (
+    <>
+      {showsRecordingToggle && (
+        <RecordingToggle isRecorded={feedback.isRecorded} onChange={feedback.setRecorded} />
+      )}
+      <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
+        {labels.newConversation}
+      </button>
+    </>
   );
+  const showsUnrecordedNote = showsRecordingToggle && !feedback.isRecorded;
 
   return (
-    <Panel titleId={TITLE_ID} title={labels.title} aside={newConversationButton}>
+    <Panel titleId={TITLE_ID} title={labels.title} aside={headerActions}>
+      {showsUnrecordedNote && (
+        <p className={styles.unrecorded}>{strings.feedback.recording.note}</p>
+      )}
       {isLoading && <p className={styles.loading}>{labels.loading}</p>}
       {!isLoading && (
         <MessageList

@@ -89,11 +89,13 @@ class FeedbackList(_Schema):
     대화 하나의 피드백.
 
     @param items: 답마다 지금의 피드백 하나(턴의 순서). 거둔 것은 들어 있지 않습니다.
-    @param collection: 피드백을 모으는 중인지. 꺼져 있으면 화면이 평가 단추를 감춥니다.
+    @param collection: 피드백을 모으는 중인지(전체 설정). 꺼져 있으면 화면이 평가 단추를 감춥니다.
+    @param recorded: 이 대화를 모아도 되는지. False면 기록하지 않는 대화라 평가를 받지 않습니다.
     """
 
     items: list[FeedbackView]
     collection: bool
+    recorded: bool
 
 
 class FeedbackSettingsView(_Schema):

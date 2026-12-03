@@ -358,6 +358,11 @@ export const ko = {
     },
   },
   feedback: {
+    recording: {
+      off: "기록 안 함",
+      hint: "켜 두면 이 대화를 학습 데이터로 모으지 않고, 남겨 둔 입력 기록도 지웁니다.",
+      note: "이 대화는 학습 데이터로 모으지 않습니다.",
+    },
     answer: {
       group: "이 답의 평가",
       good: "좋음",

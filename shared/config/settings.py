@@ -402,6 +402,10 @@ class FeedbackSettings(FridaySettings):
     # 평가와 고친 답을 모을지의 초기값. 사용자가 화면에서 바꾸면 그 값이 우선합니다.
     # 지인에게 주는 PC는 false로 두어, 켜기 전에는 모으지 않게 합니다.
     collection_default: bool = True
+    # 모델에 넣은 입력의 전문을 남겨 두는 날수. 피드백이 달린 턴의 것은 기한이 지나도 남깁니다.
+    input_retention_days: Annotated[int, Field(ge=1, le=3650)] = 14
+    # 기한이 지난 입력의 전문을 치우는 간격(시간).
+    input_sweep_hours: Annotated[float, Field(gt=0, le=168)] = 6.0
 
 
 class McpSettings(FridaySettings):

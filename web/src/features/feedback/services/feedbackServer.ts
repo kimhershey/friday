@@ -39,3 +39,16 @@ export function leaveFeedback(
 export function withdrawFeedback(messageId: string): Promise<BackendResult> {
   return requestBackendJson("DELETE", `/messages/${messageId}/feedback`);
 }
+
+/**
+ * 대화를 기록하지 않는 대화로 정하거나 되돌립니다.
+ * @param {string} conversationId - 확인된 대화 번호
+ * @param {Record<string, unknown>} body - 기록해도 되는지
+ * @returns {Promise<BackendResult>} 바뀐 대화
+ */
+export function setConversationRecording(
+  conversationId: string,
+  body: Record<string, unknown>,
+): Promise<BackendResult> {
+  return requestBackendJson("PATCH", `/conversations/${conversationId}`, { body });
+}

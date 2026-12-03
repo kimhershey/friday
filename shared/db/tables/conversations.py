@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -36,6 +37,7 @@ class ConversationRow(Base):
     @param next_turn_index: 다음 턴이 받을 번호
     @param summary: 컨텍스트에서 밀려난 앞부분의 요약. 아직 접은 턴이 없으면 None
     @param summarized_turns: 요약에 들어간 턴의 수. 이 번호보다 앞의 턴은 모델에 다시 보내지 않습니다.
+    @param recorded: 학습 데이터로 모아도 되는 대화인지. False면 기록하지 않는 대화입니다(TR-13).
     """
 
     __tablename__ = "conversations"
@@ -45,6 +47,7 @@ class ConversationRow(Base):
     next_turn_index: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     summarized_turns: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    recorded: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -91,6 +94,8 @@ class TurnTraceRow(Base):
     턴 하나의 실행 기록. 수치와 분류만 담고 대화의 글은 담지 않습니다.
 
     @param trace: 하네스의 실행 기록 전체
+    @param turn_index: 대화 안에서의 턴 번호. 피드백과 짝을 맞출 때 씁니다.
+    @param input_key: 모델에 넣은 입력의 전문을 둔 Data Storage의 저장 키. 남기지 않았거나 보관 기한이 지나 지웠으면 None
     """
 
     __tablename__ = "turn_traces"
@@ -109,6 +114,8 @@ class TurnTraceRow(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     trace: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    turn_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    input_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 
 class MemoryRow(Base):

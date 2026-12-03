@@ -104,6 +104,20 @@ class FeedbackService:
             await SettingsRepository(session).set(_COLLECTION_KEY, body.collection)
         return FeedbackSettingsView(collection=body.collection)
 
+    async def collects(self, conversation_id: uuid.UUID) -> bool:
+        """
+        이 대화의 것을 모아도 되는지 봅니다. 수집을 꺼 두었거나 기록하지 않는 대화면 모으지 않습니다(TR-13).
+
+        @param conversation_id: 대화 번호
+        @returns: 모아도 되면 True. 대화가 없어도 False
+        """
+        settings = await self.get_settings()
+        if not settings.collection:
+            return False
+        async with session_scope(self._session_factory) as session:
+            conversation = await ConversationRepository(session).get(conversation_id)
+            return conversation is not None and conversation.recorded
+
     # ── 남기기 ──────────────────────────────────────────────
 
     async def leave(
@@ -123,6 +137,10 @@ class FeedbackService:
             message = await conversations.get_message(message_id)
             if message is None or not _is_answer(message):
                 raise _answer_not_found()
+            # 기록하지 않는 대화의 답에는 남기지 않습니다.
+            conversation = await conversations.get(message.conversation_id)
+            if conversation is None or not conversation.recorded:
+                raise _collection_off()
 
             # 밖에서 읽은 글이 든 턴은 표본으로 쓰기 전에 확인을 거칩니다.
             read_external = await conversations.turn_read_external(
@@ -189,13 +207,15 @@ class FeedbackService:
         """
         settings = await self.get_settings()
         async with session_scope(self._session_factory) as session:
-            if await ConversationRepository(session).get(conversation_id) is None:
+            conversation = await ConversationRepository(session).get(conversation_id)
+            if conversation is None:
                 raise ApiError(
                     status.HTTP_404_NOT_FOUND, "conversation_not_found", "대화가 없습니다"
                 )
             rows = await FeedbackRepository(session).latest_for_conversation(conversation_id)
             items = [_view(row) for row in rows if not _is_withdrawn(row)]
-        return FeedbackList(items=items, collection=settings.collection)
+            is_recorded = conversation.recorded
+        return FeedbackList(items=items, collection=settings.collection, recorded=is_recorded)
 
     async def _require_collection(self) -> None:
         """수집이 꺼져 있으면 받지 않습니다(TR-13)."""

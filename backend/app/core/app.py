@@ -59,6 +59,7 @@ from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
+from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
 from backend.app.services.memory_service import MemoryService
@@ -174,7 +175,10 @@ def create_app(
         # 울리는 알람과 알림, 놓친 예약, 시각이 된 명령 예약을 살피기 시작합니다.
         schedule_notice_service.start()
         schedule_command_service.start()
+        # 보관 기한이 지난 입력 기록을 간격마다 치웁니다.
+        input_record_service.start()
         yield
+        await input_record_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
@@ -307,14 +311,22 @@ def create_app(
         voice=voice_session_service,
         operating=operating_mark_service,
     )
+    data_storage = (
+        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
+    )
+    # 턴마다 모델에 넣은 입력의 전문을 Data Storage에 남기고, 기한이 지나면 치웁니다(TR-07).
+    input_record_service = InputRecordService(
+        session_factory=session_factory,
+        storage=data_storage,
+        feedback=feedback_service,
+        settings=settings.feedback,
+    )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,
         engines=engine_provider,
         trace_sink=DatabaseTraceSink(session_factory),
+        input_sink=input_record_service,
         tools=tool_gateway_service,
-    )
-    data_storage = (
-        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
     )
     # 화면을 보는 도구는 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 등록부에 더합니다(VI-01).
     screen_service = ScreenService(
@@ -337,6 +349,7 @@ def create_app(
         memory=memory_service,
         voice=voice_session_service,
         tools=tool_gateway_service,
+        input_records=input_record_service,
         timezone=settings.app.timezone,
     )
     # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
@@ -410,6 +423,7 @@ def create_app(
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
     app.state.feedback_service = feedback_service
+    app.state.input_record_service = input_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
     app.state.schedule_notice_service = schedule_notice_service

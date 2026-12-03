@@ -19,6 +19,7 @@ from backend.app.core.security import require_web_service_token
 from backend.app.schemas.conversations import (
     ConversationList,
     ConversationSummary,
+    ConversationUpdateBody,
     MessageList,
     TurnRequestBody,
     TurnStreamEvent,
@@ -76,6 +77,14 @@ async def list_conversations(
 async def read_messages(conversation_id: uuid.UUID, service: ServiceDependency) -> MessageList:
     """대화의 메시지를 내줍니다."""
     return await service.get_messages(conversation_id)
+
+
+@router.patch("/{conversation_id}")
+async def update_conversation(
+    conversation_id: uuid.UUID, service: ServiceDependency, body: ConversationUpdateBody
+) -> ConversationSummary:
+    """대화를 기록하지 않는 대화로 정하거나 되돌립니다."""
+    return await service.set_recorded(conversation_id, recorded=body.recorded)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

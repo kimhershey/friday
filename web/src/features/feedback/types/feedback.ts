@@ -44,8 +44,10 @@ export type AnswerFeedback = {
 /** 대화 하나의 피드백. */
 export type FeedbackBoard = {
   items: AnswerFeedback[];
-  /** 피드백을 모으는 중인지. 꺼져 있으면 평가 단추를 감춥니다. */
+  /** 피드백을 모으는 중인지(전체 설정). 꺼져 있으면 평가 단추를 감춥니다. */
   isCollecting: boolean;
+  /** 이 대화를 모아도 되는지. false면 기록하지 않는 대화입니다(TR-13). */
+  isRecorded: boolean;
 };
 
 /** 화면에 보이는 피드백의 모습: 좋음, 나쁨, 고친 답, 그 밖의 점수. */

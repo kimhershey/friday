@@ -1,6 +1,6 @@
 /**
  * @file useAnswerFeedback.ts
- * @description 대화 하나의 평가와 고친 답을 가져오고, 남기기·거두기·이유 붙이기를 한 뒤 화면에 맞추는 훅입니다.
+ * @description 대화 하나의 평가와 고친 답을 가져오고, 남기기·거두기·이유 붙이기와 기록하지 않는 대화로 정하기를 한 뒤 화면에 맞추는 훅입니다.
  * @module features/feedback/hooks/useAnswerFeedback
  */
 
@@ -19,6 +19,7 @@ import {
   requestConversationFeedback,
   requestFeedbackLeave,
   requestFeedbackWithdraw,
+  requestRecordingChange,
 } from "@/features/feedback/services/feedbackClient";
 import type {
   AnswerFeedback,
@@ -33,11 +34,16 @@ type LoadedFeedback = {
   conversationId: string;
   byMessage: Map<string, AnswerFeedback>;
   isCollecting: boolean;
+  isRecorded: boolean;
 };
 
 export type AnswerFeedbackView = {
   /** 피드백을 모으는 중인지. 첫 답이 오기 전과 꺼 둔 동안에는 false */
   isCollecting: boolean;
+  /** 이 대화를 모아도 되는지. 기록하지 않는 대화면 false */
+  isRecorded: boolean;
+  /** 대화를 기록하지 않는 대화로 정하거나 되돌립니다. */
+  setRecorded: (isRecorded: boolean) => Promise<void>;
   /** 답에 지금 남아 있는 피드백을 찾습니다. 없으면 null */
   feedbackOf: (messageId: string) => AnswerFeedback | null;
   /** 화면에 알릴 오류의 코드 */
@@ -74,6 +80,7 @@ export function useAnswerFeedback(
         conversationId,
         byMessage: indexByMessage(result.value.items),
         isCollecting: result.value.isCollecting,
+        isRecorded: result.value.isRecorded,
       });
     };
     void load();
@@ -171,6 +178,25 @@ export function useAnswerFeedback(
     [feedbackOf, leave],
   );
 
+  const setRecorded = useCallback(
+    async (isRecorded: boolean): Promise<void> => {
+      if (conversationId === null) {
+        return;
+      }
+      const result = await requestRecordingChange(conversationId, isRecorded);
+      if (!result.ok) {
+        setNoticeCode(result.code);
+        return;
+      }
+      setNoticeCode(null);
+      setLoaded((previous) => {
+        const isSameConversation = previous !== null && previous.conversationId === conversationId;
+        return isSameConversation ? { ...previous, isRecorded } : previous;
+      });
+    },
+    [conversationId],
+  );
+
   const actions = useMemo<FeedbackActions>(
     () => ({ rate, correct, withdraw, toggleReason: toggle }),
     [rate, correct, withdraw, toggle],
@@ -178,6 +204,8 @@ export function useAnswerFeedback(
 
   return {
     isCollecting: current?.isCollecting ?? false,
+    isRecorded: current?.isRecorded ?? true,
+    setRecorded,
     feedbackOf,
     noticeCode,
     actions,
