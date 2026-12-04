@@ -1,0 +1,171 @@
+# 설치와 복구
+
+새 PC에 프라이데이를 설치하고, 설치한 뒤에 점검하고, 백업으로 되살리는 방법입니다. 목표 운영체제는 Windows 11입니다.
+
+> 설치 단계의 로직은 Linux에서 빈 폴더와 빈 DB로 처음부터 돌려 확인했습니다. Windows에서만 쓰는 부분(`install.ps1`, 로그온 작업, 전원 설정)은 아직 실제 PC에서 확인하지 못했습니다. 맨 아래의 "확인하지 못한 것"을 함께 보세요.
+
+## 1. 준비물
+
+설치 스크립트는 아래 프로그램을 **대신 깔지 않고**, 있는지만 확인합니다. 먼저 깔아 둡니다.
+
+| 프로그램 | 쓰는 곳 | 메모 |
+| --- | --- | --- |
+| Windows 11 | 운영체제 | |
+| NVIDIA 그래픽 드라이버 | 모델 추론 | `nvidia-smi`가 PATH에 있어야 GPU 메모리를 잽니다. 없으면 `.env`의 `FRIDAY_ENGINE_NVIDIA_SMI_PATH`에 위치를 적습니다. |
+| Git | 저장소 받기 | |
+| [uv](https://docs.astral.sh/uv/) | Python과 의존성 | Python 3.12 이상은 uv가 맞춰 줍니다. |
+| Node.js 22 이상 | 웹 서버 | |
+| PostgreSQL 16 이상 | 메타데이터 저장 | 설치할 때 정한 관리자(`postgres`) 계정의 암호가 필요합니다. `pg_dump`, `pg_restore`가 PATH에 있어야 백업이 됩니다(PostgreSQL의 `bin` 폴더). 두 프로그램은 서버와 같은 판(주 번호)이어야 하고, 다르면 백업과 복원을 하지 않고 알려 줍니다. PATH에 넣지 않으려면 `.env`의 `FRIDAY_BACKUP_PG_DUMP_PATH`, `FRIDAY_BACKUP_PG_RESTORE_PATH`에 위치를 적습니다. |
+| Chrome | 웹 검색, 사이트 열기 | 선택. 없으면 그 기능만 쓰지 못합니다. |
+| llama.cpp의 `llama-server` | 대화 모델 추론 | 선택이지만 없으면 대화할 수 없습니다. GPU용으로 빌드된 것을 받습니다. |
+
+winget으로 깔 때의 예시입니다. 꾸러미 이름은 실제 PC에서 확인하지 못했습니다. 다르면 `winget search <이름>`으로 찾으세요.
+
+```
+winget install Git.Git
+winget install astral-sh.uv
+winget install OpenJS.NodeJS.LTS
+winget install PostgreSQL.PostgreSQL.16
+winget install Google.Chrome
+```
+
+## 2. 설치
+
+저장소를 받고, 저장소 폴더에서 설치 스크립트를 돌립니다.
+
+```
+git clone https://github.com/kimhershey/friday.git
+cd friday
+powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
+```
+
+스크립트는 Python 의존성을 맞춘 뒤(`uv sync`), 아래 단계를 순서대로 봅니다. 이미 되어 있는 단계는 건드리지 않으므로, 중간에 멈췄거나 무엇을 고친 뒤에는 그대로 다시 돌리면 됩니다.
+
+| 이름 | 구분 | 하는 일 |
+| --- | --- | --- |
+| `tools` | 필수 | Python, Node.js, npm, `pg_dump`, `pg_restore`가 있는지 확인합니다. 없으면 알려 주고 멈춥니다. |
+| `env` | 필수 | `.env`가 없으면 `.env.example`에서 만들고, 비어 있는 DB 암호와 서비스 토큰 세 개를 만들어 넣습니다. 이미 있는 값은 바꾸지 않습니다. |
+| `web` | 필수 | 웹 화면의 의존성을 설치하고(`npm ci`) 빌드합니다. 소스가 빌드보다 새것일 때만 다시 합니다. |
+| `database` | 필수 | `.env`의 계정으로 접속해 보고, 안 되면 PostgreSQL 관리자 계정으로 계정과 데이터베이스를 만듭니다. 그 뒤 테이블을 최신으로 올립니다. |
+| `storage` | 필수 | 모델, 학습 데이터, 백업이 놓이는 폴더(`FRIDAY_STORAGE_ROOT`)를 만듭니다. |
+| `chrome` | 선택 | Chrome이 있는지 확인합니다. |
+| `engine` | 선택 | `.env`에 `llama-server`의 위치가 적혀 있는지 확인합니다. |
+| `autostart` | 선택 | 로그온하면 프라이데이를 시작하는 작업(`FRIDAY`)을 작업 스케줄러에 등록합니다. |
+| `power` | 선택 | 전원 설정의 "절전 모드 해제 타이머 허용"을 "사용"으로 바꿉니다. |
+
+필수 단계가 풀리지 않으면 그 뒤의 단계는 하지 않습니다. 선택 단계는 풀리지 않아도 설치가 끝납니다.
+
+`database` 단계에서 계정을 만들어야 하면 **PostgreSQL 관리자 계정의 암호를 묻습니다.** 암호는 설치하는 동안만 쓰고 어디에도 저장하지 않습니다. 묻지 않게 하려면 환경변수 `FRIDAY_INSTALL_PG_ADMIN_PASSWORD`에 넣어 실행합니다. 관리자 계정의 이름이 `postgres`가 아니면 `FRIDAY_INSTALL_PG_ADMIN_USER`에 적습니다.
+
+옵션은 다음과 같습니다.
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `-List` | 단계의 목록만 봅니다. |
+| `-Check` | 아무것도 바꾸지 않고, 되어 있는지만 봅니다(설치 뒤 점검). |
+| `-Skip autostart,power` | 적은 단계를 건너뜁니다. |
+| `-ResetDbPassword` | DB 계정이 이미 있는데 암호가 `.env`와 다르면, 계정의 암호를 `.env`의 값으로 바꿉니다. |
+
+PowerShell 없이 같은 일을 하려면(Linux에서 개발할 때 등) 다음과 같이 합니다.
+
+```
+uv sync
+uv run python -m deploy install
+uv run python -m deploy check
+```
+
+## 3. 설치한 뒤에 손으로 할 것
+
+1. `.env`를 열어 `FRIDAY_ENGINE_LLAMA_SERVER_PATH`에 `llama-server`의 위치를 적습니다.
+2. GPU 메모리가 32GB가 아니면 `FRIDAY_GPU_TOTAL_MEMORY_MB`와 `FRIDAY_GPU_BUDGET_NORMAL_MB`를 PC에 맞게 고칩니다. 모델은 이 예산에 드는 것만 자리에 넣을 수 있습니다.
+3. 다른 사람의 PC에 설치해 주는 경우, 대화를 학습 데이터로 모으지 않게 하려면 `FRIDAY_FEEDBACK_COLLECTION_DEFAULT=false`로 둡니다.
+4. 프라이데이를 시작합니다.
+
+   ```
+   uv run python -m scheduler
+   ```
+
+   작업 실행기가 뜨면서 DB의 테이블을 최신으로 올리고, 백엔드, 웹 서버, 호스트 에이전트를 띄워 지켜봅니다. 브라우저에서 `http://127.0.0.1:3000`(`.env`의 `FRIDAY_WEB_PORT`)을 엽니다. 끝낼 때는 Ctrl+C를 누릅니다.
+5. 메뉴의 모델 창에서 모델 파일(GGUF)을 가져오고 자리에 넣습니다.
+
+## 4. PC가 켜지면 자동으로 시작
+
+`autostart` 단계가 등록하는 작업은 다음과 같습니다.
+
+- 이름은 `FRIDAY`, 설치를 돌린 Windows 계정이 로그온하면 시작합니다.
+- 저장소 폴더에서 `.venv\Scripts\python.exe -m scheduler`를 띄웁니다. 그 계정의 화면에서 보통 권한으로 돌고, 시간 제한이 없으며, 이미 돌고 있으면 또 띄우지 않습니다.
+- 콘솔 창이 하나 보입니다. 이 창을 닫으면 프라이데이가 끝납니다.
+
+저장소 폴더를 옮겼으면 설치 스크립트를 다시 돌려 작업을 새 위치로 바꿉니다. 지우려면 작업 스케줄러에서 `FRIDAY`를 지우거나 `schtasks /Delete /TN FRIDAY`를 실행합니다.
+
+PC를 켰을 때 로그온까지 저절로 되게 하려면 **Windows의 자동 로그인**을 따로 켜야 합니다(`netplwiz` 또는 Sysinternals의 Autologon). 자동 로그인을 켜면 PC를 켜는 누구나 그 계정으로 들어가게 되므로, 프라이데이는 이 설정을 대신 바꾸지 않습니다.
+
+## 5. 전원
+
+- `power` 단계는 지금 쓰는 전원 관리 옵션에서 "절전 모드 해제 타이머 허용"을 "사용"으로 바꿉니다. 이 값이 "사용"이 아니면 잠든 PC를 예약 시각에 깨우지 못합니다. 전원 관리 옵션을 다른 것으로 바꾸면 다시 확인합니다(`-Check`).
+- PC를 깨워서 하는 예약이 남아 있으면, 프라이데이는 "꺼 줘"라는 말에 완전히 끄는 대신 최대 절전으로 들어갑니다. 최대 절전이 꺼져 있으면 관리자 권한으로 `powercfg /hibernate on`을 실행해 켭니다.
+- 완전히 꺼진 PC를 정해 둔 시각에 켜는 일은 Windows가 할 수 없습니다. 필요하면 메인보드(BIOS/UEFI)의 예약 전원 켜기(RTC Alarm, Resume by Alarm 등)를 직접 설정합니다.
+
+## 6. 설치 뒤 점검
+
+```
+powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1 -Check
+```
+
+아무것도 바꾸지 않고 단계마다 되어 있는지만 봅니다. 필수 단계가 모두 되어 있으면 끝난 부호가 0입니다. 새 판을 받은 뒤나 무언가 이상할 때 먼저 돌려 봅니다.
+
+## 7. 백업과 복원
+
+백업은 프라이데이가 스스로 합니다. 기본은 매일 03:00이고, 설정 창의 백업 탭에서 주기를 바꾸거나 바로 백업할 수 있습니다. PC가 꺼져 있어 놓친 백업은 켜진 뒤에 합니다.
+
+- 백업 파일은 `FRIDAY_STORAGE_ROOT` 아래의 `backups` 폴더에 `friday-backup-<날짜>-<시각>.zip`으로 놓이고, 새것부터 7개(`FRIDAY_BACKUP_KEEP`)만 남습니다. 다른 디스크에도 두려면 이 폴더를 따로 복사해 둡니다.
+- 들어 있는 것: DB 전체(설정, 기억, 예약, 대화와 활동 기록, 학습 표본의 목록)와 학습 표본, 내보낸 묶음, 실행 기록 파일.
+- **들어 있지 않은 것**: 모델 파일, `.env`(DB 암호, 서비스 토큰, 프로그램의 위치), MCP 서버에 넘기는 비밀 값.
+
+### 같은 PC에서 되살리기
+
+프라이데이를 멈춘 뒤 저장소 폴더에서 실행합니다.
+
+```
+uv run python -m shared.backup.restore <백업 파일> --replace
+```
+
+- 체크섬을 먼저 확인하고, 파일이 깨졌으면 DB에 손대지 않습니다.
+- 되살리다 실패하면 DB는 되살리기 전 그대로 남습니다.
+- 지금 DB에 자료가 있으면 `--replace` 없이는 멈춥니다. `--replace`를 주면 덮어쓰기 전에 지금 DB를 `backups\before-restore-<시각>.dump`로 떠 둡니다.
+- 끝나면 프라이데이를 다시 시작합니다.
+
+### 새 PC로 옮기기
+
+1. 새 PC에 1~2절대로 설치합니다.
+2. 옛 PC의 백업 파일(zip)을 새 PC로 복사합니다.
+3. 프라이데이를 시작하기 전에 되살립니다. 새로 설치한 DB는 비어 있으므로 `--replace`가 필요 없습니다.
+
+   ```
+   uv run python -m shared.backup.restore <백업 파일>
+   ```
+
+4. 명령이 알려 주는 모델을 모델 창에서 다시 가져옵니다. 모델 파일은 백업에 없습니다.
+5. 3절의 `.env` 값(`llama-server`의 위치, GPU 메모리)과 MCP 서버의 비밀 값을 새 PC에 맞게 다시 넣습니다.
+6. 프라이데이를 시작합니다. 예약과 기억이 그대로 있는지 예약 창과 기억 창에서 확인합니다.
+
+## 8. 새 판으로 올리기
+
+```
+git pull
+powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
+```
+
+프라이데이를 멈추고 돌립니다. 의존성, 웹 빌드, 테이블 가운데 바뀐 것만 다시 맞춥니다. 그 뒤 다시 시작합니다.
+
+## 확인하지 못한 것
+
+아래는 실제 Windows PC에서 아직 돌려 보지 못했습니다. 1단계 끝에 한꺼번에 확인합니다.
+
+- `install.ps1`이 Windows PowerShell 5.1과 PowerShell 7에서 도는지, 한글이 깨지지 않는지
+- 위에 적은 winget 꾸러미 이름
+- `npm.cmd`를 찾아 부르는지
+- 로그온 작업을 보통 권한으로 등록할 수 있는지(안 되면 관리자 권한의 PowerShell이 필요합니다), 로그온하면 실제로 뜨는지, 3분 안에 준비되는지
+- 콘솔 창 없이 띄우는 방법(지금은 창이 하나 보입니다)
+- `powercfg`로 깨우기 타이머를 바꿀 때 관리자 권한이 필요한지, 한국어 Windows의 출력에서 값을 제대로 읽는지
+- Windows에서 `pg_dump`, `pg_restore`로 백업하고 되살리기

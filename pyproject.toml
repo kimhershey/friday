@@ -65,7 +65,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-files = ["agent", "backend", "engines", "eval", "harness", "scheduler", "shared", "tests", "scripts", "conftest.py"]
+files = ["agent", "backend", "deploy", "engines", "eval", "harness", "scheduler", "shared", "tests", "scripts", "conftest.py"]
 
 [[tool.mypy.overrides]]
 module = ["asyncpg.*"]
@@ -86,6 +86,7 @@ testpaths = [
     "scheduler/tests",
     "agent/tests",
     "engines/tests",
+    "deploy/tests",
     "tests",
 ]
 addopts = "--import-mode=importlib"
