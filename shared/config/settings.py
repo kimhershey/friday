@@ -394,6 +394,32 @@ class SpeechLinkSettings(FridaySettings):
         return f"http://{self.host}:{self.tts_port}"
 
 
+class SttEngineSettings(FridaySettings):
+    """음성 인식 서버(EU-06)가 모델을 올리고 돌리는 방법."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_STT_")
+
+    # Whisper 모델의 이름(large-v3-turbo 등)이나 모델이 든 폴더.
+    model: Annotated[str, Field(min_length=1)] = "large-v3-turbo"
+    # 내려받은 모델을 두는 폴더(저장소 루트 기준).
+    model_cache_dir: Path = Path("var/stt-model")
+    # 돌릴 장치(auto, cuda, cpu)와 셈의 정밀도(default, float16, int8 등).
+    # auto는 GPU를 쓸 수 있으면 GPU로, 아니면 CPU로 돌립니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+    device: Annotated[str, Field(min_length=1)] = "auto"
+    compute_type: Annotated[str, Field(min_length=1)] = "default"
+    # 받아 적는 말의 언어 부호. 비우면 모델이 알아냅니다.
+    language: Annotated[str, Field(max_length=8)] = "ko"
+    # 후보를 몇 개 살피며 받아 적을지. 클수록 느리고 조금 더 정확합니다.
+    beam_size: Annotated[int, Field(ge=1, le=10)] = 5
+    # 모델에 미리 알려 주는 낱말. 부르는 이름을 늘 같은 글로 받아 적게 합니다. 비우면 알려 주지 않습니다.
+    hotwords: Annotated[str, Field(max_length=200)] = "프라이데이"
+
+    @property
+    def resolved_model_cache_dir(self) -> Path:
+        """저장소 루트 기준으로 푼, 내려받은 모델을 두는 폴더."""
+        return resolve_project_path(self.model_cache_dir)
+
+
 class VoiceSettings(FridaySettings):
     """음성 대화의 한도(SVC-VOICE)."""
 

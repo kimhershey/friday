@@ -79,7 +79,7 @@ agent/
 engines/
   runtime.py     엔진 하나를 올리고 요청을 한 번에 하나씩 넘기는 실행기
   health.py, errors.py  상태 확인 경로(`/health`), 오류 응답
-  stt/           음성 인식 서버(약속, 서비스, 경로, 앱)
+  stt/           음성 인식 서버(약속, 서비스, 경로, 앱), Whisper 엔진(faster-whisper), 실행 진입점
   tts/           음성 합성 서버(약속, 서비스, 경로, 앱)
 harness/
   messages.py    표준 메시지(모델과 주고받는 말의 한 가지 모양)
