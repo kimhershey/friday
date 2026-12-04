@@ -1,0 +1,187 @@
+/* 학습 데이터 창의 내보내기 탭: 요약 카드, 가린 글의 미리 보기, 가릴 문구(시안 WData의 .cd, .mono). */
+
+.card {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.cardRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.warn {
+  color: var(--frd-warn);
+}
+
+.muted {
+  color: var(--frd-muted);
+}
+
+.kinds {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.heading {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--frd-accent);
+}
+
+.section .heading {
+  margin-top: 0;
+}
+
+.note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: rgba(var(--frd-text-rgb), 0.06);
+}
+
+.lines {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.line {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mask {
+  color: var(--frd-warn);
+  background: none;
+}
+
+.phraseForm {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.input::placeholder {
+  color: var(--frd-muted);
+}
+
+.button,
+.quietButton {
+  flex: none;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--frd-text);
+  background: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  min-height: 36px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.quietButton {
+  min-height: 30px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.phraseList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phrase {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.phraseText {
+  padding: 4px 4px 4px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.removeButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--frd-muted);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.removeButton:hover {
+  color: var(--frd-text);
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-danger);
+}
+
+.input:focus-visible,
+.button:focus-visible,
+.quietButton:focus-visible,
+.removeButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

@@ -26,6 +26,7 @@ class JobKind(StrEnum):
     """작업의 종류. 작업 실행기의 처리기 등록부와 짝을 맞춥니다."""
 
     MODEL_IMPORT = "model_import"  # 모델 가져오기(EX-04)
+    DATASET_EXPORT = "dataset_export"  # 학습 데이터 묶음 만들기(TR-06)
 
 
 class JobEventKind(StrEnum):

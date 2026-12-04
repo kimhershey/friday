@@ -30,12 +30,27 @@ class _Schema(BaseModel):
 
 
 class ConversationSummary(_Schema):
-    """대화 목록의 한 줄."""
+    """
+    대화 목록의 한 줄.
+
+    @param recorded: 학습 데이터로 모아도 되는 대화인지. False면 기록하지 않는 대화입니다.
+    """
 
     id: uuid.UUID
     title: str | None
+    recorded: bool = True
     created_at: datetime
     updated_at: datetime
+
+
+class ConversationUpdateBody(_Schema):
+    """
+    대화에서 바꿀 값.
+
+    @param recorded: 학습 데이터로 모아도 되는지. False로 바꾸면 남겨 둔 입력의 전문도 지웁니다.
+    """
+
+    recorded: bool
 
 
 class ConversationList(_Schema):

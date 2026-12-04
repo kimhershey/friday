@@ -1,0 +1,278 @@
+"""
+@file feedback_service.py
+@description service 계층(SVC-FB-01) — 답의 평가와 고친 답을 남기고, 거두고, 대화별로 내줍니다(TR-08, TR-09, TR-13).
+@module backend.app.services.feedback_service
+
+피드백은 덧붙이기만 합니다. 평가를 바꾸면 새 줄을 더하고, 가장 나중의 줄이 지금의 평가입니다.
+수집을 꺼 두면 새 피드백을 받지 않습니다. 밖에서 읽은 글이 든 턴의 피드백에는 확인이 필요하다는
+표시를 남겨, 표본을 뽑을 때 사용자의 확인을 거치게 합니다.
+"""
+
+import logging
+import uuid
+
+from fastapi import status
+
+from backend.app.core.errors import ApiError
+from backend.app.repositories.conversation_repository import ConversationRepository
+from backend.app.schemas.feedback import (
+    FeedbackBody,
+    FeedbackList,
+    FeedbackSettingsBody,
+    FeedbackSettingsView,
+    FeedbackView,
+)
+from backend.app.services.sample_sync import SampleSynchronizer
+from harness.messages import Role
+from shared.db.engine import SessionFactory, session_scope
+from shared.db.repositories.feedback_repository import FeedbackRepository
+from shared.db.repositories.settings_repository import SettingsRepository
+from shared.db.tables.conversations import MessageRow
+from shared.db.tables.feedback import FeedbackEventRow
+from shared.domain.feedback import (
+    SCORE_BAD,
+    SCORE_GOOD,
+    FeedbackKind,
+    ReasonTag,
+    ScoreOrigin,
+)
+from shared.domain.tools import RequestChannel
+
+logger = logging.getLogger(__name__)
+
+_COLLECTION_KEY = "feedback.collection"
+
+
+def _view(row: FeedbackEventRow) -> FeedbackView:
+    """테이블의 줄을 화면용으로 바꿉니다. 거둔 줄은 넘기지 않습니다."""
+    return FeedbackView(
+        message_id=row.message_id,
+        turn_index=row.turn_index,
+        kind=FeedbackKind(row.kind),
+        score=row.score if row.score is not None else SCORE_BAD,
+        origin=ScoreOrigin(row.origin),
+        corrected_text=row.corrected_text,
+        reason_tags=[ReasonTag(tag) for tag in row.reason_tags],
+        needs_review=row.needs_review,
+        created_at=row.created_at,
+    )
+
+
+def _is_withdrawn(row: FeedbackEventRow) -> bool:
+    return row.kind == FeedbackKind.WITHDRAWAL.value
+
+
+def _answer_not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "feedback_answer_not_found", "평가할 답이 없습니다")
+
+
+def _collection_off() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT, "feedback_collection_off", "피드백 수집이 꺼져 있습니다"
+    )
+
+
+def _is_answer(row: MessageRow) -> bool:
+    """화면에 답으로 보이는 메시지인지 봅니다."""
+    return row.role == Role.ASSISTANT.value and bool(row.plain_text.strip())
+
+
+class FeedbackService:
+    """
+    피드백 서비스.
+
+    @param session_factory: DB 세션을 만드는 공장
+    @param collection_default: 사용자가 정한 적이 없을 때 피드백을 모을지(환경변수에서 읽은 값)
+    @param sample_sync: 피드백이 바뀔 때 그 답의 학습 표본을 맞추는 일. 넘기지 않으면 기본 규칙을 씁니다.
+    """
+
+    def __init__(
+        self,
+        *,
+        session_factory: SessionFactory,
+        collection_default: bool,
+        sample_sync: SampleSynchronizer | None = None,
+    ) -> None:
+        self._session_factory = session_factory
+        self._collection_default = collection_default
+        self._sample_sync = sample_sync if sample_sync is not None else SampleSynchronizer()
+
+    # ── 설정 ───────────────────────────────────────────────
+
+    async def get_settings(self) -> FeedbackSettingsView:
+        """피드백 설정을 읽습니다. 저장된 값이 없으면 환경변수의 초기값을 씁니다."""
+        async with session_scope(self._session_factory) as session:
+            stored = await SettingsRepository(session).get_by_prefix(_COLLECTION_KEY)
+        value = stored.get(_COLLECTION_KEY)
+        collection = value if isinstance(value, bool) else self._collection_default
+        return FeedbackSettingsView(collection=collection)
+
+    async def update_settings(self, body: FeedbackSettingsBody) -> FeedbackSettingsView:
+        """피드백을 모을지를 바꿉니다. 이미 모은 것은 그대로 둡니다."""
+        async with session_scope(self._session_factory) as session:
+            await SettingsRepository(session).set(_COLLECTION_KEY, body.collection)
+        return FeedbackSettingsView(collection=body.collection)
+
+    async def collects(self, conversation_id: uuid.UUID) -> bool:
+        """
+        이 대화의 것을 모아도 되는지 봅니다. 수집을 꺼 두었거나 기록하지 않는 대화면 모으지 않습니다(TR-13).
+
+        @param conversation_id: 대화 번호
+        @returns: 모아도 되면 True. 대화가 없어도 False
+        """
+        settings = await self.get_settings()
+        if not settings.collection:
+            return False
+        async with session_scope(self._session_factory) as session:
+            conversation = await ConversationRepository(session).get(conversation_id)
+            return conversation is not None and conversation.recorded
+
+    # ── 남기기 ──────────────────────────────────────────────
+
+    async def leave(
+        self,
+        message_id: uuid.UUID,
+        body: FeedbackBody,
+        *,
+        channel: RequestChannel,
+        reviewing: bool = False,
+    ) -> FeedbackView:
+        """
+        답 하나에 평가나 고친 답을 남깁니다. 앞서 남긴 것이 있으면 이것이 대신합니다.
+
+        @param message_id: 답(assistant 메시지)의 번호
+        @param body: 평가, 점수, 고친 답 가운데 하나와 이유 태그
+        @param channel: 어디서 남겼는지(화면, 음성)
+        @param reviewing: 이미 모은 표본을 검토하며 남기는 것인지. 그러면 수집을 꺼 두었어도 받습니다.
+        @raises ApiError 수집이 꺼져 있을 때(409), 그런 답이 없을 때(404)
+        """
+        if not reviewing:
+            await self._require_collection()
+        async with session_scope(self._session_factory) as session:
+            conversations = ConversationRepository(session)
+            message = await conversations.get_message(message_id)
+            if message is None or not _is_answer(message):
+                raise _answer_not_found()
+            # 기록하지 않는 대화의 답에는 남기지 않습니다.
+            conversation = await conversations.get(message.conversation_id)
+            if conversation is None or not conversation.recorded:
+                raise _collection_off()
+
+            # 밖에서 읽은 글이 든 턴은 표본으로 쓰기 전에 확인을 거칩니다.
+            read_external = await conversations.turn_read_external(
+                message.conversation_id, message.turn_index
+            )
+            row = _build_row(message, body, channel=channel, needs_review=read_external)
+            saved = await FeedbackRepository(session).add(row)
+            # 같은 트랜잭션에서 이 답의 학습 표본을 맞춥니다.
+            await self._sample_sync.sync(session, message)
+            return _view(saved)
+
+    async def leave_on_last_answer(
+        self, conversation_id: uuid.UUID, body: FeedbackBody, *, channel: RequestChannel
+    ) -> FeedbackView:
+        """
+        대화에서 가장 나중에 한 답에 피드백을 남깁니다. "방금 답 좋았어" 같은 말에 씁니다.
+
+        @param conversation_id: 대화 번호
+        @raises ApiError 수집이 꺼져 있을 때(409), 아직 답이 없을 때(404)
+        """
+        async with session_scope(self._session_factory) as session:
+            answer = await ConversationRepository(session).last_answer(conversation_id)
+        if answer is None:
+            raise _answer_not_found()
+        return await self.leave(answer.id, body, channel=channel)
+
+    async def withdraw(self, message_id: uuid.UUID, *, channel: RequestChannel) -> None:
+        """
+        답 하나에 남긴 피드백을 거둡니다. 남긴 것이 없거나 이미 거뒀으면 아무 일도 하지 않습니다.
+
+        @param message_id: 답의 번호
+        @raises ApiError 그런 답이 없을 때(404)
+        """
+        async with session_scope(self._session_factory) as session:
+            message = await ConversationRepository(session).get_message(message_id)
+            if message is None or not _is_answer(message):
+                raise _answer_not_found()
+
+            repository = FeedbackRepository(session)
+            latest = await repository.latest_for_message(message_id)
+            if latest is None or _is_withdrawn(latest):
+                return
+            await repository.add(
+                FeedbackEventRow(
+                    conversation_id=message.conversation_id,
+                    turn_index=message.turn_index,
+                    message_id=message.id,
+                    kind=FeedbackKind.WITHDRAWAL.value,
+                    score=None,
+                    origin=latest.origin,
+                    corrected_text=None,
+                    reason_tags=[],
+                    channel=channel.value,
+                    needs_review=False,
+                )
+            )
+            # 거둔 답의 학습 표본도 없앱니다.
+            await self._sample_sync.sync(session, message)
+
+    # ── 읽기 ───────────────────────────────────────────────
+
+    async def list_for_conversation(self, conversation_id: uuid.UUID) -> FeedbackList:
+        """
+        대화의 답마다 지금의 피드백을 내줍니다.
+
+        @param conversation_id: 대화 번호
+        @raises ApiError 대화가 없을 때(404)
+        """
+        settings = await self.get_settings()
+        async with session_scope(self._session_factory) as session:
+            conversation = await ConversationRepository(session).get(conversation_id)
+            if conversation is None:
+                raise ApiError(
+                    status.HTTP_404_NOT_FOUND, "conversation_not_found", "대화가 없습니다"
+                )
+            rows = await FeedbackRepository(session).latest_for_conversation(conversation_id)
+            items = [_view(row) for row in rows if not _is_withdrawn(row)]
+            is_recorded = conversation.recorded
+        return FeedbackList(items=items, collection=settings.collection, recorded=is_recorded)
+
+    async def _require_collection(self) -> None:
+        """수집이 꺼져 있으면 받지 않습니다(TR-13)."""
+        settings = await self.get_settings()
+        if not settings.collection:
+            raise _collection_off()
+
+
+def _grade(body: FeedbackBody) -> tuple[FeedbackKind, ScoreOrigin, float]:
+    """
+    요청에서 종류, 점수의 출처, 원래의 답에 매길 점수를 정합니다.
+
+    고친 답은 원래의 답에 나쁨(0.0)을 매깁니다. 고친 글에 주는 점수 1.0은 표본을 만들 때 붙입니다(TR-09).
+    """
+    if body.corrected_text is not None:
+        return FeedbackKind.CORRECTION, ScoreOrigin.USER_RATING, SCORE_BAD
+    if body.score is not None:
+        return FeedbackKind.RATING, ScoreOrigin.USER_SCORE, body.score
+    if body.rating == "good":
+        return FeedbackKind.RATING, ScoreOrigin.USER_RATING, SCORE_GOOD
+    return FeedbackKind.RATING, ScoreOrigin.USER_RATING, SCORE_BAD
+
+
+def _build_row(
+    message: MessageRow, body: FeedbackBody, *, channel: RequestChannel, needs_review: bool
+) -> FeedbackEventRow:
+    """요청을 피드백 한 줄로 바꿉니다."""
+    kind, origin, score = _grade(body)
+    return FeedbackEventRow(
+        conversation_id=message.conversation_id,
+        turn_index=message.turn_index,
+        message_id=message.id,
+        kind=kind.value,
+        score=score,
+        origin=origin.value,
+        corrected_text=body.corrected_text,
+        reason_tags=[tag.value for tag in body.reason_tags],
+        channel=channel.value,
+        needs_review=needs_review,
+    )

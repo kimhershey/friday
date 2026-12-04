@@ -12,10 +12,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness.messages import Message
+from harness.messages import Message, Role, Trust
 from shared.db.tables.conversations import ConversationRow, MessageRow
 
 
@@ -113,6 +113,100 @@ class ConversationRepository:
         newest_first = statement.order_by(MessageRow.position.desc()).limit(last)
         rows_desc = (await self._session.execute(newest_first)).scalars().all()
         return [_to_stored(row) for row in reversed(rows_desc)]
+
+    async def set_recorded(
+        self, conversation_id: uuid.UUID, *, recorded: bool
+    ) -> ConversationRow | None:
+        """
+        대화를 기록하지 않는 대화로 정하거나 되돌립니다(TR-13).
+
+        @returns 바뀐 대화. 대화가 없으면 None
+        """
+        conversation = await self._session.get(ConversationRow, conversation_id)
+        if conversation is None:
+            return None
+        conversation.recorded = recorded
+        await self._session.flush()
+        await self._session.refresh(conversation)
+        return conversation
+
+    async def get_message(self, message_id: uuid.UUID) -> MessageRow | None:
+        """메시지 하나를 읽습니다. 어느 대화의 몇 번째 턴인지 알아볼 때 씁니다."""
+        return await self._session.get(MessageRow, message_id)
+
+    async def get_messages(self, message_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, MessageRow]:
+        """
+        메시지 여러 개를 한 번에 읽습니다.
+
+        @param message_ids: 메시지의 번호들
+        @returns: 번호로 찾는 표. 없는 메시지는 들어 있지 않습니다.
+        """
+        if not message_ids:
+            return {}
+        statement = select(MessageRow).where(MessageRow.id.in_(message_ids))
+        rows = (await self._session.execute(statement)).scalars().all()
+        return {row.id: row for row in rows}
+
+    async def turn_questions(
+        self, turns: Sequence[tuple[uuid.UUID, int]]
+    ) -> dict[tuple[uuid.UUID, int], str]:
+        """
+        턴마다 사용자가 한 말을 한 번에 읽습니다. 표본의 질문으로 씁니다.
+
+        @param turns: (대화 번호, 턴 번호)들
+        @returns: (대화 번호, 턴 번호)로 찾는 표. 사용자의 말이 없는 턴은 들어 있지 않습니다.
+        """
+        if not turns:
+            return {}
+        statement = (
+            select(MessageRow.conversation_id, MessageRow.turn_index, MessageRow.plain_text)
+            .where(
+                tuple_(MessageRow.conversation_id, MessageRow.turn_index).in_(turns),
+                MessageRow.role == Role.USER.value,
+            )
+            .order_by(MessageRow.position.desc())
+        )
+        questions: dict[tuple[uuid.UUID, int], str] = {}
+        # 순서를 거꾸로 읽어, 턴의 첫 말이 마지막에 남게 합니다.
+        for conversation_id, turn_index, plain_text in (
+            await self._session.execute(statement)
+        ).all():
+            questions[(conversation_id, turn_index)] = plain_text
+        return questions
+
+    async def last_answer(self, conversation_id: uuid.UUID) -> MessageRow | None:
+        """
+        대화에서 가장 나중에 한 답을 읽습니다.
+
+        @param conversation_id: 대화 번호
+        @returns: 글이 있는 마지막 assistant 메시지. 없으면 None
+        """
+        statement = (
+            select(MessageRow)
+            .where(
+                MessageRow.conversation_id == conversation_id,
+                MessageRow.role == Role.ASSISTANT.value,
+                MessageRow.plain_text != "",
+            )
+            .order_by(MessageRow.position.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def turn_read_external(self, conversation_id: uuid.UUID, turn_index: int) -> bool:
+        """
+        턴 하나에 밖에서 읽은 글(믿지 않는 메시지)이 들어 있는지 봅니다.
+
+        @param conversation_id: 대화 번호
+        @param turn_index: 턴의 번호
+        """
+        statement = select(func.count()).where(
+            MessageRow.conversation_id == conversation_id,
+            MessageRow.turn_index == turn_index,
+            MessageRow.trust == Trust.UNTRUSTED.value,
+        )
+        count: int = (await self._session.execute(statement)).scalar_one()
+        return count > 0
 
     async def set_summary(
         self,

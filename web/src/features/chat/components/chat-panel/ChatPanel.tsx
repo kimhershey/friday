@@ -15,7 +15,10 @@ import { pickLabel } from "@/common/lib/pickLabel";
 import { ChatComposer } from "@/features/chat/components/chat-composer/ChatComposer";
 import { MessageList } from "@/features/chat/components/message-list/MessageList";
 import { useConversation } from "@/features/chat/hooks/useConversation";
-import type { SpokenTurn } from "@/features/chat/types/chat";
+import type { ChatMessage, SpokenTurn } from "@/features/chat/types/chat";
+import { AnswerFeedback } from "@/features/feedback/components/answer-feedback/AnswerFeedback";
+import { RecordingToggle } from "@/features/feedback/components/recording-toggle/RecordingToggle";
+import { useAnswerFeedback } from "@/features/feedback/hooks/useAnswerFeedback";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./ChatPanel.module.css";
@@ -40,19 +43,47 @@ export function ChatPanel({ spokenTurn, onStopSpoken }: ChatPanelProps): ReactNo
     turn: spokenTurn,
     stop: onStopSpoken,
   });
+  // 턴이 끝나 메시지가 늘면 평가를 다시 가져와, 말로 남긴 평가도 보이게 합니다.
+  const feedback = useAnswerFeedback(state.conversationId, state.messages.length);
   const labels = strings.chat;
   const isLoading = state.phase === "loading";
   const isAnswering = state.phase === "sending" || state.phase === "streaming";
   const canStartNew = !isBusy && state.messages.length > 0;
 
-  const newConversationButton = (
-    <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
-      {labels.newConversation}
-    </button>
+  /** 저장된 답 아래에 평가 줄을 붙입니다. 피드백을 모으지 않을 때는 붙이지 않습니다. */
+  const renderAnswerFeedback = (message: ChatMessage): ReactNode => {
+    const takesFeedback = feedback.isCollecting && feedback.isRecorded;
+    if (!takesFeedback) {
+      return null;
+    }
+    return (
+      <AnswerFeedback
+        answer={{ messageId: message.id, text: message.text }}
+        feedback={feedback.feedbackOf(message.id)}
+        actions={feedback.actions}
+      />
+    );
+  };
+
+  // 기록하지 않는 대화로 정하는 단추는 피드백을 모으는 중이고 대화가 있을 때만 보입니다.
+  const showsRecordingToggle = feedback.isCollecting && state.conversationId !== null;
+  const headerActions = (
+    <>
+      {showsRecordingToggle && (
+        <RecordingToggle isRecorded={feedback.isRecorded} onChange={feedback.setRecorded} />
+      )}
+      <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
+        {labels.newConversation}
+      </button>
+    </>
   );
+  const showsUnrecordedNote = showsRecordingToggle && !feedback.isRecorded;
 
   return (
-    <Panel titleId={TITLE_ID} title={labels.title} aside={newConversationButton}>
+    <Panel titleId={TITLE_ID} title={labels.title} aside={headerActions}>
+      {showsUnrecordedNote && (
+        <p className={styles.unrecorded}>{strings.feedback.recording.note}</p>
+      )}
       {isLoading && <p className={styles.loading}>{labels.loading}</p>}
       {!isLoading && (
         <MessageList
@@ -61,11 +92,21 @@ export function ChatPanel({ spokenTurn, onStopSpoken }: ChatPanelProps): ReactNo
           isPendingSpoken={state.isPendingSpoken}
           draftAnswer={state.draftAnswer}
           isAnswering={isAnswering}
+          renderAnswerExtras={renderAnswerFeedback}
         />
       )}
       {state.noticeCode !== null && (
         <p className={styles.notice} role="alert">
           {pickLabel(labels.notices, state.noticeCode, labels.notices.fallback)}
+        </p>
+      )}
+      {feedback.noticeCode !== null && (
+        <p className={styles.notice} role="alert">
+          {pickLabel(
+            strings.feedback.notices,
+            feedback.noticeCode,
+            strings.feedback.notices.fallback,
+          )}
         </p>
       )}
       <ChatComposer isBusy={isBusy} onSend={send} onStop={stop} />

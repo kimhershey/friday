@@ -1,0 +1,65 @@
+/* 학습 데이터 창의 확정 탭: 확정한 표본의 표(시안 WData의 .rw). */
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 92px 44px 56px;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 2px;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.head {
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 0;
+}
+
+.question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quietButton {
+  min-height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.quietButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  margin: 0;
+  color: var(--frd-muted);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--frd-muted);
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}

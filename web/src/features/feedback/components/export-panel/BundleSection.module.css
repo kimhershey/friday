@@ -1,0 +1,171 @@
+/* 학습 데이터 창의 내보내기 탭: 묶음을 만드는 단추와 만든 묶음의 목록(시안 WData의 .btn, .cd). */
+
+.section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.createRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.createRow .note {
+  flex: 1;
+  min-width: 180px;
+  margin: 0;
+}
+
+.heading {
+  margin: 14px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--frd-accent);
+}
+
+.note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-danger);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.version {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.status[data-status="ready"] {
+  color: var(--frd-accent);
+}
+
+.status[data-status="failed"] {
+  color: var(--frd-danger);
+}
+
+.date {
+  flex: 1;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  margin: 2px 0 0;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  color: var(--frd-muted);
+  overflow-wrap: anywhere;
+}
+
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.progressRow .detail {
+  margin: 0;
+}
+
+.progress {
+  flex: 1;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  background: rgba(var(--frd-text-rgb), 0.14);
+  color: var(--frd-accent);
+}
+
+.progress::-webkit-progress-bar {
+  background: rgba(var(--frd-text-rgb), 0.14);
+}
+
+.progress::-webkit-progress-value {
+  background: var(--frd-accent);
+}
+
+.progress::-moz-progress-bar {
+  background: var(--frd-accent);
+}
+
+.primaryButton,
+.quietButton,
+.dangerButton {
+  flex: none;
+  padding: 0 12px;
+  font: inherit;
+  background: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.primaryButton {
+  min-height: 36px;
+  color: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.quietButton {
+  min-height: 30px;
+  color: var(--frd-text);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.dangerButton {
+  min-height: 30px;
+  color: var(--frd-danger);
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.primaryButton:focus-visible,
+.quietButton:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

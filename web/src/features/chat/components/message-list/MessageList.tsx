@@ -27,6 +27,8 @@ type MessageListProps = {
   draftAnswer: string;
   /** 답을 기다리거나 받는 중인지 */
   isAnswering: boolean;
+  /** 저장된 답 아래에 덧붙일 것(평가 단추 등)을 그립니다. 없으면 아무것도 붙이지 않습니다. */
+  renderAnswerExtras?: (message: ChatMessage) => ReactNode;
 };
 
 type BubbleProps = {
@@ -38,6 +40,8 @@ type BubbleProps = {
   text: string;
   /** 답을 만들 때 찾아본 웹 자료. 프라이데이의 답에만 씁니다. */
   sources?: readonly SourceLink[];
+  /** 답 아래에 덧붙일 것. 프라이데이의 답에만 씁니다. */
+  extras?: ReactNode;
 };
 
 /**
@@ -92,10 +96,17 @@ function SpokenIcon({ label }: { label: string }): ReactNode {
 
 /**
  * 말 하나를 그립니다.
- * @param {BubbleProps} props - 말한 쪽, 입력 방법, 설명 줄, 글, 출처
+ * @param {BubbleProps} props - 말한 쪽, 입력 방법, 설명 줄, 글, 출처, 덧붙일 것
  * @returns {ReactNode} 말풍선
  */
-function Bubble({ isUser, isSpoken = false, caption, text, sources = [] }: BubbleProps): ReactNode {
+function Bubble({
+  isUser,
+  isSpoken = false,
+  caption,
+  text,
+  sources = [],
+  extras = null,
+}: BubbleProps): ReactNode {
   const { strings } = useLocale();
 
   if (isUser) {
@@ -115,6 +126,7 @@ function Bubble({ isUser, isSpoken = false, caption, text, sources = [] }: Bubbl
       <div className={styles.assistantCaption}>{caption}</div>
       <div className={styles.assistantText}>{text}</div>
       {sources.length > 0 && <SourceList sources={sources} />}
+      {extras}
     </li>
   );
 }
@@ -130,6 +142,7 @@ export function MessageList({
   isPendingSpoken,
   draftAnswer,
   isAnswering,
+  renderAnswerExtras,
 }: MessageListProps): ReactNode {
   const { locale, strings, t } = useLocale();
   const listRef = useRef<HTMLUListElement>(null);
@@ -170,14 +183,17 @@ export function MessageList({
           const time = formatClock(message.createdAt, locale);
           return <StopNotice key={message.id} report={message.stopReport} time={time} />;
         }
+        const isUser = message.role === "user";
+        const hasExtras = !isUser && renderAnswerExtras !== undefined;
         return (
           <Bubble
             key={message.id}
-            isUser={message.role === "user"}
+            isUser={isUser}
             isSpoken={message.isSpoken}
             caption={captionOf(message)}
             text={message.text}
             sources={message.sources}
+            extras={hasExtras ? renderAnswerExtras(message) : null}
           />
         );
       })}

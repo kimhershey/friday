@@ -5,13 +5,31 @@
 """
 
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness.loop.trace import TurnTrace
 from shared.db.tables.conversations import ConversationRow, TurnTraceRow
+from shared.db.tables.feedback import FeedbackEventRow
+from shared.domain.feedback import FeedbackKind
+
+
+@dataclass(frozen=True)
+class StoredInput:
+    """
+    입력의 전문을 남긴 턴 하나.
+
+    @param turn_id: 턴의 번호
+    @param input_key: Data Storage의 저장 키
+    """
+
+    turn_id: str
+    input_key: str
 
 
 class TurnTraceRepository:
@@ -52,6 +70,87 @@ class TurnTraceRepository:
         statement = select(TurnTraceRow.trace).where(TurnTraceRow.turn_id == turn_id)
         raw = (await self._session.execute(statement)).scalar_one_or_none()
         return TurnTrace.model_validate(raw) if raw is not None else None
+
+    async def attach_input(self, turn_id: str, *, turn_index: int | None, input_key: str) -> bool:
+        """
+        실행 기록에 입력 전문의 저장 키와 턴 번호를 적습니다.
+
+        @returns 적었으면 True. 그런 실행 기록이 없으면 False
+        """
+        statement = (
+            update(TurnTraceRow)
+            .where(TurnTraceRow.turn_id == turn_id)
+            .values(turn_index=turn_index, input_key=input_key)
+            .returning(TurnTraceRow.turn_id)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none() is not None
+
+    async def input_key_of(self, turn_id: str) -> str | None:
+        """턴의 입력 전문을 둔 저장 키를 읽습니다. 남기지 않았거나 지웠으면 None"""
+        statement = select(TurnTraceRow.input_key).where(TurnTraceRow.turn_id == turn_id)
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def inputs_of_conversation(self, conversation_id: uuid.UUID) -> Sequence[StoredInput]:
+        """대화에서 입력의 전문을 남긴 턴을 모두 내줍니다."""
+        statement = select(TurnTraceRow.turn_id, TurnTraceRow.input_key).where(
+            TurnTraceRow.conversation_id == conversation_id, TurnTraceRow.input_key.is_not(None)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return [StoredInput(turn_id=row.turn_id, input_key=row.input_key) for row in rows]
+
+    async def expired_inputs(self, *, before: datetime, limit: int) -> Sequence[StoredInput]:
+        """
+        보관 기한이 지난 입력의 전문을 오래된 것부터 내줍니다.
+
+        평가나 고친 답이 남아 있는 턴의 것은 기한이 지나도 내주지 않습니다(TR-07).
+
+        @param before: 이 시각보다 먼저 시작한 턴만
+        @param limit: 한 번에 내줄 수
+        """
+        # 답마다 가장 나중의 피드백이 거둔 것이 아니면, 그 턴에는 피드백이 남아 있는 것입니다.
+        newest = (
+            select(func.max(FeedbackEventRow.sequence))
+            .where(FeedbackEventRow.conversation_id == TurnTraceRow.conversation_id)
+            .group_by(FeedbackEventRow.message_id)
+            .correlate(TurnTraceRow)
+        )
+        has_feedback = (
+            select(FeedbackEventRow.id)
+            .where(
+                FeedbackEventRow.conversation_id == TurnTraceRow.conversation_id,
+                FeedbackEventRow.turn_index == TurnTraceRow.turn_index,
+                FeedbackEventRow.kind != FeedbackKind.WITHDRAWAL.value,
+                FeedbackEventRow.sequence.in_(newest),
+            )
+            .correlate(TurnTraceRow)
+            .exists()
+        )
+        statement = (
+            select(TurnTraceRow.turn_id, TurnTraceRow.input_key)
+            .where(
+                TurnTraceRow.input_key.is_not(None),
+                TurnTraceRow.started_at < before,
+                ~has_feedback,
+            )
+            .order_by(TurnTraceRow.started_at)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return [StoredInput(turn_id=row.turn_id, input_key=row.input_key) for row in rows]
+
+    async def clear_inputs(self, turn_ids: Sequence[str]) -> None:
+        """입력의 전문을 지운 턴에서 저장 키를 비웁니다. 수치만 담은 실행 기록은 남습니다."""
+        if not turn_ids:
+            return
+        await self._session.execute(
+            update(TurnTraceRow).where(TurnTraceRow.turn_id.in_(turn_ids)).values(input_key=None)
+        )
+
+    async def delete_for_conversation(self, conversation_id: uuid.UUID) -> None:
+        """대화의 실행 기록을 모두 지웁니다. 대화를 지울 때 함께 지웁니다(TR-13)."""
+        await self._session.execute(
+            delete(TurnTraceRow).where(TurnTraceRow.conversation_id == conversation_id)
+        )
 
     async def _existing_conversation_id(self, raw_id: str | None) -> uuid.UUID | None:
         """기록의 대화 번호가 아직 있는 대화인지 봅니다. 도중에 지워졌으면 비워 둡니다."""

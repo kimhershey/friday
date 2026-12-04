@@ -4,7 +4,7 @@
 @module harness.loop.trace
 
 기록에는 수치와 분류만 담습니다. 대화의 글은 메시지로 따로 저장하므로 여기에 넣지 않습니다.
-평가 하네스와 실패 분석이 이 기록을 읽습니다.
+평가 하네스와 실패 분석이 이 기록을 읽습니다. 모델에 넣은 입력의 전문은 입력 기록으로 따로 남깁니다(TR-07).
 """
 
 from datetime import datetime
@@ -13,7 +13,10 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harness.engines.ports import ToolDefinition
+from harness.engines.profile import GenerationDefaults
 from harness.loop.modes import ExecutionMode
+from harness.messages import Message
 
 
 class TurnOutcome(StrEnum):
@@ -110,6 +113,29 @@ class TurnTrace(_TraceModel):
     stop_reason: StopReason | None = None
 
 
+class TurnInputRecord(_TraceModel):
+    """
+    턴의 마지막 모델 호출에 넣은 입력의 전문. 그대로 다시 넣으면 같은 상황을 재현할 수 있습니다.
+
+    이번 턴에 새로 생긴 메시지(답과 도구 결과)는 대화의 메시지로 따로 저장되므로, 여기에는
+    그 호출에 넣은 것만 담습니다: 지시문, 기억과 요약, 지난 대화, 이번 입력, 이 턴의 도구 호출과 결과.
+
+    @param turn_index: 대화 안에서의 턴 번호. 대화 밖의 턴이면 None
+    @param messages: 모델에 보낸 메시지(순서 그대로)
+    @param tools: 모델에 알려 준 도구 정의(순서 그대로)
+    @param generation: 생성 설정
+    @param reasoning: 깊은 추론을 켰는지
+    """
+
+    turn_id: str
+    conversation_id: str | None = None
+    turn_index: int | None = None
+    messages: tuple[Message, ...]
+    tools: tuple[ToolDefinition, ...] = ()
+    generation: GenerationDefaults
+    reasoning: bool = False
+
+
 class TraceSink(Protocol):
     """실행 기록을 남기는 곳의 인터페이스. 백엔드는 DB에, 평가 하네스는 메모리에 남깁니다."""
 
@@ -127,3 +153,22 @@ class InMemoryTraceSink:
     async def record(self, trace: TurnTrace) -> None:
         """실행 기록 하나를 목록에 더합니다."""
         self.traces.append(trace)
+
+
+class InputRecordSink(Protocol):
+    """입력 기록을 남기는 곳의 인터페이스. 남길지 말지(수집 설정, 기록하지 않는 대화)는 받는 쪽이 정합니다."""
+
+    async def record(self, record: TurnInputRecord) -> None:
+        """입력 기록 하나를 남깁니다. 실행 기록을 남긴 뒤에 부릅니다."""
+        ...
+
+
+class InMemoryInputRecordSink:
+    """입력 기록을 메모리에 모으는 저장소. 테스트와 평가 하네스에 씁니다."""
+
+    def __init__(self) -> None:
+        self.records: list[TurnInputRecord] = []
+
+    async def record(self, record: TurnInputRecord) -> None:
+        """입력 기록 하나를 목록에 더합니다."""
+        self.records.append(record)

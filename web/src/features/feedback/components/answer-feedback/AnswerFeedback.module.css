@@ -1,0 +1,161 @@
+/* 답 아래의 평가 줄: 작은 그림 단추 셋, 나쁜 이유의 꼬리표, 고친 답과 고쳐 쓰는 칸.
+   좋음과 나쁨은 색이 아니라 그림의 방향으로 가르고, 누른 것은 테마 색으로만 표시한다. */
+
+.block {
+  margin-top: 4px;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--frd-muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  color: var(--frd-text);
+  border-color: rgba(var(--frd-accent-rgb), 0.35);
+}
+
+.iconButton[aria-pressed="true"] {
+  color: var(--frd-accent);
+  background: rgba(var(--frd-accent-rgb), 0.14);
+  border-color: rgba(var(--frd-accent-rgb), 0.6);
+}
+
+.flipped {
+  transform: scaleY(-1);
+}
+
+.reasons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  min-height: 24px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--frd-muted);
+  background: none;
+  border: 1px solid rgba(var(--frd-muted-rgb), 0.45);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  color: var(--frd-text);
+  background: rgba(var(--frd-accent-rgb), 0.14);
+  border-color: rgba(var(--frd-accent-rgb), 0.6);
+}
+
+.corrected {
+  margin-top: 4px;
+  padding: 4px 10px 6px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.45);
+}
+
+.correctedCaption {
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.correctedText {
+  white-space: pre-wrap;
+}
+
+.form {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  background: rgba(var(--frd-text-rgb), 0.04);
+}
+
+.formLabel {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+  resize: vertical;
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.count {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.textButton,
+.primaryButton {
+  min-height: 30px;
+  padding: 0 10px;
+  font: inherit;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.textButton {
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.primaryButton {
+  font-weight: 600;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+}
+
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.iconButton:focus-visible,
+.chip:focus-visible,
+.input:focus-visible,
+.textButton:focus-visible,
+.primaryButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

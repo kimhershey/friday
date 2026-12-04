@@ -342,3 +342,55 @@ async def test_cancelled_turn_leaves_a_cancelled_trace() -> None:
                 break
 
     assert [trace.outcome for trace in kit.sink.traces] == [TurnOutcome.CANCELLED]
+
+
+# ── 입력 기록 (TR-07) ──────────────────────────────────────────
+
+
+async def test_the_input_of_the_last_model_call_is_recorded() -> None:
+    kit = RunnerKit(
+        [_tool_script(arguments='{"zone": "서울"}'), text_script("지금은 21시 14분이에요.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    await _run(kit, "지금 몇 시야?")
+
+    # 답을 만든 마지막 호출에 넣은 것 그대로: 지시문, 이번 입력, 도구 호출과 그 결과, 도구 정의.
+    [record] = kit.inputs.records
+    last_request = kit.engine.requests[-1]
+    assert record.turn_id == "turn-1"
+    assert record.turn_index == 0
+    assert record.messages == tuple(last_request.messages)
+    assert [message.role for message in record.messages][-3:] == [
+        Role.USER,
+        Role.ASSISTANT,
+        Role.TOOL,
+    ]
+    assert [tool.name for tool in record.tools] == ["clock"]
+    assert record.generation == last_request.generation
+
+
+async def test_no_input_is_recorded_when_the_model_was_never_called() -> None:
+    profile = make_profile(context=ContextLength(maximum=512, operating=512))
+    kit = RunnerKit([], spec=make_spec(context=ContextBudget(answer=256)), profile=profile)
+
+    await _run(kit, "아주 긴 입력 " * 200)
+
+    assert kit.inputs.records == []
+
+
+async def test_no_input_is_recorded_for_a_cancelled_turn() -> None:
+    kit = RunnerKit([text_script("첫 문장입니다. ", "둘째 문장입니다. ", "셋째 문장입니다.")])
+    request = TurnRequest(
+        turn_id="turn-1",
+        mode=ExecutionMode.SCREEN_CHAT,
+        input_message=make_input(kit.assembler, "길게 말해 줘"),
+    )
+
+    async with aclosing(kit.runner.run(request)) as stream:
+        async for event in stream:
+            if isinstance(event, AnswerDelta):
+                break
+
+    assert kit.inputs.records == []

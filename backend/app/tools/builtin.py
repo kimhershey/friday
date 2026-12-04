@@ -7,6 +7,7 @@
 나머지 PC 제어 도구와 MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
+from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.schedule_service import ScheduleService
@@ -31,6 +32,7 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.feedback_tools import RateLastAnswerTool
 from backend.app.tools.file_tools import (
     CopyPathTool,
     CreateFolderTool,
@@ -60,6 +62,7 @@ from shared.config.settings import ScreenSettings
 def create_builtin_tools(
     *,
     memory: MemoryService,
+    feedback: FeedbackService,
     web: WebService,
     operations: WebOperationService,
     host: HostControlService,
@@ -71,6 +74,7 @@ def create_builtin_tools(
     내장 도구를 만들어 등록할 순서대로 내줍니다.
 
     @param memory: 장기 기억 서비스
+    @param feedback: 답의 평가를 남기는 서비스
     @param web: 웹 검색과 페이지 읽기 서비스
     @param operations: Chrome 창을 조작하는 서비스
     @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
@@ -115,6 +119,7 @@ def create_builtin_tools(
         CreateScheduleTool(schedules=schedules),
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
+        RateLastAnswerTool(feedback=feedback),
     ]
 
 

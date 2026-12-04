@@ -48,6 +48,7 @@ from backend.app.schemas.conversations import (
     TurnStartedEvent,
     TurnStreamEvent,
 )
+from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.memory_service import MemoryService
 from backend.app.services.slot_runtime_service import (
     SlotEmptyError,
@@ -159,7 +160,11 @@ class PreparedTurn:
 def _summary(row: ConversationRow) -> ConversationSummary:
     """대화 줄을 목록의 한 줄로 바꿉니다."""
     return ConversationSummary(
-        id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
+        id=row.id,
+        title=row.title,
+        recorded=row.recorded,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 
@@ -235,6 +240,7 @@ class ConversationService:
     @param slot_runtime: 자리 이름으로 턴 실행기를 내주는 서비스
     @param memory: 장기 기억 서비스
     @param tools: 도구 게이트웨이. 넘기면 턴마다 대화와 사용자의 말을 도구 호출에 이어 붙입니다.
+    @param input_records: 입력 기록 서비스. 넘기면 대화를 지울 때 그 대화의 실행 기록과 입력의 전문도 지웁니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @param now: 지금 시각(UTC)을 주는 함수
     """
@@ -248,11 +254,13 @@ class ConversationService:
         timezone: str,
         voice: VoiceSessionService | None = None,
         tools: ToolGatewayService | None = None,
+        input_records: InputRecordService | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
         self._slot_runtime = slot_runtime
         self._memory = memory
+        self._input_records = input_records
         self._voice = voice
         self._tools = tools
         self._timezone = timezone
@@ -301,9 +309,33 @@ class ConversationService:
         """
         if conversation_id in self._busy:
             raise _busy()
+        # 실행 기록과 입력의 전문을 먼저 지웁니다. 대화를 지운 뒤에는 어느 대화의 것인지 알 수 없습니다(TR-13).
+        if self._input_records is not None:
+            await self._input_records.delete_conversation(conversation_id)
         async with session_scope(self._session_factory) as session:
             if not await ConversationRepository(session).delete(conversation_id):
                 raise _not_found()
+
+    async def set_recorded(
+        self, conversation_id: uuid.UUID, *, recorded: bool
+    ) -> ConversationSummary:
+        """
+        대화를 기록하지 않는 대화로 정하거나 되돌립니다(TR-13).
+
+        기록하지 않기로 하면 이 대화에 남겨 둔 입력의 전문도 지웁니다.
+
+        @raises ApiError 대화가 없을 때(404)
+        """
+        async with session_scope(self._session_factory) as session:
+            row = await ConversationRepository(session).set_recorded(
+                conversation_id, recorded=recorded
+            )
+            if row is None:
+                raise _not_found()
+            summary = _summary(row)
+        if not recorded and self._input_records is not None:
+            await self._input_records.forget_conversation(conversation_id)
+        return summary
 
     async def latest_or_new_conversation_id(self) -> uuid.UUID:
         """

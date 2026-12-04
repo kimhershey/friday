@@ -32,7 +32,9 @@ from backend.app.routers import (
     alarms,
     approvals,
     conversations,
+    dataset_exports,
     display,
+    feedback,
     health,
     host_link,
     mcp_servers,
@@ -44,6 +46,7 @@ from backend.app.routers import (
     schedules,
     system,
     tools,
+    training_samples,
     ui_settings,
     voice_session,
     voice_status,
@@ -53,10 +56,14 @@ from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
+from backend.app.services.dataset_export_service import DatasetExportService
 from backend.app.services.display_service import DisplayService
+from backend.app.services.export_preview_service import ExportPreviewService
+from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
+from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
 from backend.app.services.memory_service import MemoryService
@@ -66,6 +73,7 @@ from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.quiet_hours_service import QuietHoursService
+from backend.app.services.sample_service import SampleService
 from backend.app.services.schedule_command_service import ScheduleCommandService
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
@@ -172,7 +180,10 @@ def create_app(
         # 울리는 알람과 알림, 놓친 예약, 시각이 된 명령 예약을 살피기 시작합니다.
         schedule_notice_service.start()
         schedule_command_service.start()
+        # 보관 기한이 지난 입력 기록을 간격마다 치웁니다.
+        input_record_service.start()
         yield
+        await input_record_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
@@ -229,6 +240,12 @@ def create_app(
     )
     session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
+    feedback_service = FeedbackService(
+        session_factory=session_factory,
+        collection_default=settings.feedback.collection_default,
+    )
+    sample_service = SampleService(session_factory=session_factory, feedback=feedback_service)
+    export_preview_service = ExportPreviewService(session_factory=session_factory)
     ui_settings_service = UiSettingsService(
         session_factory=session_factory,
         stream=status_stream_service,
@@ -267,6 +284,7 @@ def create_app(
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
+            feedback=feedback_service,
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
             host=host_control_service,
@@ -300,14 +318,28 @@ def create_app(
         voice=voice_session_service,
         operating=operating_mark_service,
     )
+    data_storage = (
+        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
+    )
+    # 학습 데이터 묶음의 목록과 만들기 요청. 파일은 작업 실행기가 만듭니다(TR-06).
+    dataset_export_service = DatasetExportService(
+        session_factory=session_factory,
+        storage=data_storage,
+        local_paths=data_storage if isinstance(data_storage, LocalFileStorage) else None,
+    )
+    # 턴마다 모델에 넣은 입력의 전문을 Data Storage에 남기고, 기한이 지나면 치웁니다(TR-07).
+    input_record_service = InputRecordService(
+        session_factory=session_factory,
+        storage=data_storage,
+        feedback=feedback_service,
+        settings=settings.feedback,
+    )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,
         engines=engine_provider,
         trace_sink=DatabaseTraceSink(session_factory),
+        input_sink=input_record_service,
         tools=tool_gateway_service,
-    )
-    data_storage = (
-        storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
     )
     # 화면을 보는 도구는 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 등록부에 더합니다(VI-01).
     screen_service = ScreenService(
@@ -330,6 +362,7 @@ def create_app(
         memory=memory_service,
         voice=voice_session_service,
         tools=tool_gateway_service,
+        input_records=input_record_service,
         timezone=settings.app.timezone,
     )
     # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
@@ -402,6 +435,11 @@ def create_app(
     app.state.screen_service = screen_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
+    app.state.feedback_service = feedback_service
+    app.state.sample_service = sample_service
+    app.state.export_preview_service = export_preview_service
+    app.state.dataset_export_service = dataset_export_service
+    app.state.input_record_service = input_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
     app.state.schedule_notice_service = schedule_notice_service
@@ -444,6 +482,9 @@ def create_app(
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)
+    app.include_router(feedback.router)
+    app.include_router(training_samples.router)
+    app.include_router(dataset_exports.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

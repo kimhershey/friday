@@ -394,6 +394,20 @@ class ScreenSettings(FridaySettings):
     blocked_apps: tuple[str, ...] = ("chrome", "msedge", "firefox", "whale", "brave", "opera")
 
 
+class FeedbackSettings(FridaySettings):
+    """피드백과 학습 데이터 수집의 초기값(SVC-FB, TR-13)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_FEEDBACK_")
+
+    # 평가와 고친 답을 모을지의 초기값. 사용자가 화면에서 바꾸면 그 값이 우선합니다.
+    # 지인에게 주는 PC는 false로 두어, 켜기 전에는 모으지 않게 합니다.
+    collection_default: bool = True
+    # 모델에 넣은 입력의 전문을 남겨 두는 날수. 피드백이 달린 턴의 것은 기한이 지나도 남깁니다.
+    input_retention_days: Annotated[int, Field(ge=1, le=3650)] = 14
+    # 기한이 지난 입력의 전문을 치우는 간격(시간).
+    input_sweep_hours: Annotated[float, Field(gt=0, le=168)] = 6.0
+
+
 class McpSettings(FridaySettings):
     """MCP 서버 연동의 한도와 위치(EX-03). 서버는 이 PC에서 띄운 프로세스만 씁니다(D8)."""
 

@@ -12,6 +12,7 @@ import { FloatingWindow, type FloatingWindowLabels } from "@/common/components/f
 import { ActivityWindowBody } from "@/features/activity/components/activity-window/ActivityWindowBody";
 import { ApprovalsWindowBody } from "@/features/approval/components/approvals-window/ApprovalsWindowBody";
 import type { ApprovalsView } from "@/features/approval/hooks/useApprovals";
+import { DataWindowBody } from "@/features/feedback/components/data-window/DataWindowBody";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
@@ -167,6 +168,18 @@ export function HudWindows({
           onClose={close}
         >
           <SchedulesWindowBody />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "trainingData" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.trainingData.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <DataWindowBody />
         </FloatingWindow>
       )}
 
