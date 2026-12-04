@@ -1,0 +1,75 @@
+"""
+@file sound_fakes.py
+@description 마이크와 스피커 어댑터의 테스트가 쓰는 가짜 소리 흐름입니다.
+@module agent.tests.sound_fakes
+
+실제 장치의 스레드가 하는 일(토막을 넘겨주기, 낼 소리를 가져가기)을 테스트가 손으로 합니다.
+"""
+
+from agent.audio.ports import AudioDeviceError
+from agent.audio.sound_streams import CaptureCallback, RenderCallback, SoundStream
+
+
+class FakeStream:
+    """열려 있는 가짜 흐름 하나."""
+
+    def __init__(self, *, sample_rate: int) -> None:
+        self.sample_rate = sample_rate
+        self.is_active = True
+        self.is_closed = False
+        self.on_audio: CaptureCallback | None = None
+        self.on_render: RenderCallback | None = None
+        self.played = bytearray()
+
+    def close(self) -> None:
+        self.is_closed = True
+        self.is_active = False
+
+    def capture(self, *frames: bytes) -> None:
+        """마이크에서 토막이 온 것으로 합니다."""
+        assert self.on_audio is not None
+        for frame in frames:
+            self.on_audio(frame)
+
+    def render(self, sample_count: int) -> bytes | None:
+        """장치가 소리를 가져간 것으로 합니다. 흐름을 멈추라고 하면 멈춥니다."""
+        assert self.on_render is not None
+        chunk = self.on_render(sample_count)
+        if chunk is None:
+            self.is_active = False
+            return None
+        self.played.extend(chunk)
+        return chunk
+
+    def unplug(self) -> None:
+        """장치가 뽑힌 것으로 합니다."""
+        self.is_active = False
+
+
+class FakeStreams:
+    """가짜 흐름을 열어 주고, 연 것을 기억합니다."""
+
+    def __init__(self) -> None:
+        self.inputs: list[FakeStream] = []
+        self.outputs: list[FakeStream] = []
+        self.frame_samples = 0
+        self.is_broken = False
+
+    def open_input(
+        self, *, sample_rate: int, frame_samples: int, on_audio: CaptureCallback
+    ) -> SoundStream:
+        if self.is_broken:
+            raise AudioDeviceError("시험용 오류")
+        stream = FakeStream(sample_rate=sample_rate)
+        stream.on_audio = on_audio
+        self.frame_samples = frame_samples
+        self.inputs.append(stream)
+        return stream
+
+    def open_output(self, *, sample_rate: int, on_render: RenderCallback) -> SoundStream:
+        if self.is_broken:
+            raise AudioDeviceError("시험용 오류")
+        stream = FakeStream(sample_rate=sample_rate)
+        stream.on_render = on_render
+        self.outputs.append(stream)
+        return stream

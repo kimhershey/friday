@@ -4,20 +4,19 @@
 @module agent.__main__
 
 백엔드와의 연결을 유지하고, 백엔드가 시킨 PC 제어와 조회 명령을 수행합니다(HST-CTL).
-음성 대화(`agent.voice.voice_session`)는 마이크, 스피커, 호출어·말소리 감지의 구현이 생기면 여기서 조립합니다.
-화면, 상태 표시도 해당 구현 단계에서 더합니다.
+소리 장치를 쓸 수 있으면 음성 대화(`agent.voice`)와 알람음도 함께 돌립니다. 장치와 모델을 고르는 일은
+`agent.voice.assembly`가 맡습니다. 트레이와 상태 표시 창은 해당 구현 단계에서 더합니다.
 """
 
 import asyncio
 import logging
 import signal
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from types import FrameType
 
 from pydantic import BaseModel
 
 from agent.audio.alarm_player import AlarmPlayer
-from agent.audio.ports import Speaker
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
 from agent.control.input_actions import InputActions
@@ -57,6 +56,7 @@ from agent.screen.screen_capture import ScreenCapture
 from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
+from agent.voice.assembly import Voice, build_voice
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
 from shared.protocol.host_control import (
@@ -254,12 +254,17 @@ def _log_alarms(alarms: Sequence[RingingAlarm]) -> None:
         logger.warning("소리 장치가 없어 알람 %d건의 알람음을 내지 못합니다", len(alarms))
 
 
-async def run(settings: AgentSettings, *, speaker: Speaker | None = None) -> None:
+async def run(
+    settings: AgentSettings,
+    *,
+    build: Callable[[AgentSettings, BackendLink], Voice | None] = build_voice,
+) -> None:
     """
     호스트 에이전트를 돌립니다.
 
     @param settings: 검증된 호스트 에이전트 설정
-    @param speaker: 알람음을 낼 스피커. 없으면 알람의 목록만 받고 소리는 내지 않습니다.
+    @param build: 음성 대화를 조립하는 함수. 소리 장치를 쓸 수 없으면 None을 돌려주고,
+        그때는 알람의 목록만 받고 소리는 내지 않습니다.
     """
     link_settings = settings.backend_link
     backend_link = BackendLink(
@@ -277,11 +282,18 @@ async def run(settings: AgentSettings, *, speaker: Speaker | None = None) -> Non
         own_window_titles=settings.screen.own_window_titles,
     )
 
-    # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).
+    # 음성 대화: 소리 장치와 모델이 있으면 듣고 말합니다(HST-WAKE, HST-AUD).
     parts = [backend_link.run]
+    voice = build(settings, backend_link)
+    if voice is not None:
+        voice.session.register_handlers(backend_link.router)
+        voice.wake_word.warm_up()
+        parts.append(voice.session.run)
+
+    # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).
     on_alarms = _log_alarms
-    if speaker is not None:
-        alarm_player = AlarmPlayer(speaker=speaker, settings=settings.alarm)
+    if voice is not None:
+        alarm_player = AlarmPlayer(speaker=voice.alarm_speaker, settings=settings.alarm)
         on_alarms = alarm_player.set_alarms
         parts.append(alarm_player.run)
     scheduler_link = SchedulerLink(
@@ -296,6 +308,8 @@ async def run(settings: AgentSettings, *, speaker: Speaker | None = None) -> Non
         await asyncio.gather(*(part(stop_event) for part in parts))
     finally:
         await executor.aclose()
+        if voice is not None:
+            voice.close()
         logger.info("호스트 에이전트 종료")
 
 

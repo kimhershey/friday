@@ -1,0 +1,179 @@
+"""
+@file assembly.py
+@description 음성 대화 — 설정대로 소리 장치, 감지기, 호출어 인식기를 만들어 음성 대화를 조립합니다.
+@module agent.voice.assembly
+
+장치와 모델을 다루는 구현을 고르는 자리는 여기 하나입니다. 소리 장치를 다루는 프로그램이 없거나
+말소리 감지 모델을 읽지 못하면 음성 없이 돌도록 None을 돌려줍니다(PC 제어는 그대로 합니다).
+"""
+
+import logging
+from dataclasses import dataclass
+
+from agent.audio.sound_streams import PortAudioStreams, SoundStreams, has_sound_library
+from agent.audio.stream_microphone import StreamMicrophone
+from agent.audio.stream_speaker import StreamSpeaker
+from agent.audio.wake_tone import build_wake_tone
+from agent.settings import AgentSettings
+from agent.voice.voice_session import VoiceLink, VoiceSession, build_listening_rules
+from agent.wake.silero_speech_detector import (
+    VAD_SAMPLE_RATE,
+    WINDOW_SAMPLES,
+    SileroSpeechDetector,
+    SileroSpeechModel,
+    SpeechModelError,
+    bundled_model_path,
+)
+from agent.wake.transcribing_wake_detector import (
+    PhraseRecognizer,
+    TranscribingWakeWordDetector,
+    WakeProbeRules,
+)
+from agent.wake.wake_phrase import WakePhrase
+from agent.wake.whisper_phrase_recognizer import PhraseModelOptions, WhisperPhraseRecognizer
+from shared.config.settings import AgentVoiceSettings, AgentWakeSettings
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Voice:
+    """
+    조립한 음성 대화와 그에 딸린 것.
+
+    @param session: 음성 대화
+    @param wake_word: 호출어 감지기. 끝낼 때 닫습니다.
+    @param microphone: 마이크. 끝낼 때 닫습니다.
+    @param speaker: 프라이데이의 음성과 응답음을 내는 스피커
+    @param alarm_speaker: 알람음을 내는 스피커. 음성과 겹쳐도 되게 따로 둡니다.
+    """
+
+    session: VoiceSession
+    wake_word: TranscribingWakeWordDetector
+    microphone: StreamMicrophone
+    speaker: StreamSpeaker
+    alarm_speaker: StreamSpeaker
+
+    def close(self) -> None:
+        """장치와 인식 스레드를 놓아줍니다."""
+        self.wake_word.close()
+        self.microphone.close()
+        self.speaker.close()
+        self.alarm_speaker.close()
+
+
+def build_wake_probe_rules(wake: AgentWakeSettings, voice: AgentVoiceSettings) -> WakeProbeRules:
+    """
+    설정으로 호출어 감지기의 시간 값을 만듭니다.
+
+    @param wake: 호출어 설정
+    @param voice: 듣기 설정. 말의 시작으로 보는 길이는 듣기와 같은 값을 씁니다.
+    @returns: 감지기에 넘길 값
+    """
+    return WakeProbeRules(
+        speech_start_seconds=voice.speech_start_seconds,
+        speech_end_seconds=wake.speech_end_seconds,
+        probe_seconds=wake.probe_seconds,
+        pre_roll_seconds=wake.pre_roll_seconds,
+        more_speech_seconds=wake.more_speech_seconds,
+        result_wait_seconds=wake.result_wait_seconds,
+    )
+
+
+def build_phrase_recognizer(wake: AgentWakeSettings) -> WhisperPhraseRecognizer:
+    """
+    설정으로 호출어를 가리는 인식기를 만듭니다. 모델은 아직 읽지 않습니다.
+
+    @param wake: 호출어 설정
+    @returns: 인식기
+    """
+    options = PhraseModelOptions(
+        model=wake.model,
+        device=wake.model_device,
+        compute_type=wake.model_compute_type,
+        cpu_threads=wake.model_cpu_threads,
+        cache_dir=wake.resolved_model_cache_dir,
+        language=wake.language,
+        # 호출어의 첫 꼴을 인식기에 미리 알려 줘, 낯선 낱말을 다른 말로 받아 적는 일을 줄입니다.
+        hint=wake.forms[0],
+    )
+    return WhisperPhraseRecognizer(options)
+
+
+def build_voice(
+    settings: AgentSettings,
+    link: VoiceLink,
+    *,
+    streams: SoundStreams | None = None,
+    recognizer: PhraseRecognizer | None = None,
+) -> Voice | None:
+    """
+    설정대로 음성 대화를 조립합니다.
+
+    @param settings: 호스트 에이전트 설정
+    @param link: 백엔드 연결
+    @param streams: 소리 흐름을 여는 구현. 비우면 이 PC의 소리 장치를 씁니다.
+    @param recognizer: 호출어를 가리는 인식기. 비우면 설정의 모델로 만듭니다.
+    @returns: 조립한 음성 대화. 소리 장치를 쓰지 않기로 했거나 쓸 수 없으면 None
+    """
+    # 1) 소리 장치를 쓸 수 있는지 봅니다.
+    if not settings.audio.enabled:
+        logger.info("소리 장치를 쓰지 않도록 설정돼 있어 음성 대화 없이 돕니다.")
+        return None
+    if streams is None:
+        if not has_sound_library():
+            logger.warning("소리 장치를 다루는 프로그램(PortAudio)이 없어 음성 대화 없이 돕니다.")
+            return None
+        streams = PortAudioStreams(
+            input_device=settings.audio.input_device, output_device=settings.audio.output_device
+        )
+
+    # 2) 말소리 감지 모델을 읽습니다. 음성 대화와 호출어 감지기가 하나씩 따로 씁니다.
+    try:
+        model_path = settings.wake.vad_model_path or bundled_model_path()
+        speech_detector = SileroSpeechDetector(
+            SileroSpeechModel(model_path),
+            sample_rate=VAD_SAMPLE_RATE,
+            threshold=settings.wake.vad_threshold,
+        )
+        wake_speech_detector = SileroSpeechDetector(
+            SileroSpeechModel(model_path),
+            sample_rate=VAD_SAMPLE_RATE,
+            threshold=settings.wake.vad_threshold,
+        )
+    except SpeechModelError as error:
+        logger.warning("%s 음성 대화 없이 돕니다.", error)
+        return None
+
+    # 3) 장치와 감지기를 만듭니다. 마이크의 토막은 말소리 감지 모델의 창과 같은 길이로 받습니다.
+    microphone = StreamMicrophone(
+        streams, sample_rate=VAD_SAMPLE_RATE, frame_samples=WINDOW_SAMPLES
+    )
+    speaker = StreamSpeaker(streams)
+    alarm_speaker = StreamSpeaker(streams)
+    wake_word = TranscribingWakeWordDetector(
+        sample_rate=VAD_SAMPLE_RATE,
+        speech_detector=wake_speech_detector,
+        recognizer=recognizer or build_phrase_recognizer(settings.wake),
+        phrase=WakePhrase(settings.wake.forms),
+        rules=build_wake_probe_rules(settings.wake, settings.voice),
+    )
+
+    # 4) 음성 대화를 묶습니다.
+    session = VoiceSession(
+        link,
+        microphone,
+        speaker,
+        wake_word,
+        speech_detector,
+        build_listening_rules(settings.voice),
+        device_retry_seconds=settings.voice.device_retry_seconds,
+        wake_tone=build_wake_tone(settings.wake.tone_volume),
+    )
+    return Voice(
+        session=session,
+        wake_word=wake_word,
+        microphone=microphone,
+        speaker=speaker,
+        alarm_speaker=alarm_speaker,
+    )

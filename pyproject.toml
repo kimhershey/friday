@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.14",
     "asyncpg>=0.30",
     "fastapi>=0.115",
+    "faster-whisper>=1.1",
     "httpx>=0.28",
     "jsonschema>=4.23",
     "mcp>=2.3.0",
@@ -21,6 +22,7 @@ dependencies = [
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "send2trash>=1.8",
+    "sounddevice>=0.5",
     "sqlalchemy[asyncio]>=2.0.36",
     "tzdata>=2025.1",
     "uvicorn[standard]>=0.34",
@@ -74,6 +76,11 @@ ignore_missing_imports = true
 # Windows에서만 깔리는 라이브러리(형 정보 없음). 호스트 에이전트의 Windows 전용 코드가 씁니다.
 [[tool.mypy.overrides]]
 module = ["pycaw.*", "comtypes.*"]
+ignore_missing_imports = true
+
+# 호스트 에이전트의 소리 장치, 말소리 감지, 호출어 인식이 쓰는 라이브러리(형 정보 없음).
+[[tool.mypy.overrides]]
+module = ["faster_whisper.*", "onnxruntime.*", "sounddevice.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -7,10 +7,12 @@
 from dataclasses import dataclass
 
 from shared.config.settings import (
+    AgentAudioSettings,
     AgentBackendLinkSettings,
     AgentPowerSettings,
     AgentScreenSettings,
     AgentVoiceSettings,
+    AgentWakeSettings,
     AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
@@ -30,6 +32,8 @@ class AgentSettings:
     @param backend_endpoint: 백엔드(EU-02)의 주소
     @param backend_link: IF-03(호스트 에이전트 ↔ 백엔드)의 서비스 토큰과 재연결 간격
     @param voice: 듣기 상태를 정하는 시간 값
+    @param wake: 호출어와 말소리를 가리는 값
+    @param audio: 소리 장치
     @param power: 전원 동작에 쓰는 시간 값
     @param screen: 화면을 찍을 때 쓰는 값
     @param scheduler_link: IF-08(작업 실행기 ↔ 호스트 에이전트)의 주소와 서비스 토큰
@@ -41,6 +45,8 @@ class AgentSettings:
     backend_endpoint: BackendEndpointSettings
     backend_link: AgentBackendLinkSettings
     voice: AgentVoiceSettings
+    wake: AgentWakeSettings
+    audio: AgentAudioSettings
     power: AgentPowerSettings
     screen: AgentScreenSettings
     scheduler_link: SchedulerAgentLinkSettings
@@ -64,6 +70,8 @@ def load_agent_settings() -> AgentSettings:
         backend_endpoint=BackendEndpointSettings(),
         backend_link=AgentBackendLinkSettings(),
         voice=AgentVoiceSettings(),
+        wake=AgentWakeSettings(),
+        audio=AgentAudioSettings(),
         power=AgentPowerSettings(),
         screen=AgentScreenSettings(),
         scheduler_link=SchedulerAgentLinkSettings(),
