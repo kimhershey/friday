@@ -237,9 +237,73 @@ class AgentVoiceSettings(FridaySettings):
     # 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
     pre_roll_seconds: Annotated[float, Field(ge=0, le=5)] = 0.5
     # 프라이데이가 말하는 중에 호출어가 아닌 말소리로도 끼어들 수 있는지(VO-05).
-    barge_in_on_speech: bool = True
+    # 반향 제거(HST-AUD-03)가 아직 없어, 스피커로 들으면 프라이데이가 제 목소리를 말소리로 듣고 스스로 끊깁니다.
+    # 그래서 기본은 끄고, 말하는 중에는 호출어("프라이데이")로 끼어듭니다. 헤드셋을 쓰면 켜도 됩니다.
+    barge_in_on_speech: bool = False
     # 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간.
     device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
+
+
+class AgentWakeSettings(FridaySettings):
+    """
+    호스트 에이전트가 호출어와 말소리를 가릴 때 쓰는 값(HST-WAKE-01, HST-WAKE-02).
+
+    호출어는 말의 첫머리를 작은 음성 인식 모델로 받아 적어 가립니다. 시간의 단위는 초입니다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_WAKE_")
+
+    # 호출어로 받아들이는 글. 인식기가 같은 낱말을 조금씩 다르게 받아 적으므로 여러 꼴을 둡니다.
+    forms: Annotated[tuple[str, ...], Field(min_length=1)] = (
+        "프라이데이",
+        "프라이대이",
+        "후라이데이",
+        "friday",
+    )
+    # 말이 시작된 뒤 이만큼 모이면 인식합니다. 호출어 한 마디가 들어갈 길이입니다.
+    probe_seconds: Annotated[float, Field(gt=0.3, le=5)] = 1.5
+    # 호출어를 가릴 때, 조용함이 이만큼 이어지면 말이 끝난 것으로 보고 바로 인식합니다.
+    speech_end_seconds: Annotated[float, Field(gt=0, le=5)] = 0.4
+    # 말의 시작을 알아채기 전의 소리를 이만큼 함께 인식합니다(첫 소리가 잘리지 않게).
+    pre_roll_seconds: Annotated[float, Field(ge=0, le=2)] = 0.3
+    # 인식에 맡긴 뒤에도 말소리가 이만큼 더 들렸으면 호출어 뒤에 명령이 이어진 것으로 봅니다(VR-03).
+    more_speech_seconds: Annotated[float, Field(gt=0, le=5)] = 0.3
+    # 인식의 결과를 이만큼 기다려도 오지 않으면 그 말은 버립니다.
+    result_wait_seconds: Annotated[float, Field(gt=0, le=30)] = 3.0
+    # 호출만 했을 때 내는 응답음의 크기(0~1). 0이면 내지 않습니다(VR-03).
+    tone_volume: Annotated[float, Field(ge=0, le=1)] = 0.3
+    # 호출어를 받아 적는 Whisper 모델의 이름(tiny, base, small 등)이나 모델이 든 폴더.
+    model: Annotated[str, Field(min_length=1)] = "small"
+    # 모델을 돌릴 장치와 셈의 정밀도. 호출어는 늘 듣고 있으므로 GPU를 차지하지 않게 CPU로 둡니다.
+    model_device: Annotated[str, Field(min_length=1)] = "cpu"
+    model_compute_type: Annotated[str, Field(min_length=1)] = "int8"
+    # 모델이 쓰는 CPU 스레드의 수. 0이면 라이브러리가 정합니다.
+    model_cpu_threads: Annotated[int, Field(ge=0, le=64)] = 2
+    # 내려받은 모델을 두는 폴더(저장소 루트 기준).
+    model_cache_dir: Path = Path("var/wake-model")
+    # 받아 적는 말의 언어 부호.
+    language: Annotated[str, Field(min_length=2, max_length=8)] = "ko"
+    # 말소리일 확률이 이 값 이상이면 말소리로 봅니다.
+    vad_threshold: Annotated[float, Field(gt=0, lt=1)] = 0.5
+    # 말소리 감지 모델(Silero VAD의 ONNX 파일)의 자리. 비우면 음성 인식 라이브러리에 든 것을 씁니다.
+    vad_model_path: Path | None = None
+
+    @property
+    def resolved_model_cache_dir(self) -> Path:
+        """저장소 루트 기준으로 푼, 내려받은 모델을 두는 폴더."""
+        return resolve_project_path(self.model_cache_dir)
+
+
+class AgentAudioSettings(FridaySettings):
+    """호스트 에이전트의 소리 장치(HST-AUD-01, HST-AUD-02)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_AUDIO_")
+
+    # 마이크와 스피커를 쓸지. 끄면 음성 대화와 알람음 없이 PC 제어만 합니다.
+    enabled: bool = True
+    # 장치의 이름(일부만 적어도 됨). 비우면 Windows의 기본 장치를 씁니다.
+    input_device: str = ""
+    output_device: str = ""
 
 
 class AgentPowerSettings(FridaySettings):

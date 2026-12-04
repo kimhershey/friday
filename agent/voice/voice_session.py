@@ -16,8 +16,10 @@ from pydantic import BaseModel
 from agent.audio.level_meter import Levels, LevelStream
 from agent.audio.ports import AudioDeviceError, Microphone, Speaker
 from agent.audio.speech_player import SpeechPlayer
+from agent.audio.wake_tone import Tone
 from agent.link.ports import LinkChannel, LinkClosedError
 from agent.wake.listening_state import (
+    AcknowledgeWake,
     BeginUtterance,
     CancelUtterance,
     Effect,
@@ -118,6 +120,7 @@ class VoiceSession:
         rules: ListeningRules,
         *,
         device_retry_seconds: float,
+        wake_tone: Tone | None = None,
     ) -> None:
         """
         @param link: 백엔드 연결
@@ -127,6 +130,7 @@ class VoiceSession:
         @param speech_detector: 말소리 감지기
         @param rules: 듣기 상태를 정하는 시간 값과 선택
         @param device_retry_seconds: 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간
+        @param wake_tone: 호출만 했을 때 내는 응답음(VR-03). 없으면 내지 않습니다.
         """
         self._link = link
         self._microphone = microphone
@@ -134,6 +138,9 @@ class VoiceSession:
         self._wake_word = wake_word
         self._speech_detector = speech_detector
         self._device_retry_seconds = device_retry_seconds
+        self._wake_tone = wake_tone
+        # 내고 있는 응답음. 끝나면 스스로 빠집니다.
+        self._tone_tasks: set[asyncio.Task[None]] = set()
         self._machine = ListeningMachine(rules)
         self._player = SpeechPlayer(speaker, self)
         self._microphone_levels = LevelStream(microphone.sample_rate)
@@ -173,9 +180,9 @@ class VoiceSession:
         try:
             done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for task in tasks:
+            for task in [*tasks, *self._tone_tasks]:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*tasks, *self._tone_tasks, return_exceptions=True)
             await self._speaker.stop()
 
         for task in done:
@@ -195,15 +202,25 @@ class VoiceSession:
     # ── 마이크 ──────────────────────────────────────────────────
 
     async def _capture_loop(self) -> None:
+        # 마이크를 쓸 수 없는 동안에는 처음 한 번만 남깁니다. 마이크가 없는 PC의 로그가 넘치지 않게 합니다.
+        is_microphone_down = False
         while True:
             try:
                 frame = await self._microphone.read()
-            except AudioDeviceError:
-                logger.warning(
-                    "마이크를 쓸 수 없습니다. %.1f초 뒤 다시 해 봅니다.", self._device_retry_seconds
-                )
+            except AudioDeviceError as error:
+                if not is_microphone_down:
+                    logger.warning(
+                        "마이크를 쓸 수 없습니다(%s). %.1f초마다 다시 해 봅니다.",
+                        error,
+                        self._device_retry_seconds,
+                    )
+                is_microphone_down = True
+                self._reset_detectors()
                 await asyncio.sleep(self._device_retry_seconds)
                 continue
+            if is_microphone_down:
+                logger.info("마이크를 다시 쓸 수 있습니다.")
+                is_microphone_down = False
             await self._hear(frame)
 
     async def _hear(self, frame: bytes) -> None:
@@ -219,7 +236,7 @@ class VoiceSession:
         effects = self._machine.hear(
             frame,
             seconds,
-            is_wake_word=self._wake_word.detect(frame),
+            wake=self._wake_word.detect(frame),
             is_speech=self._speech_detector.is_speech(frame),
         )
         await self._apply(effects)
@@ -289,6 +306,9 @@ class VoiceSession:
                 )
             case StopPlayback():
                 return await self._stop_for_barge_in()
+            case AcknowledgeWake():
+                self._start_wake_tone()
+                return True
 
     async def _send_utterance_audio(self, utterance_id: str, audio: bytes) -> bool:
         """말의 소리를 보냅니다. 메시지 하나에 담을 수 있는 크기를 넘으면 나눠 보냅니다."""
@@ -298,6 +318,20 @@ class VoiceSession:
             if not await self._send(KIND_UTTERANCE_AUDIO, message):
                 return False
         return True
+
+    def _start_wake_tone(self) -> None:
+        """호출 응답음을 냅니다. 듣기가 늦어지지 않게 따로 돌립니다."""
+        if self._wake_tone is None:
+            return
+        task = asyncio.create_task(self._play_tone(self._wake_tone))
+        self._tone_tasks.add(task)
+        task.add_done_callback(self._tone_tasks.discard)
+
+    async def _play_tone(self, tone: Tone) -> None:
+        try:
+            await self._speaker.play(tone.audio, tone.sample_rate)
+        except AudioDeviceError:
+            logger.warning("스피커를 쓸 수 없어 호출 응답음을 내지 못했습니다.")
 
     async def _stop_for_barge_in(self) -> bool:
         """끼어들었으니 재생을 멈추고, 멈춘 말하기마다 그 까닭을 알립니다(VO-05)."""

@@ -229,3 +229,24 @@ async def test_speech_without_audio_finishes_as_not_completed(
     assert listener.events == [("finished", "s1", False)]
     assert speaker.played == []
     assert speaker.flush_count == 0
+
+
+async def test_a_broken_speaker_ends_the_speech_and_the_next_one_still_plays(
+    player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    speaker.is_broken = True
+    player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    player.add_audio("s1", 1, SAMPLE_RATE, _PIECE)
+    player.add_end("s1", has_failed=False)
+    await until(lambda: listener.has_finished("s1"))
+
+    # 장치가 돌아온 뒤의 말하기는 그대로 냅니다. 재생기는 멈추지 않습니다.
+    speaker.is_broken = False
+    player.add_audio("s2", 0, SAMPLE_RATE, _PIECE)
+    player.add_end("s2", has_failed=False)
+    await until(lambda: listener.has_finished("s2"))
+
+    finished = [event for event in listener.events if event[0] == "finished"]
+    assert finished == [("finished", "s1", False), ("finished", "s2", True)]
+    # 내지 못한 말하기의 남은 소리는 버렸습니다.
+    assert speaker.played == [(_PIECE, SAMPLE_RATE)]

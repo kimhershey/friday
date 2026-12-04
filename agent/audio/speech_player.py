@@ -9,14 +9,17 @@
 """
 
 import asyncio
+import logging
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
 from agent.audio.level_meter import Levels, measure_levels
-from agent.audio.ports import Speaker
+from agent.audio.ports import AudioDeviceError, Speaker
 from shared.domain.voice import LEVEL_INTERVAL_SECONDS, PCM_SAMPLE_BYTES
+
+logger = logging.getLogger(__name__)
 
 # 멈춘 말하기의 식별 값을 이만큼 기억해, 뒤늦게 도착한 조각을 버립니다.
 _STOPPED_MEMORY = 16
@@ -124,10 +127,13 @@ class SpeechPlayer:
         """대기열의 소리를 차례로 냅니다. 취소될 때까지 돕니다."""
         while True:
             item = await self._take()
-            if isinstance(item, _Audio):
-                await self._play(item)
-            else:
-                await self._finish(item)
+            try:
+                if isinstance(item, _Audio):
+                    await self._play(item)
+                else:
+                    await self._finish(item)
+            except AudioDeviceError:
+                await self._give_up(item.speech_id)
 
     def _put(self, item: _Audio | _End) -> None:
         if item.speech_id in self._stopped:
@@ -198,6 +204,20 @@ class SpeechPlayer:
         self._current_segment = None
         is_completed = had_audio and not item.has_failed
         await self._listener.playback_finished(item.speech_id, is_completed=is_completed)
+
+    async def _give_up(self, speech_id: str) -> None:
+        """
+        스피커를 쓸 수 없어 말하기 하나를 그만둡니다. 남은 소리를 버리고, 끝까지 들려주지 못했다고 알립니다.
+
+        답은 화면에 남아 있습니다. 끝났다고 알려야 백엔드가 그 말이 끝나기를 기다리던 일을 이어 갑니다.
+        """
+        logger.warning("스피커를 쓸 수 없어 음성을 내지 못했습니다.")
+        self._queue = deque(item for item in self._queue if item.speech_id != speech_id)
+        self._stopped.append(speech_id)
+        if self._current_id == speech_id:
+            self._current_id = None
+            self._current_segment = None
+        await self._listener.playback_finished(speech_id, is_completed=False)
 
     def _is_live(self, speech_id: str) -> bool:
         """내고 있는 말하기가 그대로인지(도중에 멈추지 않았는지)."""
