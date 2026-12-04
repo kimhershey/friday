@@ -33,7 +33,12 @@ from scheduler.jobs.ports import JobContext, JobError
 from scheduler.jobs.trial_engine import EngineFactory
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.eval_run_repository import EvalRunRepository
-from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.models_repository import (
+    ModelsRepository,
+    can_serve_chat,
+    is_usable_base,
+)
+from shared.db.tables.models import ModelRow
 from shared.domain.evals import (
     EVAL_RUN_ID_PAYLOAD_KEY,
     EVAL_SLOT,
@@ -41,7 +46,6 @@ from shared.domain.evals import (
     ModelEvalStep,
 )
 from shared.domain.jobs import JobKind, JobStatus
-from shared.domain.models import ModelFormat, ModelKind
 from shared.storage.keys import InvalidStorageKeyError
 
 logger = logging.getLogger(__name__)
@@ -191,23 +195,46 @@ class ModelEvalHandler:
             model = await models.get(run.model_id)
             if model is None:
                 raise JobError("model_not_found", "평가할 모델이 등록부에 없습니다")
-            is_chat_model = (
-                model.kind == ModelKind.CHAT.value and model.model_format == ModelFormat.GGUF.value
-            )
-            if not is_chat_model:
-                # 어댑터는 바탕 모델과 함께 올리는 단계에서 더합니다.
-                raise JobError("eval_unsupported_model", "GGUF 대화 모델만 평가할 수 있습니다")
+            if not can_serve_chat(model):
+                raise JobError(
+                    "eval_unsupported_model",
+                    "GGUF 대화 모델과 바탕 모델이 정해진 GGUF 어댑터만 평가할 수 있습니다",
+                )
             if model.storage_key is None:
                 raise JobError("file_missing", "모델 파일이 없습니다")
 
             profile_id = (await models.get_profile_ids([model.id])).get(model.id)
             profile = load_profile_or_default(profile_id)
-            source = ModelSource(
+            source = await self._source_of(models, model, profile)
+            return _Target(eval_run_id=eval_run_id, source=source, profile_id=profile_id)
+
+    @staticmethod
+    async def _source_of(
+        models: ModelsRepository, model: ModelRow, profile: ModelProfile
+    ) -> ModelSource:
+        """
+        시험 서버에 올릴 모델을 정합니다. 어댑터는 바탕 모델의 파일 위에 얹습니다.
+
+        @raises JobError 파일이 없거나, 어댑터의 바탕 모델을 쓸 수 없을 때
+        """
+        if model.storage_key is None:
+            raise JobError("file_missing", "모델 파일이 없습니다")
+        if model.base_model_id is None:
+            return ModelSource(
                 model_id=str(model.id),
                 storage_key=model.storage_key,
                 context_size=_context_size(profile, model.capabilities),
             )
-            return _Target(eval_run_id=eval_run_id, source=source, profile_id=profile_id)
+
+        base = await models.get(model.base_model_id)
+        if base is None or base.storage_key is None or not is_usable_base(base):
+            raise JobError("adapter_base_unavailable", "어댑터의 바탕 모델을 쓸 수 없습니다")
+        return ModelSource(
+            model_id=str(model.id),
+            storage_key=base.storage_key,
+            context_size=_context_size(profile, base.capabilities),
+            adapter_storage_key=model.storage_key,
+        )
 
     async def _evaluate(
         self, job: JobContext, target: _Target, setup: _Setup, eval_sets: Sequence[EvalSet]

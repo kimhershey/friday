@@ -126,6 +126,9 @@ export async function requestUploadTicket(
   if (request.externalTraining && request.datasetVersion !== null) {
     body.dataset_version = request.datasetVersion;
   }
+  if (request.baseModelId !== null) {
+    body.base_model_id = request.baseModelId;
+  }
   const init = { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) };
   return parseResult(await requestJson(`${MODELS_API_PATH}/uploads`, init), parseUploadTicket);
 }

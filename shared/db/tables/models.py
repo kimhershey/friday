@@ -37,7 +37,8 @@ class ModelRow(Base):
     @param storage_key: Data Storage의 저장 키. 가져오는 중에는 비어 있습니다.
     @param origin_kind: 출처의 종류(주소, 로컬 파일, 외부 학습물)
     @param origin_ref: 출처(주소나 파일 이름)
-    @param base_model: 외부 학습물일 때의 기반 모델
+    @param base_model: 외부 학습물일 때의 기반 모델(사람이 읽는 이름)
+    @param base_model_id: 어댑터일 때, 함께 올리는 바탕 모델. 바탕 모델은 어댑터가 있는 동안 지우지 못합니다.
     @param dataset_version: 외부 학습물일 때 쓴 데이터 묶음의 버전
     @param capabilities: 지원 기능(입력 종류, 도구 호출, 추론 모드)
     @param measurements: 실측값(컨텍스트 길이별 GPU 메모리, 초당 토큰, 적재 시간)
@@ -48,6 +49,7 @@ class ModelRow(Base):
     __table_args__ = (
         UniqueConstraint("name", "version"),
         Index("ix_models_status", "status"),
+        Index("ix_models_base_model_id", "base_model_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -65,6 +67,9 @@ class ModelRow(Base):
     origin_kind: Mapped[str] = mapped_column(String(32), nullable=False)
     origin_ref: Mapped[str] = mapped_column(Text, nullable=False)
     base_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    base_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("models.id", ondelete="RESTRICT"), nullable=True
+    )
     dataset_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     capabilities: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
     measurements: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")

@@ -25,10 +25,20 @@ from backend.app.schemas.models import (
 from backend.app.services.model_service import to_budget_model
 from shared.config.settings import GpuSettings
 from shared.db.engine import SessionFactory, session_scope
-from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.models_repository import (
+    ModelsRepository,
+    can_serve_chat,
+    is_usable_base,
+)
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetReport, calculate_budget
-from shared.domain.models import SLOT_DEFINITIONS, ModelKind, ModelStatus, get_slot_definition
+from shared.domain.models import (
+    SLOT_DEFINITIONS,
+    ModelKind,
+    ModelStatus,
+    fits_slot_kinds,
+    get_slot_definition,
+)
 from shared.domain.operating_mode import OperatingMode
 
 logger = logging.getLogger(__name__)
@@ -74,6 +84,21 @@ def _board(
         within_budget=report.is_within_budget,
         slots=slots,
     )
+
+
+async def _adapter_is_ready(models: ModelsRepository, row: ModelRow) -> bool:
+    """
+    어댑터라면 바탕 모델과 함께 올릴 수 있는지 봅니다. 어댑터가 아니면 늘 True입니다.
+
+    @param models: 모델 저장소
+    @param row: 자리에 넣으려는 모델
+    """
+    if row.kind != ModelKind.ADAPTER.value:
+        return True
+    if not can_serve_chat(row) or row.base_model_id is None:
+        return False
+    base = await models.get(row.base_model_id)
+    return base is not None and is_usable_base(base)
 
 
 def _over_budget(report: BudgetReport, mode: OperatingMode | None = None) -> ApiError:
@@ -300,6 +325,8 @@ class SlotService:
             previous = await models.get(deployment.previous_model_id)
             if previous is None or previous.status != ModelStatus.AVAILABLE.value:
                 return []
+            if not await _adapter_is_ready(models, previous):
+                return []
             steps.append((OperatingMode(deployment.operating_mode), previous))
         mode_order = list(OperatingMode)
         return sorted(steps, key=lambda step: mode_order.index(step[0]))
@@ -366,11 +393,19 @@ class SlotService:
             )
 
         allowed = get_slot_definition(slot_name).kinds
-        if ModelKind(row.kind) not in allowed:
+        if not fits_slot_kinds(ModelKind(row.kind), allowed):
             raise ApiError(
                 status.HTTP_409_CONFLICT,
                 "model_kind_mismatch",
                 "이 자리에 꽂을 수 없는 종류의 모델입니다",
                 data={"slot": slot_name, "kind": row.kind},
+            )
+        # 어댑터는 바탕 모델과 함께 올릴 수 있을 때만 넣습니다.
+        if not await _adapter_is_ready(models, row):
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "adapter_base_unavailable",
+                "바탕 모델이 사용 가능 상태인 GGUF 어댑터만 자리에 넣을 수 있습니다",
+                data={"slot": slot_name},
             )
         return row

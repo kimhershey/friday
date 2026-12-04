@@ -103,6 +103,7 @@ async def _add_model(
     measured_mb: int = 4000,
     tokens_per_second: float | None = 25.0,
     dataset_version: str | None = "v0003",
+    base_model_id: str | None = None,
 ) -> str:
     """등록부에 사용 가능한 모델 하나를 바로 넣습니다."""
     measurements: dict[str, Any] = {MEASURED_GPU_MEMORY_KEY: measured_mb}
@@ -120,6 +121,7 @@ async def _add_model(
                 origin_ref="model.gguf",
                 size_bytes=1024,
                 dataset_version=dataset_version,
+                base_model_id=uuid.UUID(base_model_id) if base_model_id is not None else None,
                 measurements=measurements,
                 status=ModelStatus.AVAILABLE.value,
             )
@@ -253,6 +255,7 @@ async def test_model_in_use_is_evaluated_again_only_when_the_sets_changed(
 async def test_request_refuses_models_that_cannot_be_evaluated(
     client: httpx.AsyncClient, db_engine: AsyncEngine
 ) -> None:
+    # 바탕 모델을 정하지 않은 어댑터는 올릴 수 없습니다.
     adapter = await _add_model(db_engine, kind=ModelKind.ADAPTER)
 
     unsupported = await client.post(f"/models/{adapter}/evals")
@@ -263,6 +266,32 @@ async def test_request_refuses_models_that_cannot_be_evaluated(
         "eval_unsupported_model",
     )
     assert (unknown.status_code, unknown.json()["error"]["code"]) == (404, "model_not_found")
+
+
+async def test_an_adapter_with_a_base_model_is_evaluated_and_replaces_the_model_in_use(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    base = await _add_model(db_engine, origin=OriginKind.URL)
+    # 주소에서 받은 어댑터도 학습 결과물로 봅니다.
+    adapter = await _add_model(
+        db_engine, origin=OriginKind.URL, kind=ModelKind.ADAPTER, base_model_id=base
+    )
+    await _use(client, base)
+
+    # 1) 어댑터가 학습 결과물로 보이고, 평가를 맡길 수 있습니다.
+    listed = (await client.get("/models/evals")).json()
+    started = await client.post(f"/models/{adapter}/evals")
+    assert _candidate(listed, adapter)["base_model"] is None
+    assert started.status_code == 202
+    assert _candidate(started.json(), adapter)["run"]["status"] == "running"
+
+    # 2) 기준을 채우면 어댑터가 자리에 꽂히고, 바탕 모델로 되돌릴 수 있습니다.
+    await _finish_eval(db_engine, base, _sets(70, 72))
+    await _finish_eval(db_engine, adapter, _sets(76, 72))
+    replaced = await client.post(f"/models/{adapter}/replace")
+    assert replaced.status_code == 200
+    assert await _chat_model(client) == adapter
+    assert replaced.json()["rollback"]["model_id"] == base
 
 
 async def test_cancel_stops_a_waiting_eval_and_frees_the_model(

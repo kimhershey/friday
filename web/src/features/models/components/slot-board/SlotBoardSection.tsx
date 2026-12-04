@@ -10,7 +10,12 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { SAVED_NOTICE_CODE, useSlotBoard, type SlotNotice } from "@/features/models/hooks/useSlotBoard";
-import { budgetPercent, candidatesFor, formatGigabytes } from "@/features/models/lib/modelsView";
+import {
+  baseOf,
+  budgetPercent,
+  candidatesFor,
+  formatGigabytes,
+} from "@/features/models/lib/modelsView";
 import type { ModelItem, SlotBoard, SlotRow } from "@/features/models/types/models";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -104,6 +109,15 @@ function SlotRowItem({ slot, models, selectedId, onChange }: SlotRowItemProps): 
     emptyLabel = t("models.slots.shared", { slot: sharedLabel });
   }
 
+  /** 고르기 칸에 적을 모델의 이름. 어댑터는 함께 올리는 바탕 모델을 앞에 적습니다. */
+  const optionLabel = (model: ModelItem): string => {
+    const base = baseOf(model, models);
+    if (base === null) {
+      return model.name;
+    }
+    return t("models.slots.withAdapter", { base: base.name, adapter: model.name });
+  };
+
   // 메모리 칸: GPU를 쓰지 않는 자리는 CPU, 더 쓰는 메모리가 없으면 줄표.
   let memoryText = t("models.slots.memory", { memory: formatGigabytes(slot.memoryMb) });
   if (!slot.usesGpu) {
@@ -130,7 +144,7 @@ function SlotRowItem({ slot, models, selectedId, onChange }: SlotRowItemProps): 
         <option value={EMPTY_VALUE}>{emptyLabel}</option>
         {candidates.map((model) => (
           <option key={model.id} value={model.id}>
-            {model.name}
+            {optionLabel(model)}
           </option>
         ))}
       </select>

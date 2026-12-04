@@ -62,6 +62,8 @@ export type EvalModel = {
   name: string;
   /** 학습에 쓴 묶음의 버전(출처) */
   datasetVersion: string | null;
+  /** 기반 모델의 이름. 어댑터는 함께 올리는 바탕 모델입니다. 적혀 있지 않으면 null */
+  baseModel: string | null;
   /** 가져올 때 잰 초당 토큰 수 */
   tokensPerSecond: number | null;
   run: EvalRun | null;

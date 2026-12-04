@@ -33,7 +33,7 @@ from shared.db.repositories.jobs_repository import JobsRepository
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.jobs import JobRow
 from shared.db.tables.models import ModelRow
-from shared.domain.gpu_budget import MEASURED_GPU_MEMORY_KEY
+from shared.domain.gpu_budget import BASE_SIZE_BYTES_KEY, MEASURED_GPU_MEMORY_KEY
 from shared.domain.jobs import (
     MODEL_IMPORT_STEPS,
     JobEventKind,
@@ -49,6 +49,7 @@ pytestmark = pytest.mark.db
 
 _URL = "https://models.example/files/gemma-4-31b-it-Q4_K_M.gguf"
 _NOW = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
+_BASE_SIZE_BYTES = 20 * 1024 * 1024 * 1024
 _GGUF = build_gguf(
     {
         "general.architecture": "gemma3",
@@ -60,6 +61,15 @@ _GGUF = build_gguf(
         "tokenizer.chat_template": "{{ bos_token }}",
     },
     tail=b"\x00" * 256,
+)
+_ADAPTER_GGUF = build_gguf(
+    {
+        "general.type": "adapter",
+        "general.architecture": "gemma3",
+        "general.name": "Friday Tuned",
+        "adapter.type": "lora",
+    },
+    tail=b"\x00" * 64,
 )
 _TRIAL_SERVER = TrialServer(
     base_url="http://127.0.0.1:8109", load_seconds=12.34, gpu_memory_mb=21000
@@ -177,6 +187,7 @@ class _Rig:
         origin_ref: str = _URL,
         license_name: str | None = None,
         profile_id: str | None = None,
+        base_model_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         """가져오는 중인 모델과 그 가져오기 작업을 등록합니다."""
         async with session_scope(self.session_factory) as session:
@@ -190,6 +201,7 @@ class _Rig:
                     origin_kind=origin_kind.value,
                     origin_ref=origin_ref,
                     license_name=license_name,
+                    base_model_id=base_model_id,
                     status=ModelStatus.IMPORTING.value,
                 )
             )
@@ -199,6 +211,49 @@ class _Rig:
                 JobKind.MODEL_IMPORT, {"model_id": str(model.id), "source": origin_kind.value}
             )
             return model.id
+
+    async def add_base(
+        self,
+        *,
+        architecture: str = "gemma3",
+        status: ModelStatus = ModelStatus.AVAILABLE,
+        profile_id: str | None = "gemma-4",
+    ) -> uuid.UUID:
+        """이미 등록을 마친 바탕 모델(GGUF 대화 모델)을 넣습니다."""
+        async with session_scope(self.session_factory) as session:
+            models = ModelsRepository(session)
+            base = await models.add(
+                ModelRow(
+                    name=f"base-{uuid.uuid4().hex[:8]}",
+                    version="1",
+                    kind=ModelKind.CHAT.value,
+                    model_format=ModelFormat.GGUF.value,
+                    origin_kind=OriginKind.LOCAL_FILE.value,
+                    origin_ref="base.gguf",
+                    size_bytes=_BASE_SIZE_BYTES,
+                    capabilities={"gguf": {"architecture": architecture, "context_length": 2048}},
+                    status=status.value,
+                )
+            )
+            await models.update_fields(
+                base.id, storage_key=str(model_file_key(str(base.id), "gguf"))
+            )
+            if profile_id is not None:
+                await models.link_profile(base.id, profile_id)
+            return base.id
+
+    async def add_adapter(
+        self, base_id: uuid.UUID | None, content: bytes = _ADAPTER_GGUF
+    ) -> uuid.UUID:
+        """올린 어댑터 파일과 그 가져오기 작업을 등록합니다."""
+        adapter_id = await self.add_model(
+            kind=ModelKind.ADAPTER,
+            origin_kind=OriginKind.EXTERNAL_TRAINING,
+            origin_ref="friday-tuned-lora.gguf",
+            base_model_id=base_id,
+        )
+        await self.put_file(adapter_id, content)
+        return adapter_id
 
     async def put_file(self, model_id: uuid.UUID, content: bytes, extension: str = "gguf") -> None:
         """화면이 올린 것처럼 모델 파일을 Data Storage에 넣어 둡니다."""
@@ -423,6 +478,96 @@ async def test_non_chat_model_skips_trial_load(rig: _Rig) -> None:
     assert model.measurements == {}
     assert rig.launcher.sources == []
     assert await rig.steps() == [step.value for step in MODEL_IMPORT_STEPS]
+
+
+async def test_an_adapter_is_tried_on_top_of_its_base_model(rig: _Rig) -> None:
+    base_id = await rig.add_base()
+    adapter_id = await rig.add_adapter(base_id)
+
+    await rig.runner.run_once()
+
+    adapter = await rig.model(adapter_id)
+    assert adapter.status == ModelStatus.AVAILABLE.value
+    assert await rig.steps() == [step.value for step in MODEL_IMPORT_STEPS]
+    # 바탕 모델의 파일을 올리고 어댑터를 얹어 시험합니다. 컨텍스트는 바탕 모델의 파일을 따릅니다.
+    assert rig.launcher.sources == [
+        ModelSource(
+            model_id=str(adapter_id),
+            storage_key=str(model_file_key(str(base_id), "gguf")),
+            context_size=2048,
+            adapter_storage_key=str(model_file_key(str(adapter_id), "gguf")),
+        )
+    ]
+    # 입력 형태가 같으므로 바탕 모델의 프로필을 잇습니다.
+    assert await rig.profile_of(adapter_id) == "gemma-4"
+    assert rig.chat_trial.calls == [(_TRIAL_SERVER.base_url, "gemma-4", str(adapter_id))]
+    # 함께 올린 양을 재서 적고, 잰 값이 없을 때를 위해 바탕 모델의 크기도 적어 둡니다.
+    assert adapter.measurements[MEASURED_GPU_MEMORY_KEY] == _TRIAL_SERVER.gpu_memory_mb
+    assert adapter.measurements[BASE_SIZE_BYTES_KEY] == _BASE_SIZE_BYTES
+    assert adapter.capabilities["gguf"]["type"] == "adapter"
+
+
+async def test_an_adapter_without_a_base_model_is_only_kept(rig: _Rig) -> None:
+    adapter_id = await rig.add_adapter(None)
+
+    await rig.runner.run_once()
+
+    adapter = await rig.model(adapter_id)
+    assert adapter.status == ModelStatus.AVAILABLE.value
+    assert rig.launcher.sources == []
+    assert BASE_SIZE_BYTES_KEY not in adapter.measurements
+
+
+async def test_a_file_that_is_not_an_adapter_is_refused_as_an_adapter(rig: _Rig) -> None:
+    base_id = await rig.add_base()
+    adapter_id = await rig.add_adapter(base_id, content=_GGUF)
+
+    await rig.runner.run_once()
+
+    adapter = await rig.model(adapter_id)
+    assert (adapter.status, adapter.status_detail) == (
+        ModelStatus.FAILED.value,
+        "adapter_file_invalid",
+    )
+    assert rig.launcher.sources == []
+
+
+async def test_an_adapter_file_is_refused_as_a_chat_model(rig: _Rig) -> None:
+    model_id = await rig.add_model(origin_kind=OriginKind.LOCAL_FILE, origin_ref="lora.gguf")
+    await rig.put_file(model_id, _ADAPTER_GGUF)
+
+    await rig.runner.run_once()
+
+    model = await rig.model(model_id)
+    assert (model.status, model.status_detail) == (ModelStatus.FAILED.value, "model_is_adapter")
+    assert rig.launcher.sources == []
+
+
+async def test_an_adapter_of_another_architecture_is_refused(rig: _Rig) -> None:
+    base_id = await rig.add_base(architecture="qwen3")
+    adapter_id = await rig.add_adapter(base_id)
+
+    await rig.runner.run_once()
+
+    adapter = await rig.model(adapter_id)
+    assert (adapter.status, adapter.status_detail) == (
+        ModelStatus.FAILED.value,
+        "adapter_base_mismatch",
+    )
+    assert rig.launcher.sources == []
+
+
+async def test_an_adapter_whose_base_is_archived_is_refused(rig: _Rig) -> None:
+    base_id = await rig.add_base(status=ModelStatus.ARCHIVED)
+    adapter_id = await rig.add_adapter(base_id)
+
+    await rig.runner.run_once()
+
+    adapter = await rig.model(adapter_id)
+    assert (adapter.status, adapter.status_detail) == (
+        ModelStatus.FAILED.value,
+        "adapter_base_unavailable",
+    )
 
 
 async def test_download_failure_is_recorded_and_partial_file_discarded(rig: _Rig) -> None:

@@ -31,7 +31,7 @@ from eval.cases import list_eval_set_ids, load_eval_set
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.eval_run_repository import EvalRunRepository
 from shared.db.repositories.jobs_repository import JobsRepository
-from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.models_repository import ModelsRepository, can_serve_chat
 from shared.db.tables.jobs import JobRow
 from shared.db.tables.models import EvalRunRow, ModelRow
 from shared.domain.evals import (
@@ -49,7 +49,7 @@ from shared.domain.evals import (
     parse_set_scores,
 )
 from shared.domain.jobs import FINISHED_JOB_STATUSES, JobKind, JobStatus
-from shared.domain.models import ModelFormat, ModelKind, ModelStatus, OriginKind
+from shared.domain.models import ModelKind, ModelStatus, OriginKind
 from shared.domain.operating_mode import OperatingMode
 
 _CANCELLED_CODE = "eval_cancelled"
@@ -115,17 +115,20 @@ def _tokens_per_second(model: ModelRow) -> float | None:
 
 
 def _is_evaluable(model: ModelRow) -> bool:
-    """시험 서버에 올려 평가할 수 있는 모델인지(GGUF 대화 모델, 사용 가능, 파일 있음)."""
-    is_chat_model = (
-        model.kind == ModelKind.CHAT.value and model.model_format == ModelFormat.GGUF.value
-    )
+    """
+    시험 서버에 올려 평가할 수 있는 모델인지 봅니다.
+
+    GGUF 대화 모델이거나 바탕 모델이 정해진 GGUF 어댑터이고, 사용 가능하며 파일이 있어야 합니다.
+    """
     is_ready = model.status == ModelStatus.AVAILABLE.value and model.storage_key is not None
-    return is_chat_model and is_ready
+    return can_serve_chat(model) and is_ready
 
 
 def _is_trained_result(model: ModelRow) -> bool:
-    """밖에서 학습해 가져온 대화 모델인지."""
-    return model.origin_kind == OriginKind.EXTERNAL_TRAINING.value and _is_evaluable(model)
+    """밖에서 학습해 가져온 결과물인지(학습 결과물로 표시한 대화 모델, 어댑터)."""
+    is_marked = model.origin_kind == OriginKind.EXTERNAL_TRAINING.value
+    is_adapter = model.kind == ModelKind.ADAPTER.value
+    return (is_marked or is_adapter) and _is_evaluable(model)
 
 
 def _load_set_versions() -> dict[str, int]:

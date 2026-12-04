@@ -98,6 +98,9 @@ export function TrainedResultCard(props: TrainedResultCardProps): ReactNode {
         <h3 className={styles.name}>{model.name}</h3>
         <span className={STATE_CLASSES[state]}>{stateText}</span>
       </div>
+      {model.baseModel !== null && (
+        <p className={styles.source}>{t("models.trained.base", { base: model.baseModel })}</p>
+      )}
       {model.datasetVersion !== null && (
         <p className={styles.source}>{t("models.trained.dataset", { version: model.datasetVersion })}</p>
       )}

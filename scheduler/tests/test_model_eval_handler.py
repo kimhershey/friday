@@ -147,6 +147,7 @@ class _Rig:
         capabilities: dict[str, Any] | None = None,
         profile_id: str | None = "gemma-4",
         dataset_version: str | None = "v0003",
+        base_model_id: uuid.UUID | None = None,
     ) -> tuple[uuid.UUID, uuid.UUID]:
         """평가할 모델과 평가, 그 작업을 등록합니다."""
         async with session_scope(self.session_factory) as session:
@@ -160,6 +161,7 @@ class _Rig:
                     origin_kind=OriginKind.EXTERNAL_TRAINING.value,
                     origin_ref="friday-lora.gguf",
                     dataset_version=dataset_version,
+                    base_model_id=base_model_id,
                     capabilities=capabilities or {},
                     status=ModelStatus.AVAILABLE.value,
                 )
@@ -176,6 +178,27 @@ class _Rig:
             )
             await runs.set_job(run.id, job.id)
             return model.id, run.id
+
+    async def add_base(self, *, status: ModelStatus = ModelStatus.AVAILABLE) -> uuid.UUID:
+        """어댑터를 얹을 바탕 모델(GGUF 대화 모델)을 등록합니다."""
+        async with session_scope(self.session_factory) as session:
+            models = ModelsRepository(session)
+            base = await models.add(
+                ModelRow(
+                    name=f"base-{uuid.uuid4().hex[:8]}",
+                    version="1",
+                    kind=ModelKind.CHAT.value,
+                    model_format=ModelFormat.GGUF.value,
+                    origin_kind=OriginKind.LOCAL_FILE.value,
+                    origin_ref="base.gguf",
+                    capabilities={"gguf": {"context_length": 8192}},
+                    status=status.value,
+                )
+            )
+            await models.update_fields(
+                base.id, storage_key=str(model_file_key(str(base.id), "gguf"))
+            )
+            return base.id
 
     async def run_row(self, eval_run_id: uuid.UUID) -> EvalRunRow:
         async with session_scope(self.session_factory) as session:
@@ -308,7 +331,45 @@ async def test_eval_fails_when_inference_server_is_not_configured(rig: _Rig) -> 
     assert rig.launcher.sources == []
 
 
-async def test_models_other_than_chat_are_not_evaluated(rig: _Rig) -> None:
+async def test_an_adapter_is_evaluated_on_top_of_its_base_model(rig: _Rig) -> None:
+    base_id = await rig.add_base()
+    adapter_id, run_id = await rig.add_run(kind=ModelKind.ADAPTER, base_model_id=base_id)
+    rig.scripts = [
+        text_script("안녕하세요."),
+        text_script("서울입니다."),
+        _call("web_search"),
+        text_script("오늘은 맑고 3도예요."),
+    ]
+
+    await rig.runner.run_once()
+
+    run = await rig.run_row(run_id)
+    assert (run.status, run.total, run.passed) == (EvalRunStatus.DONE.value, 3, 3)
+    # 바탕 모델의 파일을 올리고 어댑터를 얹습니다. 컨텍스트는 바탕 모델의 파일을 따릅니다.
+    assert rig.launcher.sources == [
+        ModelSource(
+            model_id=str(adapter_id),
+            storage_key=str(model_file_key(str(base_id), "gguf")),
+            context_size=8192,
+            adapter_storage_key=str(model_file_key(str(adapter_id), "gguf")),
+        )
+    ]
+    assert rig.opened == [(_TRIAL_SERVER.base_url, "gemma-4", str(adapter_id))]
+
+
+async def test_an_adapter_whose_base_is_archived_is_not_evaluated(rig: _Rig) -> None:
+    base_id = await rig.add_base(status=ModelStatus.ARCHIVED)
+    _, run_id = await rig.add_run(kind=ModelKind.ADAPTER, base_model_id=base_id)
+
+    await rig.runner.run_once()
+
+    run = await rig.run_row(run_id)
+    assert (run.status, run.error_code) == (EvalRunStatus.FAILED.value, "adapter_base_unavailable")
+    assert rig.launcher.sources == []
+
+
+async def test_models_that_cannot_be_served_are_not_evaluated(rig: _Rig) -> None:
+    # 바탕 모델을 정하지 않은 어댑터는 올릴 수 없습니다.
     _, run_id = await rig.add_run(kind=ModelKind.ADAPTER)
 
     await rig.runner.run_once()

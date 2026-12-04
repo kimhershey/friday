@@ -18,13 +18,15 @@ _GGUF_MAGIC = b"GGUF"
 
 # 테스트가 파일 끝에 넣어, 서버가 올리다 실패하는 모델을 흉내 내는 표식.
 UNLOADABLE_MARK = b"FAKE-UNLOADABLE"
+# 어댑터를 얹어 띄웠을 때 답에 덧붙이는 말. 테스트가 이 말로 어댑터가 실렸는지 봅니다.
+ADAPTER_NOTE = "어댑터를 얹었습니다."
 
 
 def _chunk(delta: dict[str, Any], finish_reason: str | None = None) -> dict[str, Any]:
     return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
 
 
-def _answer_chunks(alias: str, request: dict[str, Any]) -> list[dict[str, Any]]:
+def _answer_chunks(alias: str, has_adapter: bool, request: dict[str, Any]) -> list[dict[str, Any]]:
     """요청에 도구가 있으면 도구를 부르고, 없으면 한국어로 답하는 조각들을 만듭니다."""
     usage = {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 12}}
     if request.get("tools"):
@@ -33,15 +35,18 @@ def _answer_chunks(alias: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         return [_chunk({"tool_calls": [call]}), _chunk({}, "tool_calls"), usage]
 
     turns = len(request.get("messages", []))
+    text = f"모델 {alias}입니다. 받은 메시지는 {turns}개입니다."
+    if has_adapter:
+        text = f"{text} {ADAPTER_NOTE}"
     return [
         _chunk({"role": "assistant", "content": "안녕하세요. "}),
-        _chunk({"content": f"모델 {alias}입니다. 받은 메시지는 {turns}개입니다."}),
+        _chunk({"content": text}),
         _chunk({}, "stop"),
         usage,
     ]
 
 
-def _build_handler(alias: str) -> type[BaseHTTPRequestHandler]:
+def _build_handler(alias: str, has_adapter: bool) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         """상태 확인, 올라간 모델 목록, 대화 요청에만 답합니다."""
 
@@ -78,13 +83,21 @@ def _build_handler(alias: str) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Connection", "close")
             self.end_headers()
-            for chunk in _answer_chunks(alias, request):
+            for chunk in _answer_chunks(alias, has_adapter, request):
                 line = f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
                 self.wfile.write(line.encode())
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
 
     return Handler
+
+
+def _is_gguf_file(path: Path) -> bool:
+    """GGUF 파일이 있는지 봅니다."""
+    if not path.is_file():
+        return False
+    with path.open("rb") as file:
+        return file.read(4) == _GGUF_MAGIC
 
 
 def main() -> int:
@@ -95,6 +108,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--alias", required=True)
     parser.add_argument("--ctx-size", type=int, required=True)
+    parser.add_argument("--lora")
     arguments, _others = parser.parse_known_args()
 
     # 모델 파일을 올리지 못하면 실제 서버처럼 바로 끝납니다.
@@ -104,8 +118,13 @@ def main() -> int:
     content = model_path.read_bytes()
     if content[:4] != _GGUF_MAGIC or UNLOADABLE_MARK in content:
         return 1
+    # 어댑터 파일도 올리지 못하면 바로 끝납니다.
+    has_adapter = arguments.lora is not None
+    if has_adapter and not _is_gguf_file(Path(arguments.lora)):
+        return 1
 
-    server = ThreadingHTTPServer((arguments.host, arguments.port), _build_handler(arguments.alias))
+    handler = _build_handler(arguments.alias, has_adapter)
+    server = ThreadingHTTPServer((arguments.host, arguments.port), handler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

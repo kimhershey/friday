@@ -30,7 +30,7 @@ from harness.engines.profile_loader import list_profile_ids
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.eval_run_repository import EvalRunRepository
 from shared.db.repositories.jobs_repository import JobsRepository
-from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.models_repository import ModelsRepository, is_usable_base
 from shared.db.tables.jobs import JobRow
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetModel, estimate_memory
@@ -112,6 +112,7 @@ def build_model_view(
         origin_kind=OriginKind(row.origin_kind),
         origin_ref=row.origin_ref,
         base_model=row.base_model,
+        base_model_id=row.base_model_id,
         dataset_version=row.dataset_version,
         profile_id=profile_id,
         capabilities=dict(row.capabilities),
@@ -134,6 +135,18 @@ def _jobs_by_model(jobs: Sequence[JobRow]) -> dict[str, JobRow]:
         if isinstance(model_id, str):
             by_model[model_id] = job
     return by_model
+
+
+def _base_name(body: ImportFromUrlBody | UploadRequestBody, base: ModelRow | None) -> str | None:
+    """등록부에 적을 기반 모델의 이름. 적어 낸 이름이 없으면 바탕 모델의 이름을 씁니다."""
+    if body.base_model is not None or base is None:
+        return body.base_model
+    return base.name
+
+
+def _names_of(rows: Sequence[ModelRow]) -> str:
+    """모델의 이름을 쉼표로 이어 적습니다."""
+    return ", ".join(row.name for row in rows)
 
 
 def _not_found(model_id: uuid.UUID) -> ApiError:
@@ -223,6 +236,7 @@ class ModelService:
         @raises ApiError 같은 이름과 버전이 이미 있거나(409) 없는 프로필일 때(422)
         """
         self._ensure_profile_exists(body.profile_id)
+        base = await self._resolve_base(body)
         row = ModelRow(
             name=body.name,
             version=body.version,
@@ -234,7 +248,8 @@ class ModelService:
             license_shareable=body.license_shareable,
             origin_kind=OriginKind.URL.value,
             origin_ref=body.url,
-            base_model=body.base_model,
+            base_model=_base_name(body, base),
+            base_model_id=base.id if base is not None else None,
             dataset_version=body.dataset_version,
             status=ModelStatus.IMPORTING.value,
         )
@@ -261,6 +276,7 @@ class ModelService:
         origin_kind = OriginKind.LOCAL_FILE
         if body.external_training:
             origin_kind = OriginKind.EXTERNAL_TRAINING
+        base = await self._resolve_base(body)
         row = ModelRow(
             name=body.name,
             version=body.version,
@@ -272,7 +288,8 @@ class ModelService:
             license_shareable=body.license_shareable,
             origin_kind=origin_kind.value,
             origin_ref=body.file_name,
-            base_model=body.base_model,
+            base_model=_base_name(body, base),
+            base_model_id=base.id if base is not None else None,
             dataset_version=body.dataset_version,
             status=ModelStatus.IMPORTING.value,
         )
@@ -348,7 +365,8 @@ class ModelService:
         """
         모델을 등록부와 Data Storage에서 지웁니다.
 
-        @raises ApiError 없는 모델(404), 자리에 꽂혀 있거나 가져오는 중일 때(409)
+        @raises ApiError 없는 모델(404), 자리에 꽂혀 있거나 가져오는 중이거나 이 모델을 바탕으로
+            쓰는 어댑터가 있을 때(409)
         """
         async with session_scope(self._session_factory) as session:
             models = ModelsRepository(session)
@@ -356,6 +374,16 @@ class ModelService:
             if row is None:
                 raise _not_found(model_id)
             await self._ensure_not_in_use(models, model_id)
+
+            # 어댑터는 바탕 모델의 파일 없이는 올릴 수 없으므로, 어댑터를 먼저 지우게 합니다.
+            adapters = await models.list_adapters_of(model_id)
+            if adapters:
+                raise ApiError(
+                    status.HTTP_409_CONFLICT,
+                    "model_has_adapters",
+                    "이 모델을 바탕으로 쓰는 어댑터가 있습니다. 어댑터를 먼저 지워야 합니다",
+                    data={"adapters": _names_of(adapters)},
+                )
 
             # 작업이 파일을 쓰는 중에 지우지 않도록, 끝나지 않은 가져오기가 있으면 먼저 멈추게 합니다.
             unfinished = await JobsRepository(session).list_unfinished(JobKind.MODEL_IMPORT)
@@ -389,6 +417,48 @@ class ModelService:
             "profile_not_found",
             f"없는 프로필입니다: {profile_id}",
         )
+
+    async def _resolve_base(self, body: ImportFromUrlBody | UploadRequestBody) -> ModelRow | None:
+        """
+        어댑터를 얹을 바탕 모델을 확인하고 읽습니다.
+
+        @param body: 가져오기 요청
+        @returns 바탕 모델. GGUF 어댑터가 아니면 None
+        @raises ApiError GGUF 어댑터인데 바탕 모델을 적지 않았거나, GGUF 어댑터가 아닌데 적었거나,
+            없는 모델일 때(422), 바탕으로 쓸 수 없는 모델일 때(409)
+        """
+        is_gguf_adapter = body.kind is ModelKind.ADAPTER and body.model_format is ModelFormat.GGUF
+        if not is_gguf_adapter:
+            if body.base_model_id is None:
+                return None
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "base_model_not_for_kind",
+                "바탕 모델은 GGUF 어댑터를 가져올 때만 고릅니다",
+            )
+        if body.base_model_id is None:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "adapter_base_required",
+                "GGUF 어댑터는 함께 올릴 바탕 모델을 골라야 합니다",
+            )
+
+        async with session_scope(self._session_factory) as session:
+            base = await ModelsRepository(session).get(body.base_model_id)
+        if base is None:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "base_model_not_found",
+                f"없는 바탕 모델입니다: {body.base_model_id}",
+            )
+        if not is_usable_base(base):
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "base_model_unusable",
+                "사용 가능한 GGUF 대화 모델만 바탕 모델로 쓸 수 있습니다",
+                data={"kind": base.kind, "status": base.status},
+            )
+        return base
 
     async def _register(self, row: ModelRow, *, profile_id: str | None) -> uuid.UUID:
         """모델을 등록부에 더하고 프로필을 연결합니다."""
@@ -426,6 +496,22 @@ class ModelService:
             data={"slots": ", ".join(f"{mode}/{slot}" for mode, slot in usage)},
         )
 
+    @staticmethod
+    async def _ensure_no_adapter_in_use(models: ModelsRepository, model_id: uuid.UUID) -> None:
+        """이 모델을 바탕으로 쓰는 어댑터가 자리에 꽂혀 있으면 막습니다."""
+        usage = await models.find_slot_usage()
+        in_use = [
+            adapter for adapter in await models.list_adapters_of(model_id) if adapter.id in usage
+        ]
+        if not in_use:
+            return
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "adapter_in_use",
+            "이 모델을 바탕으로 쓰는 어댑터가 자리에 꽂혀 있습니다. 자리에서 먼저 빼야 합니다",
+            data={"adapters": _names_of(in_use)},
+        )
+
     async def _change_status(
         self, model_id: uuid.UUID, *, expected: ModelStatus, target: ModelStatus
     ) -> None:
@@ -444,6 +530,7 @@ class ModelService:
                 )
             if target is ModelStatus.ARCHIVED:
                 await self._ensure_not_in_use(models, model_id)
+                await self._ensure_no_adapter_in_use(models, model_id)
             await models.set_status(model_id, target)
 
     async def _delete_file(self, model_id: uuid.UUID, storage_key: str | None) -> None:

@@ -111,6 +111,7 @@ function parseEvalModel(data: unknown): EvalModel | null {
     modelId: data.model_id,
     name: data.name,
     datasetVersion: textOrNull(data.dataset_version),
+    baseModel: textOrNull(data.base_model),
     tokensPerSecond: numberOrNull(data.tokens_per_second),
     run: parseRun(data.run),
     verdict: parseVerdict(data.verdict),

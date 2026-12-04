@@ -23,6 +23,9 @@ _ESTIMATE_OVERHEAD_MB = 512
 
 # 등록부의 실측값(measurements)에서 GPU 메모리를 적는 이름.
 MEASURED_GPU_MEMORY_KEY = "gpu_memory_mb"
+# 어댑터의 실측값에 바탕 모델의 파일 크기를 적는 이름. 어댑터는 바탕 모델과 함께 올라가므로,
+# 잰 값이 없을 때 두 파일의 크기를 더해 어림합니다.
+BASE_SIZE_BYTES_KEY = "base_size_bytes"
 
 
 @dataclass(frozen=True)
@@ -124,7 +127,12 @@ def estimate_memory(model: BudgetModel) -> MemoryNeed:
     if model.size_bytes is None:
         return MemoryNeed(megabytes=0, is_estimated=True)
 
-    file_mb = model.size_bytes / _BYTES_PER_MB
+    # 어댑터는 바탕 모델과 함께 올라가므로 바탕 모델의 크기를 더합니다.
+    total_bytes = model.size_bytes
+    base_bytes = model.measurements.get(BASE_SIZE_BYTES_KEY)
+    if isinstance(base_bytes, int) and base_bytes > 0:
+        total_bytes += base_bytes
+    file_mb = total_bytes / _BYTES_PER_MB
     estimated = math.ceil(file_mb * _ESTIMATE_FILE_RATIO) + _ESTIMATE_OVERHEAD_MB
     return MemoryNeed(megabytes=estimated, is_estimated=True)
 

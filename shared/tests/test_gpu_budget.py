@@ -5,6 +5,7 @@
 """
 
 from shared.domain.gpu_budget import (
+    BASE_SIZE_BYTES_KEY,
     MEASURED_GPU_MEMORY_KEY,
     BudgetModel,
     calculate_budget,
@@ -34,6 +35,21 @@ def test_memory_is_estimated_from_file_size_when_not_measured() -> None:
 
     assert need.is_estimated is True
     assert need.megabytes > 10 * 1024
+
+
+def test_an_adapter_is_estimated_together_with_its_base_model() -> None:
+    base_only = estimate_memory(_model("base", size_gb=10))
+    adapter = BudgetModel(
+        model_id="adapter",
+        size_bytes=_GB // 10,
+        measurements={BASE_SIZE_BYTES_KEY: 10 * _GB},
+    )
+
+    need = estimate_memory(adapter)
+
+    # 어댑터 파일만이 아니라 바탕 모델까지 올라가는 양으로 어림합니다.
+    assert need.is_estimated is True
+    assert need.megabytes > base_only.megabytes
 
 
 def test_unknown_size_counts_as_zero_and_estimated() -> None:

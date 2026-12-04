@@ -77,6 +77,7 @@ _CHAT_TEMPLATE_KEY = "tokenizer.chat_template"
 _WANTED_KEYS = frozenset(
     {
         "general.architecture",
+        "general.type",
         "general.name",
         "general.basename",
         "general.file_type",
@@ -85,6 +86,8 @@ _WANTED_KEYS = frozenset(
     }
 )
 _CONTEXT_LENGTH_SUFFIX = ".context_length"
+# 어댑터 파일의 general.type 값. llama.cpp가 어댑터를 올릴 때 이 값을 확인합니다.
+GGUF_ADAPTER_TYPE = "adapter"
 
 
 class GgufFormatError(Exception):
@@ -105,6 +108,7 @@ class GgufFacts:
     @param size_label: 크기 표시(예: 27B)
     @param context_length: 모델이 받는 최대 컨텍스트 길이
     @param has_chat_template: 대화 템플릿이 들어 있는지
+    @param general_type: 파일의 종류(general.type). 어댑터 파일은 "adapter"이고, 적혀 있지 않으면 None
     """
 
     version: int
@@ -116,11 +120,18 @@ class GgufFacts:
     size_label: str | None = None
     context_length: int | None = None
     has_chat_template: bool = False
+    general_type: str | None = None
+
+    @property
+    def is_adapter(self) -> bool:
+        """바탕 모델에 얹어 쓰는 어댑터 파일인지."""
+        return self.general_type == GGUF_ADAPTER_TYPE
 
     def to_record(self) -> dict[str, Any]:
         """등록부의 지원 기능에 남기는 요약."""
         return {
             "architecture": self.architecture,
+            "type": self.general_type,
             "name": self.name,
             "basename": self.basename,
             "size_label": self.size_label,
@@ -279,6 +290,7 @@ async def read_gguf_facts(chunks: AsyncIterator[bytes]) -> GgufFacts:
         quantization=quantization,
         license=_text(values, "general.license"),
         size_label=_text(values, "general.size_label"),
+        general_type=_text(values, "general.type"),
         context_length=context_length,
         has_chat_template=has_chat_template,
     )

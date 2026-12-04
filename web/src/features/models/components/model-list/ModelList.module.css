@@ -69,6 +69,12 @@
   color: var(--frd-muted);
 }
 
+.base {
+  margin: 4px 0 0;
+  color: var(--frd-muted);
+  font-size: 12px;
+}
+
 .failure {
   margin: 4px 0 0;
   color: var(--frd-danger);

@@ -58,6 +58,8 @@ export type ModelItem = {
   importProgress: ImportProgress | null;
   /** 어느 자리에든 꽂혀 있는지. 꽂혀 있으면 보관하거나 지울 수 없습니다. */
   isInUse: boolean;
+  /** 어댑터일 때, 함께 올리는 바탕 모델의 번호. 없으면 null */
+  baseModelId: string | null;
 };
 
 /** 자리 하나. */
@@ -107,6 +109,8 @@ export type ImportRequest = {
   externalTraining: boolean;
   /** 학습에 쓴 묶음의 버전(예: "v3"). 적지 않으면 null */
   datasetVersion: string | null;
+  /** GGUF 어댑터를 얹을 바탕 모델의 번호. 어댑터가 아니면 null */
+  baseModelId: string | null;
   file: File;
 };
 

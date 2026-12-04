@@ -59,6 +59,7 @@ describe("parseEvalBoard", () => {
           model_id: "new",
           name: "friday-lora-v3",
           dataset_version: "v3",
+          base_model: "gemma-4-31b",
           tokens_per_second: 23,
           run: runJson(),
           verdict: {
@@ -81,6 +82,7 @@ describe("parseEvalBoard", () => {
     expect(board?.candidates[0]).toMatchObject({
       modelId: "new",
       datasetVersion: "v3",
+      baseModel: "gemma-4-31b",
       tokensPerSecond: 23,
       verdict: { recommended: true, gain: 0.025, worstSet: { setId: "tool_call", delta: -0.01 } },
     });

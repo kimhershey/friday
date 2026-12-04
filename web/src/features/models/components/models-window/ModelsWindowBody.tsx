@@ -73,7 +73,7 @@ export function ModelsWindowBody(): ReactNode {
                 {labels.imported.importButton}
               </button>
             )}
-            {isImportOpen && <ImportForm onChanged={refresh} onClose={() => setIsImportOpen(false)} />}
+            {isImportOpen && <ImportForm models={models} onChanged={refresh} onClose={() => setIsImportOpen(false)} />}
           </>
         )}
         {!isLoading && activeTab === "trained" && <TrainedResultsSection onSlotsChanged={refresh} />}

@@ -12,7 +12,8 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -30,7 +31,7 @@ from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetModel, calculate_budget
-from shared.domain.models import ModelStatus
+from shared.domain.models import ModelKind, ModelStatus
 from shared.domain.operating_mode import (
     OPERATING_MODE_SETTING_KEY,
     OperatingMode,
@@ -308,10 +309,17 @@ class InferenceServerManager:
                 )
                 for slot, (model, _profile_id) in usable.items()
             }
+            # 어댑터는 바탕 모델의 파일과 함께 올리므로 바탕 모델도 읽어 둡니다.
+            base_ids = {
+                model.base_model_id
+                for model, _profile_id in usable.values()
+                if model.base_model_id is not None
+            }
+            bases = await ModelsRepository(session).get_many(base_ids)
             sources = {
                 slot: source
                 for slot, (model, profile_id) in usable.items()
-                if (source := self._source_of(model, profile_id)) is not None
+                if (source := self._source_of(model, profile_id, bases)) is not None
             }
 
         report = calculate_budget(
@@ -330,15 +338,35 @@ class InferenceServerManager:
         return result.plans
 
     @staticmethod
-    def _source_of(model: ModelRow, profile_id: str | None) -> ModelSource | None:
-        """등록부의 모델에서 올리는 데 필요한 값을 꺼냅니다. 파일이 없는 모델은 None입니다."""
+    def _source_of(
+        model: ModelRow, profile_id: str | None, bases: Mapping[uuid.UUID, ModelRow]
+    ) -> ModelSource | None:
+        """
+        등록부의 모델에서 올리는 데 필요한 값을 꺼냅니다. 올릴 수 없는 모델은 None입니다.
+
+        @param model: 자리에 꽂힌 모델
+        @param profile_id: 그 모델의 프로필
+        @param bases: 어댑터들의 바탕 모델(모델 번호로 찾음)
+        """
         if model.storage_key is None:
             return None
-        profile = load_profile_or_default(profile_id)
+        context_size = load_profile_or_default(profile_id).context.operating
+        if model.kind != ModelKind.ADAPTER.value:
+            return ModelSource(
+                model_id=str(model.id), storage_key=model.storage_key, context_size=context_size
+            )
+
+        # 어댑터: 바탕 모델의 파일을 올리고 어댑터를 그 위에 얹습니다. 별칭은 어댑터의 번호입니다.
+        base = bases.get(model.base_model_id) if model.base_model_id is not None else None
+        if base is None or base.storage_key is None:
+            return None
+        if base.status != ModelStatus.AVAILABLE.value:
+            return None
         return ModelSource(
             model_id=str(model.id),
-            storage_key=model.storage_key,
-            context_size=profile.context.operating,
+            storage_key=base.storage_key,
+            context_size=context_size,
+            adapter_storage_key=model.storage_key,
         )
 
     # ── 띄우고 내리기 ─────────────────────────────────────────
@@ -370,6 +398,7 @@ class InferenceServerManager:
             plan.source.model_id,
             "--ctx-size",
             str(plan.source.context_size),
+            *self._adapter_args(plan.source),
             *self._server.llama_server_args,
         )
         return ExecutionUnitSpec(
@@ -380,6 +409,13 @@ class InferenceServerManager:
             start_order=0,
             health_url=f"{self._base_url(plan.port)}/health",
         )
+
+    def _adapter_args(self, source: ModelSource) -> tuple[str, ...]:
+        """바탕 모델과 함께 올릴 어댑터가 있으면 그 파일을 가리키는 인자를 만듭니다."""
+        if source.adapter_storage_key is None:
+            return ()
+        adapter_path = self._storage.local_path(StorageKey.parse(source.adapter_storage_key))
+        return ("--lora", str(adapter_path))
 
     async def _start_if_due(self, plan: ServerPlan) -> None:
         """자리의 서버를 띄웁니다. 방금 실패한 같은 모델은 정해진 시간이 지난 뒤에만 띄웁니다."""

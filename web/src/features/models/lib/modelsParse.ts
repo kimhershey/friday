@@ -75,6 +75,7 @@ export function parseModel(data: unknown): ModelItem | null {
     statusDetail: typeof data.status_detail === "string" ? data.status_detail : null,
     importProgress: parseImportProgress(data.import_progress),
     isInUse: Array.isArray(data.in_use) && data.in_use.length > 0,
+    baseModelId: typeof data.base_model_id === "string" ? data.base_model_id : null,
   };
 }
 

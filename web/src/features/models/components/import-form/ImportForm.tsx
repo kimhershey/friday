@@ -18,9 +18,19 @@ import {
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { useModelImport } from "@/features/models/hooks/useModelImport";
-import { baseNameOfFile, formatOfFile } from "@/features/models/lib/modelsView";
+import {
+  baseCandidates,
+  baseNameOfFile,
+  formatOfFile,
+  needsBaseModel,
+} from "@/features/models/lib/modelsView";
 import { requestBundleVersions } from "@/features/models/services/evalsClient";
-import { MODEL_KINDS, type ModelFormat, type ModelKind } from "@/features/models/types/models";
+import {
+  MODEL_KINDS,
+  type ModelFormat,
+  type ModelItem,
+  type ModelKind,
+} from "@/features/models/types/models";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./ImportForm.module.css";
@@ -33,8 +43,12 @@ const DEFAULT_KIND: ModelKind = "chat";
 const TRAINED_ONLY_KIND: ModelKind = "adapter";
 /** "학습에 쓴 묶음"을 적지 않았을 때의 고르기 값. */
 const NO_DATASET = "";
+/** 바탕 모델을 고르지 않았을 때의 고르기 값. */
+const NO_BASE = "";
 
 type ImportFormProps = {
+  /** 등록부의 모델. 어댑터를 얹을 바탕 모델을 여기서 고릅니다. */
+  models: readonly ModelItem[];
   /** 등록부가 바뀌었을 때 부르는 함수(목록을 다시 가져옵니다) */
   onChanged: () => Promise<void>;
   /** 양식을 닫습니다. */
@@ -49,10 +63,10 @@ type ChosenFile = {
 
 /**
  * 가져오기 양식을 그립니다.
- * @param {ImportFormProps} props - 목록 다시 가져오기, 닫기
+ * @param {ImportFormProps} props - 등록부의 모델, 목록 다시 가져오기, 닫기
  * @returns {ReactNode} 가져오기 양식
  */
-export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
+export function ImportForm({ models, onChanged, onClose }: ImportFormProps): ReactNode {
   const { strings, t } = useLocale();
   const { phase, percent, noticeCode, start, cancel } = useModelImport(onChanged);
   const fileId = useId();
@@ -66,10 +80,19 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
   const [isMarkedTrained, setIsMarkedTrained] = useState(false);
   const [datasetVersion, setDatasetVersion] = useState(NO_DATASET);
   const [bundleVersions, setBundleVersions] = useState<number[]>([]);
+  const [baseModelId, setBaseModelId] = useState(NO_BASE);
   const trainedId = useId();
   const datasetId = useId();
+  const baseId = useId();
   const labels = strings.models.importForm;
   const isTrained = isMarkedTrained || kind === TRAINED_ONLY_KIND;
+
+  // 바탕 모델: GGUF 어댑터만 고릅니다. 목록이 바뀌어 고른 모델이 사라졌으면 고르지 않은 것으로 봅니다.
+  const bases = baseCandidates(models);
+  const asksBase = needsBaseModel(kind, chosen?.modelFormat ?? null);
+  const selectedBaseId = bases.some((base) => base.id === baseModelId) ? baseModelId : NO_BASE;
+  const isStoredOnlyAdapter = kind === TRAINED_ONLY_KIND && !asksBase;
+  const isBaseMissing = asksBase && selectedBaseId === NO_BASE;
 
   // 양식이 열릴 때 다 만든 묶음의 버전을 가져옵니다. 못 가져오면 "적지 않음"만 고를 수 있습니다.
   useEffect(() => {
@@ -86,7 +109,8 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
 
   const isWorking = phase !== "idle";
   const isUnsupported = chosen !== null && chosen.modelFormat === null;
-  const canStart = !isWorking && chosen !== null && !isUnsupported && name.trim() !== "";
+  const isFilled = chosen !== null && !isUnsupported && name.trim() !== "" && !isBaseMissing;
+  const canStart = !isWorking && isFilled;
 
   /** 파일을 고르면 형식을 정하고, 이름이 비어 있으면 파일 이름으로 채웁니다. */
   const handleFile = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -113,6 +137,7 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
       licenseName: trimmedLicense === "" ? null : trimmedLicense,
       externalTraining: isTrained,
       datasetVersion: datasetVersion === NO_DATASET ? null : datasetVersion,
+      baseModelId: asksBase ? selectedBaseId : null,
       file: chosen.file,
     });
     if (wasUploaded) {
@@ -184,6 +209,30 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
           </option>
         ))}
       </select>
+
+      {asksBase && (
+        <>
+          <label className={styles.label} htmlFor={baseId}>
+            {labels.base}
+          </label>
+          <select
+            id={baseId}
+            className={styles.input}
+            disabled={isWorking || bases.length === 0}
+            value={selectedBaseId}
+            onChange={(event) => setBaseModelId(event.target.value)}
+          >
+            <option value={NO_BASE}>{labels.baseNone}</option>
+            {bases.map((base) => (
+              <option key={base.id} value={base.id}>
+                {base.name}
+              </option>
+            ))}
+          </select>
+          <p className={styles.hint}>{bases.length === 0 ? labels.baseEmpty : labels.baseHint}</p>
+        </>
+      )}
+      {isStoredOnlyAdapter && <p className={styles.hint}>{labels.adapterStoredOnly}</p>}
 
       <label className={styles.label} htmlFor={licenseId}>
         {labels.license}

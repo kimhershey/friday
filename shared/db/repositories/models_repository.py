@@ -7,7 +7,7 @@
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.tables.models import DeploymentRow, ModelProfileRow, ModelRow, SlotRow
-from shared.domain.models import ModelStatus
+from shared.domain.models import ModelFormat, ModelKind, ModelStatus, is_chat_servable
 from shared.domain.operating_mode import OperatingMode
 
 
@@ -33,6 +33,27 @@ class SlotAssignment:
     slot_name: str
     model: ModelRow | None
     profile_id: str | None
+
+
+def can_serve_chat(row: ModelRow) -> bool:
+    """
+    대화 추론 서버에 올릴 수 있는 모델인지 봅니다(GGUF 대화 모델, 바탕 모델이 정해진 GGUF 어댑터).
+
+    @param row: 등록부의 모델
+    """
+    return is_chat_servable(
+        ModelKind(row.kind), ModelFormat(row.model_format), has_base=row.base_model_id is not None
+    )
+
+
+def is_usable_base(row: ModelRow) -> bool:
+    """
+    어댑터를 얹을 수 있는 바탕 모델인지 봅니다(사용 가능한 GGUF 대화 모델).
+
+    @param row: 등록부의 모델
+    """
+    is_gguf_chat = row.kind == ModelKind.CHAT.value and row.model_format == ModelFormat.GGUF.value
+    return is_gguf_chat and row.status == ModelStatus.AVAILABLE.value
 
 
 class ModelsRepository:
@@ -56,6 +77,32 @@ class ModelsRepository:
     async def get(self, model_id: uuid.UUID) -> ModelRow | None:
         """모델 하나를 읽습니다."""
         return await self._session.get(ModelRow, model_id)
+
+    async def get_many(self, model_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, ModelRow]:
+        """
+        여러 모델을 한 번에 읽습니다.
+
+        @param model_ids: 모델 번호들
+        @returns 모델 번호와 모델. 없는 번호는 빠져 있습니다.
+        """
+        if not model_ids:
+            return {}
+        statement = select(ModelRow).where(ModelRow.id.in_(model_ids))
+        rows = (await self._session.execute(statement)).scalars().all()
+        return {row.id: row for row in rows}
+
+    async def list_adapters_of(self, base_model_id: uuid.UUID) -> Sequence[ModelRow]:
+        """
+        이 모델을 바탕 모델로 쓰는 어댑터를 이름순으로 내줍니다.
+
+        @param base_model_id: 바탕 모델의 번호
+        """
+        statement = (
+            select(ModelRow)
+            .where(ModelRow.base_model_id == base_model_id)
+            .order_by(ModelRow.name, ModelRow.version)
+        )
+        return (await self._session.execute(statement)).scalars().all()
 
     async def find_by_name(self, name: str, version: str) -> ModelRow | None:
         """이름과 버전으로 모델을 찾습니다."""

@@ -34,10 +34,16 @@ from scheduler.jobs.model_import.profile_match import choose_profile
 from scheduler.jobs.model_import.trial import ChatTrial, TrialCheckError, TrialReport
 from scheduler.jobs.ports import JobContext, JobError
 from shared.db.engine import SessionFactory, session_scope
-from shared.db.repositories.models_repository import ModelsRepository
-from shared.domain.gpu_budget import MEASURED_GPU_MEMORY_KEY
+from shared.db.repositories.models_repository import ModelsRepository, is_usable_base
+from shared.domain.gpu_budget import BASE_SIZE_BYTES_KEY, MEASURED_GPU_MEMORY_KEY
 from shared.domain.jobs import MODEL_IMPORT_STEPS, JobKind, JobStatus, ModelImportStep
-from shared.domain.models import ModelFormat, ModelKind, ModelStatus, OriginKind
+from shared.domain.models import (
+    ModelFormat,
+    ModelKind,
+    ModelStatus,
+    OriginKind,
+    is_chat_servable,
+)
 from shared.ports.data_storage import DataStorage
 from shared.storage.keys import InvalidStorageKeyError, StorageKey, model_file_key
 
@@ -78,6 +84,25 @@ class TrialLauncher(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class _BaseModel:
+    """
+    어댑터를 얹을 바탕 모델에서 읽어 둔 값.
+
+    @param storage_key: 바탕 모델 파일의 저장 키
+    @param size_bytes: 바탕 모델 파일의 크기
+    @param architecture: 바탕 모델의 구조 이름
+    @param context_length: 바탕 모델이 받는 최대 컨텍스트 길이
+    @param profile_id: 바탕 모델에 연결된 프로필
+    """
+
+    storage_key: str
+    size_bytes: int | None
+    architecture: str | None
+    context_length: int | None
+    profile_id: str | None
+
+
 @dataclass
 class _ImportState:
     """단계 사이에 넘기는 값."""
@@ -89,6 +114,8 @@ class _ImportState:
     origin_kind: OriginKind
     origin_ref: str
     key: StorageKey
+    base_model_id: uuid.UUID | None = None
+    base: _BaseModel | None = None
     facts: FileFacts | None = None
     profile_id: str = DEFAULT_PROFILE_ID
     trial_server: TrialServer | None = None
@@ -228,6 +255,7 @@ class ModelImportHandler:
                 origin_kind=OriginKind(row.origin_kind),
                 origin_ref=row.origin_ref,
                 key=model_file_key(str(model_id), model_format.value),
+                base_model_id=row.base_model_id,
             )
 
     async def _receive(self, job: JobContext, state: _ImportState) -> None:
@@ -282,6 +310,7 @@ class ModelImportHandler:
         except FileFormatError as error:
             raise JobError("model_format_mismatch", str(error)) from error
         state.facts = facts
+        await self._check_adapter(state)
 
         fields: dict[str, Any] = {
             "storage_key": str(state.key),
@@ -294,6 +323,61 @@ class ModelImportHandler:
         await self._update(state.model_id, **fields)
         if facts.gguf is not None:
             await self._merge_json(state.model_id, capabilities={"gguf": facts.gguf.to_record()})
+        # 어댑터는 바탕 모델과 함께 올라가므로, GPU 메모리를 어림할 때 쓸 바탕 모델의 크기를 적어 둡니다.
+        if state.base is not None and state.base.size_bytes is not None:
+            await self._merge_json(
+                state.model_id, measurements={BASE_SIZE_BYTES_KEY: state.base.size_bytes}
+            )
+
+    async def _check_adapter(self, state: _ImportState) -> None:
+        """
+        어댑터 파일과 바탕 모델이 서로 맞는지 봅니다. 맞으면 바탕 모델의 값을 읽어 둡니다.
+
+        @raises JobError 대화 모델이라더니 어댑터 파일일 때, 어댑터라더니 어댑터 파일이 아닐 때,
+            바탕 모델을 쓸 수 없거나 구조가 다를 때
+        """
+        gguf = state.facts.gguf if state.facts is not None else None
+        if gguf is None:
+            return
+        if state.kind is not ModelKind.ADAPTER:
+            if state.kind is ModelKind.CHAT and gguf.is_adapter:
+                raise JobError(
+                    "model_is_adapter", "어댑터 파일입니다. 종류를 어댑터로 골라 가져와야 합니다"
+                )
+            return
+        if not gguf.is_adapter:
+            raise JobError("adapter_file_invalid", "GGUF 어댑터 파일이 아닙니다")
+        # 바탕 모델을 고르지 않은 어댑터는 파일만 간직합니다.
+        if state.base_model_id is None:
+            return
+
+        base = await self._load_base(state.base_model_id)
+        if base is None:
+            raise JobError("adapter_base_unavailable", "바탕 모델을 쓸 수 없습니다")
+        both_known = gguf.architecture is not None and base.architecture is not None
+        if both_known and gguf.architecture != base.architecture:
+            raise JobError("adapter_base_mismatch", "어댑터와 바탕 모델의 구조가 다릅니다")
+        state.base = base
+
+    async def _load_base(self, base_model_id: uuid.UUID) -> _BaseModel | None:
+        """바탕 모델을 읽습니다. 올릴 수 없는 모델(없음, 사용 가능이 아님, GGUF 대화 모델이 아님)이면 None."""
+        async with session_scope(self._session_factory) as session:
+            models = ModelsRepository(session)
+            row = await models.get(base_model_id)
+            if row is None or not is_usable_base(row) or row.storage_key is None:
+                return None
+            profile_id = (await models.get_profile_ids([row.id])).get(row.id)
+            gguf = row.capabilities.get("gguf")
+            gguf_record: dict[str, Any] = gguf if isinstance(gguf, dict) else {}
+            architecture = gguf_record.get("architecture")
+            context_length = gguf_record.get("context_length")
+            return _BaseModel(
+                storage_key=row.storage_key,
+                size_bytes=row.size_bytes,
+                architecture=architecture if isinstance(architecture, str) else None,
+                context_length=context_length if isinstance(context_length, int) else None,
+                profile_id=profile_id,
+            )
 
     async def _record_license(self, job: JobContext, state: _ImportState) -> None:
         """3) 라이선스 기록: 적어 낸 값이 없으면 파일의 값을 쓰고, 비상업 조건이면 표시합니다."""
@@ -320,21 +404,31 @@ class ModelImportHandler:
             await job.log("비상업 조건의 라이선스입니다.", {"license": license_name})
 
     async def _link_profile(self, job: JobContext, state: _ImportState) -> None:
-        """4) 프로필 연결: 골라 둔 프로필이 없으면 이름으로 찾고, 없으면 기본 프로필을 씁니다."""
-        async with session_scope(self._session_factory) as session:
-            models = ModelsRepository(session)
-            linked = (await models.get_profile_ids([state.model_id])).get(state.model_id)
-            if linked is not None:
-                state.profile_id = linked
-                return
+        """
+        4) 프로필 연결: 골라 둔 프로필이 없으면 이름으로 찾고, 없으면 기본 프로필을 씁니다.
 
-            gguf = state.facts.gguf if state.facts is not None else None
-            names: list[str | None] = [state.name, _file_name_of(state)]
-            if gguf is not None:
-                names.extend([gguf.name, gguf.basename, gguf.architecture])
-            chosen = choose_profile(names, self._profiles())
-            state.profile_id = chosen or DEFAULT_PROFILE_ID
-            await models.link_profile(state.model_id, state.profile_id)
+        어댑터는 바탕 모델의 프로필을 잇습니다.
+        """
+        async with session_scope(self._session_factory) as session:
+            linked = await ModelsRepository(session).get_profile_ids([state.model_id])
+        if state.model_id in linked:
+            state.profile_id = linked[state.model_id]
+            return
+
+        # 어댑터는 바탕 모델과 같은 입력 형태를 쓰므로 바탕 모델의 프로필을 그대로 잇습니다.
+        if state.base is not None:
+            state.profile_id = state.base.profile_id or DEFAULT_PROFILE_ID
+            await self._save_profile(state)
+            await job.log("바탕 모델의 프로필을 연결했습니다.", {"profile_id": state.profile_id})
+            return
+
+        gguf = state.facts.gguf if state.facts is not None else None
+        names: list[str | None] = [state.name, _file_name_of(state)]
+        if gguf is not None:
+            names.extend([gguf.name, gguf.basename, gguf.architecture])
+        chosen = choose_profile(names, self._profiles())
+        state.profile_id = chosen or DEFAULT_PROFILE_ID
+        await self._save_profile(state)
 
         if chosen is None:
             await job.log(
@@ -343,11 +437,22 @@ class ModelImportHandler:
         else:
             await job.log("프로필을 연결했습니다.", {"profile_id": chosen})
 
+    async def _save_profile(self, state: _ImportState) -> None:
+        """정한 프로필을 등록부에 연결합니다."""
+        async with session_scope(self._session_factory) as session:
+            await ModelsRepository(session).link_profile(state.model_id, state.profile_id)
+
     async def _trial_load(self, job: JobContext, state: _ImportState) -> None:
-        """5) 시험 적재: 대화 모델을 GPU에 올려 한국어 대화, 입력 형태, 도구 호출을 시험합니다."""
-        is_chat_model = state.kind is ModelKind.CHAT and state.model_format is ModelFormat.GGUF
-        if not is_chat_model:
-            # 음성 모델과 어댑터의 시험 적재는 해당 엔진 서버가 들어오는 단계에서 더합니다.
+        """
+        5) 시험 적재: 대화 모델을 GPU에 올려 한국어 대화, 입력 형태, 도구 호출을 시험합니다.
+
+        어댑터는 바탕 모델과 함께 올려 같은 시험을 합니다.
+        """
+        can_serve = is_chat_servable(
+            state.kind, state.model_format, has_base=state.base is not None
+        )
+        if not can_serve:
+            # 음성 모델의 시험 적재는 해당 엔진 서버가 들어오는 단계에서 더합니다.
             await job.log("이 종류의 모델은 시험 적재를 건너뜁니다.", {"kind": state.kind.value})
             return
         if not self._launcher.is_configured:
@@ -357,13 +462,7 @@ class ModelImportHandler:
             )
 
         profile = load_profile_or_default(state.profile_id)
-        context_size = profile.context.operating
-        gguf = state.facts.gguf if state.facts is not None else None
-        if gguf is not None and gguf.context_length is not None:
-            context_size = min(context_size, gguf.context_length)
-        source = ModelSource(
-            model_id=str(state.model_id), storage_key=str(state.key), context_size=context_size
-        )
+        source = self._trial_source(state, profile)
 
         try:
             async with self._launcher.trial(source) as server:
@@ -380,6 +479,28 @@ class ModelImportHandler:
             raise JobError("file_missing", "모델 파일의 저장 키가 맞지 않습니다") from error
         except TrialCheckError as error:
             raise JobError(error.code, "모델이 시험을 통과하지 못했습니다") from error
+
+    @staticmethod
+    def _trial_source(state: _ImportState, profile: ModelProfile) -> ModelSource:
+        """시험 삼아 올릴 모델을 정합니다. 컨텍스트는 파일이 받는 길이를 넘지 않게 줄입니다."""
+        context_size = profile.context.operating
+        gguf = state.facts.gguf if state.facts is not None else None
+        if gguf is not None and gguf.context_length is not None:
+            context_size = min(context_size, gguf.context_length)
+        if state.base is None:
+            return ModelSource(
+                model_id=str(state.model_id), storage_key=str(state.key), context_size=context_size
+            )
+
+        # 어댑터: 바탕 모델의 파일을 올리고 그 위에 어댑터를 얹습니다.
+        if state.base.context_length is not None:
+            context_size = min(context_size, state.base.context_length)
+        return ModelSource(
+            model_id=str(state.model_id),
+            storage_key=state.base.storage_key,
+            context_size=context_size,
+            adapter_storage_key=str(state.key),
+        )
 
     async def _measure(self, state: _ImportState) -> None:
         """6) 측정: 시험 적재에서 잰 GPU 메모리, 올리는 시간, 초당 토큰 수를 등록부에 적습니다."""
