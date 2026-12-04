@@ -1,9 +1,9 @@
 /**
  * @file ModelsWindowBody.tsx
- * @description 모델 창(FW-01)의 내용 — 자리 배정과 가져온 모델의 두 탭을 그립니다.
+ * @description 모델 창(FW-01)의 내용 — 자리 배정, 가져온 모델, 학습 결과물의 세 탭을 그립니다.
  * @module features/models/components/models-window/ModelsWindowBody
  *
- * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다. 학습 결과물 탭은 학습 데이터 단계에서 더합니다.
+ * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
  */
 
 "use client";
@@ -14,12 +14,13 @@ import { pickLabel } from "@/common/lib/pickLabel";
 import { ImportForm } from "@/features/models/components/import-form/ImportForm";
 import { ModelList } from "@/features/models/components/model-list/ModelList";
 import { SlotBoardSection } from "@/features/models/components/slot-board/SlotBoardSection";
+import { TrainedResultsSection } from "@/features/models/components/trained-results/TrainedResultsSection";
 import { useModels } from "@/features/models/hooks/useModels";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./ModelsWindowBody.module.css";
 
-const TABS = ["slots", "imported"] as const;
+const TABS = ["slots", "imported", "trained"] as const;
 
 type TabId = (typeof TABS)[number];
 
@@ -75,6 +76,7 @@ export function ModelsWindowBody(): ReactNode {
             {isImportOpen && <ImportForm onChanged={refresh} onClose={() => setIsImportOpen(false)} />}
           </>
         )}
+        {!isLoading && activeTab === "trained" && <TrainedResultsSection onSlotsChanged={refresh} />}
       </div>
     </div>
   );

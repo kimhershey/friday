@@ -103,6 +103,10 @@ export type ImportRequest = {
   kind: ModelKind;
   modelFormat: ModelFormat;
   licenseName: string | null;
+  /** PC 밖에서 학습한 결과물인지 */
+  externalTraining: boolean;
+  /** 학습에 쓴 묶음의 버전(예: "v3"). 적지 않으면 null */
+  datasetVersion: string | null;
   file: File;
 };
 

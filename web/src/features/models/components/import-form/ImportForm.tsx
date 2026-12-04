@@ -6,11 +6,20 @@
 
 "use client";
 
-import { useId, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { useModelImport } from "@/features/models/hooks/useModelImport";
 import { baseNameOfFile, formatOfFile } from "@/features/models/lib/modelsView";
+import { requestBundleVersions } from "@/features/models/services/evalsClient";
 import { MODEL_KINDS, type ModelFormat, type ModelKind } from "@/features/models/types/models";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -20,6 +29,10 @@ import styles from "./ImportForm.module.css";
 const ACCEPTED_FILES = ".gguf,.safetensors,.onnx";
 const MAX_NAME_CHARACTERS = 200;
 const DEFAULT_KIND: ModelKind = "chat";
+/** 어댑터는 언제나 학습한 결과물입니다. */
+const TRAINED_ONLY_KIND: ModelKind = "adapter";
+/** "학습에 쓴 묶음"을 적지 않았을 때의 고르기 값. */
+const NO_DATASET = "";
 
 type ImportFormProps = {
   /** 등록부가 바뀌었을 때 부르는 함수(목록을 다시 가져옵니다) */
@@ -50,7 +63,26 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ModelKind>(DEFAULT_KIND);
   const [licenseName, setLicenseName] = useState("");
+  const [isMarkedTrained, setIsMarkedTrained] = useState(false);
+  const [datasetVersion, setDatasetVersion] = useState(NO_DATASET);
+  const [bundleVersions, setBundleVersions] = useState<number[]>([]);
+  const trainedId = useId();
+  const datasetId = useId();
   const labels = strings.models.importForm;
+  const isTrained = isMarkedTrained || kind === TRAINED_ONLY_KIND;
+
+  // 양식이 열릴 때 다 만든 묶음의 버전을 가져옵니다. 못 가져오면 "적지 않음"만 고를 수 있습니다.
+  useEffect(() => {
+    const abortController = new AbortController();
+    const load = async (): Promise<void> => {
+      const result = await requestBundleVersions(abortController.signal);
+      if (result.ok && !abortController.signal.aborted) {
+        setBundleVersions(result.value);
+      }
+    };
+    void load();
+    return () => abortController.abort();
+  }, []);
 
   const isWorking = phase !== "idle";
   const isUnsupported = chosen !== null && chosen.modelFormat === null;
@@ -79,6 +111,8 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
       kind,
       modelFormat: chosen.modelFormat,
       licenseName: trimmedLicense === "" ? null : trimmedLicense,
+      externalTraining: isTrained,
+      datasetVersion: datasetVersion === NO_DATASET ? null : datasetVersion,
       file: chosen.file,
     });
     if (wasUploaded) {
@@ -164,6 +198,42 @@ export function ImportForm({ onChanged, onClose }: ImportFormProps): ReactNode {
         value={licenseName}
         onChange={(event) => setLicenseName(event.target.value)}
       />
+
+      <label className={styles.check} htmlFor={trainedId}>
+        <input
+          id={trainedId}
+          type="checkbox"
+          disabled={isWorking || kind === TRAINED_ONLY_KIND}
+          checked={isTrained}
+          onChange={(event) => setIsMarkedTrained(event.target.checked)}
+        />
+        {labels.trained}
+      </label>
+      <p className={styles.hint}>{labels.trainedHint}</p>
+      {isTrained && (
+        <>
+          <label className={styles.label} htmlFor={datasetId}>
+            {labels.dataset}
+          </label>
+          <select
+            id={datasetId}
+            className={styles.input}
+            disabled={isWorking}
+            value={datasetVersion}
+            onChange={(event) => setDatasetVersion(event.target.value)}
+          >
+            <option value={NO_DATASET}>{labels.datasetNone}</option>
+            {bundleVersions.map((version) => {
+              const label = t("models.importForm.datasetOption", { version });
+              return (
+                <option key={version} value={label}>
+                  {label}
+                </option>
+              );
+            })}
+          </select>
+        </>
+      )}
 
       {progressText !== null && (
         <div className={styles.progress} role="status">

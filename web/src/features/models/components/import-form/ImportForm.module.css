@@ -35,6 +35,20 @@
   border-radius: 0;
 }
 
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--frd-accent);
+}
+
 .hint {
   margin: 4px 0 0;
   font-size: 12px;
