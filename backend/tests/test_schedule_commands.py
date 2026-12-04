@@ -72,6 +72,10 @@ pytestmark = pytest.mark.db
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _COMMAND = "오늘 아침 주요 뉴스를 찾아 요약해서 읽어 줘"
 _ANSWER = "오늘은 눈 소식이 가장 큰 뉴스예요."
+# 보통의 테스트가 쓰는 시간 한도. 느린 CI에서도 한도에 걸리지 않게 넉넉히 둡니다.
+_ROOMY_LIMIT_SECONDS = 60.0
+# 시간 초과를 보는 테스트만 쓰는 짧은 한도.
+_SHORT_LIMIT = pytest.mark.parametrize("command_timeout", [0.3], indirect=True)
 
 
 class _Clock:
@@ -93,11 +97,28 @@ def synthesizer() -> FakeSynthesizer:
 
 
 @pytest.fixture
-def app(db_engine: AsyncEngine, engines: ScriptedEngines, synthesizer: FakeSynthesizer) -> FastAPI:
+def command_timeout(request: pytest.FixtureRequest) -> float:
+    """
+    명령 예약 하나를 수행하는 시간의 한도(초).
+
+    시간 초과를 보는 테스트만 _SHORT_LIMIT로 짧게 잡습니다. 나머지는 느린 기계에서도
+    한도에 걸리지 않게 넉넉히 둡니다.
+    """
+    limit: float = getattr(request, "param", _ROOMY_LIMIT_SECONDS)
+    return limit
+
+
+@pytest.fixture
+def app(
+    db_engine: AsyncEngine,
+    engines: ScriptedEngines,
+    synthesizer: FakeSynthesizer,
+    command_timeout: float,
+) -> FastAPI:
     schedules = ScheduleClockSettings(
         command_wait_seconds=600,
         command_retry_seconds=10,
-        command_timeout_seconds=0.3,
+        command_timeout_seconds=command_timeout,
         _env_file=None,
     )
     return create_app(
@@ -333,6 +354,7 @@ async def test_a_command_waits_for_the_model_and_gives_up_after_a_while(
     assert (run.status, run.result_summary) == (RunStatus.FAILED.value, SUMMARY_NOT_READY)
 
 
+@_SHORT_LIMIT
 async def test_a_command_that_takes_too_long_is_stopped(
     commands: ScheduleCommandService,
     engines: ScriptedEngines,
@@ -666,10 +688,11 @@ async def test_the_pc_is_left_on_while_another_schedule_rings_or_waits(
     assert (await _get(session_factory, run_id)).result_summary == f"{_ANSWER} {AFTER_BUSY}"
 
 
+@_SHORT_LIMIT
 async def test_the_pc_also_goes_back_down_after_a_command_that_failed(
     put_back: _PutBack, engines: ScriptedEngines, session_factory: SessionFactory
 ) -> None:
-    # 답을 주지 않아 정해 둔 시간(0.3초)을 넘기는 모델.
+    # 답을 주지 않아 정해 둔 시간(_SHORT_LIMIT)을 넘기는 모델.
     engines.holds.append(AnswerHold(after_chunks=0))
     run_id = await _add(session_factory, shuts_down_after=True)
 
