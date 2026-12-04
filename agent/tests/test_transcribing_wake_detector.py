@@ -1,0 +1,280 @@
+"""
+@file test_transcribing_wake_detector.py
+@description 말의 첫머리를 인식기로 받아 적어 호출어를 가리는 감지기를 가짜 인식기로 확인합니다(HST-WAKE-01).
+@module agent.tests.test_transcribing_wake_detector
+"""
+
+import threading
+import time
+from collections.abc import Iterator
+from typing import Protocol
+
+import pytest
+
+from agent.tests.voice_fakes import (
+    FRAME_SECONDS,
+    SAMPLE_RATE,
+    SILENCE_FRAME,
+    FakeSpeechDetector,
+    speech_frame,
+)
+from agent.wake.ports import WakeHit
+from agent.wake.transcribing_wake_detector import TranscribingWakeWordDetector, WakeProbeRules
+from agent.wake.wake_phrase import WakePhrase
+
+# 토막 하나가 1/32초이므로 그 배수로 둡니다.
+_RULES = WakeProbeRules(
+    speech_start_seconds=2 * FRAME_SECONDS,
+    speech_end_seconds=4 * FRAME_SECONDS,
+    probe_seconds=8 * FRAME_SECONDS,
+    pre_roll_seconds=2 * FRAME_SECONDS,
+    more_speech_seconds=3 * FRAME_SECONDS,
+    result_wait_seconds=40 * FRAME_SECONDS,
+)
+
+
+class _Recognizer:
+    """받은 소리를 적어 두고, 정해 둔 글을 차례로 돌려주는 가짜 인식기."""
+
+    def __init__(self, *answers: str) -> None:
+        self._answers = list(answers)
+        self.heard: list[bytes] = []
+        self.done = threading.Event()
+        self.hold = threading.Event()
+        self.hold.set()
+        self.error: Exception | None = None
+
+    def transcribe(self, audio: bytes, sample_rate: int) -> str:
+        assert sample_rate == SAMPLE_RATE
+        self.hold.wait(timeout=2)
+        self.heard.append(audio)
+        answer = self._answers.pop(0) if self._answers else ""
+        self.done.set()
+        if self.error is not None:
+            raise self.error
+        return answer
+
+
+class _Rig:
+    """감지기와 가짜 인식기를 한데 묶은 시험대."""
+
+    def __init__(self, *answers: str) -> None:
+        self.recognizer = _Recognizer(*answers)
+        self.detector = TranscribingWakeWordDetector(
+            sample_rate=SAMPLE_RATE,
+            speech_detector=FakeSpeechDetector(),
+            recognizer=self.recognizer,
+            phrase=WakePhrase(),
+            rules=_RULES,
+        )
+
+    def hear(self, *frames: bytes) -> list[WakeHit | None]:
+        return [self.detector.detect(frame) for frame in frames]
+
+    def hold_recognizer(self) -> None:
+        """인식이 바로 끝나지 않게 붙들어 둡니다. `wait_for_recognizer`가 풀어 줍니다."""
+        self.recognizer.hold.clear()
+
+    def wait_for_recognizer(self) -> None:
+        """붙들어 둔 인식을 풀고, 끝날 때까지 기다립니다."""
+        self.recognizer.hold.set()
+        assert self.recognizer.done.wait(timeout=2)
+        self.recognizer.done.clear()
+        # 결과가 감지기에 닿을 틈을 줍니다.
+        time.sleep(0.02)
+
+
+class _RigMaker(Protocol):
+    def __call__(self, *answers: str) -> _Rig: ...
+
+
+@pytest.fixture
+def rig() -> Iterator[_RigMaker]:
+    made: list[_Rig] = []
+
+    def _make(*answers: str) -> _Rig:
+        made.append(_Rig(*answers))
+        return made[-1]
+
+    yield _make
+    for item in made:
+        item.detector.close()
+
+
+def _speech(count: int) -> list[bytes]:
+    return [speech_frame(mark) for mark in range(1, count + 1)]
+
+
+def test_the_opening_of_speech_is_recognized_and_wakes_once(rig: _RigMaker) -> None:
+    bench = rig("프라이데이, 불 꺼 줘")
+    bench.hold_recognizer()
+
+    during = bench.hear(SILENCE_FRAME, *_speech(12))
+    bench.wait_for_recognizer()
+    after = bench.hear(*_speech(3))
+
+    # 인식이 끝나기 전에는 알리지 않고, 끝난 뒤의 첫 토막에서 한 번만 알립니다.
+    assert not any(during)
+    assert [hit is not None for hit in after] == [True, False, False]
+    # 말 한 번에 한 번만 인식합니다.
+    assert len(bench.recognizer.heard) == 1
+
+
+def test_only_the_opening_is_handed_to_the_recognizer(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+    frames = _speech(20)
+
+    bench.hear(SILENCE_FRAME, SILENCE_FRAME, SILENCE_FRAME, *frames)
+    bench.wait_for_recognizer()
+
+    heard = bench.recognizer.heard[0]
+    # 말의 시작을 알아채기 전의 소리(조금)와 첫머리만 넘깁니다.
+    assert heard.startswith(SILENCE_FRAME)
+    assert frames[0] in heard
+    assert frames[-1] not in heard
+    assert len(heard) <= 12 * len(SILENCE_FRAME)
+
+
+def test_speech_that_is_not_the_wake_word_does_not_wake(rig: _RigMaker) -> None:
+    bench = rig("오늘 저녁 뭐 먹지")
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    after = bench.hear(*_speech(10))
+
+    assert not any(after)
+    # 같은 말이 이어지는 동안에는 다시 인식하지 않습니다.
+    assert len(bench.recognizer.heard) == 1
+
+
+def test_a_short_call_is_recognized_when_the_speech_ends(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+
+    # 첫머리를 다 모으기 전에 말이 끝난 경우입니다.
+    bench.hold_recognizer()
+    bench.hear(*_speech(5), *[SILENCE_FRAME] * 4)
+    bench.wait_for_recognizer()
+
+    (hit,) = bench.hear(SILENCE_FRAME)
+    # 호출만 했습니다. 뒤에 이어진 말이 없습니다.
+    assert hit is not None
+    assert not hit.has_more_speech
+
+
+def test_each_new_speech_is_looked_at_again(rig: _RigMaker) -> None:
+    bench = rig("음 그러니까", "프라이데이 알람 맞춰 줘")
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12), *[SILENCE_FRAME] * 6)
+    bench.wait_for_recognizer()
+    first = bench.hear(SILENCE_FRAME)
+    bench.hold_recognizer()
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    second = bench.hear(speech_frame(40))
+
+    assert first == [None]
+    assert second[0] is not None
+
+
+def test_reset_forgets_a_result_still_on_its_way(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+    bench.recognizer.hold.clear()
+
+    bench.hear(*_speech(12))
+    bench.detector.reset()
+    bench.recognizer.hold.set()
+    time.sleep(0.05)
+
+    # 음소거하거나 연결이 끊겨 잊으라고 한 뒤에는, 그 전에 맡긴 인식으로 깨어나지 않습니다.
+    assert not any(bench.hear(*[SILENCE_FRAME] * 3))
+
+
+def test_a_wake_hit_carries_the_speech_from_its_start(rig: _RigMaker) -> None:
+    bench = rig("프라이데이 오늘 날씨")
+    bench.hold_recognizer()
+    frames = _speech(14)
+
+    bench.hear(SILENCE_FRAME, SILENCE_FRAME, SILENCE_FRAME, *frames[:12])
+    bench.wait_for_recognizer()
+    hit, *_rest = bench.hear(*frames[12:])
+
+    # 인식을 기다리는 동안 이어진 말까지, 호출어가 든 말의 처음부터 지금 토막까지를 내줍니다(VR-03).
+    assert hit is not None
+    assert hit.has_more_speech
+    assert hit.audio == b"".join([SILENCE_FRAME, *frames[:13]])
+    assert hit.seconds == pytest.approx(14 * FRAME_SECONDS)
+
+
+def test_speech_that_went_on_after_the_opening_counts_as_more(rig: _RigMaker) -> None:
+    # 인식기는 첫머리에서 호출어만 받아 적었지만, 맡긴 뒤에도 말이 이어졌습니다.
+    bench = rig("프라이데이")
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(50))
+
+    assert hit is not None
+    assert hit.has_more_speech
+
+
+def test_speech_that_is_not_the_wake_word_is_dropped(rig: _RigMaker) -> None:
+    bench = rig("오늘 저녁 뭐 먹지", "프라이데이")
+    bench.hold_recognizer()
+    first = _speech(12)
+
+    bench.hear(*first, *[SILENCE_FRAME] * 6)
+    bench.wait_for_recognizer()
+    bench.hear(SILENCE_FRAME)
+    bench.hold_recognizer()
+    bench.hear(*[speech_frame(60)] * 5, *[SILENCE_FRAME] * 4)
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(SILENCE_FRAME)
+
+    # 호출어가 아니었던 앞의 말은 뒤의 호출과 함께 나가지 않습니다(NF-07).
+    assert hit is not None
+    assert first[0] not in hit.audio
+    assert speech_frame(60) in hit.audio
+
+
+def test_speech_that_starts_while_waiting_is_looked_at_next(rig: _RigMaker) -> None:
+    bench = rig("어 그래", "프라이데이 불 켜 줘")
+    bench.hold_recognizer()
+
+    # 앞의 말을 맡겨 둔 사이에 새 말이 시작됩니다.
+    bench.hear(*_speech(5), *[SILENCE_FRAME] * 4)
+    bench.hear(*[speech_frame(70)] * 6)
+    bench.wait_for_recognizer()
+    bench.hold_recognizer()
+    bench.hear(*[speech_frame(71)] * 6)
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(72))
+
+    assert hit is not None
+    assert hit.audio.count(speech_frame(70)) == 6
+    assert speech_frame(1) not in hit.audio
+
+
+def test_a_result_that_takes_too_long_is_given_up(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+    bench.hold_recognizer()
+
+    waiting = bench.hear(*_speech(12), *[SILENCE_FRAME] * 45)
+    bench.wait_for_recognizer()
+    late = bench.hear(*[SILENCE_FRAME] * 3)
+
+    # 한참 뒤에 깨어나면 사용자가 무엇을 불렀는지 알 수 없습니다. 늦은 결과는 버립니다.
+    assert not any(waiting)
+    assert not any(late)
+
+
+def test_a_failing_recognizer_does_not_wake(rig: _RigMaker) -> None:
+    bench = rig()
+    bench.recognizer.error = RuntimeError("시험용 오류")
+
+    bench.hear(*_speech(5), *[SILENCE_FRAME] * 4)
+    bench.wait_for_recognizer()
+
+    assert not any(bench.hear(*[SILENCE_FRAME] * 3))

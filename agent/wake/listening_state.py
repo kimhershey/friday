@@ -19,6 +19,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from agent.wake.ports import WakeHit
 from agent.wake.speech_gate import GateChange, SpeechGate
 from shared.domain.voice import ListeningState
 
@@ -88,8 +89,19 @@ class StopPlayback:
     """끼어들었으니 재생을 멈추고 그 사실을 알립니다(`speech.finished`의 barge_in)."""
 
 
+@dataclass(frozen=True)
+class AcknowledgeWake:
+    """호출만 했으니 듣고 있다는 응답음을 냅니다(VR-03). 명령을 이어 말했으면 내지 않습니다."""
+
+
 type Effect = (
-    ReportState | BeginUtterance | SendAudio | EndUtterance | CancelUtterance | StopPlayback
+    ReportState
+    | BeginUtterance
+    | SendAudio
+    | EndUtterance
+    | CancelUtterance
+    | StopPlayback
+    | AcknowledgeWake
 )
 
 
@@ -102,6 +114,8 @@ class _Utterance:
     elapsed_seconds: float
     # 말소리가 한 번이라도 시작됐는지. 호출어만 부르고 아직 말하지 않았으면 False.
     has_speech: bool
+    # 호출어 감지기가 들고 있다가 먼저 넘긴 소리의 길이(초). 말이 없는 시간을 셀 때는 뺍니다.
+    lead_seconds: float = 0.0
 
 
 def _new_utterance_id() -> str:
@@ -152,14 +166,14 @@ class ListeningMachine:
         return ReportState(self._state)
 
     def hear(
-        self, frame: bytes, seconds: float, *, is_wake_word: bool, is_speech: bool
+        self, frame: bytes, seconds: float, *, wake: WakeHit | None, is_speech: bool
     ) -> list[Effect]:
         """
         마이크의 토막 하나를 받습니다.
 
         @param frame: PCM 토막
         @param seconds: 토막의 길이(초)
-        @param is_wake_word: 이 토막에서 호출어를 들었는지
+        @param wake: 이 토막에서 호출어를 들었으면 감지기가 알려 준 것, 아니면 None
         @param is_speech: 이 토막이 말소리인지
         @returns: 해야 할 일(차례대로)
         """
@@ -176,13 +190,13 @@ class ListeningMachine:
         else:
             self._drop_pre_roll()
 
-        # 2) 호출어: 호출어 다음 소리부터 넘깁니다.
-        if is_wake_word:
-            return self._begin(with_pre_roll=False)
+        # 2) 호출어: 감지기가 들고 있던 소리가 있으면 그것부터, 없으면 다음 소리부터 넘깁니다.
+        if wake is not None:
+            return self._begin_on_wake(wake)
 
         # 3) 후속 대기나 재생 중의 말소리: 말의 첫머리가 잘리지 않게 직전 소리부터 넘깁니다.
         if can_start_on_speech and change is GateChange.OPENED:
-            return self._begin(with_pre_roll=True)
+            return self._begin_on_speech()
 
         # 4) 후속 대기가 끝나면 대기로 돌아갑니다.
         if self._state is ListeningState.FOLLOW_UP:
@@ -261,27 +275,51 @@ class ListeningMachine:
             return True
         return self._is_playing and self._rules.barge_in_on_speech
 
-    def _begin(self, *, with_pre_roll: bool) -> list[Effect]:
+    def _begin(self, *, has_speech: bool) -> tuple[_Utterance, list[Effect]]:
         """말을 넘기기 시작합니다. 재생 중이었으면 먼저 멈춥니다."""
         effects: list[Effect] = []
         if self._is_playing:
             self._is_playing = False
             effects.append(StopPlayback())
 
-        utterance = _Utterance(self._new_id(), elapsed_seconds=0.0, has_speech=with_pre_roll)
+        utterance = _Utterance(self._new_id(), elapsed_seconds=0.0, has_speech=has_speech)
         self._utterance = utterance
         self._state = ListeningState.LISTENING
         effects.append(ReportState(ListeningState.LISTENING))
         effects.append(BeginUtterance(utterance.utterance_id))
+        return utterance, effects
 
-        if with_pre_roll:
-            for audio, seconds in self._pre_roll:
-                utterance.elapsed_seconds += seconds
-                effects.append(SendAudio(utterance.utterance_id, audio))
-        else:
-            # 호출어 자체는 말로 세지 않습니다. 그 뒤에 시작되는 말부터 셉니다.
-            self._gate.reset()
+    def _begin_on_speech(self) -> list[Effect]:
+        """호출어 없이 말소리로 시작합니다. 들고 있던 직전 소리부터 넘깁니다."""
+        utterance, effects = self._begin(has_speech=True)
+        for audio, seconds in self._pre_roll:
+            utterance.elapsed_seconds += seconds
+            effects.append(SendAudio(utterance.utterance_id, audio))
         self._drop_pre_roll()
+        return effects
+
+    def _begin_on_wake(self, wake: WakeHit) -> list[Effect]:
+        """호출어로 시작합니다. 호출만 했는지, 명령을 한 숨에 이어 말했는지에 따라 달리 셉니다."""
+        # 말이 아직 이어지는 중인지는 문을 되돌리기 전에 봐 둡니다.
+        is_still_speaking = self._gate.is_open
+        utterance, effects = self._begin(has_speech=wake.has_more_speech)
+        self._drop_pre_roll()
+
+        # 1) 감지기가 들고 있던 소리(호출어가 든 말의 처음부터)를 먼저 넘깁니다.
+        if wake.audio:
+            utterance.elapsed_seconds += wake.seconds
+            utterance.lead_seconds = wake.seconds
+            effects.append(SendAudio(utterance.utterance_id, wake.audio))
+
+        # 2) 호출만 했으면 응답음을 내고, 그 뒤에 시작되는 말부터 셉니다. 호출어는 말로 세지 않습니다.
+        if not wake.has_more_speech:
+            self._gate.reset()
+            effects.append(AcknowledgeWake())
+            return effects
+
+        # 3) 한 숨에 한 말이 벌써 끝났으면 바로 넘깁니다. 이어지는 중이면 조용해질 때 끝납니다.
+        if not is_still_speaking:
+            return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
         return effects
 
     def _hear_utterance(
@@ -298,8 +336,9 @@ class ListeningMachine:
             return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
 
         # 2) 호출만 하고 말이 없으면 버립니다.
+        waited_seconds = utterance.elapsed_seconds - utterance.lead_seconds
         is_silent_too_long = (
-            not utterance.has_speech and utterance.elapsed_seconds >= self._rules.no_speech_seconds
+            not utterance.has_speech and waited_seconds >= self._rules.no_speech_seconds
         )
         if is_silent_too_long:
             return [*effects, *self._finish(CancelUtterance(utterance.utterance_id))]

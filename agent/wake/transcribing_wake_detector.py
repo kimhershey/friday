@@ -1,0 +1,302 @@
+"""
+@file transcribing_wake_detector.py
+@description 호출과 듣기(HST-WAKE-01) — 말의 첫머리를 작은 음성 인식기로 받아 적어 호출어인지 가리는 감지기입니다.
+@module agent.wake.transcribing_wake_detector
+
+한국어 호출어의 전용 모델이 없어도 쓸 수 있는 방식입니다. 말소리가 시작되면 첫머리만 모아
+인식기에 맡기고, 받아 적은 글이 호출어로 시작하면 호출로 봅니다.
+
+- 인식은 시간이 걸리므로 다른 스레드에서 하고, `detect`는 토막을 받아 두고 바로 돌아옵니다.
+  결과가 나온 뒤의 첫 토막에서 알립니다.
+- 말 한 번에 한 번만 인식합니다. 호출어가 아니었으면 그 말이 끝날 때까지 다시 보지 않습니다.
+- 인식을 기다리는 동안 이어진 말이 잘리지 않게, 그 말의 소리를 결과가 나올 때까지만 들고 있습니다.
+  호출어였으면 호출어부터 지금까지의 소리를 함께 내주고(VR-03), 아니었으면 바로 버립니다.
+  저장하지 않고, 호출어가 아닌 말은 이 프로세스 밖으로 나가지 않습니다(NF-07).
+"""
+
+import enum
+import logging
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Protocol
+
+from agent.wake.ports import SpeechDetector, WakeHit
+from agent.wake.speech_gate import GateChange, SpeechGate
+from agent.wake.wake_phrase import WakePhrase
+
+logger = logging.getLogger(__name__)
+
+_PCM_SAMPLE_BYTES = 2
+
+
+class PhraseRecognizer(Protocol):
+    """짧은 소리를 글로 받아 적는 약속. 이 프로세스 안에서 도는 작은 모델이 맡습니다."""
+
+    def transcribe(self, audio: bytes, sample_rate: int) -> str:
+        """
+        소리를 받아 적습니다. 다른 스레드에서 불립니다.
+
+        @param audio: PCM 소리(16비트, 한 채널)
+        @param sample_rate: 표본 주파수(Hz)
+        @returns: 받아 적은 글. 알아듣지 못했으면 빈 글
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class WakeProbeRules:
+    """
+    첫머리를 얼마나 모아 인식할지 정하는 값. 단위는 초입니다.
+
+    @param speech_start_seconds: 말소리가 이만큼 이어지면 말이 시작된 것으로 봅니다.
+    @param speech_end_seconds: 조용함이 이만큼 이어지면 말이 끝난 것으로 봅니다.
+    @param probe_seconds: 말이 시작된 뒤 이만큼 모이면 인식합니다. 호출어 한 마디가 들어갈 길이입니다.
+    @param pre_roll_seconds: 말의 시작을 알아채기 전의 소리를 이만큼 함께 넘깁니다(첫 소리가 잘리지 않게).
+    @param more_speech_seconds: 인식에 맡긴 뒤에도 말소리가 이만큼 더 들렸으면, 호출어 뒤에 말이
+        이어진 것으로 봅니다.
+    @param result_wait_seconds: 인식의 결과를 이만큼 기다려도 오지 않으면 그 말은 버립니다.
+    """
+
+    speech_start_seconds: float = 0.15
+    speech_end_seconds: float = 0.4
+    probe_seconds: float = 1.5
+    pre_roll_seconds: float = 0.3
+    more_speech_seconds: float = 0.3
+    result_wait_seconds: float = 3.0
+
+
+class _Stage(enum.Enum):
+    """말 하나를 다루는 단계."""
+
+    # 말이 없습니다. 직전 소리만 조금 들고 있습니다.
+    IDLE = "idle"
+    # 말이 시작돼 첫머리를 모으는 중입니다.
+    COLLECTING = "collecting"
+    # 첫머리를 인식기에 맡기고 결과를 기다리는 중입니다.
+    WAITING = "waiting"
+    # 이 말은 이미 가렸습니다. 말이 끝날 때까지 다시 보지 않습니다.
+    JUDGED = "judged"
+
+
+def _report_warm_up(warming: Future[str]) -> None:
+    """모델을 미리 읽은 결과를 남깁니다."""
+    if warming.cancelled():
+        return
+    error = warming.exception()
+    if error is None:
+        logger.info("호출어를 가리는 인식 모델을 읽었습니다.")
+        return
+    logger.error("호출어를 들을 수 없습니다. %s", error)
+
+
+class TranscribingWakeWordDetector:
+    """
+    음성 인식으로 호출어를 가리는 감지기(`WakeWordDetector`의 구현).
+
+    @param sample_rate: 마이크의 표본 주파수(Hz)
+    @param speech_detector: 말소리 감지기. 음성 대화가 쓰는 것과 따로 된 것을 줍니다(안에 든 상태가 다름).
+    @param recognizer: 첫머리를 받아 적는 인식기
+    @param phrase: 호출어의 받아들이는 꼴
+    @param rules: 모으는 길이. 주지 않으면 기본값을 씁니다.
+    """
+
+    def __init__(
+        self,
+        *,
+        sample_rate: int,
+        speech_detector: SpeechDetector,
+        recognizer: PhraseRecognizer,
+        phrase: WakePhrase,
+        rules: WakeProbeRules | None = None,
+    ) -> None:
+        self._sample_rate = sample_rate
+        self._speech_detector = speech_detector
+        self._recognizer = recognizer
+        self._phrase = phrase
+        self._rules = rules or WakeProbeRules()
+        self._gate = SpeechGate(
+            start_seconds=self._rules.speech_start_seconds,
+            end_seconds=self._rules.speech_end_seconds,
+        )
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wake-probe")
+        self._stage = _Stage.IDLE
+        # 말이 없는 동안의 직전 소리, 또는 지금 다루는 말의 처음부터의 소리.
+        self._frames: list[bytes] = []
+        self._pending: Future[str] | None = None
+        # 결과를 기다린 시간과, 그동안 더 들린 말소리의 길이(초).
+        self._waited_seconds = 0.0
+        self._more_speech_seconds = 0.0
+        # 결과를 기다리는 동안 새 말이 시작됐으면 그 말이 시작되는 토막의 자리.
+        self._next_speech_at: int | None = None
+        self._has_reported_failure = False
+
+    def detect(self, frame: bytes) -> WakeHit | None:
+        """
+        토막 하나를 받아, 호출어를 들었다는 결과가 나왔는지 알려 줍니다.
+
+        @param frame: 마이크의 PCM 토막
+        @returns: 호출어를 들었으면 호출어부터 지금까지의 소리를 담은 결과, 아니면 None.
+            한 번 부른 것에 한 번만 냅니다.
+        """
+        seconds = self._seconds_of(frame)
+        is_speech = self._speech_detector.is_speech(frame)
+        change = self._gate.update(is_speech, seconds)
+        self._frames.append(frame)
+
+        # 1) 말이 없을 때: 직전 소리만 조금 들고 있다가, 말이 시작되면 모으기 시작합니다.
+        if self._stage is _Stage.IDLE:
+            if change is not GateChange.OPENED:
+                self._trim_to(self._rules.pre_roll_seconds)
+                return None
+            self._stage = _Stage.COLLECTING
+
+        # 2) 이미 가린 말: 끝날 때까지 흘려보냅니다.
+        if self._stage is _Stage.JUDGED:
+            self._frames.clear()
+            if change is GateChange.CLOSED:
+                self._stage = _Stage.IDLE
+            return None
+
+        # 3) 결과를 기다리는 중: 결과가 나왔으면 가립니다.
+        if self._stage is _Stage.WAITING:
+            hit = self._watch_result(seconds, is_speech=is_speech, change=change)
+            # 호출어가 아니었고 그 사이에 새 말이 시작됐을 때만 아래로 내려가 그 말을 모읍니다.
+            if hit is not None or not self._is_at(_Stage.COLLECTING):
+                return hit
+
+        # 4) 첫머리가 다 모였거나 말이 일찍 끝났으면 인식기에 맡깁니다.
+        is_enough = self._seconds_held() >= self._rules.probe_seconds
+        if is_enough or not self._gate.is_open:
+            self._probe()
+        return None
+
+    def warm_up(self) -> None:
+        """
+        인식기가 모델을 미리 읽게 합니다. 기다리지 않고 바로 돌아옵니다.
+
+        모델을 읽는 데 몇 초가 걸려, 미리 읽어 두지 않으면 켠 뒤 첫 호출을 놓칩니다.
+        """
+        # 조용한 소리를 한 번 받아 적게 합니다. 인식에 쓰는 그 스레드에서 읽으므로 순서가 지켜집니다.
+        silence = bytes(_PCM_SAMPLE_BYTES * self._sample_rate // 10)
+        warming = self._worker.submit(self._recognizer.transcribe, silence, self._sample_rate)
+        warming.add_done_callback(_report_warm_up)
+
+    def reset(self) -> None:
+        """지금까지 들은 것을 잊습니다. 맡겨 둔 인식의 결과도 버립니다."""
+        self._gate.reset()
+        self._speech_detector.reset()
+        self._frames.clear()
+        self._stage = _Stage.IDLE
+        self._drop_pending()
+
+    def close(self) -> None:
+        """인식에 쓰던 스레드를 정리합니다."""
+        self.reset()
+        self._worker.shutdown(wait=False, cancel_futures=True)
+
+    def _probe(self) -> None:
+        """모은 첫머리를 인식기에 맡깁니다. 소리는 결과가 나올 때까지만 들고 있습니다."""
+        audio = b"".join(self._frames)
+        self._stage = _Stage.WAITING
+        self._waited_seconds = 0.0
+        self._more_speech_seconds = 0.0
+        self._next_speech_at = None
+        self._pending = self._worker.submit(self._recognizer.transcribe, audio, self._sample_rate)
+
+    def _watch_result(
+        self, seconds: float, *, is_speech: bool, change: GateChange | None
+    ) -> WakeHit | None:
+        """결과를 기다리는 동안의 토막 하나를 다룹니다. 결과가 나왔으면 가립니다."""
+        self._waited_seconds += seconds
+        if is_speech:
+            self._more_speech_seconds += seconds
+        # 맡긴 말이 끝난 뒤 새 말이 시작됐으면 그 자리를 적어 둡니다. 호출어가 아니었을 때 거기서부터 다시 봅니다.
+        if change is GateChange.OPENED:
+            self._next_speech_at = self._index_back(self._rules.pre_roll_seconds)
+
+        # 1) 결과가 아직이면 더 기다립니다. 너무 늦으면 그 말은 버립니다.
+        pending = self._pending
+        is_late = self._waited_seconds >= self._rules.result_wait_seconds
+        if pending is not None and not pending.done() and not is_late:
+            return None
+
+        # 2) 받아 적은 글이 호출어로 시작하는지 봅니다.
+        rest = None
+        if pending is not None and pending.done():
+            rest = self._read(pending)
+        elif is_late:
+            logger.warning(
+                "호출어를 가리는 인식이 %.1f초 넘게 걸려 버립니다.", self._waited_seconds
+            )
+        self._drop_pending()
+        if rest is None:
+            self._move_on()
+            return None
+
+        # 3) 호출어였습니다. 호출어부터 지금까지의 소리를 내주고, 이 말은 다시 보지 않습니다.
+        has_more_speech = bool(rest) or (
+            self._more_speech_seconds >= self._rules.more_speech_seconds
+        )
+        hit = WakeHit(
+            audio=b"".join(self._frames),
+            seconds=self._seconds_held(),
+            has_more_speech=has_more_speech,
+        )
+        self._frames.clear()
+        self._stage = _Stage.JUDGED if self._gate.is_open else _Stage.IDLE
+        return hit
+
+    def _read(self, pending: Future[str]) -> str | None:
+        """끝난 인식의 글에서 호출어 뒤의 말을 꺼냅니다. 호출어가 아니거나 인식하지 못했으면 None."""
+        if pending.cancelled():
+            return None
+        error = pending.exception()
+        if error is not None:
+            # 모델이 없으면 말소리마다 실패합니다. 이어지는 실패는 처음 한 번만 남깁니다.
+            if not self._has_reported_failure:
+                logger.warning("호출어를 가리는 인식이 실패했습니다: %s", error)
+            self._has_reported_failure = True
+            return None
+        self._has_reported_failure = False
+        return self._phrase.rest_after(pending.result())
+
+    def _move_on(self) -> None:
+        """호출어가 아니었습니다. 들고 있던 소리를 버리고, 그 사이에 시작된 새 말이 있으면 거기서부터 모읍니다."""
+        next_speech_at = self._next_speech_at
+        self._next_speech_at = None
+        if next_speech_at is not None:
+            del self._frames[:next_speech_at]
+            self._stage = _Stage.COLLECTING
+            return
+        self._frames.clear()
+        self._stage = _Stage.JUDGED if self._gate.is_open else _Stage.IDLE
+
+    def _is_at(self, stage: _Stage) -> bool:
+        return self._stage is stage
+
+    def _drop_pending(self) -> None:
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
+
+    def _seconds_of(self, frame: bytes) -> float:
+        return len(frame) / (_PCM_SAMPLE_BYTES * self._sample_rate)
+
+    def _seconds_held(self) -> float:
+        return sum(self._seconds_of(frame) for frame in self._frames)
+
+    def _trim_to(self, seconds: float) -> None:
+        """들고 있는 소리를 뒤에서부터 정해 둔 길이만큼만 남깁니다. 지금 토막은 늘 남깁니다."""
+        del self._frames[: self._index_back(seconds)]
+
+    def _index_back(self, seconds: float) -> int:
+        """지금 토막에서 정해 둔 길이만큼 거슬러 올라간 토막의 자리를 셉니다."""
+        index = len(self._frames) - 1
+        held_seconds = self._seconds_of(self._frames[index])
+        while index > 0:
+            earlier_seconds = self._seconds_of(self._frames[index - 1])
+            if held_seconds + earlier_seconds > seconds:
+                break
+            held_seconds += earlier_seconds
+            index -= 1
+        return index

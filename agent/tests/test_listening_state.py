@@ -8,6 +8,7 @@ import itertools
 from dataclasses import replace
 
 from agent.wake.listening_state import (
+    AcknowledgeWake,
     BeginUtterance,
     CancelUtterance,
     Effect,
@@ -18,6 +19,7 @@ from agent.wake.listening_state import (
     SendAudio,
     StopPlayback,
 )
+from agent.wake.ports import WakeHit
 from shared.domain.voice import ListeningState
 
 # 토막 하나의 길이(초). 아래 시간 값은 모두 이 배수입니다.
@@ -37,6 +39,7 @@ _QUIET = b"quiet"
 _LISTENING = ReportState(ListeningState.LISTENING)
 _STANDBY = ReportState(ListeningState.STANDBY)
 _FOLLOW_UP = ReportState(ListeningState.FOLLOW_UP, 2.5)
+_CHIME = AcknowledgeWake()
 
 
 def _machine(rules: ListeningRules = _RULES) -> ListeningMachine:
@@ -45,17 +48,17 @@ def _machine(rules: ListeningRules = _RULES) -> ListeningMachine:
 
 
 def _wake(machine: ListeningMachine) -> list[Effect]:
-    return machine.hear(_WAKE, _FRAME, is_wake_word=True, is_speech=True)
+    return machine.hear(_WAKE, _FRAME, wake=WakeHit(), is_speech=True)
 
 
 def _speech(machine: ListeningMachine, audio: bytes = b"speech") -> list[Effect]:
-    return machine.hear(audio, _FRAME, is_wake_word=False, is_speech=True)
+    return machine.hear(audio, _FRAME, wake=None, is_speech=True)
 
 
 def _quiet(machine: ListeningMachine, count: int = 1) -> list[Effect]:
     effects: list[Effect] = []
     for _ in range(count):
-        effects += machine.hear(_QUIET, _FRAME, is_wake_word=False, is_speech=False)
+        effects += machine.hear(_QUIET, _FRAME, wake=None, is_speech=False)
     return effects
 
 
@@ -82,7 +85,7 @@ def test_wake_word_starts_listening_from_the_next_frame() -> None:
     first = _quiet(machine)
 
     # 호출어 토막 자체는 넘기지 않습니다.
-    assert started == [_LISTENING, BeginUtterance("u1")]
+    assert started == [_LISTENING, BeginUtterance("u1"), _CHIME]
     assert first == [SendAudio("u1", _QUIET)]
     assert machine.is_capturing
 
@@ -206,7 +209,7 @@ def test_wake_word_in_follow_up_starts_listening() -> None:
     machine = _machine()
     _follow_up(machine)
 
-    assert _wake(machine) == [_LISTENING, BeginUtterance("u1")]
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u1"), _CHIME]
 
 
 def test_sound_ongoing_when_follow_up_opens_must_start_again() -> None:
@@ -293,7 +296,7 @@ def test_wake_word_during_playback_barges_in() -> None:
     machine = _machine()
     machine.playback_began()
 
-    assert _wake(machine) == [StopPlayback(), _LISTENING, BeginUtterance("u1")]
+    assert _wake(machine) == [StopPlayback(), _LISTENING, BeginUtterance("u1"), _CHIME]
 
 
 def test_speech_barge_in_can_be_turned_off() -> None:
@@ -304,7 +307,7 @@ def test_speech_barge_in_can_be_turned_off() -> None:
     by_wake_word = _wake(machine)
 
     assert by_speech == []
-    assert by_wake_word == [StopPlayback(), _LISTENING, BeginUtterance("u1")]
+    assert by_wake_word == [StopPlayback(), _LISTENING, BeginUtterance("u1"), _CHIME]
 
 
 def test_playback_ending_while_listening_keeps_listening() -> None:
@@ -346,7 +349,7 @@ def test_muting_cancels_the_utterance_and_ignores_the_microphone() -> None:
     assert while_muted == []
     assert again == []
     assert unmuted == [_STANDBY]
-    assert _wake(machine) == [_LISTENING, BeginUtterance("u2")]
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u2"), _CHIME]
 
 
 def test_reset_forgets_the_utterance_and_playback() -> None:
@@ -377,3 +380,88 @@ def test_report_carries_the_time_left_in_follow_up() -> None:
     _quiet(machine, 4)
 
     assert machine.report() == ReportState(ListeningState.FOLLOW_UP, 1.5)
+
+
+def _wake_with(machine: ListeningMachine, *, has_more_speech: bool) -> list[Effect]:
+    """알아채는 데 시간이 걸리는 감지기가, 들고 있던 소리 1초와 함께 호출어를 알린 것으로 합니다."""
+    hit = WakeHit(audio=b"held", seconds=1.0, has_more_speech=has_more_speech)
+    return machine.hear(_WAKE, _FRAME, wake=hit, is_speech=has_more_speech)
+
+
+def test_command_said_in_one_breath_is_sent_from_its_start() -> None:
+    machine = _machine()
+    # 호출어부터 쉬지 않고 말하는 중에, 감지기가 뒤늦게 호출어를 알립니다.
+    _speech(machine)
+    _speech(machine)
+
+    started = _wake_with(machine, has_more_speech=True)
+    more = _speech(machine, b"more")
+    ended = _quiet(machine, 3)
+
+    # 응답음 없이, 감지기가 들고 있던 소리부터 넘깁니다(VR-03).
+    assert started == [_LISTENING, BeginUtterance("u1"), SendAudio("u1", b"held")]
+    assert more == [SendAudio("u1", b"more")]
+    assert ended[-2:] == [EndUtterance("u1"), _STANDBY]
+
+
+def test_short_command_that_already_ended_is_sent_at_once() -> None:
+    machine = _machine()
+    # "프라이데이 불 켜"를 다 말하고 조용해진 뒤에야 감지기가 호출어를 알립니다.
+    _speech(machine)
+    _speech(machine)
+    _quiet(machine, 3)
+
+    hit = WakeHit(audio=b"held", seconds=1.0, has_more_speech=True)
+    effects = machine.hear(_QUIET, _FRAME, wake=hit, is_speech=False)
+
+    assert effects == [
+        _LISTENING,
+        BeginUtterance("u1"),
+        SendAudio("u1", b"held"),
+        EndUtterance("u1"),
+        _STANDBY,
+    ]
+
+
+def test_late_wake_word_alone_waits_for_the_command() -> None:
+    machine = _machine()
+    _speech(machine)
+    _speech(machine)
+
+    started = _wake_with(machine, has_more_speech=False)
+    # 호출어의 끝자락 뒤로 조용해져도 끝내지 않고, 그 뒤의 말을 기다립니다.
+    waiting = _quiet(machine, 5)
+    _speech(machine)
+    _speech(machine)
+    ended = _quiet(machine, 3)
+
+    assert started == [_LISTENING, BeginUtterance("u1"), SendAudio("u1", b"held"), _CHIME]
+    assert all(isinstance(effect, SendAudio) for effect in waiting)
+    assert ended[-2:] == [EndUtterance("u1"), _STANDBY]
+
+
+def test_held_audio_does_not_shorten_the_wait_for_speech() -> None:
+    machine = _machine()
+    _wake_with(machine, has_more_speech=False)
+
+    # 들고 있던 소리 1초는 말을 기다린 시간으로 세지 않습니다. 10토막을 다 기다립니다.
+    before = _quiet(machine, 9)
+    cancelled = _quiet(machine)
+
+    assert all(isinstance(effect, SendAudio) for effect in before)
+    assert cancelled[-2:] == [CancelUtterance("u1"), _STANDBY]
+
+
+def test_held_audio_counts_toward_the_longest_length() -> None:
+    machine = _machine()
+    _speech(machine)
+    _speech(machine)
+    _wake_with(machine, has_more_speech=True)
+
+    # 가장 긴 길이 5초에서 들고 있던 1초를 뺀 4초(16토막)에서 끊습니다.
+    effects: list[Effect] = []
+    for _ in range(16):
+        effects += _speech(machine)
+
+    assert effects[-2:] == [EndUtterance("u1"), _STANDBY]
+    assert sum(isinstance(effect, SendAudio) for effect in effects) == 16
