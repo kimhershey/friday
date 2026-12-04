@@ -11,6 +11,7 @@ from shared.config.settings import (
     AppSettings,
     AutoScoreSettings,
     BackendEndpointSettings,
+    BackupSettings,
     DatabaseSettings,
     EngineLinkSettings,
     FeedbackSettings,
@@ -20,6 +21,7 @@ from shared.config.settings import (
     LoggingSettings,
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
+    StartupSettings,
     StorageSettings,
     WakeSettings,
     WatchSettings,
@@ -49,6 +51,8 @@ class SchedulerSettings:
     @param gpu: GPU 메모리 예산
     @param feedback: 학습 데이터를 모을지의 초기값(TR-13)
     @param auto_score: 쉬는 시간에 자동 점수를 매기는 방식(TR-10)
+    @param backup: 백업을 만드는 방식(NF-19)
+    @param startup: 뜰 때 하는 준비(DB의 변경 이력 올리기)
     """
 
     app: AppSettings
@@ -68,6 +72,8 @@ class SchedulerSettings:
     gpu: GpuSettings
     feedback: FeedbackSettings
     auto_score: AutoScoreSettings
+    backup: BackupSettings
+    startup: StartupSettings
 
 
 def load_scheduler_settings() -> SchedulerSettings:
@@ -94,4 +100,6 @@ def load_scheduler_settings() -> SchedulerSettings:
         gpu=GpuSettings(),
         feedback=FeedbackSettings(),
         auto_score=AutoScoreSettings(),
+        backup=BackupSettings(),
+        startup=StartupSettings(),
     )

@@ -679,6 +679,44 @@ class InferenceServerSettings(FridaySettings):
         return value
 
 
+class BackupSettings(FridaySettings):
+    """
+    백업(NF-19)을 만드는 방식. 주기는 화면의 설정에서 고르고, 여기에는 그 밖의 값을 둡니다.
+
+    @param pg_dump_path: DB를 떠 내는 프로그램(pg_dump)의 이름이나 위치
+    @param pg_restore_path: 떠 낸 DB를 되살리는 프로그램(pg_restore)의 이름이나 위치
+    @param hour: 자동 백업을 하는 시(사용자의 시간대, 0~23)
+    @param keep: 남겨 둘 백업 파일의 수. 넘치면 오래된 것부터 지웁니다.
+    @param tick_seconds: 백업할 때가 됐는지 살피는 간격
+    @param timeout_seconds: DB를 떠 내거나 되살리는 데 주는 시간의 한도
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_BACKUP_")
+
+    pg_dump_path: str = "pg_dump"
+    pg_restore_path: str = "pg_restore"
+    hour: Annotated[int, Field(ge=0, le=23)] = 3
+    keep: Annotated[int, Field(ge=1, le=365)] = 7
+    tick_seconds: Annotated[float, Field(gt=0, le=3600)] = 300.0
+    timeout_seconds: Annotated[float, Field(gt=0, le=86400)] = 1800.0
+
+
+class StartupSettings(FridaySettings):
+    """
+    작업 실행기가 뜰 때 하는 준비.
+
+    @param migrate: DB의 변경 이력을 최신으로 올릴지. 끄면 `python -m shared.db.migrate upgrade`를 직접 돌려야 합니다.
+    @param database_wait_seconds: DB가 아직 뜨지 않았을 때 기다리는 시간. 지나면 올리지 못한 채로 시작합니다.
+    @param database_retry_seconds: 다시 해 보는 간격
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_STARTUP_")
+
+    migrate: bool = True
+    database_wait_seconds: Annotated[float, Field(ge=0, le=600)] = 60.0
+    database_retry_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0
+
+
 class WatchSettings(FridaySettings):
     """
     프로세스 감시(SCH-WATCH)의 주기와 재시작 정책.

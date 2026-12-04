@@ -3,7 +3,7 @@
 @description 작업 실행기 본체(EU-04)의 실행 진입점입니다. 저장소 루트에서 `python -m scheduler`로 띄웁니다.
 @module scheduler.__main__
 
-프로세스 감시, GPU 관리자, 작업 큐를 함께 돌립니다. 예약 발동과 전원은 해당 구현 단계에서 더합니다.
+뜰 때 DB의 변경 이력을 최신으로 올린 뒤, 프로세스 감시, GPU 관리자, 작업 큐, 예약 시계 등을 함께 돌립니다.
 """
 
 import asyncio
@@ -13,6 +13,8 @@ from types import FrameType
 
 from scheduler.assembly import build_scheduler_parts
 from scheduler.settings import SchedulerSettings, load_scheduler_settings
+from scheduler.startup import prepare_database
+from shared.db.migrate import upgrade_all
 from shared.logging.setup import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -47,7 +49,10 @@ async def run(settings: SchedulerSettings) -> None:
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)
     logger.info("작업 실행기 시작")
+    database_url = settings.database.url
     try:
+        # 백엔드를 띄우기 전에 DB의 변경 이력을 최신으로 올립니다.
+        await prepare_database(lambda: upgrade_all(database_url), settings.startup, stop_event)
         await parts.run(stop_event)
     finally:
         await parts.aclose()

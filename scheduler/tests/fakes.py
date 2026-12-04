@@ -19,6 +19,7 @@ from shared.config.settings import (
     AppSettings,
     AutoScoreSettings,
     BackendEndpointSettings,
+    BackupSettings,
     DatabaseSettings,
     EngineLinkSettings,
     FeedbackSettings,
@@ -28,6 +29,7 @@ from shared.config.settings import (
     LoggingSettings,
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
+    StartupSettings,
     StorageSettings,
     WakeSettings,
     WatchSettings,
@@ -157,6 +159,8 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "gpu": GpuSettings(_env_file=None),
         "feedback": FeedbackSettings(_env_file=None),
         "auto_score": AutoScoreSettings(_env_file=None),
+        "backup": BackupSettings(_env_file=None),
+        "startup": StartupSettings(_env_file=None),
     }
     values.update(overrides)
     return SchedulerSettings(**values)

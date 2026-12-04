@@ -29,6 +29,7 @@ class JobKind(StrEnum):
     DATASET_EXPORT = "dataset_export"  # 학습 데이터 묶음 만들기(TR-06)
     MODEL_EVAL = "model_eval"  # 평가 세트로 모델 평가하기(TR-04)
     AUTO_SCORE = "auto_score"  # 평가가 없는 답에 자동으로 점수 매기기(TR-10)
+    BACKUP = "backup"  # DB와 사용자가 만든 파일을 백업하기(NF-19)
 
 
 class JobEventKind(StrEnum):
