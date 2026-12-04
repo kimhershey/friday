@@ -28,6 +28,7 @@ from backend.app.schemas.models import (
 )
 from harness.engines.profile_loader import list_profile_ids
 from shared.db.engine import SessionFactory, session_scope
+from shared.db.repositories.eval_run_repository import EvalRunRepository
 from shared.db.repositories.jobs_repository import JobsRepository
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.jobs import JobRow
@@ -363,6 +364,13 @@ class ModelService:
                     status.HTTP_409_CONFLICT,
                     "model_importing",
                     "가져오는 중인 모델은 먼저 가져오기를 멈춘 뒤에 지울 수 있습니다",
+                )
+            # 평가하는 중에는 시험 서버가 파일을 읽고 있으므로, 평가를 먼저 멈추게 합니다.
+            if await EvalRunRepository(session).has_running(model_id):
+                raise ApiError(
+                    status.HTTP_409_CONFLICT,
+                    "model_evaluating",
+                    "평가하는 중인 모델은 먼저 평가를 멈춘 뒤에 지울 수 있습니다",
                 )
             storage_key = row.storage_key
             await models.delete(model_id)

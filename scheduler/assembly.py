@@ -19,10 +19,12 @@ from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
 from scheduler.gpu.monitor import GpuMemoryMonitor
 from scheduler.jobs.dataset_export.handler import DatasetExportHandler
+from scheduler.jobs.model_eval.handler import ModelEvalHandler
 from scheduler.jobs.model_import.download import HttpModelDownloader
 from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
 from scheduler.jobs.runner import JobRunner
+from scheduler.jobs.trial_engine import trial_engine_factory
 from scheduler.link.agent_server import AgentLinkServer
 from scheduler.power.wake_keeper import WakeKeeper
 from scheduler.power.windows_wake import build_awake_lock, build_wake_timer
@@ -177,7 +179,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         interval_seconds=settings.gpu.monitor_seconds,
     )
 
-    # 3) 작업 큐: 백엔드가 등록한 긴 작업을 집어 처리합니다. 모델 가져오기와 학습 데이터 묶음 만들기입니다.
+    # 3) 작업 큐: 백엔드가 등록한 긴 작업을 집어 처리합니다. 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가입니다.
     model_import = ModelImportHandler(
         session_factory=session_factory,
         storage=storage,
@@ -190,9 +192,14 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         chat_trial=EngineChatTrial(settings.engine_link),
     )
     dataset_export = DatasetExportHandler(session_factory=session_factory, storage=storage)
+    model_eval = ModelEvalHandler(
+        session_factory=session_factory,
+        launcher=gpu_manager,
+        engine_factory=trial_engine_factory(settings.engine_link),
+    )
     job_runner = JobRunner(
         session_factory=session_factory,
-        handlers=[model_import, dataset_export],
+        handlers=[model_import, dataset_export, model_eval],
         settings=settings.jobs,
     )
 

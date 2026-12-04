@@ -76,6 +76,28 @@ def _board(
     )
 
 
+def _over_budget(report: BudgetReport, mode: OperatingMode | None = None) -> ApiError:
+    """
+    GPU 메모리 예산을 넘었다는 오류를 만듭니다. 넘는 양을 함께 보냅니다.
+
+    @param report: 셈 결과
+    @param mode: 여러 운영 모드를 함께 바꿀 때, 넘은 운영 모드
+    """
+    data: dict[str, int | str] = {
+        "over_mb": report.over_mb,
+        "used_mb": report.used_mb,
+        "budget_mb": report.budget_mb,
+    }
+    if mode is not None:
+        data["operating_mode"] = mode.value
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "gpu_budget_exceeded",
+        "이 조합은 GPU 메모리 예산을 넘습니다",
+        data=data,
+    )
+
+
 class SlotService:
     """
     자리와 배치 서비스.
@@ -129,16 +151,7 @@ class SlotService:
 
             # 예산을 넘으면 아무것도 바꾸지 않고 넘는 양을 알립니다.
             if not report.is_within_budget:
-                raise ApiError(
-                    status.HTTP_409_CONFLICT,
-                    "gpu_budget_exceeded",
-                    "이 조합은 GPU 메모리 예산을 넘습니다",
-                    data={
-                        "over_mb": report.over_mb,
-                        "used_mb": report.used_mb,
-                        "budget_mb": report.budget_mb,
-                    },
-                )
+                raise _over_budget(report)
 
             # 바뀐 자리만 고치고 배치 기록을 남깁니다.
             changed: list[str] = []
@@ -156,6 +169,99 @@ class SlotService:
         if changed:
             logger.info("자리 배정을 바꿨습니다: %s (%s)", ", ".join(changed), mode.value)
         return board
+
+    async def swap_model(
+        self, slot_name: str, from_model_id: uuid.UUID, to_model_id: uuid.UUID
+    ) -> list[OperatingMode]:
+        """
+        자리에 꽂힌 모델을 다른 모델로 바꿉니다. 그 모델이 꽂혀 있는 운영 모드를 한 번에 바꿉니다.
+        이전 모델은 지우지 않고, 배치 기록에 남겨 되돌릴 수 있게 합니다(TR-04).
+
+        @param slot_name: 자리 이름
+        @param from_model_id: 지금 꽂혀 있는 모델
+        @param to_model_id: 새로 꽂을 모델
+        @returns 바꾼 운영 모드. 그 모델이 어디에도 꽂혀 있지 않으면 빈 목록
+        @raises ApiError 꽂을 수 없는 모델이거나(404, 409) 예산을 넘을 때(409). 아무것도 바꾸지 않습니다.
+        """
+        async with session_scope(self._session_factory) as session:
+            models = ModelsRepository(session)
+            target = await self._load_assignable(models, slot_name, to_model_id)
+
+            # 1) 바꿀 운영 모드마다 새 조합을 셈합니다. 하나라도 예산을 넘으면 아무것도 바꾸지 않습니다.
+            plans: list[tuple[OperatingMode, BudgetReport]] = []
+            for mode in OperatingMode:
+                current = await self._load_current(models, mode)
+                held = current.get(slot_name)
+                if held is None or held.id != from_model_id:
+                    continue
+                merged = {**current, slot_name: target}
+                report = self._calculate(mode, merged)
+                if not report.is_within_budget:
+                    raise _over_budget(report, mode)
+                plans.append((mode, report))
+
+            # 2) 한 트랜잭션에서 모두 바꿉니다.
+            for mode, report in plans:
+                await models.assign_slot(mode, slot_name, target.id, budget=report.to_record())
+
+        changed = [mode for mode, _ in plans]
+        if changed:
+            modes = ", ".join(mode.value for mode in changed)
+            logger.info("자리의 모델을 교체했습니다: %s (%s)", slot_name, modes)
+        return changed
+
+    async def find_rollback_model(self, slot_name: str) -> ModelRow | None:
+        """
+        자리를 되돌리면 꽂힐 이전 모델을 찾습니다.
+
+        @param slot_name: 자리 이름
+        @returns 이전 모델. 바꾼 적이 없거나 이전 모델을 쓸 수 없으면 None
+        """
+        async with session_scope(self._session_factory) as session:
+            models = ModelsRepository(session)
+            steps = await self._rollback_steps(models, slot_name)
+            if not steps:
+                return None
+            return steps[0][1]
+
+    async def rollback(self, slot_name: str) -> list[OperatingMode]:
+        """
+        자리를 가장 나중에 바꾸기 전의 모델로 되돌립니다(TR-04 "명령 한 번으로 이전 버전 복구").
+        되돌린 것도 배치 기록에 남으므로, 한 번 더 부르면 다시 새 모델로 돌아갑니다.
+
+        @param slot_name: 자리 이름
+        @returns 되돌린 운영 모드
+        @raises ApiError 되돌릴 이전 모델이 없을 때(409), 예산을 넘을 때(409)
+        """
+        async with session_scope(self._session_factory) as session:
+            models = ModelsRepository(session)
+            steps = await self._rollback_steps(models, slot_name)
+            if not steps:
+                raise ApiError(
+                    status.HTTP_409_CONFLICT,
+                    "rollback_unavailable",
+                    "되돌릴 이전 모델이 없습니다",
+                    data={"slot": slot_name},
+                )
+
+            # 1) 되돌릴 운영 모드마다 조합을 셈합니다. 하나라도 예산을 넘으면 아무것도 바꾸지 않습니다.
+            plans: list[tuple[OperatingMode, ModelRow, BudgetReport]] = []
+            for mode, previous in steps:
+                current = await self._load_current(models, mode)
+                merged = {**current, slot_name: previous}
+                report = self._calculate(mode, merged)
+                if not report.is_within_budget:
+                    raise _over_budget(report, mode)
+                plans.append((mode, previous, report))
+
+            # 2) 한 트랜잭션에서 모두 되돌립니다.
+            for mode, previous, report in plans:
+                await models.assign_slot(mode, slot_name, previous.id, budget=report.to_record())
+
+        changed = [mode for mode, _, _ in plans]
+        modes = ", ".join(mode.value for mode in changed)
+        logger.info("자리를 이전 모델로 되돌렸습니다: %s (%s)", slot_name, modes)
+        return changed
 
     async def list_deployments(self, limit: int) -> DeploymentList:
         """배치 기록을 새것부터 내줍니다."""
@@ -176,6 +282,27 @@ class SlotService:
         return DeploymentList(items=items)
 
     # ── 안쪽 ─────────────────────────────────────────────
+
+    @staticmethod
+    async def _rollback_steps(
+        models: ModelsRepository, slot_name: str
+    ) -> list[tuple[OperatingMode, ModelRow]]:
+        """
+        자리를 가장 나중에 바꾼 기록에서, 운영 모드마다 되돌릴 이전 모델을 찾습니다.
+
+        @returns (운영 모드, 이전 모델)의 목록. 일반 모드가 맨 앞입니다. 이전 모델이 하나라도
+            없거나(자리가 비어 있었음, 지워짐) 사용 가능이 아니면 빈 목록
+        """
+        steps: list[tuple[OperatingMode, ModelRow]] = []
+        for deployment in await models.latest_deployments(slot_name):
+            if deployment.previous_model_id is None:
+                return []
+            previous = await models.get(deployment.previous_model_id)
+            if previous is None or previous.status != ModelStatus.AVAILABLE.value:
+                return []
+            steps.append((OperatingMode(deployment.operating_mode), previous))
+        mode_order = list(OperatingMode)
+        return sorted(steps, key=lambda step: mode_order.index(step[0]))
 
     def _calculate(
         self, mode: OperatingMode, assignments: Mapping[str, ModelRow | None]

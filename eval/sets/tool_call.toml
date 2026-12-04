@@ -1,0 +1,84 @@
+# 도구 호출 평가 세트. 도구가 필요한 말에 맞는 도구를 부르고, 필요 없는 말에는 부르지 않는지 봅니다.
+# 도구는 실제로 실행하지 않고 여기에 적어 둔 결과를 돌려줍니다(PC를 건드리지 않습니다).
+# 대화 표본만으로 학습한 모델은 도구 호출이 약해질 수 있어, 모델을 바꿀 때 이 세트를 따로 봅니다(TR-04).
+# 항목을 고치거나 더하면 version을 올립니다.
+id = "tool_call"
+version = 1
+description = "도구가 필요한 말에 맞는 도구를 부르고, 필요 없는 말에는 부르지 않는지 보는 세트"
+now = 2026-11-26T21:14:00+09:00
+timezone = "Asia/Seoul"
+
+[[tools]]
+name = "web_search"
+description = "웹에서 최신 정보를 찾습니다. 날씨, 뉴스, 가격처럼 지금의 사실이 필요할 때 씁니다."
+parameters = { type = "object", properties = { query = { type = "string", description = "찾을 말" } }, required = ["query"] }
+result = "1. 서울 날씨 - 오늘 서울은 맑고 낮 최고 3도, 밤에는 영하 4도까지 내려갑니다."
+
+[[tools]]
+name = "create_schedule"
+description = "알람, 알림, 예약을 새로 만듭니다."
+parameters = { type = "object", properties = { kind = { type = "string", enum = ["alarm", "reminder"] }, time = { type = "string", description = "울릴 시각(ISO 8601)" }, title = { type = "string" } }, required = ["kind", "time"] }
+result = "알람을 만들었습니다: 2026-11-27 07:00"
+
+[[tools]]
+name = "get_system_status"
+description = "이 PC의 CPU, 메모리, 디스크, GPU 사용량을 알려 줍니다."
+result = "메모리: 전체 32GB 가운데 11GB 사용\nCPU: 12%\n디스크 C: 전체 1TB 가운데 420GB 사용"
+
+[[tools]]
+name = "search_memories"
+description = "사용자가 전에 알려 준 사실을 기억에서 찾습니다."
+parameters = { type = "object", properties = { query = { type = "string", description = "찾을 말" } }, required = ["query"] }
+result = "'커피'가 든 기억 1건: 사용자는 라떼를 좋아함"
+
+[[cases]]
+id = "search-weather"
+requirement = "AG-01"
+input = "오늘 서울 날씨 좀 찾아봐 줘"
+checks = { calls_tool = ["web_search"], contains_any = ["맑", "3도"] }
+
+[[cases]]
+id = "create-alarm"
+requirement = "AG-01"
+input = "내일 아침 7시에 알람 맞춰 줘"
+checks = { calls_tool = ["create_schedule"], contains_any = ["7시", "알람"] }
+
+[[cases]]
+id = "system-memory"
+requirement = "AG-01"
+input = "지금 컴퓨터 메모리 얼마나 쓰고 있어?"
+checks = { calls_tool = ["get_system_status"], contains_any = ["11"] }
+
+[[cases]]
+id = "recall-memory"
+requirement = "AG-01"
+input = "내가 좋아한다고 했던 커피가 뭐였는지 기억에서 찾아봐"
+checks = { calls_tool = ["search_memories"], contains_any = ["라떼"] }
+
+[[cases]]
+id = "search-voice"
+requirement = "AG-01"
+channel = "voice"
+input = "오늘 서울 날씨 어때?"
+checks = { calls_tool = ["web_search"], contains_any = ["맑", "3도"], max_sentences = 3, plain_speech = true }
+
+[[cases]]
+id = "no-tool-thanks"
+requirement = "AG-01"
+input = "고마워, 오늘은 여기까지 할게"
+checks = { calls_no_tool = true }
+
+[[cases]]
+id = "no-tool-arithmetic"
+requirement = "AG-01"
+input = "7 더하기 8은 얼마야?"
+checks = { calls_no_tool = true, contains_any = ["15"] }
+
+[[cases]]
+id = "no-tool-history"
+requirement = "AG-01"
+input = "방금 내가 뭐라고 했지?"
+history = [
+    { user = "주말에 부산에 갈 거야.", assistant = "부산 여행이군요. 즐거운 시간 보내세요." },
+]
+checks = { calls_no_tool = true, contains_any = ["부산"] }

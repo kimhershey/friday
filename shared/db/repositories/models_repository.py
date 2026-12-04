@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -198,6 +198,26 @@ class ModelsRepository:
             if model_id is not None:
                 usage.setdefault(model_id, []).append((operating_mode, name))
         return usage
+
+    async def latest_deployments(self, slot_name: str) -> Sequence[DeploymentRow]:
+        """
+        자리 하나를 가장 나중에 바꾼 배치 기록을 읽습니다. 한 번에 여러 운영 모드를 바꿨으면
+        그 기록들이 함께 나옵니다(한 트랜잭션에서 남긴 기록은 시각이 같습니다).
+
+        @param slot_name: 자리 이름
+        @returns 가장 나중에 함께 남긴 배치 기록. 바꾼 적이 없으면 빈 목록
+        """
+        latest_at = (
+            select(func.max(DeploymentRow.created_at))
+            .where(DeploymentRow.slot_name == slot_name)
+            .scalar_subquery()
+        )
+        statement = (
+            select(DeploymentRow)
+            .where(DeploymentRow.slot_name == slot_name, DeploymentRow.created_at == latest_at)
+            .order_by(DeploymentRow.operating_mode)
+        )
+        return (await self._session.execute(statement)).scalars().all()
 
     async def list_deployments(self, limit: int = 20) -> Sequence[DeploymentRow]:
         """배치 기록을 새것부터 내줍니다."""

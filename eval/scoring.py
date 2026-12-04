@@ -3,7 +3,7 @@
 @description 평가 하네스(HRN-EVAL-02) — 답을 규칙으로 채점하고, 어긴 규칙을 실패 분류와 함께 내줍니다.
 @module eval.scoring
 
-규칙으로 볼 수 있는 것만 봅니다: 글자, 말끝, 문장 수, 꾸밈, 들어 있어야 할 말과 없어야 할 말.
+규칙으로 볼 수 있는 것만 봅니다: 글자, 말끝, 문장 수, 꾸밈, 들어 있어야 할 말과 없어야 할 말, 부른 도구.
 답의 내용이 옳은지는 `contains_any`에 적어 둔 핵심 낱말로만 확인합니다.
 """
 
@@ -134,6 +134,27 @@ def _check_content(checks: Checks, answer: str) -> list[CheckFailure]:
     return failures
 
 
+def _check_tools(checks: Checks, result: TurnResult) -> list[CheckFailure]:
+    """불러야 할 도구를 불렀는지, 부르지 말아야 할 때 부르지 않았는지 봅니다."""
+    called = [call.name for call in result.trace.tool_calls]
+    failures: list[CheckFailure] = []
+
+    if checks.calls_tool and not any(name in checks.calls_tool for name in called):
+        expected = ", ".join(checks.calls_tool)
+        failures.append(
+            CheckFailure(
+                "calls_tool", FailureClass.FLOW, f"이 가운데 하나도 부르지 않음: {expected}"
+            )
+        )
+    if checks.calls_no_tool and called:
+        failures.append(
+            CheckFailure(
+                "calls_no_tool", FailureClass.FLOW, f"부르지 않아야 할 도구를 부름: {called[0]}"
+            )
+        )
+    return failures
+
+
 def score_result(case: EvalCase, result: TurnResult) -> list[CheckFailure]:
     """
     턴의 결과를 평가 항목의 규칙으로 채점합니다.
@@ -151,4 +172,5 @@ def score_result(case: EvalCase, result: TurnResult) -> list[CheckFailure]:
 
     failures = _check_form(case, case.checks, result)
     failures.extend(_check_content(case.checks, result.answer))
+    failures.extend(_check_tools(case.checks, result))
     return failures

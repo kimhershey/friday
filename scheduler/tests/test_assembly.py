@@ -25,8 +25,12 @@ async def test_parts_are_built_from_settings_without_starting_anything(tmp_path:
     parts = build_scheduler_parts(settings)
 
     try:
-        # 작업 큐는 모델 가져오기와 학습 데이터 묶음 만들기를 처리하고, GPU 관리자는 설정된 실행 파일을 씁니다.
-        assert parts.job_runner.kinds == [JobKind.MODEL_IMPORT, JobKind.DATASET_EXPORT]
+        # 작업 큐는 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가를 처리하고, GPU 관리자는 설정된 실행 파일을 씁니다.
+        assert parts.job_runner.kinds == [
+            JobKind.MODEL_IMPORT,
+            JobKind.DATASET_EXPORT,
+            JobKind.MODEL_EVAL,
+        ]
         assert parts.gpu_manager.is_configured is True
         assert parts.gpu_manager.states() == {}
         assert [status.name for status in parts.supervisor.snapshot()] == [

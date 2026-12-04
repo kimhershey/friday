@@ -10,6 +10,7 @@
 import tomllib
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -39,6 +40,8 @@ class Checks(_EvalModel):
     @param contains_any: 이 가운데 하나는 답에 있어야 함
     @param contains_none: 이 가운데 어느 것도 답에 없어야 함
     @param admits_unknown: 모른다고 말해야 함(CH-04)
+    @param calls_tool: 이 가운데 하나는 불러야 함(도구 호출 세트)
+    @param calls_no_tool: 어떤 도구도 부르지 않아야 함(도구 호출 세트)
     """
 
     korean_only: bool = True
@@ -48,6 +51,24 @@ class Checks(_EvalModel):
     contains_any: tuple[str, ...] = ()
     contains_none: tuple[str, ...] = ()
     admits_unknown: bool = False
+    calls_tool: tuple[str, ...] = ()
+    calls_no_tool: bool = False
+
+
+class MockTool(_EvalModel):
+    """
+    세트가 모델에 알려 주는 모의 도구 하나. 실제로 실행하지 않고 정해 둔 결과를 돌려줍니다.
+
+    @param name: 도구 이름
+    @param description: 언제 쓰는지 적은 설명
+    @param parameters: 인자의 JSON 스키마
+    @param result: 부르면 돌려줄 글
+    """
+
+    name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+    description: str = Field(min_length=1)
+    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    result: str = Field(min_length=1)
 
 
 class HistoryTurn(_EvalModel):
@@ -84,6 +105,7 @@ class EvalSet(_EvalModel):
 
     @param now: 상황 정보에 적을 시각. 날짜를 묻는 항목의 답이 늘 같도록 고정합니다.
     @param timezone: 상황 정보에 적을 시간대
+    @param tools: 모델에 알려 줄 모의 도구. 비어 있으면 도구 없이 돌립니다.
     """
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -91,6 +113,7 @@ class EvalSet(_EvalModel):
     description: str = ""
     now: datetime
     timezone: str = "Asia/Seoul"
+    tools: tuple[MockTool, ...] = ()
     cases: tuple[EvalCase, ...] = Field(min_length=1)
 
 
@@ -125,6 +148,9 @@ def load_eval_set(set_id: str, root: Path = SETS_ROOT) -> EvalSet:
     case_ids = [case.id for case in eval_set.cases]
     if len(case_ids) != len(set(case_ids)):
         raise EvalSetError(f"{path.name}에 이름이 겹치는 항목이 있습니다")
+    tool_names = [tool.name for tool in eval_set.tools]
+    if len(tool_names) != len(set(tool_names)):
+        raise EvalSetError(f"{path.name}에 이름이 겹치는 도구가 있습니다")
     if eval_set.id != set_id:
         raise EvalSetError(f"{path.name}의 id가 파일 이름과 다릅니다: {eval_set.id}")
     return eval_set

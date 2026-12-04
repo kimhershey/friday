@@ -17,7 +17,7 @@ from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.ports import ChatEngine
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import NullToolProvider, ToolProvider
-from harness.loop.trace import InMemoryTraceSink
+from harness.loop.trace import InMemoryTraceSink, StopReason
 from harness.loop.turn_runner import TurnCompleted, TurnRequest, TurnResult, TurnRunner
 from harness.messages import Message, MessageMeta, Source, assistant_message, user_message
 from harness.prompts.loader import SystemPrompt
@@ -36,11 +36,13 @@ class CaseResult:
 
     @param failures: 어긴 규칙. 비어 있으면 통과입니다.
     @param answer: 모델의 답
+    @param stop_reason: 턴이 한도나 오류로 멈췄으면 그 까닭
     """
 
     case_id: str
     failures: tuple[CheckFailure, ...]
     answer: str
+    stop_reason: StopReason | None = None
 
     @property
     def passed(self) -> bool:
@@ -162,7 +164,12 @@ class EvalRunner:
             raise RuntimeError("턴 실행기가 결과 없이 끝났습니다")
 
         failures = score_result(case, result)
-        return CaseResult(case_id=case.id, failures=tuple(failures), answer=result.answer)
+        return CaseResult(
+            case_id=case.id,
+            failures=tuple(failures),
+            answer=result.answer,
+            stop_reason=result.stop_reason,
+        )
 
     async def run_set(self, eval_set: EvalSet) -> SetReport:
         """
