@@ -42,6 +42,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # 백업과 복원의 테스트는 DB 서버(postgres:16)와 같은 판의 pg_dump, pg_restore로 돕니다.
+      # 실행기에 깔려 있는 것은 더 새 판일 수 있으므로 PostgreSQL의 공식 저장소에서 16을 깔아 앞에 둡니다.
+      - name: PostgreSQL 16 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked
       - run: uv run ruff format --check .
       - run: uv run ruff check .

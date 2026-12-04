@@ -12,16 +12,17 @@ from uuid import uuid4
 
 from shared.ports.data_storage import (
     DataStorage,
+    ListableStorage,
     LocalPathStorage,
     StorageObjectNotFoundError,
     StoredObject,
 )
-from shared.storage.keys import StorageKey
+from shared.storage.keys import STORAGE_KINDS, InvalidStorageKeyError, StorageKey
 
 _TEMP_DIR_NAME = ".incoming"
 
 
-class LocalFileStorage(DataStorage, LocalPathStorage):
+class LocalFileStorage(DataStorage, LocalPathStorage, ListableStorage):
     """
     루트 디렉터리 아래에 저장 키대로 파일을 두는 Data Storage.
 
@@ -149,3 +150,26 @@ class LocalFileStorage(DataStorage, LocalPathStorage):
             return True
 
         return await asyncio.to_thread(_delete)
+
+    async def list_objects(self, kind: str) -> list[StoredObject]:
+        if kind not in STORAGE_KINDS:
+            raise InvalidStorageKeyError(f"등록되지 않은 저장 종류입니다: {kind}")
+        kind_root = self._root / kind
+
+        def _list() -> list[StoredObject]:
+            if not kind_root.is_dir():
+                return []
+            objects: list[StoredObject] = []
+            for path in sorted(kind_root.rglob("*")):
+                if not path.is_file():
+                    continue
+                name = path.relative_to(kind_root).as_posix()
+                try:
+                    key = StorageKey(kind=kind, name=name)
+                except InvalidStorageKeyError:
+                    # 저장 키의 규칙에 맞지 않는 파일은 프라이데이가 둔 것이 아니므로 건너뜁니다.
+                    continue
+                objects.append(self._stat_path(key, path))
+            return objects
+
+        return await asyncio.to_thread(_list)

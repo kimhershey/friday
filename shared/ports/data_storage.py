@@ -124,6 +124,21 @@ class DataStorage(Protocol):
         ...
 
 
+class ListableStorage(Protocol):
+    """
+    종류 안의 파일을 훑을 수 있는 저장소가 더 따르는 약속. 백업처럼 통째로 다룰 때만 씁니다.
+    """
+
+    async def list_objects(self, kind: str) -> list[StoredObject]:
+        """
+        종류 하나에 든 파일을 모두 내줍니다.
+
+        @param kind: 저장 종류(`STORAGE_KINDS` 가운데 하나)
+        @returns: 저장 키의 순서로 놓은 파일들. 쓰는 중인 임시 파일은 들어 있지 않습니다.
+        """
+        ...
+
+
 class LocalPathStorage(Protocol):
     """
     파일을 이 PC의 디스크에 두는 저장소가 더 따르는 약속.

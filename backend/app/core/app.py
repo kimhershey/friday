@@ -31,6 +31,7 @@ from backend.app.routers import (
     activities,
     alarms,
     approvals,
+    backups,
     conversations,
     dataset_exports,
     display,
@@ -54,6 +55,7 @@ from backend.app.routers import (
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.backup_service import BackupService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
@@ -329,6 +331,12 @@ def create_app(
         storage=data_storage,
         local_paths=data_storage if isinstance(data_storage, LocalFileStorage) else None,
     )
+    # 백업의 지금 상태와 "지금 백업" 요청. 백업 파일은 작업 실행기가 만듭니다(NF-19).
+    backup_service = BackupService(
+        session_factory=session_factory,
+        files=data_storage if isinstance(data_storage, LocalFileStorage) else None,
+        settings=settings.backup,
+    )
     # 턴마다 모델에 넣은 입력의 전문을 Data Storage에 남기고, 기한이 지나면 치웁니다(TR-07).
     input_record_service = InputRecordService(
         session_factory=session_factory,
@@ -445,6 +453,7 @@ def create_app(
     app.state.sample_service = sample_service
     app.state.export_preview_service = export_preview_service
     app.state.dataset_export_service = dataset_export_service
+    app.state.backup_service = backup_service
     app.state.input_record_service = input_record_service
     app.state.collected_record_service = collected_record_service
     app.state.schedule_service = schedule_service
@@ -495,6 +504,7 @@ def create_app(
     app.include_router(feedback.router)
     app.include_router(training_samples.router)
     app.include_router(dataset_exports.router)
+    app.include_router(backups.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

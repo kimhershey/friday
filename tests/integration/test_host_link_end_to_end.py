@@ -42,6 +42,7 @@ from shared.config.settings import (
     AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
+    BackupSettings,
     BrowserSettings,
     DatabaseSettings,
     EngineLinkSettings,
@@ -116,6 +117,7 @@ def _build_settings(port: int) -> BackendSettings:
         upload_link=UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),
         gpu=GpuSettings(_env_file=None),
+        backup=BackupSettings(_env_file=None),
     )
 
 

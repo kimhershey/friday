@@ -48,6 +48,7 @@ P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙�
 | 웹의 `common`과 `i18n`은 `features`와 `app`을 import하지 않고, `features`는 `app`을 import하지 않습니다. | 웹 lint |
 | 화면 문구를 컴포넌트에 직접 적지 않습니다. `src/i18n/locales`에 둡니다. | 웹 lint |
 | `ko.ts`와 `en.ts`는 같은 키 구조를 가집니다. | 웹 type-check, 웹 test |
+| 설치 도구(`deploy`)는 `shared`만 가져다 쓰고, 실행 프로그램과 라이브러리는 `deploy`를 import하지 않습니다. | `tests/architecture` |
 | `.env.example`은 설정 묶음과 같은 환경변수를 담고, 비밀 값을 담지 않습니다. | `shared/tests` |
 
 ## 디렉터리
@@ -100,6 +101,12 @@ shared/
   protocol/      메시지 봉투, 처리기 등록부, 서비스 토큰, IF-03의 메시지(연결, 듣기 상태, 측정값, 화면 모드, 말 넘기기, 음성 재생),
                  IF-07의 경로와 모양(음성 인식, 음성 합성)
   ports/, storage/  파일 저장소의 약속과 로컬 구현
+  backup/        백업 파일(zip) 읽고 쓰기, pg_dump와 pg_restore 어댑터, 복원 명령
+deploy/
+  step.py, catalog.py  설치 단계의 약속과 실행기, 단계의 목록(설치와 설치 뒤 점검이 같은 목록을 씀)
+  steps/         단계 하나하나(준비물, .env와 비밀 값, 웹 빌드, DB, 저장 폴더, 자동 시작, 깨우기 타이머)
+  commands.py, postgres_admin.py  바깥 프로그램을 부르는 한 곳, PostgreSQL에 계정과 데이터베이스를 만드는 어댑터
+  windows/       install.ps1, 작업 스케줄러(schtasks)와 전원 설정(powercfg) 어댑터
 web/src/
   app/           페이지 진입(주 화면 `/`, 상태 표시 화면 `/overlay`), 라우팅, API route
   features/<domain>/{components,hooks,lib,services,types}

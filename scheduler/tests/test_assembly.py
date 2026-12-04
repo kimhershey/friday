@@ -31,6 +31,7 @@ async def test_parts_are_built_from_settings_without_starting_anything(tmp_path:
             JobKind.DATASET_EXPORT,
             JobKind.MODEL_EVAL,
             JobKind.AUTO_SCORE,
+            JobKind.BACKUP,
         ]
         assert parts.gpu_manager.is_configured is True
         assert parts.gpu_manager.states() == {}

@@ -695,6 +695,7 @@ export const ko = {
       permissions: "권한",
       quietHours: "조용한 시간",
       system: "시스템",
+      backup: "백업",
     },
     screen: {
       theme: "테마",
@@ -777,6 +778,44 @@ export const ko = {
       },
       engines: "추론 엔진과 모델 설정",
       enginesValue: "환경변수로 정함 · 보기만 가능",
+    },
+    backup: {
+      loading: "가져오는 중입니다.",
+      last: "마지막 백업",
+      none: "아직 없음",
+      running: "만드는 중",
+      schedule: "자동 백업",
+      schedules: {
+        daily: "매일 {hour}",
+        weekly: "매주 일요일 {hour}",
+        off: "끔",
+      },
+      contents: "백업에 넣는 것",
+      contentsValue: "설정, 기억, 예약, 저장된 절차, 학습 데이터",
+      contentsHint: "대화와 활동 기록을 포함한 DB 전체를 넣습니다. 모델 파일은 넣지 않습니다.",
+      folder: "백업 파일이 놓이는 폴더",
+      backupNow: "지금 백업",
+      files: "백업 파일",
+      filesKept: "백업 파일 · 새것부터 {keep}개까지 남깁니다",
+      restoreHint:
+        "복원은 프라이데이를 멈춘 뒤 저장소 폴더에서 아래 명령으로 합니다. 대괄호 안의 옵션은 지금 자료를 덮어쓸 때만 붙입니다.",
+      restoreCommand: "uv run python -m shared.backup.restore <백업 파일> [--replace]",
+      note: "백업 파일은 이 PC에 남습니다. PC가 꺼져 있어 놓친 자동 백업은 켜진 뒤에 합니다.",
+      errors: {
+        backup_dump_failed:
+          "마지막 백업을 만들지 못했습니다. DB를 떠 내는 프로그램(pg_dump)을 찾을 수 있는지 확인해 주세요.",
+        backup_write_failed: "마지막 백업을 만들지 못했습니다. 디스크의 남은 공간을 확인해 주세요.",
+        fallback: "마지막 백업을 만들지 못했습니다.",
+      },
+      notices: {
+        request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+        backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+        backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+        invalid_request: "요청의 모양이 올바르지 않습니다.",
+        validation_failed: "고른 값이 올바르지 않습니다.",
+        backup_in_progress: "이미 백업을 만들고 있습니다.",
+        fallback: "요청을 처리하지 못했습니다.",
+      },
     },
     note: "바꾼 값은 바로 저장하고, 열려 있는 모든 프라이데이 화면에 입힙니다.",
     notices: {

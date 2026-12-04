@@ -11,6 +11,7 @@ from shared.config.settings import (
     AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
+    BackupSettings,
     BrowserSettings,
     DatabaseSettings,
     EngineLinkSettings,
@@ -56,6 +57,7 @@ class BackendSettings:
     @param upload_link: IF-10(화면 → 백엔드 올리기)의 표와 크기 한도
     @param storage: Data Storage의 루트 위치
     @param gpu: GPU 메모리의 전체 크기와 운영 모드별 예산
+    @param backup: 자동 백업을 하는 시와 남겨 두는 수
     """
 
     app: AppSettings
@@ -78,6 +80,7 @@ class BackendSettings:
     upload_link: UploadLinkSettings
     storage: StorageSettings
     gpu: GpuSettings
+    backup: BackupSettings
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록해 로그에 남지 않게 합니다(규칙 8)."""
@@ -114,4 +117,5 @@ def load_backend_settings() -> BackendSettings:
         upload_link=UploadLinkSettings(),
         storage=StorageSettings(),
         gpu=GpuSettings(),
+        backup=BackupSettings(),
     )

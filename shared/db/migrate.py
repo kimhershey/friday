@@ -15,6 +15,7 @@ from collections.abc import Sequence
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import URL
 
 from shared.config.settings import DatabaseSettings
@@ -52,6 +53,16 @@ def upgrade_all(database_url: URL | str) -> None:
     @param database_url: 적용할 DB의 접속 URL
     """
     command.upgrade(build_alembic_config(database_url), "heads")
+
+
+def script_heads() -> list[str]:
+    """
+    저장소의 변경 이력이 가리키는 끝들을 읽습니다. DB에 접속하지 않습니다.
+
+    @returns: 묶음마다 하나씩인 이력 번호. DB에 적용된 이력과 같으면 최신입니다.
+    """
+    script = ScriptDirectory.from_config(build_alembic_config(""))
+    return sorted(script.get_heads())
 
 
 def downgrade_bundle(database_url: URL | str, bundle_name: str) -> None:

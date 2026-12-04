@@ -1,6 +1,6 @@
 """
 @file assembly.py
-@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 자동 점수 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
+@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 자동 점수 살피기, 자동 백업 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
 @module scheduler.assembly
 
 세 부분은 같은 프로세스 안에서 돌지만 서로를 부르지 않습니다. 예외는 하나로, 모델 가져오기의
@@ -20,6 +20,8 @@ from scheduler.gpu.manager import InferenceServerManager
 from scheduler.gpu.monitor import GpuMemoryMonitor
 from scheduler.jobs.auto_score.handler import JUDGE_SLOT, AutoScoreHandler
 from scheduler.jobs.auto_score.planner import AutoScorePlanner
+from scheduler.jobs.backup.handler import BackupHandler
+from scheduler.jobs.backup.planner import BackupPlanner
 from scheduler.jobs.dataset_export.handler import DatasetExportHandler
 from scheduler.jobs.model_eval.handler import ModelEvalHandler
 from scheduler.jobs.model_import.download import HttpModelDownloader
@@ -41,6 +43,7 @@ from scheduler.watch.adapters import (
 from scheduler.watch.restart_policy import RestartPolicy
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
 from scheduler.watch.units import build_default_registry
+from shared.backup.postgres_dumper import PostgresDumper
 from shared.db.engine import create_engine, create_session_factory
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -60,6 +63,7 @@ class SchedulerParts:
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param auto_score_planner: 쉬는 시간에 자동 점수 작업을 넣는 일(SCH-JOBS, TR-10)
+    @param backup_planner: 때가 되면 백업 작업을 넣는 일(SCH-JOBS, NF-19)
     @param schedule_clock: 예약 시계(SCH-TIME)
     @param alarm_ringer: 알람 울리기(SCH-TIME)
     @param wake_keeper: PC를 깨우고 깨워 두기(SCH-PWR)
@@ -73,6 +77,7 @@ class SchedulerParts:
     gpu_monitor: GpuMemoryMonitor
     job_runner: JobRunner
     auto_score_planner: AutoScorePlanner
+    backup_planner: BackupPlanner
     schedule_clock: ScheduleClock
     alarm_ringer: AlarmRinger
     wake_keeper: WakeKeeper
@@ -93,6 +98,7 @@ class SchedulerParts:
                 ("GPU 메모리 감시", self.gpu_monitor.run),
                 ("작업 큐", self.job_runner.run),
                 ("자동 점수 살피기", self.auto_score_planner.run),
+                ("자동 백업 살피기", self.backup_planner.run),
                 ("예약 시계", self.schedule_clock.run),
                 ("알람 울리기", self.alarm_ringer.run),
                 ("PC 깨우기", self.wake_keeper.run),
@@ -184,7 +190,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         interval_seconds=settings.gpu.monitor_seconds,
     )
 
-    # 3) 작업 큐: 등록된 긴 작업을 집어 처리합니다. 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가, 자동 점수입니다.
+    # 3) 작업 큐: 등록된 긴 작업을 집어 처리합니다. 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가, 자동 점수, 백업입니다.
     model_import = ModelImportHandler(
         session_factory=session_factory,
         storage=storage,
@@ -210,9 +216,20 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         settings=settings.auto_score,
         collection_default=settings.feedback.collection_default,
     )
+    backup = BackupHandler(
+        session_factory=session_factory,
+        storage=storage,
+        dumper=PostgresDumper(
+            database=settings.database,
+            pg_dump_path=settings.backup.pg_dump_path,
+            pg_restore_path=settings.backup.pg_restore_path,
+            timeout_seconds=settings.backup.timeout_seconds,
+        ),
+        keep=settings.backup.keep,
+    )
     job_runner = JobRunner(
         session_factory=session_factory,
-        handlers=[model_import, dataset_export, model_eval, auto_score],
+        handlers=[model_import, dataset_export, model_eval, auto_score, backup],
         settings=settings.jobs,
     )
 
@@ -222,6 +239,14 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         servers=gpu_manager,
         settings=settings.auto_score,
         collection_default=settings.feedback.collection_default,
+    )
+
+    # 자동 백업을 할 때가 되면 백업 작업을 큐에 넣습니다(NF-19).
+    backup_planner = BackupPlanner(
+        session_factory=session_factory,
+        storage=storage,
+        settings=settings.backup,
+        timezone=settings.app.timezone,
     )
 
     # 4) 예약 시계: 시각이 된 알람과 예약의 수행 기록을 만들고 다음 시각을 적습니다(SC-06, SC-07).
@@ -254,6 +279,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         gpu_monitor=gpu_monitor,
         job_runner=job_runner,
         auto_score_planner=auto_score_planner,
+        backup_planner=backup_planner,
         schedule_clock=schedule_clock,
         alarm_ringer=alarm_ringer,
         wake_keeper=wake_keeper,

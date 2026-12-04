@@ -17,6 +17,7 @@ from shared.config.settings import (
     AlarmSettings,
     AppSettings,
     BackendEndpointSettings,
+    BackupSettings,
     BrowserSettings,
     DatabaseSettings,
     EngineLinkSettings,
@@ -92,6 +93,7 @@ def build_test_settings(
         upload_link=upload_link if upload_link is not None else UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),
         gpu=gpu if gpu is not None else GpuSettings(_env_file=None),
+        backup=BackupSettings(_env_file=None),
     )
 
 

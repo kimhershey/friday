@@ -697,6 +697,7 @@ export const en: LocaleStrings = {
       permissions: "Permissions",
       quietHours: "Quiet hours",
       system: "System",
+      backup: "Backup",
     },
     screen: {
       theme: "Theme",
@@ -779,6 +780,45 @@ export const en: LocaleStrings = {
       },
       engines: "Inference engine and model settings",
       enginesValue: "Set by environment variables · view only",
+    },
+    backup: {
+      loading: "Loading.",
+      last: "Last backup",
+      none: "None yet",
+      running: "In progress",
+      schedule: "Automatic backup",
+      schedules: {
+        daily: "Every day at {hour}",
+        weekly: "Every Sunday at {hour}",
+        off: "Off",
+      },
+      contents: "What is backed up",
+      contentsValue: "Settings, memories, schedules, saved procedures, training data",
+      contentsHint:
+        "The whole database, including conversations and the activity log. Model files are not included.",
+      folder: "Folder that holds the backup files",
+      backupNow: "Back up now",
+      files: "Backup files",
+      filesKept: "Backup files · the newest {keep} are kept",
+      restoreHint:
+        "To restore, stop FRIDAY and run the command below in the repository folder. Add the option in brackets only to overwrite the current data.",
+      restoreCommand: "uv run python -m shared.backup.restore <backup file> [--replace]",
+      note: "Backup files stay on this PC. A backup missed while the PC was off runs after it is turned on.",
+      errors: {
+        backup_dump_failed:
+          "The last backup could not be made. Check that the database dump program (pg_dump) can be found.",
+        backup_write_failed: "The last backup could not be made. Check the free disk space.",
+        fallback: "The last backup could not be made.",
+      },
+      notices: {
+        request_failed: "Could not reach the web server. Try again in a moment.",
+        backend_unreachable: "Could not reach the backend. Check that the backend is running.",
+        backend_rejected: "The backend did not accept the request. Check the service token setting.",
+        invalid_request: "The request is not in the right shape.",
+        validation_failed: "The chosen value is not valid.",
+        backup_in_progress: "A backup is already being made.",
+        fallback: "The request could not be handled.",
+      },
     },
     note: "Changes are saved at once and applied to every open FRIDAY screen.",
     notices: {

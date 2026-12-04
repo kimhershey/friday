@@ -12,6 +12,7 @@
 5. 새 파이썬 파일의 맨 위에는 파일 헤더 주석이 있습니다.
 6. 하네스(harness)와 평가 하네스(eval)는 DB를 쓰지 않습니다. 저장은 인터페이스로 넘겨받습니다.
 7. 하네스는 평가 하네스를 import하지 않습니다(평가 하네스가 하네스를 가져다 씁니다).
+8. 설치 도구(deploy)는 공용 기반만 가져다 쓰고, 실행 프로그램과 라이브러리는 설치 도구를 import하지 않습니다.
 """
 
 import ast
@@ -92,6 +93,12 @@ def test_shared_and_harness_do_not_import_upper_libraries() -> None:
     assert _violations("harness", ("eval",)) == []
 
 
+def test_install_tool_stands_apart_from_the_programs() -> None:
+    assert _violations("deploy", (*_PROGRAMS, "harness", "eval")) == []
+    for top_level in (*_PROGRAMS, *_LIBRARIES):
+        assert _violations(top_level, ("deploy",)) == []
+
+
 def test_routers_do_not_touch_database_or_repositories() -> None:
     assert _violations("backend/app/routers", _ROUTER_FORBIDDEN) == []
 
@@ -110,7 +117,7 @@ def test_rules_catch_a_violation(tmp_path: Path) -> None:
 
 def test_python_files_start_with_file_header() -> None:
     missing: list[str] = []
-    for top_level in (*_PROGRAMS, *_LIBRARIES, "tests", "scripts"):
+    for top_level in (*_PROGRAMS, *_LIBRARIES, "deploy", "tests", "scripts"):
         for path in _python_files(top_level):
             if "versions" in path.parts:
                 # 마이그레이션 파일은 Alembic 양식을 따릅니다.

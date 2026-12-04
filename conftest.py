@@ -12,9 +12,12 @@ import os
 from collections.abc import AsyncIterator
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from shared.config.settings import DatabaseSettings
 from shared.db.migrate import upgrade_all
 
 _TEST_DATABASE_URL_VARIABLE = "FRIDAY_TEST_DATABASE_URL"
@@ -70,3 +73,22 @@ async def db_engine(migrated_database_url: str) -> AsyncIterator[AsyncEngine]:
         yield engine
     finally:
         await engine.dispose()
+
+
+@pytest.fixture
+def test_database_settings(migrated_database_url: str) -> DatabaseSettings:
+    """
+    테스트 DB의 접속 정보를 DB 설정의 꼴로 풉니다. pg_dump처럼 접속 정보를 따로 받는 프로그램에 넘길 때 씁니다.
+
+    @param migrated_database_url: 준비된 테스트 DB의 접속 URL
+    @returns: 같은 DB를 가리키는 설정
+    """
+    parsed = make_url(migrated_database_url)
+    return DatabaseSettings(
+        host=parsed.host or "127.0.0.1",
+        port=parsed.port or 5432,
+        name=parsed.database or "",
+        user=parsed.username or "",
+        password=SecretStr(parsed.password or ""),
+        _env_file=None,
+    )
