@@ -32,7 +32,7 @@ export function DataWindowBody(): ReactNode {
   const [activeTab, setActiveTab] = useState<DataTab>("candidate");
   // 내보내기 탭에서는 확정한 표본을 물어 탭의 수를 최신으로 둡니다.
   const sampleTab: SampleTab = activeTab === "export" ? "confirmed" : activeTab;
-  const { items, counts, isCollecting, noticeCode, decide, changeCollection } =
+  const { items, counts, isCollecting, noticeCode, decide, changeCollection, refresh } =
     useTrainingSamples(sampleTab);
   const idPrefix = useId();
   const labels = strings.feedback.data;
@@ -89,7 +89,7 @@ export function DataWindowBody(): ReactNode {
         {items !== null && activeTab === "excluded" && (
           <ExcludedList items={items} onDecide={decide} />
         )}
-        {activeTab === "export" && <ExportPanel onDecide={decide} />}
+        {activeTab === "export" && <ExportPanel onDecide={decide} onSamplesChanged={refresh} />}
         {isTruncated && (
           <p className={styles.muted}>
             {t("feedback.data.truncated", { count: formatSampleCount(shownCount, locale) })}

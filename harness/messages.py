@@ -7,6 +7,7 @@
 하네스의 나머지와 백엔드는 이 모양만 다룹니다(EX-06).
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
@@ -142,6 +143,7 @@ class MessageMeta(_Frozen):
     @param token_count: 토큰 수(엔진이 알려 준 값이나 추정값)
     @param stop_report: 턴을 멈춘 알림이면, 그때까지 한 일
     @param sources: 답을 만들 때 찾아본 웹 자료(assistant의 마지막 답에만)
+    @param sensitive: 사적인 내용이 담길 수 있는 도구의 결과인지(tool만). 학습 데이터로 모을 때 뺍니다.
     """
 
     created_at: datetime | None = None
@@ -152,6 +154,7 @@ class MessageMeta(_Frozen):
     token_count: int | None = Field(default=None, ge=0)
     stop_report: StopReport | None = None
     sources: tuple[SourceRef, ...] = ()
+    sensitive: bool = False
 
 
 class Message(_Frozen):
@@ -292,3 +295,26 @@ def tool_message(
         trust=trust,
         meta=meta if meta is not None else MessageMeta(),
     )
+
+
+# 민감한 도구의 결과를 학습 데이터에서 뺐을 때 그 자리에 두는 글. 모델에 넣는 입력에는 쓰지 않습니다.
+SENSITIVE_RESULT_PLACEHOLDER = "[민감한 도구의 결과라 모으지 않음]"
+
+
+def hide_sensitive_results(messages: Sequence[Message]) -> tuple[Message, ...]:
+    """
+    민감하다고 표시한 도구의 결과를 자리 표시로 바꿉니다(TR-13). 도구를 부른 사실과 인자는 남습니다.
+
+    학습 데이터로 모을 때만 씁니다. 대화에 저장한 메시지와 모델에 넣는 입력은 바꾸지 않습니다.
+
+    @param messages: 표준 메시지(순서 그대로)
+    @returns: 같은 순서의 메시지. 민감한 결과만 글이 바뀝니다.
+    """
+    hidden: list[Message] = []
+    for message in messages:
+        if message.role is Role.TOOL and message.meta.sensitive:
+            placeholder = (TextPart(text=SENSITIVE_RESULT_PLACEHOLDER),)
+            hidden.append(message.model_copy(update={"parts": placeholder}))
+        else:
+            hidden.append(message)
+    return tuple(hidden)

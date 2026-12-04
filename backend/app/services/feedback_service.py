@@ -30,6 +30,8 @@ from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.conversations import MessageRow
 from shared.db.tables.feedback import FeedbackEventRow
 from shared.domain.feedback import (
+    EXCLUDE_SENSITIVE_TOOLS_DEFAULT,
+    EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY,
     SCORE_BAD,
     SCORE_GOOD,
     FeedbackKind,
@@ -102,16 +104,33 @@ class FeedbackService:
     async def get_settings(self) -> FeedbackSettingsView:
         """피드백 설정을 읽습니다. 저장된 값이 없으면 환경변수의 초기값을 씁니다."""
         async with session_scope(self._session_factory) as session:
-            stored = await SettingsRepository(session).get_by_prefix(_COLLECTION_KEY)
-        value = stored.get(_COLLECTION_KEY)
-        collection = value if isinstance(value, bool) else self._collection_default
-        return FeedbackSettingsView(collection=collection)
+            repository = SettingsRepository(session)
+            collection = await repository.get(_COLLECTION_KEY)
+            exclude_sensitive = await repository.get(EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY)
+        if not isinstance(collection, bool):
+            collection = self._collection_default
+        if not isinstance(exclude_sensitive, bool):
+            exclude_sensitive = EXCLUDE_SENSITIVE_TOOLS_DEFAULT
+        return FeedbackSettingsView(
+            collection=collection, exclude_sensitive_tools=exclude_sensitive
+        )
 
     async def update_settings(self, body: FeedbackSettingsBody) -> FeedbackSettingsView:
-        """피드백을 모을지를 바꿉니다. 이미 모은 것은 그대로 둡니다."""
+        """
+        피드백 설정을 바꿉니다. 적지 않은 값과 이미 모은 것은 그대로 둡니다.
+
+        @param body: 바꿀 값
+        @returns: 바뀐 뒤의 설정
+        """
         async with session_scope(self._session_factory) as session:
-            await SettingsRepository(session).set(_COLLECTION_KEY, body.collection)
-        return FeedbackSettingsView(collection=body.collection)
+            repository = SettingsRepository(session)
+            if body.collection is not None:
+                await repository.set(_COLLECTION_KEY, body.collection)
+            if body.exclude_sensitive_tools is not None:
+                await repository.set(
+                    EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY, body.exclude_sensitive_tools
+                )
+        return await self.get_settings()
 
     async def collects(self, conversation_id: uuid.UUID) -> bool:
         """

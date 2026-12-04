@@ -44,6 +44,8 @@ class ToolSpec:
     @param sends_external: 인자가 PC 밖으로 나갈 수 있는지(PC 밖과 통신하는 MCP 서버의 도구).
         외부에서 읽은 내용이 있는 턴에서는 조회라도 확인을 받습니다.
     @param secret_fields: 활동 기록에 남길 때 가릴 인자의 이름
+    @param sensitive: 결과에 사용자의 사적인 내용이 담길 수 있는지(화면, 클립보드, 파일 이름, 셸의 출력,
+        로그인한 웹 페이지, MCP 서버의 답). 그런 결과는 학습 데이터로 모으지 않습니다(TR-13).
     """
 
     name: str
@@ -59,6 +61,7 @@ class ToolSpec:
     reads_external: bool = False
     sends_external: bool = False
     secret_fields: frozenset[str] = field(default_factory=frozenset)
+    sensitive: bool = False
 
 
 @dataclass(frozen=True)

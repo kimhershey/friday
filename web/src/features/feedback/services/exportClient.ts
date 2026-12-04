@@ -12,12 +12,24 @@ import {
 } from "@/common/services/bffClient";
 import type { ApiResult } from "@/common/types/api";
 import { parseBundleBoard, parseExportBundle } from "@/features/feedback/lib/bundleParse";
-import { parseExportPreview, parseMaskedPhrases } from "@/features/feedback/lib/exportParse";
-import type { BundleBoard, ExportBundle, ExportPreview } from "@/features/feedback/types/export";
+import {
+  parseClearedRecords,
+  parseExportPreview,
+  parseMaskedPhrases,
+  parseSensitiveExclusion,
+} from "@/features/feedback/lib/exportParse";
+import type {
+  BundleBoard,
+  ClearedRecords,
+  ExportBundle,
+  ExportPreview,
+} from "@/features/feedback/types/export";
 
 const BUNDLES_PATH = "/api/dataset-exports";
 const PREVIEW_PATH = "/api/dataset-exports/preview";
 const PHRASES_PATH = "/api/dataset-exports/masked-phrases";
+const SETTINGS_PATH = "/api/feedback/settings";
+const COLLECTED_PATH = "/api/feedback/collected";
 
 /**
  * 내보내기 전의 미리 보기를 가져옵니다.
@@ -89,4 +101,36 @@ export async function requestBundleCancel(exportId: string): Promise<ApiResult<E
  */
 export async function requestBundleDelete(exportId: string): Promise<ApiResult<null>> {
   return discardValue(await requestJson(bundlePath(exportId), { method: "DELETE" }));
+}
+
+/**
+ * 민감한 도구의 결과를 빼는 중인지 가져옵니다.
+ * @returns {Promise<ApiResult<boolean>>} 빼는 중인지 또는 오류 코드
+ */
+export async function requestSensitiveExclusion(): Promise<ApiResult<boolean>> {
+  return parseResult(await requestJson(SETTINGS_PATH), parseSensitiveExclusion);
+}
+
+/**
+ * 민감한 도구의 결과를 뺄지를 바꿉니다. 이미 모은 것은 그대로 둡니다.
+ * @param {boolean} isExcluding - 뺄지
+ * @returns {Promise<ApiResult<boolean>>} 바뀐 값 또는 오류 코드
+ */
+export async function requestSensitiveExclusionSave(
+  isExcluding: boolean,
+): Promise<ApiResult<boolean>> {
+  const init = {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ exclude_sensitive_tools: isExcluding }),
+  };
+  return parseResult(await requestJson(SETTINGS_PATH, init), parseSensitiveExclusion);
+}
+
+/**
+ * 모은 기록(표본, 평가와 고친 답, 입력 기록)을 모두 지웁니다.
+ * @returns {Promise<ApiResult<ClearedRecords>>} 지운 수 또는 오류 코드
+ */
+export async function requestCollectedClear(): Promise<ApiResult<ClearedRecords>> {
+  return parseResult(await requestJson(COLLECTED_PATH, { method: "DELETE" }), parseClearedRecords);
 }

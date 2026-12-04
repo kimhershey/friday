@@ -12,12 +12,14 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from backend.app.core.security import require_web_service_token
 from backend.app.schemas.errors import ErrorResponse
 from backend.app.schemas.feedback import (
+    CollectedClearView,
     FeedbackBody,
     FeedbackList,
     FeedbackSettingsBody,
     FeedbackSettingsView,
     FeedbackView,
 )
+from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.feedback_service import FeedbackService
 from shared.domain.tools import RequestChannel
 
@@ -40,12 +42,19 @@ def get_feedback_service(request: Request) -> FeedbackService:
     return service
 
 
+def get_collected_record_service(request: Request) -> CollectedRecordService:
+    """앱에 실린, 모은 기록을 지우는 서비스를 꺼냅니다."""
+    service: CollectedRecordService = request.app.state.collected_record_service
+    return service
+
+
 ServiceDependency = Annotated[FeedbackService, Depends(get_feedback_service)]
+CollectedDependency = Annotated[CollectedRecordService, Depends(get_collected_record_service)]
 
 
 @router.get("/feedback/settings")
 async def get_feedback_settings(service: ServiceDependency) -> FeedbackSettingsView:
-    """피드백을 모으는 중인지 내줍니다."""
+    """피드백을 모으는 중인지와 민감한 도구의 결과를 빼는지 내줍니다."""
     return await service.get_settings()
 
 
@@ -53,8 +62,14 @@ async def get_feedback_settings(service: ServiceDependency) -> FeedbackSettingsV
 async def update_feedback_settings(
     service: ServiceDependency, body: FeedbackSettingsBody
 ) -> FeedbackSettingsView:
-    """피드백을 모을지를 바꿉니다."""
+    """피드백을 모을지와 민감한 도구의 결과를 뺄지를 바꿉니다."""
     return await service.update_settings(body)
+
+
+@router.delete("/feedback/collected")
+async def clear_collected_records(service: CollectedDependency) -> CollectedClearView:
+    """모은 기록(학습 표본, 평가와 고친 답, 입력의 전문)을 모두 지웁니다. 만든 묶음은 남습니다."""
+    return await service.clear()
 
 
 @router.get("/conversations/{conversation_id}/feedback")

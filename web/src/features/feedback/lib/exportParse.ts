@@ -7,6 +7,7 @@
 import { isRecord } from "@/common/lib/apiError";
 import {
   MASK_KINDS,
+  type ClearedRecords,
   type ExportPreview,
   type MaskKind,
   type MaskSegment,
@@ -150,4 +151,32 @@ export function parseMaskedPhrases(data: unknown): string[] | null {
     phrases.push(entry);
   }
   return phrases;
+}
+
+/**
+ * 피드백 설정에서 민감한 도구의 결과를 빼는 중인지를 읽습니다.
+ * @param {unknown} data - 설정의 JSON
+ * @returns {boolean | null} 빼는 중인지. 모양이 다르면 null
+ */
+export function parseSensitiveExclusion(data: unknown): boolean | null {
+  if (!isRecord(data) || typeof data.exclude_sensitive_tools !== "boolean") {
+    return null;
+  }
+  return data.exclude_sensitive_tools;
+}
+
+/**
+ * 모은 기록을 지운 결과를 읽습니다.
+ * @param {unknown} data - 지운 수의 JSON
+ * @returns {ClearedRecords | null} 지운 수. 모양이 다르면 null
+ */
+export function parseClearedRecords(data: unknown): ClearedRecords | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const { samples, feedback, inputs } = data;
+  if (typeof samples !== "number" || typeof feedback !== "number" || typeof inputs !== "number") {
+    return null;
+  }
+  return { samples, feedback, inputs };
 }

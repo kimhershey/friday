@@ -8,13 +8,16 @@ import pytest
 from pydantic import ValidationError
 
 from harness.messages import (
+    SENSITIVE_RESULT_PLACEHOLDER,
     BlockKind,
     Message,
+    MessageMeta,
     Role,
     Source,
     TextPart,
     ToolCall,
     assistant_message,
+    hide_sensitive_results,
     tool_message,
     user_message,
 )
@@ -61,3 +64,23 @@ def test_message_survives_json_round_trip() -> None:
     restored = Message.model_validate_json(message.model_dump_json())
 
     assert restored == message
+
+
+def test_only_sensitive_tool_results_are_hidden() -> None:
+    call = ToolCall(id="call_1", name="read_clipboard", arguments={})
+    messages = [
+        user_message("복사한 거 읽어 줘", source=Source.SCREEN),
+        assistant_message("", tool_calls=(call,)),
+        tool_message("call_1", "계좌 비밀번호 1234", meta=MessageMeta(sensitive=True)),
+        tool_message("call_2", "21:14"),
+        assistant_message("읽었어요."),
+    ]
+
+    hidden = hide_sensitive_results(messages)
+
+    assert hidden[2].plain_text == SENSITIVE_RESULT_PLACEHOLDER
+    # 어느 호출의 결과인지와 표시는 남고, 나머지 메시지는 그대로입니다.
+    assert (hidden[2].tool_call_id, hidden[2].meta.sensitive) == ("call_1", True)
+    assert [hidden[index] for index in (0, 1, 3, 4)] == [messages[index] for index in (0, 1, 3, 4)]
+    # 원래의 메시지는 바뀌지 않습니다.
+    assert messages[2].plain_text == "계좌 비밀번호 1234"

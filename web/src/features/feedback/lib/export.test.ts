@@ -6,7 +6,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseExportPreview, parseMaskedPhrases } from "@/features/feedback/lib/exportParse";
+import {
+  parseClearedRecords,
+  parseExportPreview,
+  parseMaskedPhrases,
+  parseSensitiveExclusion,
+} from "@/features/feedback/lib/exportParse";
 import { canAddPhrase, listMaskCounts } from "@/features/feedback/lib/exportView";
 
 const RAW_ITEM = {
@@ -110,5 +115,32 @@ describe("canAddPhrase", () => {
     const full = Array.from({ length: 100 }, (_item, index) => `문구 ${index}`);
 
     expect(canAddPhrase(full, "새 문구")).toBe(false);
+  });
+});
+
+describe("민감한 도구의 결과와 모은 기록 지우기", () => {
+  it("설정에서 민감한 도구의 결과를 빼는 중인지를 읽는다", () => {
+    expect(parseSensitiveExclusion({ collection: true, exclude_sensitive_tools: false })).toBe(false);
+    expect(parseSensitiveExclusion({ collection: true, exclude_sensitive_tools: true })).toBe(true);
+  });
+
+  it("값이 없거나 모양이 다르면 받지 않는다", () => {
+    expect(parseSensitiveExclusion({ collection: true })).toBeNull();
+    expect(parseSensitiveExclusion({ exclude_sensitive_tools: "yes" })).toBeNull();
+    expect(parseSensitiveExclusion(null)).toBeNull();
+  });
+
+  it("지운 수를 읽는다", () => {
+    expect(parseClearedRecords({ samples: 3, feedback: 4, inputs: 2 })).toEqual({
+      samples: 3,
+      feedback: 4,
+      inputs: 2,
+    });
+  });
+
+  it("지운 수 가운데 하나라도 숫자가 아니면 받지 않는다", () => {
+    expect(parseClearedRecords({ samples: 3, feedback: "4", inputs: 2 })).toBeNull();
+    expect(parseClearedRecords({ samples: 3, feedback: 4 })).toBeNull();
+    expect(parseClearedRecords([])).toBeNull();
   });
 });

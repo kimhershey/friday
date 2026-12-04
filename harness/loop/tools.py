@@ -25,12 +25,14 @@ class ToolResult:
     @param is_error: 실행이 실패했는지
     @param source: 출처(내장 도구, MCP 도구, 외부 자료)
     @param trust: 신뢰 여부. MCP 도구와 외부 자료는 신뢰하지 않습니다.
+    @param sensitive: 사용자의 사적인 내용이 담길 수 있는 결과인지. 학습 데이터로 모으지 않습니다(TR-13).
     """
 
     text: str
     is_error: bool = False
     source: Source = Source.BUILTIN_TOOL
     trust: Trust = Trust.TRUSTED
+    sensitive: bool = False
 
 
 class ToolProvider(Protocol):

@@ -11,6 +11,8 @@ import type { BackendResult } from "@/common/types/backend";
 
 /** 표본이 많으면 검사가 길어질 수 있어 넉넉히 기다립니다(ms). */
 const PREVIEW_TIMEOUT_MS = 30000;
+/** 입력 기록의 파일이 많으면 지우는 데 시간이 걸려 넉넉히 기다립니다(ms). */
+const CLEAR_TIMEOUT_MS = 60000;
 
 /**
  * 확정한 표본에서 가릴 곳을 찾은 미리 보기를 묻습니다.
@@ -69,4 +71,12 @@ export function cancelDatasetExport(exportId: string): Promise<BackendResult> {
  */
 export function deleteDatasetExport(exportId: string): Promise<BackendResult> {
   return requestBackendJson("DELETE", `/dataset-exports/${exportId}`);
+}
+
+/**
+ * 모은 기록(표본, 평가와 고친 답, 입력 기록)을 모두 지웁니다. 만든 묶음은 남습니다.
+ * @returns {Promise<BackendResult>} 지운 수
+ */
+export function clearCollectedRecords(): Promise<BackendResult> {
+  return requestBackendJson("DELETE", "/feedback/collected", { timeoutMs: CLEAR_TIMEOUT_MS });
 }

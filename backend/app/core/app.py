@@ -54,6 +54,7 @@ from backend.app.routers import (
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.dataset_export_service import DatasetExportService
@@ -334,6 +335,10 @@ def create_app(
         feedback=feedback_service,
         settings=settings.feedback,
     )
+    # 모은 기록(표본, 평가, 입력의 전문)을 한꺼번에 지웁니다(TR-13).
+    collected_record_service = CollectedRecordService(
+        session_factory=session_factory, input_records=input_record_service
+    )
     slot_runtime_service = SlotRuntimeService(
         session_factory=session_factory,
         engines=engine_provider,
@@ -440,6 +445,7 @@ def create_app(
     app.state.export_preview_service = export_preview_service
     app.state.dataset_export_service = dataset_export_service
     app.state.input_record_service = input_record_service
+    app.state.collected_record_service = collected_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service
     app.state.schedule_notice_service = schedule_notice_service

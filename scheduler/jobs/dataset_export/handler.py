@@ -57,7 +57,11 @@ from shared.domain.datasets import (
     DatasetExportStatus,
     DatasetExportStep,
 )
-from shared.domain.feedback import MASKED_PHRASES_SETTING_KEY
+from shared.domain.feedback import (
+    EXCLUDE_SENSITIVE_TOOLS_DEFAULT,
+    EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY,
+    MASKED_PHRASES_SETTING_KEY,
+)
 from shared.domain.jobs import JobKind, JobStatus
 from shared.ports.data_storage import DataStorage, StorageObjectNotFoundError
 from shared.privacy.scan import PrivacyScanner, normalize_phrases
@@ -89,6 +93,7 @@ class _ExportState:
     folder: Path
     scanner: PrivacyScanner
     criteria: dict[str, Any]
+    exclude_sensitive: bool = True
     seen_hashes: set[str] = field(default_factory=set)
     items: list[ExportItem] = field(default_factory=list)
     mask_counts: Counter[str] = field(default_factory=Counter)
@@ -138,6 +143,7 @@ class DatasetExportHandler:
         """
         export_id, version = await self._load(job)
         phrases = await self._read_phrases()
+        exclude_sensitive = await self._read_exclude_sensitive()
 
         with tempfile.TemporaryDirectory(prefix="friday-export-") as folder:
             state = _ExportState(
@@ -145,7 +151,8 @@ class DatasetExportHandler:
                 version=version,
                 folder=Path(folder),
                 scanner=PrivacyScanner(phrases),
-                criteria=build_criteria(len(phrases)),
+                criteria=build_criteria(len(phrases), exclude_sensitive=exclude_sensitive),
+                exclude_sensitive=exclude_sensitive,
             )
 
             await self._enter(job, DatasetExportStep.COLLECT)
@@ -219,6 +226,12 @@ class DatasetExportHandler:
         async with session_scope(self._session_factory) as session:
             value = await SettingsRepository(session).get(MASKED_PHRASES_SETTING_KEY)
         return normalize_phrases(value)
+
+    async def _read_exclude_sensitive(self) -> bool:
+        """민감하다고 표시한 도구의 결과를 뺄지 읽습니다. 정한 적이 없으면 뺍니다(TR-13)."""
+        async with session_scope(self._session_factory) as session:
+            value = await SettingsRepository(session).get(EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY)
+        return value if isinstance(value, bool) else EXCLUDE_SENSITIVE_TOOLS_DEFAULT
 
     async def _collect(self, job: JobContext, state: _ExportState) -> None:
         """1) 모으기: 확정한 표본을 쪽 단위로 읽어 가리고, 임시 폴더의 파일 셋에 적습니다."""
@@ -358,7 +371,7 @@ class DatasetExportHandler:
 def _write_page(state: _ExportState, outputs: _Outputs, materials: Sequence[TurnMaterial]) -> None:
     """표본 한 쪽을 가려 파일 셋에 적습니다. 같은 쌍은 처음 것만 넣습니다."""
     for material in materials:
-        sample = build_sample(material, state.scanner)
+        sample = build_sample(material, state.scanner, exclude_sensitive=state.exclude_sensitive)
         if sample is None:
             state.skipped[_SKIP_UNUSABLE] += 1
             continue

@@ -55,6 +55,17 @@ class SampleRepository:
             delete(TrainingSampleRow).where(TrainingSampleRow.message_id == message_id)
         )
 
+    async def delete_all(self) -> int:
+        """
+        표본을 상태를 가리지 않고 모두 지웁니다. 모은 기록을 지울 때 씁니다(TR-13).
+
+        @returns: 지운 표본의 수
+        """
+        deleted = await self._session.execute(
+            delete(TrainingSampleRow).returning(TrainingSampleRow.id)
+        )
+        return len(deleted.all())
+
     async def has_other_with_hash(self, pair_hash: str, *, message_id: uuid.UUID) -> bool:
         """
         질문과 답이 같은 다른 표본이 제외되지 않은 채 있는지 봅니다.

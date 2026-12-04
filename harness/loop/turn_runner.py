@@ -501,7 +501,9 @@ class TurnRunner:
                     text,
                     source=result.source,
                     trust=result.trust,
-                    meta=MessageMeta(created_at=self._now(), turn_index=turn_index),
+                    meta=MessageMeta(
+                        created_at=self._now(), turn_index=turn_index, sensitive=result.sensitive
+                    ),
                 )
             )
             yield ToolFinished(call_id=call.id, is_error=result.is_error)

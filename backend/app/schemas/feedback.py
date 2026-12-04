@@ -103,12 +103,34 @@ class FeedbackSettingsView(_Schema):
     피드백 설정.
 
     @param collection: 평가와 고친 답을 모을지
+    @param exclude_sensitive_tools: 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지(TR-13)
     """
 
     collection: bool
+    exclude_sensitive_tools: bool
 
 
 class FeedbackSettingsBody(_Schema):
-    """피드백 설정에서 바꿀 값."""
+    """
+    피드백 설정에서 바꿀 값. 적지 않은 값은 그대로 둡니다.
 
-    collection: bool
+    @param collection: 평가와 고친 답을 모을지
+    @param exclude_sensitive_tools: 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지
+    """
+
+    collection: bool | None = None
+    exclude_sensitive_tools: bool | None = None
+
+
+class CollectedClearView(_Schema):
+    """
+    모은 기록을 지운 결과(TR-13).
+
+    @param samples: 지운 학습 표본의 수(후보, 확정, 제외를 모두)
+    @param feedback: 지운 평가와 고친 답의 수
+    @param inputs: 지운 입력 기록(모델에 넣은 입력의 전문)의 수
+    """
+
+    samples: int
+    feedback: int
+    inputs: int

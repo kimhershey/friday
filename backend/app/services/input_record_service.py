@@ -4,6 +4,7 @@
 @module backend.app.services.input_record_service
 
 전문은 비밀 값을 가린 뒤 압축해 Data Storage에 두고, DB에는 저장 키만 적습니다(규칙 6).
+민감하다고 표시한 도구의 결과는, 모으지 않기로 한 동안에는 자리 표시로 바꿔 남깁니다.
 피드백을 모으지 않을 때와 기록하지 않는 대화에서는 남기지 않습니다. 평가나 고친 답이 달린 턴의 것은
 보관 기한이 지나도 남깁니다. 남기지 못해도 대화는 이어져야 하므로, 저장 오류는 로그에만 남깁니다.
 """
@@ -20,6 +21,7 @@ from backend.app.repositories.turn_trace_repository import StoredInput, TurnTrac
 from backend.app.services.feedback_service import FeedbackService
 from harness.loop.input_codec import decode_record, encode_record
 from harness.loop.trace import TurnInputRecord
+from harness.messages import hide_sensitive_results
 from shared.config.settings import FeedbackSettings
 from shared.db.engine import SessionFactory, session_scope
 from shared.ports.data_storage import DataStorage, StorageObjectNotFoundError
@@ -92,13 +94,20 @@ class InputRecordService:
 
         # 파일을 먼저 쓰고 DB에 키를 적습니다. 실행 기록이 없으면 가리킬 곳이 없으므로 파일을 도로 지웁니다.
         key = _key_for(record.turn_id)
-        await self._storage.write_bytes(key, encode_record(record))
+        await self._storage.write_bytes(key, encode_record(await self._collectable(record)))
         async with session_scope(self._session_factory) as session:
             is_attached = await TurnTraceRepository(session).attach_input(
                 record.turn_id, turn_index=record.turn_index, input_key=str(key)
             )
         if not is_attached:
             await self._storage.delete(key)
+
+    async def _collectable(self, record: TurnInputRecord) -> TurnInputRecord:
+        """민감한 도구의 결과를 모으지 않기로 했으면, 그 결과를 자리 표시로 바꾼 기록을 내줍니다(TR-13)."""
+        settings = await self._feedback.get_settings()
+        if not settings.exclude_sensitive_tools:
+            return record
+        return record.model_copy(update={"messages": hide_sensitive_results(record.messages)})
 
     async def read(self, turn_id: str) -> TurnInputRecord | None:
         """
@@ -138,6 +147,23 @@ class InputRecordService:
             stored = await repository.inputs_of_conversation(conversation_id)
             await repository.delete_for_conversation(conversation_id)
         await self._delete_files(stored)
+
+    async def forget_all(self) -> int:
+        """
+        남겨 둔 입력의 전문을 모두 지웁니다. 수치만 담은 실행 기록은 남습니다. 모은 기록을 지울 때 부릅니다.
+
+        @returns: 지운 턴의 수
+        """
+        forgotten = 0
+        while True:
+            async with session_scope(self._session_factory) as session:
+                repository = TurnTraceRepository(session)
+                stored = await repository.stored_inputs(limit=_SWEEP_BATCH)
+                await repository.clear_inputs([item.turn_id for item in stored])
+            await self._delete_files(stored)
+            forgotten += len(stored)
+            if len(stored) < _SWEEP_BATCH:
+                return forgotten
 
     async def sweep(self) -> int:
         """

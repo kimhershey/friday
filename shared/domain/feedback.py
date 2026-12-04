@@ -103,6 +103,9 @@ class ExclusionReason(StrEnum):
 
 # 설정 테이블의 키. 백엔드가 쓰고, 작업 실행기는 묶음을 만들 때 읽습니다.
 MASKED_PHRASES_SETTING_KEY = "feedback.masked_phrases"
+# 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지. 정한 적이 없으면 뺍니다(TR-13).
+EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY = "feedback.exclude_sensitive_tools"
+EXCLUDE_SENSITIVE_TOOLS_DEFAULT = True
 
 _PAIR_SEPARATOR = "\0"
 

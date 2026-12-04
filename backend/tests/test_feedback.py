@@ -297,13 +297,13 @@ async def test_collection_can_be_turned_off_and_then_feedback_is_refused(
 ) -> None:
     conversation_id, answers = await _conversation(db_engine, _plain_turn("질문", "답"))
     await _leave(client, answers[0], rating="good")
-    assert (await client.get("/feedback/settings")).json() == {"collection": True}
+    assert (await client.get("/feedback/settings")).json()["collection"] is True
 
     turned_off = await client.put("/feedback/settings", json={"collection": False})
     refused = await client.post(f"/messages/{answers[0]}/feedback", json={"rating": "bad"})
     listed = await client.get(f"/conversations/{conversation_id}/feedback")
 
-    assert turned_off.json() == {"collection": False}
+    assert turned_off.json()["collection"] is False
     assert (refused.status_code, refused.json()["error"]["code"]) == (
         409,
         "feedback_collection_off",
@@ -311,6 +311,21 @@ async def test_collection_can_be_turned_off_and_then_feedback_is_refused(
     # 이미 남긴 것은 그대로 보이고, 화면은 수집이 꺼졌다는 것을 압니다.
     assert (listed.json()["collection"], listed.json()["recorded"]) == (False, True)
     assert [item["score"] for item in listed.json()["items"]] == [1.0]
+
+
+async def test_sensitive_tool_results_are_left_out_until_the_user_says_otherwise(
+    client: httpx.AsyncClient,
+) -> None:
+    # 정한 적이 없으면 뺍니다(TR-13).
+    before = await client.get("/feedback/settings")
+
+    turned_off = await client.put("/feedback/settings", json={"exclude_sensitive_tools": False})
+    # 한 값만 바꿔도 다른 값은 그대로입니다.
+    collection_off = await client.put("/feedback/settings", json={"collection": False})
+
+    assert before.json() == {"collection": True, "exclude_sensitive_tools": True}
+    assert turned_off.json() == {"collection": True, "exclude_sensitive_tools": False}
+    assert collection_off.json() == {"collection": False, "exclude_sensitive_tools": False}
 
 
 async def test_feedback_can_still_be_withdrawn_while_collection_is_off(
@@ -345,7 +360,7 @@ async def test_collection_starts_off_when_the_environment_says_so(
         await client.put("/feedback/settings", json={"collection": True})
         accepted = await client.post(f"/messages/{answers[0]}/feedback", json={"rating": "good"})
 
-    assert before.json() == {"collection": False}
+    assert before.json()["collection"] is False
     assert (refused.status_code, accepted.status_code) == (409, 201)
 
 

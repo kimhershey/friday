@@ -1,6 +1,6 @@
 /**
  * @file ExportPanel.tsx
- * @description 학습 데이터 창(FW-08)의 내보내기 탭 — 확정한 표본에서 가릴 곳을 미리 보이고, 표본을 빼거나 가릴 문구를 등록하고, 묶음을 만듭니다(TR-06, TR-12).
+ * @description 학습 데이터 창(FW-08)의 내보내기 탭 — 확정한 표본에서 가릴 곳을 미리 보이고, 표본을 빼거나 가릴 문구를 등록하고, 묶음을 만들고, 모은 기록을 지웁니다(TR-06, TR-12, TR-13).
  * @module features/feedback/components/export-panel/ExportPanel
  */
 
@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { BundleSection } from "@/features/feedback/components/export-panel/BundleSection";
+import { CollectedRecords } from "@/features/feedback/components/export-panel/CollectedRecords";
 import { MaskedPhrases } from "@/features/feedback/components/export-panel/MaskedPhrases";
 import { MaskedText } from "@/features/feedback/components/export-panel/MaskedText";
 import { useExportPreview } from "@/features/feedback/hooks/useExportPreview";
@@ -23,14 +24,16 @@ import styles from "./ExportPanel.module.css";
 type ExportPanelProps = {
   /** 표본에 결정을 내리는 동작. 미리 보기에서 표본을 뺄 때 씁니다. */
   onDecide: DecideSample;
+  /** 탭에 보이는 표본의 수를 다시 가져옵니다. 모은 기록을 지운 뒤에 부릅니다. */
+  onSamplesChanged: () => Promise<void>;
 };
 
 /**
  * 내보내기 탭의 내용을 그립니다.
- * @param {ExportPanelProps} props - 표본에 결정을 내리는 동작
- * @returns {ReactNode} 요약, 미리 보기, 묶음, 가릴 문구
+ * @param {ExportPanelProps} props - 표본에 결정을 내리는 동작과 표본의 수를 다시 가져오는 동작
+ * @returns {ReactNode} 요약, 미리 보기, 묶음, 가릴 문구, 모은 기록
  */
-export function ExportPanel({ onDecide }: ExportPanelProps): ReactNode {
+export function ExportPanel({ onDecide, onSamplesChanged }: ExportPanelProps): ReactNode {
   const { strings, t, locale } = useLocale();
   const { preview, phrases, noticeCode, refresh, addPhrase, removePhrase } = useExportPreview();
   const labels = strings.feedback.data.export;
@@ -39,6 +42,11 @@ export function ExportPanel({ onDecide }: ExportPanelProps): ReactNode {
   const exclude = async (sampleId: string): Promise<void> => {
     await onDecide(sampleId, { status: "excluded" });
     await refresh();
+  };
+
+  /** 모은 기록을 지운 뒤에 탭의 수와 미리 보기를 다시 가져옵니다. */
+  const reloadAfterClear = async (): Promise<void> => {
+    await Promise.all([onSamplesChanged(), refresh()]);
   };
 
   if (preview === null) {
@@ -129,6 +137,9 @@ export function ExportPanel({ onDecide }: ExportPanelProps): ReactNode {
       {phrases !== null && (
         <MaskedPhrases phrases={phrases} onAdd={addPhrase} onRemove={removePhrase} />
       )}
+
+      {/* 5) 민감한 도구의 결과와 모은 기록 지우기 */}
+      <CollectedRecords onCleared={reloadAfterClear} />
       {noticeCode !== null && (
         <p className={styles.notice} role="alert">
           {pickLabel(strings.feedback.data.notices, noticeCode, strings.feedback.data.notices.fallback)}

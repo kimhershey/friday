@@ -25,7 +25,16 @@ from harness.engines.profile import GenerationDefaults
 from harness.engines.scripted import text_script
 from harness.loop.input_codec import decode_record, encode_record
 from harness.loop.trace import TurnInputRecord
-from harness.messages import Role, system_message, user_message
+from harness.messages import (
+    SENSITIVE_RESULT_PLACEHOLDER,
+    MessageMeta,
+    Role,
+    ToolCall,
+    assistant_message,
+    system_message,
+    tool_message,
+    user_message,
+)
 from shared.config.settings import FeedbackSettings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.tables.conversations import TurnTraceRow
@@ -190,6 +199,49 @@ async def test_each_turn_leaves_the_input_it_sent_to_the_model(
     texts = [message.plain_text for message in record.messages]
     assert "안녕" in texts
     assert texts[-1] == "오늘 뭐 하지?"
+
+
+async def test_sensitive_tool_results_are_not_kept_unless_the_switch_is_off(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    conversation_id = await _new_conversation(client)
+    await _say(client, app, engines, conversation_id, "복사한 거 요약해 줘")
+    [trace] = await _traces(db_engine, conversation_id)
+    service: InputRecordService = app.state.input_record_service
+    call = ToolCall(id="c1", name="read_clipboard", arguments={})
+    record = TurnInputRecord(
+        turn_id=trace.turn_id,
+        conversation_id=conversation_id,
+        turn_index=0,
+        messages=(
+            user_message("복사한 거 요약해 줘"),
+            assistant_message("", tool_calls=(call,)),
+            tool_message("c1", "통장 메모: 월세 날", meta=MessageMeta(sensitive=True)),
+            tool_message("c2", "21:14"),
+        ),
+        generation=GenerationDefaults(),
+    )
+
+    # 1) 정한 적이 없으면 민감한 도구의 결과는 자리 표시로 남깁니다(TR-13).
+    await service.record(record)
+    kept = await service.read(trace.turn_id)
+    assert kept is not None
+    assert [message.plain_text for message in kept.messages[2:]] == [
+        SENSITIVE_RESULT_PLACEHOLDER,
+        "21:14",
+    ]
+    assert kept.messages[1].tool_calls == (call,)
+
+    # 2) 사용자가 스위치를 끄면 그대로 남깁니다.
+    await client.put("/feedback/settings", json={"exclude_sensitive_tools": False})
+    await service.record(record)
+    whole = await service.read(trace.turn_id)
+    assert whole is not None
+    assert whole.messages[2].plain_text == "통장 메모: 월세 날"
 
 
 async def test_nothing_is_left_while_collection_is_off(

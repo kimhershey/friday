@@ -96,3 +96,13 @@ export type BundleBoard = {
   /** 만드는 중인 묶음이 있는지. 있으면 새로 만들 수 없습니다. */
   isBuilding: boolean;
 };
+
+/** 모은 기록을 지운 결과(TR-13). */
+export type ClearedRecords = {
+  /** 지운 표본의 수(후보, 확정, 제외를 모두) */
+  samples: number;
+  /** 지운 평가와 고친 답의 수 */
+  feedback: number;
+  /** 지운 입력 기록의 수 */
+  inputs: number;
+};
