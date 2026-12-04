@@ -47,6 +47,8 @@ class ScoreOrigin(StrEnum):
 
 
 USER_ORIGINS: frozenset[ScoreOrigin] = frozenset({ScoreOrigin.USER_RATING, ScoreOrigin.USER_SCORE})
+# 자동 점수의 출처(TR-10). 이 출처의 점수만으로는 표본이 확정되지 않습니다.
+AUTO_ORIGINS: frozenset[ScoreOrigin] = frozenset({ScoreOrigin.AUTO_SIGNAL, ScoreOrigin.JUDGE})
 
 
 class ReasonTag(StrEnum):
@@ -101,6 +103,8 @@ class ExclusionReason(StrEnum):
     DUPLICATE = "duplicate"
 
 
+# 설정 테이블의 키. 평가와 고친 답을 모을지입니다. 정한 적이 없으면 환경변수의 초기값을 씁니다.
+COLLECTION_SETTING_KEY = "feedback.collection"
 # 설정 테이블의 키. 백엔드가 쓰고, 작업 실행기는 묶음을 만들 때 읽습니다.
 MASKED_PHRASES_SETTING_KEY = "feedback.masked_phrases"
 # 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지. 정한 적이 없으면 뺍니다(TR-13).

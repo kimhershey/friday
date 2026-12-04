@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  parseCollection,
+  parseFeedbackSwitches,
   parseSampleBoard,
   parseTrainingSample,
 } from "@/features/feedback/lib/sampleParse";
@@ -17,6 +17,8 @@ import {
   formatSampleDay,
   formatSampleTime,
   formatScore,
+  isRatedByUser,
+  notableSignalsOf,
   pickSample,
   ratingMarkOf,
   scoreToneOf,
@@ -61,6 +63,10 @@ function sample(overrides: Partial<TrainingSample> = {}): TrainingSample {
     needsReview: false,
     canConfirm: true,
     exclusionReason: null,
+    signals: [],
+    autoScore: null,
+    autoOrigin: null,
+    judgeReason: null,
     answeredAt: "2026-12-03T05:02:00Z",
     updatedAt: "2026-12-03T05:03:00Z",
     ...overrides,
@@ -81,6 +87,30 @@ describe("parseTrainingSample", () => {
       reasonTags: ["wrong_fact"],
       canConfirm: false,
       exclusionReason: null,
+      signals: [],
+      autoScore: null,
+      autoOrigin: null,
+      judgeReason: null,
+    });
+  });
+
+  it("자동 신호와 자동 점수를 읽고 모르는 신호는 버린다", () => {
+    const parsed = parseTrainingSample({
+      ...RAW_SAMPLE,
+      score: 0.86,
+      origin: "judge",
+      signals: ["not_reasked", "task_done", "new_signal"],
+      auto_score: 0.86,
+      auto_origin: "judge",
+      judge_reason: "시킨 일을 끝냈다",
+    });
+
+    expect(parsed).toMatchObject({
+      origin: "judge",
+      signals: ["not_reasked", "task_done"],
+      autoScore: 0.86,
+      autoOrigin: "judge",
+      judgeReason: "시킨 일을 끝냈다",
     });
   });
 
@@ -127,11 +157,19 @@ describe("parseSampleBoard", () => {
   });
 });
 
-describe("parseCollection", () => {
-  it("모으는 중인지를 읽는다", () => {
-    expect(parseCollection({ collection: false })).toBe(false);
-    expect(parseCollection({ collection: "yes" })).toBeNull();
-    expect(parseCollection(null)).toBeNull();
+describe("parseFeedbackSwitches", () => {
+  it("모으는 중인지와 채점 모델을 쓰는지를 읽는다", () => {
+    expect(parseFeedbackSwitches({ collection: false, auto_judge: true })).toEqual({
+      isCollecting: false,
+      usesJudge: true,
+    });
+    // 채점 모델의 값이 없으면 쓰지 않는 것으로 봅니다.
+    expect(parseFeedbackSwitches({ collection: true })).toEqual({
+      isCollecting: true,
+      usesJudge: false,
+    });
+    expect(parseFeedbackSwitches({ collection: "yes" })).toBeNull();
+    expect(parseFeedbackSwitches(null)).toBeNull();
   });
 });
 
@@ -197,5 +235,37 @@ describe("pickSample", () => {
     expect(pickSample(items, null)?.id).toBe("a");
     expect(pickSample(items, "gone")?.id).toBe("a");
     expect(pickSample([], "a")).toBeNull();
+  });
+});
+
+describe("isRatedByUser", () => {
+  it("사용자가 남긴 평가와 자동 점수를 가른다", () => {
+    expect(isRatedByUser(sample({ origin: "user_rating" }))).toBe(true);
+    expect(isRatedByUser(sample({ origin: "user_score" }))).toBe(true);
+    expect(isRatedByUser(sample({ origin: "auto_signal" }))).toBe(false);
+    expect(isRatedByUser(sample({ origin: "judge" }))).toBe(false);
+  });
+});
+
+describe("notableSignalsOf", () => {
+  it("다른 신호가 있으면 다시 묻지 않음은 뺀다", () => {
+    expect(notableSignalsOf(sample({ signals: ["not_reasked", "task_done"] }))).toEqual([
+      "task_done",
+    ]);
+    expect(notableSignalsOf(sample({ signals: ["approval_denied", "not_reasked"] }))).toEqual([
+      "approval_denied",
+    ]);
+  });
+
+  it("신호가 하나뿐이면 그대로 적는다", () => {
+    expect(notableSignalsOf(sample({ signals: ["not_reasked"] }))).toEqual(["not_reasked"]);
+    expect(notableSignalsOf(sample({ signals: ["reasked"] }))).toEqual(["reasked"]);
+  });
+
+  it("채점 모델이 점수를 내지 못했다는 표시는 적지 않는다", () => {
+    expect(notableSignalsOf(sample({ signals: ["not_reasked", "judge_unreadable"] }))).toEqual([
+      "not_reasked",
+    ]);
+    expect(notableSignalsOf(sample({ signals: [] }))).toEqual([]);
   });
 });

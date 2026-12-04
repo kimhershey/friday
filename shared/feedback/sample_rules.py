@@ -1,9 +1,10 @@
 """
 @file sample_rules.py
-@description service 계층(SVC-FB-03) — 피드백에서 학습 표본의 상태를 정하는 규칙입니다(TR-11). DB에 닿지 않는 계산만 둡니다.
-@module backend.app.services.sample_rules
+@description 피드백과 표본(CMN-FB-01) — 피드백에서 학습 표본의 상태를 정하는 규칙입니다(TR-11). DB에 닿지 않는 계산만 둡니다.
+@module shared.feedback.sample_rules
 
 직접 남긴 평가가 기준 점수 이상이거나 고친 답이 있으면 바로 확정하고, 그 밖의 것은 후보로 둡니다.
+자동 점수(TR-10)만 있는 답은 점수가 높아도 후보로 둡니다.
 사용자가 검토 화면에서 정한 상태는 피드백이 바뀌어도 지킵니다.
 """
 

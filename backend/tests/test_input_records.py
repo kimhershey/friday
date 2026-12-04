@@ -37,8 +37,10 @@ from harness.messages import (
 )
 from shared.config.settings import FeedbackSettings
 from shared.db.engine import create_session_factory, session_scope
-from shared.db.tables.conversations import TurnTraceRow
+from shared.db.tables.conversations import MessageRow, TurnTraceRow
+from shared.db.tables.feedback import FeedbackEventRow
 from shared.db.tables.settings import SettingRow
+from shared.feedback.sample_sync import SampleSynchronizer
 from shared.logging.redaction import REDACTED, register_secret
 from shared.protocol.service_token import build_authorization_value
 from shared.storage.local_file_storage import LocalFileStorage
@@ -383,3 +385,53 @@ async def test_inputs_past_the_retention_are_swept_unless_they_have_feedback(
     assert len(_input_files(tmp_path)) == 1
     assert await app.state.input_record_service.read(traces[1].turn_id) is None
     assert await app.state.input_record_service.read(traces[0].turn_id) is not None
+
+
+async def _auto_score(db_engine: AsyncEngine, message_id: str) -> None:
+    """작업 실행기가 하듯, 답에 자동 신호의 점수를 덧붙이고 표본을 후보로 둡니다(TR-10)."""
+    async with session_scope(create_session_factory(db_engine)) as session:
+        answer = await session.get(MessageRow, uuid.UUID(message_id))
+        assert answer is not None
+        session.add(
+            FeedbackEventRow(
+                conversation_id=answer.conversation_id,
+                turn_index=answer.turn_index,
+                message_id=answer.id,
+                kind="rating",
+                score=0.7,
+                origin="auto_signal",
+                reason_tags=[],
+                channel="auto",
+                signals=["not_reasked"],
+            )
+        )
+        await session.flush()
+        await SampleSynchronizer().sync(session, answer)
+
+
+async def test_an_auto_score_alone_does_not_keep_the_input_past_the_retention(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    db_engine: AsyncEngine,
+    storage: LocalFileStorage,
+    tmp_path: Path,
+) -> None:
+    await assign_model(db_engine)
+    conversation_id, answers = await _three_turns(app, client, engines)
+    # 첫 답과 둘째 답에 자동 점수가 붙고, 둘째 답의 후보는 사용자가 검토 화면에서 확정합니다.
+    await _auto_score(db_engine, answers[0]["id"])
+    await _auto_score(db_engine, answers[1]["id"])
+    listing = (await client.get("/training-samples", params={"status": ["candidate"]})).json()
+    confirmed_id = next(
+        item["id"] for item in listing["items"] if item["message_id"] == answers[1]["id"]
+    )
+    decided = await client.patch(f"/training-samples/{confirmed_id}", json={"status": "confirmed"})
+    assert decided.status_code == 200, decided.text
+
+    await _later_service(db_engine, storage, days=15).sweep()
+
+    traces = await _traces(db_engine, conversation_id)
+    # 자동 점수만 있는 턴의 것은 기한대로 치우고, 확정한 표본의 턴의 것은 남깁니다.
+    assert [trace.input_key is not None for trace in traces] == [False, True, False]
+    assert len(_input_files(tmp_path)) == 1

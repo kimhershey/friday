@@ -4,13 +4,15 @@
  * @module features/feedback/lib/sampleView
  */
 
-import type {
-  SampleCounts,
-  SampleRatingMark,
-  SampleStatus,
-  SampleTab,
-  ScoreTone,
-  TrainingSample,
+import {
+  USER_ORIGINS,
+  type AutoSignal,
+  type SampleCounts,
+  type SampleRatingMark,
+  type SampleStatus,
+  type SampleTab,
+  type ScoreTone,
+  type TrainingSample,
 } from "@/features/feedback/types/sample";
 
 /** 점수의 색을 가르는 경계. 백엔드의 높음과 낮음의 경계와 같습니다. */
@@ -67,6 +69,29 @@ export function ratingMarkOf(sample: TrainingSample): SampleRatingMark {
     return "scored";
   }
   return sample.score >= SCORE_HIGH_FROM ? "good" : "bad";
+}
+
+/**
+ * 표본의 점수를 사용자가 직접 남겼는지 봅니다. 고친 답도 사용자가 남긴 것입니다.
+ * @param {TrainingSample} sample - 표본
+ * @returns {boolean} 사용자가 남긴 평가나 고친 답이면 true
+ */
+export function isRatedByUser(sample: TrainingSample): boolean {
+  return USER_ORIGINS.includes(sample.origin);
+}
+
+/**
+ * 목록의 좁은 칸에 적을 자동 신호를 고릅니다.
+ * 다른 신호가 있으면 "다시 묻지 않음"은 빼고, 채점 모델이 점수를 내지 못했다는 표시는 늘 뺍니다.
+ * @param {TrainingSample} sample - 표본
+ * @returns {AutoSignal[]} 눈에 띄게 적을 신호
+ */
+export function notableSignalsOf(sample: TrainingSample): AutoSignal[] {
+  const shown = sample.signals.filter((signal) => signal !== "judge_unreadable");
+  if (shown.length <= 1) {
+    return shown;
+  }
+  return shown.filter((signal) => signal !== "not_reasked");
 }
 
 /**

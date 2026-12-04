@@ -8,7 +8,12 @@
 
 import { useId, useState, type ReactNode } from "react";
 
-import { formatSampleTime, formatScore, ratingMarkOf } from "@/features/feedback/lib/sampleView";
+import {
+  formatSampleTime,
+  formatScore,
+  isRatedByUser,
+  ratingMarkOf,
+} from "@/features/feedback/lib/sampleView";
 import { MAX_CORRECTION_LENGTH } from "@/features/feedback/types/feedback";
 import type {
   DecideSample,
@@ -29,7 +34,7 @@ type CandidateCardProps = {
 /**
  * 후보 하나를 살펴보는 카드를 그립니다.
  * @param {CandidateCardProps} props - 표본과 결정을 내리는 동작
- * @returns {ReactNode} 질문, 답, 평가, 고친 답을 적는 칸, 결정 단추
+ * @returns {ReactNode} 질문, 답, 자동 신호와 평가, 고친 답을 적는 칸, 결정 단추
  */
 export function CandidateCard({ sample, onDecide }: CandidateCardProps): ReactNode {
   const { strings, t } = useLocale();
@@ -43,10 +48,18 @@ export function CandidateCard({ sample, onDecide }: CandidateCardProps): ReactNo
   // 점수가 낮은 답은 고친 답을 적어야 학습 묶음이나 평가 문항으로 옮길 수 있습니다.
   const canKeep = (sample.canConfirm || hasDraft) && !isBusy;
   const reasons = sample.reasonTags.map((tag) => strings.feedback.reasons[tag]).join(", ");
-  const meta = t("feedback.data.candidate.meta", {
-    mark: strings.feedback.data.marks[ratingMarkOf(sample)],
+  const marks = strings.feedback.data.marks;
+  const signals = sample.signals.map((signal) => strings.feedback.data.signals[signal]).join(", ");
+  const isUserRated = isRatedByUser(sample);
+  // 사용자의 평가가 있으면 평가와 점수를, 없으면 자동 점수와 누가 매겼는지를 적습니다.
+  const metaKey = isUserRated ? "feedback.data.candidate.meta" : "feedback.data.candidate.autoMeta";
+  const meta = t(metaKey, {
+    mark: marks[ratingMarkOf(sample)],
     score: formatScore(sample.score),
   });
+  // 사용자의 평가와 자동 점수가 함께 있으면 자동 점수도 따로 적습니다.
+  const hasSeparateAutoScore = isUserRated && sample.autoScore !== null;
+  const autoMark = sample.autoOrigin === "judge" ? marks.judge : marks.auto;
 
   /** 고른 상태로 옮깁니다. 고친 답을 적었으면 함께 보냅니다. */
   const decide = async (status: SampleStatus, takesCorrection: boolean): Promise<void> => {
@@ -74,7 +87,23 @@ export function CandidateCard({ sample, onDecide }: CandidateCardProps): ReactNo
         </>
       )}
 
+      {signals !== "" && (
+        <p className={styles.meta}>{t("feedback.data.candidate.signals", { signals })}</p>
+      )}
       <p className={styles.meta}>{meta}</p>
+      {hasSeparateAutoScore && sample.autoScore !== null && (
+        <p className={styles.meta}>
+          {t("feedback.data.candidate.autoScore", {
+            mark: autoMark,
+            score: formatScore(sample.autoScore),
+          })}
+        </p>
+      )}
+      {sample.judgeReason !== null && (
+        <p className={styles.meta}>
+          {t("feedback.data.candidate.judgeReason", { reason: sample.judgeReason })}
+        </p>
+      )}
       {reasons !== "" && (
         <p className={styles.meta}>{t("feedback.data.candidate.reasons", { reasons })}</p>
       )}

@@ -15,8 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness.loop.trace import TurnTrace
 from shared.db.tables.conversations import ConversationRow, TurnTraceRow
-from shared.db.tables.feedback import FeedbackEventRow
-from shared.domain.feedback import FeedbackKind
+from shared.db.tables.feedback import FeedbackEventRow, TrainingSampleRow
+from shared.domain.feedback import USER_ORIGINS, FeedbackKind, SampleStatus
+
+_USER_ORIGIN_VALUES = tuple(sorted(origin.value for origin in USER_ORIGINS))
+# 학습 묶음이나 평가 문항에 들어가는 표본의 상태. 그 턴의 입력 기록은 기한이 지나도 남깁니다.
+_KEPT_SAMPLE_STATUSES = (SampleStatus.CONFIRMED.value, SampleStatus.EVAL.value)
 
 
 @dataclass(frozen=True)
@@ -102,15 +106,19 @@ class TurnTraceRepository:
         """
         보관 기한이 지난 입력의 전문을 오래된 것부터 내줍니다.
 
-        평가나 고친 답이 남아 있는 턴의 것은 기한이 지나도 내주지 않습니다(TR-07).
+        사용자가 남긴 평가나 고친 답이 있는 턴과, 표본을 확정했거나 평가 문항으로 보낸 턴의 것은
+        기한이 지나도 내주지 않습니다(TR-07). 자동 점수만 있는 턴의 것은 기한대로 내줍니다(TR-10).
 
         @param before: 이 시각보다 먼저 시작한 턴만
         @param limit: 한 번에 내줄 수
         """
-        # 답마다 가장 나중의 피드백이 거둔 것이 아니면, 그 턴에는 피드백이 남아 있는 것입니다.
+        # 답마다 사용자가 가장 나중에 남긴 것이 거둔 것이 아니면, 그 턴에는 피드백이 남아 있는 것입니다.
         newest = (
             select(func.max(FeedbackEventRow.sequence))
-            .where(FeedbackEventRow.conversation_id == TurnTraceRow.conversation_id)
+            .where(
+                FeedbackEventRow.conversation_id == TurnTraceRow.conversation_id,
+                FeedbackEventRow.origin.in_(_USER_ORIGIN_VALUES),
+            )
             .group_by(FeedbackEventRow.message_id)
             .correlate(TurnTraceRow)
         )
@@ -125,12 +133,24 @@ class TurnTraceRepository:
             .correlate(TurnTraceRow)
             .exists()
         )
+        # 자동 점수의 후보를 사용자가 검토 화면에서 확정한 턴도 남깁니다.
+        has_kept_sample = (
+            select(TrainingSampleRow.id)
+            .where(
+                TrainingSampleRow.conversation_id == TurnTraceRow.conversation_id,
+                TrainingSampleRow.turn_index == TurnTraceRow.turn_index,
+                TrainingSampleRow.status.in_(_KEPT_SAMPLE_STATUSES),
+            )
+            .correlate(TurnTraceRow)
+            .exists()
+        )
         statement = (
             select(TurnTraceRow.turn_id, TurnTraceRow.input_key)
             .where(
                 TurnTraceRow.input_key.is_not(None),
                 TurnTraceRow.started_at < before,
                 ~has_feedback,
+                ~has_kept_sample,
             )
             .order_by(TurnTraceRow.started_at)
             .limit(limit)

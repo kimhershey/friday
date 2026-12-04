@@ -17,9 +17,11 @@ from scheduler.watch.registry import ExecutionUnitSpec
 from shared.config.settings import (
     AlarmSettings,
     AppSettings,
+    AutoScoreSettings,
     BackendEndpointSettings,
     DatabaseSettings,
     EngineLinkSettings,
+    FeedbackSettings,
     GpuSettings,
     InferenceServerSettings,
     JobQueueSettings,
@@ -153,6 +155,8 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "inference_server": InferenceServerSettings(_env_file=None),
         "engine_link": EngineLinkSettings(_env_file=None),
         "gpu": GpuSettings(_env_file=None),
+        "feedback": FeedbackSettings(_env_file=None),
+        "auto_score": AutoScoreSettings(_env_file=None),
     }
     values.update(overrides)
     return SchedulerSettings(**values)

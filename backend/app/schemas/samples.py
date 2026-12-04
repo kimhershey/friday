@@ -13,6 +13,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
+from shared.domain.auto_score import AutoSignal
 from shared.domain.feedback import (
     MAX_CORRECTION_CHARACTERS,
     ExclusionReason,
@@ -48,7 +49,7 @@ class SampleView(_Schema):
     @param status: 상태(후보, 확정, 제외, 평가 문항)
     @param decided_by: 상태를 누가 정했는지
     @param score: 표본의 점수. 고친 답이 있으면 1.0
-    @param origin: 점수를 누가 매겼는지
+    @param origin: 점수를 누가 매겼는지. 사용자가 평가를 남겼으면 사용자, 아니면 자동 신호나 채점 모델
     @param kind: 평가인지 고친 답인지
     @param question: 사용자가 한 말
     @param answer: 프라이데이가 한 원래의 답
@@ -57,6 +58,10 @@ class SampleView(_Schema):
     @param needs_review: 밖에서 읽은 글이 든 턴인지
     @param can_confirm: 고친 답을 적지 않고도 확정할 수 있는지(점수가 기준 이상이거나 고친 답이 있음)
     @param exclusion_reason: 제외한 까닭
+    @param signals: 턴에서 읽은 자동 신호(TR-10). 자동 점수를 매긴 적이 없으면 비어 있습니다.
+    @param auto_score: 자동 점수. 매긴 적이 없으면 None
+    @param auto_origin: 자동 점수를 누가 매겼는지(자동 신호, 채점 모델). 매긴 적이 없으면 None
+    @param judge_reason: 채점 모델이 적은 이유. 없으면 None
     @param answered_at: 답한 시각
     @param updated_at: 표본이 마지막으로 바뀐 시각
     """
@@ -76,6 +81,10 @@ class SampleView(_Schema):
     needs_review: bool
     can_confirm: bool
     exclusion_reason: ExclusionReason | None
+    signals: list[AutoSignal]
+    auto_score: float | None
+    auto_origin: ScoreOrigin | None
+    judge_reason: str | None
     answered_at: datetime
     updated_at: datetime
 

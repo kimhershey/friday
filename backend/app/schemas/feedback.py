@@ -104,10 +104,12 @@ class FeedbackSettingsView(_Schema):
 
     @param collection: 평가와 고친 답을 모을지
     @param exclude_sensitive_tools: 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지(TR-13)
+    @param auto_judge: 평가가 없는 답을 쉬는 시간에 이 PC의 모델로 채점할지(TR-10)
     """
 
     collection: bool
     exclude_sensitive_tools: bool
+    auto_judge: bool
 
 
 class FeedbackSettingsBody(_Schema):
@@ -116,10 +118,12 @@ class FeedbackSettingsBody(_Schema):
 
     @param collection: 평가와 고친 답을 모을지
     @param exclude_sensitive_tools: 민감하다고 표시한 도구의 결과를 학습 데이터에서 뺄지
+    @param auto_judge: 평가가 없는 답을 쉬는 시간에 이 PC의 모델로 채점할지
     """
 
     collection: bool | None = None
     exclude_sensitive_tools: bool | None = None
+    auto_judge: bool | None = None
 
 
 class CollectedClearView(_Schema):

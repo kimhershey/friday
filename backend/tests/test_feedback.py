@@ -323,9 +323,37 @@ async def test_sensitive_tool_results_are_left_out_until_the_user_says_otherwise
     # 한 값만 바꿔도 다른 값은 그대로입니다.
     collection_off = await client.put("/feedback/settings", json={"collection": False})
 
-    assert before.json() == {"collection": True, "exclude_sensitive_tools": True}
-    assert turned_off.json() == {"collection": True, "exclude_sensitive_tools": False}
-    assert collection_off.json() == {"collection": False, "exclude_sensitive_tools": False}
+    assert before.json() == {
+        "collection": True,
+        "exclude_sensitive_tools": True,
+        "auto_judge": False,
+    }
+    assert turned_off.json() == {
+        "collection": True,
+        "exclude_sensitive_tools": False,
+        "auto_judge": False,
+    }
+    assert collection_off.json() == {
+        "collection": False,
+        "exclude_sensitive_tools": False,
+        "auto_judge": False,
+    }
+
+
+async def test_the_judge_model_is_off_until_the_user_turns_it_on(
+    client: httpx.AsyncClient,
+) -> None:
+    # 채점 모델은 기본으로 꺼 둡니다(TR-10).
+    before = await client.get("/feedback/settings")
+
+    turned_on = await client.put("/feedback/settings", json={"auto_judge": True})
+
+    assert before.json()["auto_judge"] is False
+    assert turned_on.json() == {
+        "collection": True,
+        "exclude_sensitive_tools": True,
+        "auto_judge": True,
+    }
 
 
 async def test_feedback_can_still_be_withdrawn_while_collection_is_off(

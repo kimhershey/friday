@@ -542,6 +542,28 @@ class JobQueueSettings(FridaySettings):
     download_retries: Annotated[int, Field(ge=0, le=20)] = 5
 
 
+class AutoScoreSettings(FridaySettings):
+    """
+    평가가 없는 답에 쉬는 시간마다 자동으로 점수를 매기는 방식(SCH-JOBS, TR-10).
+
+    @param tick_seconds: 쉬는 시간인지, 점수를 매길 답이 있는지 살피는 간격
+    @param quiet_seconds: 마지막 대화 뒤로 이만큼 조용하면 쉬는 시간으로 봅니다.
+    @param reask_seconds: 답을 들은 뒤 이 시간 안에 이어서 한 말만 "다시 물음"으로 봅니다.
+    @param batch_size: 자동 신호를 한 번에 읽는 답의 수
+    @param judge_batch_size: 작업 한 번에 채점 모델이 보는 답의 수
+    @param judge_max_tokens: 채점 모델의 답의 최대 토큰 수
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AUTO_SCORE_")
+
+    tick_seconds: Annotated[float, Field(gt=0, le=3600)] = 60.0
+    quiet_seconds: Annotated[float, Field(gt=0, le=86400)] = 600.0
+    reask_seconds: Annotated[float, Field(gt=0, le=3600)] = 300.0
+    batch_size: Annotated[int, Field(ge=1, le=500)] = 50
+    judge_batch_size: Annotated[int, Field(ge=1, le=200)] = 20
+    judge_max_tokens: Annotated[int, Field(ge=32, le=2048)] = 256
+
+
 class ScheduleClockSettings(FridaySettings):
     """
     예약 시계(SCH-TIME)가 시각이 된 예약을 살피는 간격과, 놓친 것으로 치는 기준.

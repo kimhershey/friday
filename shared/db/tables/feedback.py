@@ -4,6 +4,7 @@
 @module shared.db.tables.feedback
 
 피드백은 덧붙이기만 하고 고치지 않습니다. 평가를 바꾸면 새 줄을 더하고, 가장 나중의 줄이 지금의 평가입니다.
+자동 점수(TR-10)도 같은 테이블에 출처만 달리해 덧붙입니다. 사용자가 남긴 줄이 있으면 그것이 우선합니다.
 대화를 지우면 그 대화의 피드백과 표본도 함께 지워집니다(TR-13).
 표본에는 글을 담지 않습니다. 질문과 답은 메시지에, 고친 답은 피드백에 있고 표본은 그것을 가리킵니다.
 내보낸 묶음의 파일은 Data Storage에 두고, 여기에는 목록과 버전, 추출 기준, 표본 수, 체크섬만 적습니다(TR-01).
@@ -48,6 +49,8 @@ class FeedbackEventRow(Base):
     @param reason_tags: 이유 태그의 목록
     @param channel: 어디서 남겼는지(화면, 음성)
     @param needs_review: 외부 내용을 읽은 턴이라 표본으로 쓰기 전에 확인이 필요한지
+    @param signals: 자동 점수의 줄에만 적는, 턴에서 읽은 자동 신호의 목록(TR-10)
+    @param judge_reason: 채점 모델이 점수와 함께 적은 이유. 채점 모델의 줄이 아니면 None
     """
 
     __tablename__ = "feedback_events"
@@ -70,6 +73,8 @@ class FeedbackEventRow(Base):
     reason_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    signals: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
+    judge_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -77,7 +82,7 @@ class FeedbackEventRow(Base):
 
 class TrainingSampleRow(Base):
     """
-    학습 표본 하나. 평가나 고친 답이 남은 답마다 하나씩 생깁니다(TR-11).
+    학습 표본 하나. 평가나 고친 답, 자동 점수가 남은 답마다 하나씩 생깁니다(TR-11).
 
     @param conversation_id: 답이 든 대화
     @param turn_index: 답의 턴
