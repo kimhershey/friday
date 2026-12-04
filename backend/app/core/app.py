@@ -56,6 +56,7 @@ from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
+from backend.app.services.dataset_export_service import DatasetExportService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.export_preview_service import ExportPreviewService
 from backend.app.services.feedback_service import FeedbackService
@@ -320,6 +321,12 @@ def create_app(
     data_storage = (
         storage if storage is not None else LocalFileStorage(settings.storage.resolved_root)
     )
+    # 학습 데이터 묶음의 목록과 만들기 요청. 파일은 작업 실행기가 만듭니다(TR-06).
+    dataset_export_service = DatasetExportService(
+        session_factory=session_factory,
+        storage=data_storage,
+        local_paths=data_storage if isinstance(data_storage, LocalFileStorage) else None,
+    )
     # 턴마다 모델에 넣은 입력의 전문을 Data Storage에 남기고, 기한이 지나면 치웁니다(TR-07).
     input_record_service = InputRecordService(
         session_factory=session_factory,
@@ -431,6 +438,7 @@ def create_app(
     app.state.feedback_service = feedback_service
     app.state.sample_service = sample_service
     app.state.export_preview_service = export_preview_service
+    app.state.dataset_export_service = dataset_export_service
     app.state.input_record_service = input_record_service
     app.state.schedule_service = schedule_service
     app.state.alarm_service = alarm_service

@@ -18,15 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.services.feedback_service import FeedbackService
-from backend.app.services.input_record_service import (
-    InputRecordService,
-    decode_record,
-    encode_record,
-)
+from backend.app.services.input_record_service import InputRecordService
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from harness.engines.profile import GenerationDefaults
 from harness.engines.scripted import text_script
+from harness.loop.input_codec import decode_record, encode_record
 from harness.loop.trace import TurnInputRecord
 from harness.messages import Role, system_message, user_message
 from shared.config.settings import FeedbackSettings

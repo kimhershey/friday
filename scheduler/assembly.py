@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
 from scheduler.gpu.monitor import GpuMemoryMonitor
+from scheduler.jobs.dataset_export.handler import DatasetExportHandler
 from scheduler.jobs.model_import.download import HttpModelDownloader
 from scheduler.jobs.model_import.handler import ModelImportHandler
 from scheduler.jobs.model_import.trial import EngineChatTrial
@@ -176,7 +177,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         interval_seconds=settings.gpu.monitor_seconds,
     )
 
-    # 3) 작업 큐: 백엔드가 등록한 긴 작업을 집어 처리합니다. 지금은 모델 가져오기 하나입니다.
+    # 3) 작업 큐: 백엔드가 등록한 긴 작업을 집어 처리합니다. 모델 가져오기와 학습 데이터 묶음 만들기입니다.
     model_import = ModelImportHandler(
         session_factory=session_factory,
         storage=storage,
@@ -188,8 +189,11 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         launcher=gpu_manager,
         chat_trial=EngineChatTrial(settings.engine_link),
     )
+    dataset_export = DatasetExportHandler(session_factory=session_factory, storage=storage)
     job_runner = JobRunner(
-        session_factory=session_factory, handlers=[model_import], settings=settings.jobs
+        session_factory=session_factory,
+        handlers=[model_import, dataset_export],
+        settings=settings.jobs,
     )
 
     # 4) 예약 시계: 시각이 된 알람과 예약의 수행 기록을 만들고 다음 시각을 적습니다(SC-06, SC-07).

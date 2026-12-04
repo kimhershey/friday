@@ -11,7 +11,6 @@ from backend.app.services.sample_rules import (
     FeedbackFacts,
     decide,
     is_eligible,
-    pair_hash,
 )
 from shared.domain.feedback import (
     ExclusionReason,
@@ -19,6 +18,7 @@ from shared.domain.feedback import (
     SampleDecider,
     SampleStatus,
     ScoreOrigin,
+    pair_hash,
 )
 
 

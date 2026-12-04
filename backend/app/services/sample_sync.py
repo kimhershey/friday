@@ -15,7 +15,6 @@ from backend.app.services.sample_rules import (
     FeedbackFacts,
     SampleDecision,
     decide,
-    pair_hash,
 )
 from shared.db.repositories.feedback_repository import FeedbackRepository
 from shared.db.repositories.sample_repository import SampleRepository
@@ -28,6 +27,7 @@ from shared.domain.feedback import (
     SampleDecider,
     SampleStatus,
     ScoreOrigin,
+    pair_hash,
 )
 
 

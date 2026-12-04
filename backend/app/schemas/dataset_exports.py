@@ -5,13 +5,16 @@
 
 학습 데이터 창(FW-08)의 내보내기 탭이 쓰는 값입니다. 가린 것의 종류는 부호로만 보내고,
 화면에 보일 문구는 웹이 고릅니다. 가린 부분의 원래 글은 응답에 담지 않습니다.
+묶음의 목록(TR-01)도 여기에 둡니다.
 """
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from shared.domain.datasets import DatasetExportStatus, DatasetExportStep
 from shared.privacy.scan import (
     MAX_PHRASE_CHARACTERS,
     MAX_PHRASES,
@@ -103,3 +106,64 @@ class MaskedPhrasesBody(_Schema):
         if len(set(self.phrases)) != len(self.phrases):
             raise ValueError("같은 문구를 두 번 적을 수 없습니다")
         return self
+
+
+class ExportFileView(_Schema):
+    """
+    묶음에 든 파일 하나.
+
+    @param name: 파일 이름
+    @param size_bytes: 크기(바이트)
+    @param sha256: 파일의 체크섬
+    """
+
+    name: str
+    size_bytes: int = Field(ge=0)
+    sha256: str
+
+
+class DatasetExportView(_Schema):
+    """
+    학습 데이터 묶음 하나(TR-01).
+
+    @param version: 묶음의 버전
+    @param status: 상태(만드는 중, 준비됨, 실패)
+    @param sample_count: 묶음에 든 표본의 수
+    @param mask_count: 가린 곳의 수
+    @param files: 파일의 목록
+    @param total_bytes: 파일 크기의 합
+    @param checksum: 묶음 전체의 체크섬. 다 만들기 전에는 None
+    @param error_code: 실패한 까닭의 부호
+    @param step: 만드는 중이면 지금의 단계
+    @param progress: 만드는 중이면 진행 정도(0~1)
+    @param folder: 묶음이 놓인 이 PC의 폴더. 보여 주기만 하고 식별자로 쓰지 않습니다.
+    """
+
+    id: uuid.UUID
+    version: int = Field(ge=1)
+    status: DatasetExportStatus
+    sample_count: int = Field(ge=0)
+    mask_count: int = Field(ge=0)
+    files: list[ExportFileView]
+    total_bytes: int = Field(ge=0)
+    checksum: str | None
+    error_code: str | None
+    step: DatasetExportStep | None
+    progress: float | None
+    folder: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class DatasetExportListView(_Schema):
+    """
+    묶음의 목록.
+
+    @param items: 묶음(새 버전부터)
+    @param next_version: 다음에 만들 묶음이 받을 버전
+    @param is_building: 만드는 중인 묶음이 있는지. 있으면 새로 만들 수 없습니다.
+    """
+
+    items: list[DatasetExportView]
+    next_version: int = Field(ge=1)
+    is_building: bool

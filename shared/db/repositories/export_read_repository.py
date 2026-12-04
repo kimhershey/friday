@@ -12,12 +12,13 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import ColumnElement, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.repositories.feedback_repository import FeedbackRepository
-from shared.db.tables.conversations import ConversationRow, MessageRow
+from shared.db.tables.conversations import ConversationRow, MessageRow, TurnTraceRow
 from shared.db.tables.feedback import TrainingSampleRow
 from shared.domain.feedback import FeedbackKind, SampleStatus
 
@@ -56,6 +57,46 @@ class ConfirmedPair:
         if self.corrected_text is not None:
             return self.corrected_text
         return self.answer
+
+
+@dataclass(frozen=True)
+class TurnRun:
+    """
+    턴 하나의 실행 기록에서 묶음에 쓰는 값.
+
+    @param turn_id: 턴 번호
+    @param spec_label: 실행 명세의 이름과 버전
+    @param profile_id: 모델 프로필
+    @param slot: 모델을 올린 자리
+    @param mode: 대화 방식(화면, 음성)
+    @param started_at: 턴을 시작한 시각
+    @param duration_ms: 턴에 걸린 시간
+    @param trace: 하네스의 실행 기록(수치만)
+    @param input_key: 입력의 전문을 둔 저장 키. 없으면 None
+    """
+
+    turn_id: str
+    spec_label: str
+    profile_id: str
+    slot: str
+    mode: str
+    started_at: datetime
+    duration_ms: int
+    trace: dict[str, Any]
+    input_key: str | None
+
+
+@dataclass(frozen=True)
+class TurnDetail:
+    """
+    턴 하나를 대화 전체 형식으로 펼칠 때 쓰는 값.
+
+    @param run: 실행 기록. 남아 있지 않으면 None
+    @param messages: 그 턴의 메시지(순서대로)의 번호와 표준 메시지 전체
+    """
+
+    run: TurnRun | None
+    messages: tuple[tuple[uuid.UUID, dict[str, Any]], ...]
 
 
 class ExportReadRepository:
@@ -135,6 +176,59 @@ class ExportReadRepository:
                 )
             )
         return pairs
+
+    async def turn_details(
+        self, turns: Sequence[tuple[uuid.UUID, int]]
+    ) -> dict[tuple[uuid.UUID, int], TurnDetail]:
+        """
+        턴마다 실행 기록과 그 턴의 메시지를 읽습니다. 대화 전체 형식의 파일을 만들 때 씁니다.
+
+        @param turns: 대화 번호와 턴 번호의 목록
+        @returns: 턴별 값. 메시지가 없는 턴은 들어 있지 않습니다.
+        """
+        if not turns:
+            return {}
+
+        # 1) 턴의 메시지를 순서대로 모읍니다.
+        message_statement = (
+            select(
+                MessageRow.conversation_id, MessageRow.turn_index, MessageRow.id, MessageRow.content
+            )
+            .where(tuple_(MessageRow.conversation_id, MessageRow.turn_index).in_(turns))
+            .order_by(MessageRow.conversation_id, MessageRow.position)
+        )
+        messages: dict[tuple[uuid.UUID, int], list[tuple[uuid.UUID, dict[str, Any]]]] = {}
+        for conversation_id, turn_index, message_id, content in (
+            await self._session.execute(message_statement)
+        ).all():
+            messages.setdefault((conversation_id, turn_index), []).append((message_id, content))
+
+        # 2) 실행 기록은 턴마다 가장 나중의 것 하나를 씁니다.
+        run_statement = (
+            select(TurnTraceRow)
+            .where(tuple_(TurnTraceRow.conversation_id, TurnTraceRow.turn_index).in_(turns))
+            .order_by(TurnTraceRow.started_at)
+        )
+        runs: dict[tuple[uuid.UUID, int], TurnRun] = {}
+        for row in (await self._session.execute(run_statement)).scalars().all():
+            if row.conversation_id is None or row.turn_index is None:
+                continue
+            runs[(row.conversation_id, row.turn_index)] = TurnRun(
+                turn_id=row.turn_id,
+                spec_label=row.spec_label,
+                profile_id=row.profile_id,
+                slot=row.slot,
+                mode=row.mode,
+                started_at=row.started_at,
+                duration_ms=row.duration_ms,
+                trace=row.trace,
+                input_key=row.input_key,
+            )
+
+        return {
+            turn: TurnDetail(run=runs.get(turn), messages=tuple(turn_messages))
+            for turn, turn_messages in messages.items()
+        }
 
     async def _questions(
         self, turns: Sequence[tuple[uuid.UUID, int]]

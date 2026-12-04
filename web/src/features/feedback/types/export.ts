@@ -48,3 +48,51 @@ export type MaskCount = {
   kind: MaskKind;
   count: number;
 };
+
+/** 묶음의 상태. */
+export const BUNDLE_STATUSES = ["building", "ready", "failed"] as const;
+
+export type BundleStatus = (typeof BUNDLE_STATUSES)[number];
+
+/** 묶음을 만드는 작업의 단계. 놓인 순서가 수행 순서입니다. */
+export const BUNDLE_STEPS = ["collect", "write", "record"] as const;
+
+export type BundleStep = (typeof BUNDLE_STEPS)[number];
+
+/** 묶음에 든 파일 하나. */
+export type BundleFile = {
+  name: string;
+  sizeBytes: number;
+  sha256: string;
+};
+
+/** 학습 데이터 묶음 하나(TR-01). */
+export type ExportBundle = {
+  id: string;
+  version: number;
+  status: BundleStatus;
+  sampleCount: number;
+  maskCount: number;
+  files: BundleFile[];
+  totalBytes: number;
+  /** 묶음 전체의 체크섬. 다 만들기 전에는 null */
+  checksum: string | null;
+  /** 실패한 까닭의 부호 */
+  errorCode: string | null;
+  /** 만드는 중이면 지금의 단계 */
+  step: BundleStep | null;
+  /** 만드는 중이면 진행 정도(0~1) */
+  progress: number | null;
+  /** 묶음이 놓인 이 PC의 폴더. 보여 주기만 합니다. */
+  folder: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+/** 묶음의 목록과 다음에 만들 버전. */
+export type BundleBoard = {
+  items: ExportBundle[];
+  nextVersion: number;
+  /** 만드는 중인 묶음이 있는지. 있으면 새로 만들 수 없습니다. */
+  isBuilding: boolean;
+};

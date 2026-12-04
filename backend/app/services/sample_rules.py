@@ -7,7 +7,6 @@
 사용자가 검토 화면에서 정한 상태는 피드백이 바뀌어도 지킵니다.
 """
 
-import hashlib
 from dataclasses import dataclass
 
 from shared.domain.feedback import (
@@ -20,8 +19,6 @@ from shared.domain.feedback import (
     SampleStatus,
     ScoreOrigin,
 )
-
-_PAIR_SEPARATOR = "\0"
 
 
 @dataclass(frozen=True)
@@ -73,18 +70,6 @@ class SampleDecision:
     score: float
     has_correction: bool
     exclusion_reason: ExclusionReason | None
-
-
-def pair_hash(query: str, output: str) -> str:
-    """
-    질문과 답의 쌍을 가리는 해시를 만듭니다. 같은 쌍은 한 번만 넣을 때 씁니다.
-
-    @param query: 사용자의 말
-    @param output: 표본의 답(고친 답이 있으면 고친 글)
-    @returns: 16진수 64자
-    """
-    joined = f"{query.strip()}{_PAIR_SEPARATOR}{output.strip()}"
-    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
 def sample_score(facts: FeedbackFacts) -> float:

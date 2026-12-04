@@ -98,3 +98,14 @@ def screen_capture_key(index: int) -> StorageKey:
     @returns "captures/screen/<번호>.png" 꼴의 저장 키
     """
     return StorageKey(kind="captures", name=f"screen/{index:04d}.png")
+
+
+def dataset_export_key(version: int, file_name: str) -> StorageKey:
+    """
+    학습 데이터 묶음에 드는 파일의 저장 키를 만듭니다. 백엔드(지우기)와 작업 실행기(만들기)가 같은 규칙을 씁니다.
+
+    @param version: 묶음의 버전(1부터)
+    @param file_name: 묶음 안의 파일 이름
+    @returns "exports/v<버전>/<파일 이름>" 꼴의 저장 키
+    """
+    return StorageKey(kind="exports", name=f"v{version:04d}/{file_name}")

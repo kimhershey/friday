@@ -1,6 +1,6 @@
 /**
  * @file ExportPanel.tsx
- * @description 학습 데이터 창(FW-08)의 내보내기 탭 — 확정한 표본에서 가릴 곳을 미리 보이고, 표본을 빼거나 가릴 문구를 등록합니다(TR-12).
+ * @description 학습 데이터 창(FW-08)의 내보내기 탭 — 확정한 표본에서 가릴 곳을 미리 보이고, 표본을 빼거나 가릴 문구를 등록하고, 묶음을 만듭니다(TR-06, TR-12).
  * @module features/feedback/components/export-panel/ExportPanel
  */
 
@@ -9,6 +9,7 @@
 import type { ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
+import { BundleSection } from "@/features/feedback/components/export-panel/BundleSection";
 import { MaskedPhrases } from "@/features/feedback/components/export-panel/MaskedPhrases";
 import { MaskedText } from "@/features/feedback/components/export-panel/MaskedText";
 import { useExportPreview } from "@/features/feedback/hooks/useExportPreview";
@@ -27,7 +28,7 @@ type ExportPanelProps = {
 /**
  * 내보내기 탭의 내용을 그립니다.
  * @param {ExportPanelProps} props - 표본에 결정을 내리는 동작
- * @returns {ReactNode} 요약, 미리 보기, 가릴 문구
+ * @returns {ReactNode} 요약, 미리 보기, 묶음, 가릴 문구
  */
 export function ExportPanel({ onDecide }: ExportPanelProps): ReactNode {
   const { strings, t, locale } = useLocale();
@@ -121,7 +122,10 @@ export function ExportPanel({ onDecide }: ExportPanelProps): ReactNode {
         </p>
       )}
 
-      {/* 3) 가릴 문구 */}
+      {/* 3) 묶음 만들기와 만든 묶음 */}
+      <BundleSection sampleCount={preview.sampleCount} />
+
+      {/* 4) 가릴 문구 */}
       {phrases !== null && (
         <MaskedPhrases phrases={phrases} onAdd={addPhrase} onRemove={removePhrase} />
       )}

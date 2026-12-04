@@ -6,6 +6,7 @@
 점수는 OpenJarvis의 실행 기록이 쓰는 값(0에서 1, 좋음 1.0, 나쁨 0.0)을 그대로 따릅니다.
 """
 
+import hashlib
 from enum import StrEnum
 
 # 좋음과 나쁨의 점수.
@@ -102,3 +103,17 @@ class ExclusionReason(StrEnum):
 
 # 설정 테이블의 키. 백엔드가 쓰고, 작업 실행기는 묶음을 만들 때 읽습니다.
 MASKED_PHRASES_SETTING_KEY = "feedback.masked_phrases"
+
+_PAIR_SEPARATOR = "\0"
+
+
+def pair_hash(query: str, output: str) -> str:
+    """
+    질문과 답의 쌍을 가리는 해시를 만듭니다. 같은 쌍은 한 번만 넣을 때 씁니다.
+
+    @param query: 사용자의 말
+    @param output: 표본의 답(고친 답이 있으면 고친 글)
+    @returns: 16진수 64자
+    """
+    joined = f"{query.strip()}{_PAIR_SEPARATOR}{output.strip()}"
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
