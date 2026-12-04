@@ -10,10 +10,12 @@ from pydantic import ValidationError
 from shared.config.settings import (
     BackendEndpointSettings,
     DatabaseSettings,
+    GpuSettings,
     LoggingSettings,
     WatchSettings,
     WebBackendLinkSettings,
 )
+from shared.domain.operating_mode import OperatingMode
 
 _VALID_TOKEN = "t" * 43
 
@@ -90,3 +92,38 @@ def test_watch_command_is_read_as_json_list(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert settings.backend_command == ["python", "-m", "backend.app"]
     assert settings.web_command is None
+
+
+def test_gpu_budget_leaves_room_for_the_speech_servers() -> None:
+    settings = GpuSettings(
+        total_memory_mb=32768,
+        budget_normal_mb=28672,
+        budget_yield_mb=9216,
+        speech_reserved_mb=3072,
+        _env_file=None,
+    )
+
+    # 자리의 모델이 쓸 수 있는 예산은 모드의 예산에서 음성 서버의 몫을 뺀 값입니다.
+    assert settings.budget_for(OperatingMode.NORMAL) == 25600
+    assert settings.budget_for(OperatingMode.YIELD) == 6144
+    # 최소 모드는 GPU에 아무것도 올리지 않습니다.
+    assert settings.budget_for(OperatingMode.MINIMAL) == 0
+
+
+def test_gpu_budget_does_not_go_below_zero_or_above_the_whole() -> None:
+    small = GpuSettings(
+        total_memory_mb=8192,
+        budget_normal_mb=28672,
+        budget_yield_mb=2048,
+        speech_reserved_mb=3072,
+        _env_file=None,
+    )
+
+    assert small.budget_for(OperatingMode.NORMAL) == 8192 - 3072
+    assert small.budget_for(OperatingMode.YIELD) == 0
+
+
+def test_gpu_budget_is_whole_when_speech_runs_off_the_gpu() -> None:
+    settings = GpuSettings(budget_normal_mb=28672, speech_reserved_mb=0, _env_file=None)
+
+    assert settings.budget_for(OperatingMode.NORMAL) == 28672

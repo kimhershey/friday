@@ -4,11 +4,12 @@
 @module engines.stt.__main__
 
 주소와 포트(IF-07), 모델과 장치는 환경변수에서 받습니다(규칙 9). 서버는 뜨자마자 상태를 답하고,
-모델은 그 뒤에 올립니다. 모델을 올리지 못하면 `/health`가 실패로 답합니다.
+모델은 그 뒤에 올립니다. 모델을 올리지 못하면 0이 아닌 코드로 끝나고, 다시 띄우는 일은 작업 실행기가 합니다.
 """
 
-import uvicorn
+import sys
 
+from engines.serve import serve_engine
 from engines.stt.app import create_app
 from engines.stt.faster_whisper_engine import FasterWhisperEngine, WhisperOptions
 from shared.config.settings import (
@@ -18,9 +19,6 @@ from shared.config.settings import (
     VoiceSettings,
 )
 from shared.logging.setup import configure_logging
-
-# 끝낼 때 받아 적던 요청을 기다리는 시간(초).
-_GRACEFUL_SHUTDOWN_SECONDS = 3
 
 
 def build_engine(settings: SttEngineSettings) -> FasterWhisperEngine:
@@ -42,8 +40,12 @@ def build_engine(settings: SttEngineSettings) -> FasterWhisperEngine:
     return FasterWhisperEngine(options)
 
 
-def main() -> None:
-    """설정을 읽고 음성 인식 서버를 띄웁니다."""
+def main() -> int:
+    """
+    설정을 읽고 음성 인식 서버를 띄웁니다.
+
+    @returns: 종료 코드. 모델을 올리지 못했으면 0이 아닙니다.
+    """
     configure_logging("stt", LoggingSettings())
     link = SpeechLinkSettings()
     voice = VoiceSettings()
@@ -51,15 +53,8 @@ def main() -> None:
     app = create_app(
         build_engine(SttEngineSettings()), max_audio_seconds=voice.max_utterance_seconds
     )
-    uvicorn.run(
-        app,
-        host=link.host,
-        port=link.stt_port,
-        log_config=None,
-        access_log=False,
-        timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN_SECONDS,
-    )
+    return serve_engine(app, host=link.host, port=link.stt_port)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

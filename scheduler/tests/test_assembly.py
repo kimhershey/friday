@@ -9,7 +9,12 @@ from pathlib import Path
 
 from scheduler.assembly import build_scheduler_parts, run_parts
 from scheduler.tests.fakes import build_scheduler_settings
-from shared.config.settings import InferenceServerSettings, StorageSettings, WatchSettings
+from shared.config.settings import (
+    InferenceServerSettings,
+    SpeechServerSettings,
+    StorageSettings,
+    WatchSettings,
+)
 from shared.domain.jobs import JobKind
 
 
@@ -35,6 +40,7 @@ async def test_parts_are_built_from_settings_without_starting_anything(tmp_path:
         ]
         assert parts.gpu_manager.is_configured is True
         assert parts.gpu_manager.states() == {}
+        assert parts.speech_servers.names == ()
         assert [status.name for status in parts.supervisor.snapshot()] == [
             "backend",
             "web",
@@ -54,6 +60,24 @@ async def test_inference_server_is_optional(tmp_path: Path) -> None:
 
     try:
         assert parts.gpu_manager.is_configured is False
+    finally:
+        await parts.aclose()
+
+
+async def test_the_stt_server_is_handed_to_the_speech_server_manager(tmp_path: Path) -> None:
+    settings = build_scheduler_settings(
+        watch=WatchSettings(web_command=["node", "server.js"], _env_file=None),
+        storage=StorageSettings(root=tmp_path, _env_file=None),
+        speech_servers=SpeechServerSettings(stt_enabled=True, _env_file=None),
+    )
+
+    parts = build_scheduler_parts(settings)
+
+    try:
+        # 음성 인식 서버는 프로세스 감시가 아니라 음성 서버 관리자가 운영 모드에 맞춰 띄웁니다.
+        assert parts.speech_servers.names == ("stt",)
+        assert parts.speech_servers.states() == {}
+        assert "stt" not in [status.name for status in parts.supervisor.snapshot()]
     finally:
         await parts.aclose()
 

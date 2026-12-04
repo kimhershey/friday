@@ -1,6 +1,6 @@
 """
 @file assembly.py
-@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 자동 점수 살피기, 자동 백업 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
+@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 음성 서버 관리자, 작업 큐, 자동 점수 살피기, 자동 백업 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
 @module scheduler.assembly
 
 세 부분은 같은 프로세스 안에서 돌지만 서로를 부르지 않습니다. 예외는 하나로, 모델 가져오기의
@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
+from scheduler.gpu.mode import build_mode_reader
 from scheduler.gpu.monitor import GpuMemoryMonitor
+from scheduler.gpu.speech_servers import SpeechServerManager, build_speech_servers
 from scheduler.jobs.auto_score.handler import JUDGE_SLOT, AutoScoreHandler
 from scheduler.jobs.auto_score.planner import AutoScorePlanner
 from scheduler.jobs.backup.handler import BackupHandler
@@ -60,6 +62,7 @@ class SchedulerParts:
 
     @param supervisor: 프로세스 감시(SCH-WATCH)
     @param gpu_manager: GPU 관리자(SCH-GPU)
+    @param speech_servers: 음성 인식 서버를 올리고 내리는 관리자(SCH-GPU)
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param auto_score_planner: 쉬는 시간에 자동 점수 작업을 넣는 일(SCH-JOBS, TR-10)
@@ -74,6 +77,7 @@ class SchedulerParts:
 
     supervisor: ProcessSupervisor
     gpu_manager: InferenceServerManager
+    speech_servers: SpeechServerManager
     gpu_monitor: GpuMemoryMonitor
     job_runner: JobRunner
     auto_score_planner: AutoScorePlanner
@@ -95,6 +99,7 @@ class SchedulerParts:
             [
                 ("프로세스 감시", self.supervisor.run),
                 ("GPU 관리자", self.gpu_manager.run),
+                ("음성 서버 관리자", self.speech_servers.run),
                 ("GPU 메모리 감시", self.gpu_monitor.run),
                 ("작업 큐", self.job_runner.run),
                 ("자동 점수 살피기", self.auto_score_planner.run),
@@ -180,6 +185,17 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         link=settings.engine_link,
         gpu=settings.gpu,
         policy=policy,
+        stop_timeout_seconds=watch.stop_timeout_seconds,
+    )
+
+    # 음성 인식 서버(EU-06)를 운영 모드에 맞게 올리고 내립니다(IF-07).
+    speech_servers = SpeechServerManager(
+        servers=build_speech_servers(settings.speech_servers, settings.speech_link, settings.stt),
+        launcher=launcher,
+        health_checker=health_checker,
+        mode_reader=build_mode_reader(session_factory),
+        policy=policy,
+        settings=settings.speech_servers,
         stop_timeout_seconds=watch.stop_timeout_seconds,
     )
 
@@ -276,6 +292,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
+        speech_servers=speech_servers,
         gpu_monitor=gpu_monitor,
         job_runner=job_runner,
         auto_score_planner=auto_score_planner,

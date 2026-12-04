@@ -56,6 +56,8 @@ def app(db_engine: AsyncEngine, storage: LocalFileStorage) -> FastAPI:
             total_memory_mb=32768,
             budget_normal_mb=28672,
             budget_yield_mb=_YIELD_BUDGET_MB,
+            # 음성 서버의 몫을 떼지 않고, 적어 둔 예산을 그대로 자리에 씁니다.
+            speech_reserved_mb=0,
             _env_file=None,
         ),
         upload_link=UploadLinkSettings(max_bytes=_MAX_UPLOAD_BYTES, _env_file=None),

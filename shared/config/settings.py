@@ -419,6 +419,27 @@ class SttEngineSettings(FridaySettings):
         """저장소 루트 기준으로 푼, 내려받은 모델을 두는 폴더."""
         return resolve_project_path(self.model_cache_dir)
 
+    @property
+    def may_use_gpu(self) -> bool:
+        """GPU로 돌 수 있는 설정인지. 장치를 cpu로 못 박았을 때만 아닙니다."""
+        return self.device.strip().lower() != "cpu"
+
+
+class SpeechServerSettings(FridaySettings):
+    """
+    작업 실행기가 음성 인식 서버(EU-06)를 띄우고 지켜보는 방법.
+
+    @param stt_enabled: 음성 인식 서버를 작업 실행기가 띄울지. 끄면 띄우지 않습니다.
+    @param load_timeout_seconds: 띄운 뒤 준비될 때까지 기다리는 시간. 처음에는 모델을 내려받으므로 넉넉히 둡니다.
+    @param reconcile_seconds: 운영 모드와 서버의 상태를 살피는 간격
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_SPEECH_SERVERS_")
+
+    stt_enabled: bool = True
+    load_timeout_seconds: Annotated[float, Field(gt=0)] = 1800.0
+    reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+
 
 class VoiceSettings(FridaySettings):
     """음성 대화의 한도(SVC-VOICE)."""
@@ -596,22 +617,29 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+    # 음성 인식·합성 서버(EU-06, EU-07)의 몫으로 예산에서 떼어 두는 메모리(MB).
+    # 두 서버를 CPU로 돌리거나 띄우지 않으면 0으로 둡니다.
+    speech_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
     # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
     monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
 
     def budget_for(self, mode: OperatingMode) -> int:
         """
-        운영 모드의 예산을 내줍니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
+        운영 모드에서 자리의 모델이 쓸 수 있는 예산을 내줍니다.
+
+        모드의 예산에서 음성 서버의 몫을 뺀 값입니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
 
         @param mode: GPU 운영 모드
-        @returns 예산(MB). 전체 크기를 넘지 않습니다.
+        @returns 예산(MB). 전체 크기를 넘지 않고 0보다 작지 않습니다.
         """
+        if mode is OperatingMode.MINIMAL:
+            return 0
         budgets = {
             OperatingMode.NORMAL: self.budget_normal_mb,
             OperatingMode.YIELD: self.budget_yield_mb,
-            OperatingMode.MINIMAL: 0,
         }
-        return min(budgets[mode], self.total_memory_mb)
+        mode_budget = min(budgets[mode], self.total_memory_mb)
+        return max(mode_budget - self.speech_reserved_mb, 0)
 
     @property
     def status_max_age_seconds(self) -> float:

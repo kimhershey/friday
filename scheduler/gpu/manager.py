@@ -13,11 +13,12 @@ import contextlib
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from harness.engines.profile_loader import load_profile_or_default
+from scheduler.gpu.mode import ModeReader, read_operating_mode
 from scheduler.gpu.plan import ModelSource, ServerPlan, plan_servers
 from scheduler.gpu.ports import GpuProbe
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
@@ -28,15 +29,10 @@ from shared.config.paths import PROJECT_ROOT
 from shared.config.settings import EngineLinkSettings, GpuSettings, InferenceServerSettings
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
-from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetModel, calculate_budget
 from shared.domain.models import ModelKind, ModelStatus
-from shared.domain.operating_mode import (
-    OPERATING_MODE_SETTING_KEY,
-    OperatingMode,
-    parse_operating_mode,
-)
+from shared.domain.operating_mode import OperatingMode
 from shared.ports.data_storage import LocalPathStorage
 from shared.storage.keys import InvalidStorageKeyError, StorageKey
 
@@ -104,9 +100,6 @@ class _SlotHistory:
     tracker: RestartTracker
     retry_at: float = 0.0
     failed_plan: ServerPlan | None = field(default=None)
-
-
-ModeReader = Callable[[], Awaitable[OperatingMode]]
 
 
 class InferenceServerManager:
@@ -286,9 +279,7 @@ class InferenceServerManager:
 
     async def _read_mode(self) -> OperatingMode:
         """settings 테이블에서 지금의 운영 모드를 읽습니다."""
-        async with session_scope(self._session_factory) as session:
-            value = await SettingsRepository(session).get(OPERATING_MODE_SETTING_KEY)
-        return parse_operating_mode(value)
+        return await read_operating_mode(self._session_factory)
 
     async def _read_plans(self) -> tuple[ServerPlan, ...]:
         """지금 운영 모드의 자리 배정에서 띄워 둘 서버를 정합니다."""
