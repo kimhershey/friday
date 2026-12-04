@@ -1,6 +1,6 @@
 /**
  * @file useTrainingSamples.ts
- * @description 학습 데이터 창(FW-08)의 표본과 수집 설정을 가져오고, 검토의 결정과 설정 바꾸기를 한 뒤 최신으로 맞추는 훅입니다.
+ * @description 학습 데이터 창(FW-08)의 표본과 스위치 값(모으기, 채점 모델)을 가져오고, 검토의 결정과 설정 바꾸기를 한 뒤 최신으로 맞추는 훅입니다.
  * @module features/feedback/hooks/useTrainingSamples
  */
 
@@ -10,13 +10,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "@/common/types/api";
 import {
-  requestCollection,
-  requestCollectionSave,
+  requestFeedbackSwitchSave,
+  requestFeedbackSwitches,
   requestSampleDecision,
   requestSamples,
 } from "@/features/feedback/services/sampleClient";
 import type {
   DecideSample,
+  FeedbackSwitches,
   SampleBoard,
   SampleCounts,
   SampleTab,
@@ -36,12 +37,16 @@ export type TrainingSamplesView = {
   counts: SampleCounts | null;
   /** 피드백을 모으는 중인지. 첫 답이 오기 전에는 null */
   isCollecting: boolean | null;
+  /** 평가가 없는 답을 채점 모델로 채점하는지. 첫 답이 오기 전에는 null */
+  usesJudge: boolean | null;
   /** 화면에 알릴 오류의 코드 */
   noticeCode: string | null;
   /** 표본에 결정을 내립니다. 받아들여졌으면 true */
   decide: DecideSample;
   /** 피드백을 모을지를 바꿉니다. */
   changeCollection: (isCollecting: boolean) => Promise<void>;
+  /** 채점 모델을 쓸지를 바꿉니다. */
+  changeJudge: (usesJudge: boolean) => Promise<void>;
   /** 보고 있는 탭의 표본과 수를 지금 다시 가져옵니다. */
   refresh: () => Promise<void>;
 };
@@ -54,7 +59,7 @@ export type TrainingSamplesView = {
 export function useTrainingSamples(tab: SampleTab): TrainingSamplesView {
   const [itemsByTab, setItemsByTab] = useState<ItemsByTab>({});
   const [counts, setCounts] = useState<SampleCounts | null>(null);
-  const [isCollecting, setIsCollecting] = useState<boolean | null>(null);
+  const [switches, setSwitches] = useState<FeedbackSwitches | null>(null);
   const [noticeCode, setNoticeCode] = useState<string | null>(null);
   const isMountedRef = useRef(true);
 
@@ -71,8 +76,8 @@ export function useTrainingSamples(tab: SampleTab): TrainingSamplesView {
     setCounts(result.value.counts);
   }, []);
 
-  /** 받은 수집 설정을 상태에 반영합니다. */
-  const applyCollection = useCallback((result: ApiResult<boolean>): void => {
+  /** 받은 스위치 값을 상태에 반영합니다. */
+  const applySwitches = useCallback((result: ApiResult<FeedbackSwitches>): void => {
     if (!isMountedRef.current) {
       return;
     }
@@ -80,24 +85,24 @@ export function useTrainingSamples(tab: SampleTab): TrainingSamplesView {
       setNoticeCode(result.code);
       return;
     }
-    setIsCollecting(result.value);
+    setSwitches(result.value);
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
     applyBoard(tab, await requestSamples(tab));
   }, [applyBoard, tab]);
 
-  // 창이 열릴 때 수집 설정을 한 번 가져옵니다.
+  // 창이 열릴 때 스위치 값을 한 번 가져옵니다.
   useEffect(() => {
     isMountedRef.current = true;
     const load = async (): Promise<void> => {
-      applyCollection(await requestCollection());
+      applySwitches(await requestFeedbackSwitches());
     };
     void load();
     return () => {
       isMountedRef.current = false;
     };
-  }, [applyCollection]);
+  }, [applySwitches]);
 
   // 탭을 열 때 그 탭의 표본을 가져오고, 열려 있는 동안 다시 묻습니다.
   useEffect(() => {
@@ -123,17 +128,38 @@ export function useTrainingSamples(tab: SampleTab): TrainingSamplesView {
     [refresh],
   );
 
-  const changeCollection = useCallback(
-    async (next: boolean): Promise<void> => {
-      const result = await requestCollectionSave(next);
+  /** 스위치 하나를 바꾸고, 바뀐 뒤의 값을 상태에 반영합니다. */
+  const changeSwitches = useCallback(
+    async (change: Partial<FeedbackSwitches>): Promise<void> => {
+      const result = await requestFeedbackSwitchSave(change);
       if (isMountedRef.current) {
         setNoticeCode(result.ok ? null : result.code);
       }
-      applyCollection(result);
+      applySwitches(result);
     },
-    [applyCollection],
+    [applySwitches],
+  );
+
+  const changeCollection = useCallback(
+    (next: boolean): Promise<void> => changeSwitches({ isCollecting: next }),
+    [changeSwitches],
+  );
+
+  const changeJudge = useCallback(
+    (next: boolean): Promise<void> => changeSwitches({ usesJudge: next }),
+    [changeSwitches],
   );
 
   const items = itemsByTab[tab] ?? null;
-  return { items, counts, isCollecting, noticeCode, decide, changeCollection, refresh };
+  return {
+    items,
+    counts,
+    isCollecting: switches?.isCollecting ?? null,
+    usesJudge: switches?.usesJudge ?? null,
+    noticeCode,
+    decide,
+    changeCollection,
+    changeJudge,
+    refresh,
+  };
 }

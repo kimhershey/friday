@@ -1,4 +1,4 @@
-/* 학습 데이터 창의 모으기 스위치 줄(시안 WData의 .sr, .ck). */
+/* 학습 데이터 창의 스위치 줄(모으기, 채점 모델. 시안 WData의 .sr, .ck). */
 
 .row {
   display: flex;
@@ -55,4 +55,9 @@
 .toggle:focus-visible {
   outline: 2px solid var(--frd-accent);
   outline-offset: 2px;
+}
+
+.toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

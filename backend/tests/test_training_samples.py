@@ -4,6 +4,7 @@
 @module backend.tests.test_training_samples
 """
 
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -26,8 +27,10 @@ from harness.messages import (
     user_message,
 )
 from shared.db.engine import create_session_factory, session_scope
-from shared.db.tables.feedback import TrainingSampleRow
+from shared.db.tables.conversations import MessageRow
+from shared.db.tables.feedback import FeedbackEventRow, TrainingSampleRow
 from shared.db.tables.settings import SettingRow
+from shared.feedback.sample_sync import SampleSynchronizer
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
@@ -95,6 +98,37 @@ async def _conversation(db_engine: AsyncEngine, *turns: list[Message]) -> tuple[
             )
             answer_ids.append(str(stored[-1].id))
         return str(conversation.id), answer_ids
+
+
+async def _auto_score(
+    db_engine: AsyncEngine,
+    message_id: str,
+    *,
+    score: float,
+    signals: list[str],
+    origin: str = "auto_signal",
+    judge_reason: str | None = None,
+) -> None:
+    """작업 실행기가 하듯, 답에 자동 점수를 덧붙이고 그 답의 표본을 맞춥니다(TR-10)."""
+    async with session_scope(create_session_factory(db_engine)) as session:
+        answer = await session.get(MessageRow, uuid.UUID(message_id))
+        assert answer is not None
+        session.add(
+            FeedbackEventRow(
+                conversation_id=answer.conversation_id,
+                turn_index=answer.turn_index,
+                message_id=answer.id,
+                kind="rating",
+                score=score,
+                origin=origin,
+                reason_tags=[],
+                channel="auto",
+                signals=signals,
+                judge_reason=judge_reason,
+            )
+        )
+        await session.flush()
+        await SampleSynchronizer().sync(session, answer)
 
 
 async def _leave(client: httpx.AsyncClient, message_id: str, **body: Any) -> None:
@@ -372,3 +406,108 @@ async def test_deleting_a_conversation_deletes_its_samples(
 
     assert response.status_code == 204
     assert (await _listing(client, "confirmed"))["counts"]["confirmed"] == 0
+
+
+# ── 자동 점수 (TR-10) ─────────────────────────────────────────
+
+
+async def test_an_auto_scored_answer_waits_as_a_candidate_with_its_signals(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    conversation_id, answers = await _conversation(
+        db_engine, _plain_turn("메모장 열어 줘", "메모장을 열었습니다.")
+    )
+    await _auto_score(db_engine, answers[0], score=0.8, signals=["not_reasked", "task_done"])
+    await _auto_score(
+        db_engine,
+        answers[0],
+        score=0.86,
+        signals=["not_reasked", "task_done"],
+        origin="judge",
+        judge_reason="시킨 일을 끝냈다",
+    )
+
+    listing = await _listing(client, "candidate")
+    feedback = await client.get(f"/conversations/{conversation_id}/feedback")
+
+    # 점수가 높아도 자동 점수만으로는 확정되지 않습니다.
+    assert listing["counts"] == {"candidate": 1, "confirmed": 0, "excluded": 0, "eval": 0}
+    [item] = listing["items"]
+    assert (item["status"], item["decided_by"]) == ("candidate", "auto")
+    assert (item["score"], item["origin"], item["kind"]) == (0.86, "judge", "rating")
+    assert item["signals"] == ["not_reasked", "task_done"]
+    assert (item["auto_score"], item["auto_origin"]) == (0.86, "judge")
+    assert item["judge_reason"] == "시킨 일을 끝냈다"
+    assert item["can_confirm"] is True
+    # 자동 점수는 대화 화면에 사용자의 평가로 보이지 않습니다.
+    assert feedback.json()["items"] == []
+
+
+async def test_the_user_confirms_an_auto_scored_candidate_in_the_review(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    _, answers = await _conversation(
+        db_engine,
+        _plain_turn("수도가 어디야", "서울입니다."),
+        _plain_turn("서울 날씨 알려 줘", "부산은 맑습니다."),
+    )
+    await _auto_score(db_engine, answers[0], score=0.7, signals=["not_reasked"])
+    await _auto_score(db_engine, answers[1], score=0.3, signals=["reasked"])
+    items = {item["message_id"]: item for item in (await _listing(client, "candidate"))["items"]}
+
+    confirmed = await client.patch(
+        f"/training-samples/{items[answers[0]]['id']}", json={"status": "confirmed"}
+    )
+    # 나쁜 신호가 있는 답은 고친 답을 적어야 확정할 수 있습니다.
+    refused = await client.patch(
+        f"/training-samples/{items[answers[1]]['id']}", json={"status": "confirmed"}
+    )
+    corrected = await client.patch(
+        f"/training-samples/{items[answers[1]]['id']}",
+        json={"status": "confirmed", "corrected_text": "서울은 흐립니다."},
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert (confirmed.json()["status"], confirmed.json()["decided_by"]) == ("confirmed", "user")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "sample_needs_correction"
+    assert corrected.status_code == 200, corrected.text
+    body = corrected.json()
+    assert (body["status"], body["origin"], body["kind"]) == (
+        "confirmed",
+        "user_rating",
+        "correction",
+    )
+    assert body["corrected_text"] == "서울은 흐립니다."
+    # 고친 뒤에도 턴에서 읽은 신호는 함께 보입니다.
+    assert (body["signals"], body["auto_score"], body["auto_origin"]) == (
+        ["reasked"],
+        0.3,
+        "auto_signal",
+    )
+
+
+async def test_the_users_own_rating_wins_over_the_auto_score(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    conversation_id, answers = await _conversation(
+        db_engine, _plain_turn("수도가 어디야", "서울입니다.")
+    )
+    await _auto_score(db_engine, answers[0], score=0.3, signals=["reasked"])
+
+    await _leave(client, answers[0], rating="good")
+    rated = await _listing(client, "candidate", "confirmed")
+    feedback = await client.get(f"/conversations/{conversation_id}/feedback")
+
+    [item] = rated["items"]
+    assert (item["status"], item["score"], item["origin"]) == ("confirmed", 1.0, "user_rating")
+    assert (item["signals"], item["auto_score"]) == (["reasked"], 0.3)
+    assert [entry["origin"] for entry in feedback.json()["items"]] == ["user_rating"]
+
+    # 평가를 거두면 자동 점수의 후보로 돌아갑니다.
+    withdrawn = await client.delete(f"/messages/{answers[0]}/feedback")
+    after = await _listing(client, "candidate", "confirmed")
+
+    assert withdrawn.status_code == 204
+    [back] = after["items"]
+    assert (back["status"], back["score"], back["origin"]) == ("candidate", 0.3, "auto_signal")

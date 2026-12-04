@@ -1,17 +1,11 @@
 """
 @file test_sample_rules.py
 @description 피드백에서 학습 표본의 상태를 정하는 규칙을 확인합니다(TR-11).
-@module backend.tests.test_sample_rules
+@module shared.tests.test_sample_rules
 """
 
 import pytest
 
-from backend.app.services.sample_rules import (
-    CurrentSample,
-    FeedbackFacts,
-    decide,
-    is_eligible,
-)
 from shared.domain.feedback import (
     ExclusionReason,
     FeedbackKind,
@@ -19,6 +13,12 @@ from shared.domain.feedback import (
     SampleStatus,
     ScoreOrigin,
     pair_hash,
+)
+from shared.feedback.sample_rules import (
+    CurrentSample,
+    FeedbackFacts,
+    decide,
+    is_eligible,
 )
 
 

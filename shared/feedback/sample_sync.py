@@ -1,22 +1,17 @@
 """
 @file sample_sync.py
-@description service 계층(SVC-FB-04) — 답 하나의 피드백이 바뀔 때 그 답의 학습 표본을 맞춥니다(TR-11).
-@module backend.app.services.sample_sync
+@description 피드백과 표본(CMN-FB-02) — 답 하나의 피드백이나 자동 점수가 바뀔 때 그 답의 학습 표본을 맞춥니다(TR-10, TR-11).
+@module shared.feedback.sample_sync
 
 피드백을 남기거나 거두는 것과 같은 트랜잭션 안에서 불려, 피드백과 표본이 어긋나지 않게 합니다.
-표본에는 글을 담지 않고 답과 피드백을 가리키기만 합니다.
+표본에는 글을 담지 않고 답과 피드백을 가리키기만 합니다. 표본을 정하는 줄은 사용자가 남긴 것이
+있으면 그것이고, 없으면 가장 나중의 자동 점수입니다.
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.repositories.conversation_repository import ConversationRepository
-from backend.app.services.sample_rules import (
-    CurrentSample,
-    FeedbackFacts,
-    SampleDecision,
-    decide,
-)
-from shared.db.repositories.feedback_repository import FeedbackRepository
+from shared.db.repositories.export_read_repository import ExportReadRepository
+from shared.db.repositories.feedback_repository import FeedbackRepository, deciding_feedback
 from shared.db.repositories.sample_repository import SampleRepository
 from shared.db.tables.conversations import MessageRow
 from shared.db.tables.feedback import FeedbackEventRow, TrainingSampleRow
@@ -28,6 +23,12 @@ from shared.domain.feedback import (
     SampleStatus,
     ScoreOrigin,
     pair_hash,
+)
+from shared.feedback.sample_rules import (
+    CurrentSample,
+    FeedbackFacts,
+    SampleDecision,
+    decide,
 )
 
 
@@ -70,7 +71,7 @@ def _apply(sample: TrainingSampleRow, decision: SampleDecision, *, needs_review:
 
 
 class SampleSynchronizer:
-    """답 하나의 표본을 그 답에 지금 남아 있는 피드백에 맞추는 일."""
+    """답 하나의 표본을 그 답에 지금 남아 있는 피드백이나 자동 점수에 맞추는 일."""
 
     async def sync(self, session: AsyncSession, answer: MessageRow) -> None:
         """
@@ -80,16 +81,20 @@ class SampleSynchronizer:
         @param answer: 답(assistant 메시지)
         """
         samples = SampleRepository(session)
-        feedback = await FeedbackRepository(session).latest_for_message(answer.id)
+        repository = FeedbackRepository(session)
+        feedback = deciding_feedback(
+            await repository.latest_for_message(answer.id),
+            await repository.latest_auto_for_message(answer.id),
+        )
 
-        # 피드백이 없거나 거뒀으면 표본도 없앱니다.
-        if feedback is None or feedback.kind == FeedbackKind.WITHDRAWAL.value:
+        # 평가를 거뒀고 자동 점수도 없으면 표본도 없앱니다.
+        if feedback is None:
             await samples.delete_by_message(answer.id)
             return
 
         # 질문과 답의 쌍으로 같은 표본이 이미 있는지 봅니다.
         turn = (answer.conversation_id, answer.turn_index)
-        questions = await ConversationRepository(session).turn_questions([turn])
+        questions = await ExportReadRepository(session).turn_questions([turn])
         digest = pair_hash(questions.get(turn, ""), sample_output(answer, feedback))
         has_duplicate = await samples.has_other_with_hash(digest, message_id=answer.id)
 

@@ -7,10 +7,13 @@
 import { isRecord } from "@/common/lib/apiError";
 import { FEEDBACK_KINDS, REASON_TAGS, type ReasonTag } from "@/features/feedback/types/feedback";
 import {
+  AUTO_SIGNALS,
   EXCLUSION_REASONS,
   SAMPLE_STATUSES,
   SCORE_ORIGINS,
+  type AutoSignal,
   type ExclusionReason,
+  type FeedbackSwitches,
   type SampleBoard,
   type SampleCounts,
   type TrainingSample,
@@ -48,6 +51,18 @@ function parseExclusionReason(data: unknown): ExclusionReason | null {
 }
 
 /**
+ * 자동 신호의 목록을 읽습니다. 모르는 신호는 버립니다.
+ * @param {unknown} data - 신호 목록의 JSON
+ * @returns {AutoSignal[]} 아는 신호만 담은 목록
+ */
+function parseSignals(data: unknown): AutoSignal[] {
+  if (!Array.isArray(data)) {
+    return [];
+  }
+  return data.filter((signal): signal is AutoSignal => isOneOf<AutoSignal>(AUTO_SIGNALS, signal));
+}
+
+/**
  * 학습 표본 하나를 읽습니다.
  * @param {unknown} data - 표본의 JSON
  * @returns {TrainingSample | null} 읽은 표본. 모양이 다르면 null
@@ -62,6 +77,8 @@ export function parseTrainingSample(data: unknown): TrainingSample | null {
   const kind: unknown = data.kind;
   const answeredAt: unknown = data.answered_at;
   const updatedAt: unknown = data.updated_at;
+  const autoScore: unknown = data.auto_score;
+  const autoOrigin: unknown = data.auto_origin;
 
   // 글과 숫자의 모양을 먼저 봅니다.
   if (typeof id !== "string" || typeof score !== "number") {
@@ -93,6 +110,10 @@ export function parseTrainingSample(data: unknown): TrainingSample | null {
     needsReview: data.needs_review === true,
     canConfirm: data.can_confirm === true,
     exclusionReason: parseExclusionReason(data.exclusion_reason),
+    signals: parseSignals(data.signals),
+    autoScore: typeof autoScore === "number" ? autoScore : null,
+    autoOrigin: isOneOf(SCORE_ORIGINS, autoOrigin) ? autoOrigin : null,
+    judgeReason: typeof data.judge_reason === "string" ? data.judge_reason : null,
     answeredAt,
     updatedAt,
   };
@@ -143,13 +164,13 @@ export function parseSampleBoard(data: unknown): SampleBoard | null {
 }
 
 /**
- * 피드백 설정에서 모으는 중인지를 읽습니다.
+ * 피드백 설정에서 학습 데이터 창의 스위치 값을 읽습니다.
  * @param {unknown} data - 설정의 JSON
- * @returns {boolean | null} 모으는 중인지. 모양이 다르면 null
+ * @returns {FeedbackSwitches | null} 모으는 중인지와 채점 모델을 쓰는지. 모양이 다르면 null
  */
-export function parseCollection(data: unknown): boolean | null {
+export function parseFeedbackSwitches(data: unknown): FeedbackSwitches | null {
   if (!isRecord(data) || typeof data.collection !== "boolean") {
     return null;
   }
-  return data.collection;
+  return { isCollecting: data.collection, usesJudge: data.auto_judge === true };
 }

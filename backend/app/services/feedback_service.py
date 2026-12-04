@@ -22,14 +22,15 @@ from backend.app.schemas.feedback import (
     FeedbackSettingsView,
     FeedbackView,
 )
-from backend.app.services.sample_sync import SampleSynchronizer
 from harness.messages import Role
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.feedback_repository import FeedbackRepository
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.conversations import MessageRow
 from shared.db.tables.feedback import FeedbackEventRow
+from shared.domain.auto_score import JUDGE_DEFAULT, JUDGE_SETTING_KEY
 from shared.domain.feedback import (
+    COLLECTION_SETTING_KEY,
     EXCLUDE_SENSITIVE_TOOLS_DEFAULT,
     EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY,
     SCORE_BAD,
@@ -39,10 +40,9 @@ from shared.domain.feedback import (
     ScoreOrigin,
 )
 from shared.domain.tools import RequestChannel
+from shared.feedback.sample_sync import SampleSynchronizer
 
 logger = logging.getLogger(__name__)
-
-_COLLECTION_KEY = "feedback.collection"
 
 
 def _view(row: FeedbackEventRow) -> FeedbackView:
@@ -105,14 +105,19 @@ class FeedbackService:
         """피드백 설정을 읽습니다. 저장된 값이 없으면 환경변수의 초기값을 씁니다."""
         async with session_scope(self._session_factory) as session:
             repository = SettingsRepository(session)
-            collection = await repository.get(_COLLECTION_KEY)
+            collection = await repository.get(COLLECTION_SETTING_KEY)
             exclude_sensitive = await repository.get(EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY)
+            auto_judge = await repository.get(JUDGE_SETTING_KEY)
         if not isinstance(collection, bool):
             collection = self._collection_default
         if not isinstance(exclude_sensitive, bool):
             exclude_sensitive = EXCLUDE_SENSITIVE_TOOLS_DEFAULT
+        if not isinstance(auto_judge, bool):
+            auto_judge = JUDGE_DEFAULT
         return FeedbackSettingsView(
-            collection=collection, exclude_sensitive_tools=exclude_sensitive
+            collection=collection,
+            exclude_sensitive_tools=exclude_sensitive,
+            auto_judge=auto_judge,
         )
 
     async def update_settings(self, body: FeedbackSettingsBody) -> FeedbackSettingsView:
@@ -125,11 +130,13 @@ class FeedbackService:
         async with session_scope(self._session_factory) as session:
             repository = SettingsRepository(session)
             if body.collection is not None:
-                await repository.set(_COLLECTION_KEY, body.collection)
+                await repository.set(COLLECTION_SETTING_KEY, body.collection)
             if body.exclude_sensitive_tools is not None:
                 await repository.set(
                     EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY, body.exclude_sensitive_tools
                 )
+            if body.auto_judge is not None:
+                await repository.set(JUDGE_SETTING_KEY, body.auto_judge)
         return await self.get_settings()
 
     async def collects(self, conversation_id: uuid.UUID) -> bool:

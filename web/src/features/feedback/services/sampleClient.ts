@@ -11,9 +11,14 @@ import {
   requestJson,
 } from "@/common/services/bffClient";
 import type { ApiResult } from "@/common/types/api";
-import { parseCollection, parseSampleBoard } from "@/features/feedback/lib/sampleParse";
+import { parseFeedbackSwitches, parseSampleBoard } from "@/features/feedback/lib/sampleParse";
 import { buildSampleQuery } from "@/features/feedback/lib/sampleQuery";
-import type { SampleBoard, SampleDecision, SampleTab } from "@/features/feedback/types/sample";
+import type {
+  FeedbackSwitches,
+  SampleBoard,
+  SampleDecision,
+  SampleTab,
+} from "@/features/feedback/types/sample";
 
 const SAMPLES_PATH = "/api/training-samples";
 const SETTINGS_PATH = "/api/feedback/settings";
@@ -56,23 +61,41 @@ export async function requestSampleDecision(
 }
 
 /**
- * 피드백을 모으는 중인지 가져옵니다.
- * @returns {Promise<ApiResult<boolean>>} 모으는 중인지 또는 오류 코드
+ * 스위치의 바뀐 값을 API의 모양으로 바꿉니다. 적지 않은 값은 넣지 않습니다.
+ * @param {Partial<FeedbackSwitches>} change - 바꿀 값
+ * @returns {Record<string, boolean>} 요청의 본문
  */
-export async function requestCollection(): Promise<ApiResult<boolean>> {
-  return parseResult(await requestJson(SETTINGS_PATH), parseCollection);
+function toSwitchBody(change: Partial<FeedbackSwitches>): Record<string, boolean> {
+  const body: Record<string, boolean> = {};
+  if (change.isCollecting !== undefined) {
+    body.collection = change.isCollecting;
+  }
+  if (change.usesJudge !== undefined) {
+    body.auto_judge = change.usesJudge;
+  }
+  return body;
 }
 
 /**
- * 피드백을 모을지를 바꿉니다.
- * @param {boolean} isCollecting - 모을지
- * @returns {Promise<ApiResult<boolean>>} 바뀐 값 또는 오류 코드
+ * 학습 데이터 창의 스위치 값(모으는 중인지, 채점 모델을 쓰는지)을 가져옵니다.
+ * @returns {Promise<ApiResult<FeedbackSwitches>>} 스위치 값 또는 오류 코드
  */
-export async function requestCollectionSave(isCollecting: boolean): Promise<ApiResult<boolean>> {
+export async function requestFeedbackSwitches(): Promise<ApiResult<FeedbackSwitches>> {
+  return parseResult(await requestJson(SETTINGS_PATH), parseFeedbackSwitches);
+}
+
+/**
+ * 학습 데이터 창의 스위치를 바꿉니다. 적지 않은 값은 그대로 둡니다.
+ * @param {Partial<FeedbackSwitches>} change - 바꿀 값
+ * @returns {Promise<ApiResult<FeedbackSwitches>>} 바뀐 뒤의 스위치 값 또는 오류 코드
+ */
+export async function requestFeedbackSwitchSave(
+  change: Partial<FeedbackSwitches>,
+): Promise<ApiResult<FeedbackSwitches>> {
   const init = {
     method: "PUT",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ collection: isCollecting }),
+    body: JSON.stringify(toSwitchBody(change)),
   };
-  return parseResult(await requestJson(SETTINGS_PATH, init), parseCollection);
+  return parseResult(await requestJson(SETTINGS_PATH, init), parseFeedbackSwitches);
 }

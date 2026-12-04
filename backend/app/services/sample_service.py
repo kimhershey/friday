@@ -19,12 +19,12 @@ from backend.app.repositories.conversation_repository import ConversationReposit
 from backend.app.schemas.feedback import FeedbackBody
 from backend.app.schemas.samples import SampleCounts, SampleDecisionBody, SampleList, SampleView
 from backend.app.services.feedback_service import FeedbackService
-from backend.app.services.sample_rules import is_eligible
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.feedback_repository import FeedbackRepository
 from shared.db.repositories.sample_repository import SampleRepository
 from shared.db.tables.conversations import MessageRow
 from shared.db.tables.feedback import FeedbackEventRow, TrainingSampleRow
+from shared.domain.auto_score import AutoSignal
 from shared.domain.feedback import (
     ExclusionReason,
     FeedbackKind,
@@ -34,6 +34,7 @@ from shared.domain.feedback import (
     ScoreOrigin,
 )
 from shared.domain.tools import RequestChannel
+from shared.feedback.sample_rules import is_eligible
 
 # 학습 묶음이나 평가 문항에 들어가는 상태. 정답으로 쓸 글이 있어야 옮길 수 있습니다.
 _STATUSES_NEEDING_ANSWER = frozenset({SampleStatus.CONFIRMED, SampleStatus.EVAL})
@@ -51,10 +52,28 @@ def _needs_correction() -> ApiError:
     )
 
 
+def _known_signals(row: FeedbackEventRow | None) -> list[AutoSignal]:
+    """자동 점수의 줄에 적힌 신호 가운데 아는 것만 내줍니다."""
+    if row is None:
+        return []
+    known = {signal.value for signal in AutoSignal}
+    return [AutoSignal(value) for value in row.signals if value in known]
+
+
 def _view(
-    sample: TrainingSampleRow, *, answer: MessageRow, question: str, feedback: FeedbackEventRow
+    sample: TrainingSampleRow,
+    *,
+    answer: MessageRow,
+    question: str,
+    feedback: FeedbackEventRow,
+    auto: FeedbackEventRow | None,
 ) -> SampleView:
-    """표본의 줄에 질문, 답, 피드백을 붙여 화면용으로 바꿉니다."""
+    """
+    표본의 줄에 질문, 답, 피드백을 붙여 화면용으로 바꿉니다.
+
+    @param feedback: 표본을 정하는 줄(사용자가 남긴 것, 없으면 자동 점수)
+    @param auto: 가장 나중의 자동 점수. 없으면 None
+    """
     reason = sample.exclusion_reason
     return SampleView(
         id=sample.id,
@@ -72,6 +91,10 @@ def _view(
         needs_review=sample.needs_review,
         can_confirm=is_eligible(score=sample.score, has_correction=sample.has_correction),
         exclusion_reason=ExclusionReason(reason) if reason is not None else None,
+        signals=_known_signals(auto),
+        auto_score=auto.score if auto is not None else None,
+        auto_origin=ScoreOrigin(auto.origin) if auto is not None else None,
+        judge_reason=auto.judge_reason if auto is not None else None,
         answered_at=answer.created_at,
         updated_at=sample.updated_at,
     )
@@ -84,17 +107,27 @@ async def _views(session: AsyncSession, samples: Sequence[TrainingSampleRow]) ->
     conversations = ConversationRepository(session)
     answers = await conversations.get_messages(message_ids)
     questions = await conversations.turn_questions(turns)
-    feedback = await FeedbackRepository(session).latest_for_messages(message_ids)
+    repository = FeedbackRepository(session)
+    feedback = await repository.deciding_for_messages(message_ids)
+    auto_scores = await repository.latest_auto_for_messages(message_ids)
 
     views: list[SampleView] = []
     for sample in samples:
         answer = answers.get(sample.message_id)
-        latest = feedback.get(sample.message_id)
+        deciding = feedback.get(sample.message_id)
         # 답이나 피드백이 사라진 표본은 보여 줄 것이 없습니다.
-        if answer is None or latest is None:
+        if answer is None or deciding is None:
             continue
         question = questions.get((sample.conversation_id, sample.turn_index), "")
-        views.append(_view(sample, answer=answer, question=question, feedback=latest))
+        views.append(
+            _view(
+                sample,
+                answer=answer,
+                question=question,
+                feedback=deciding,
+                auto=auto_scores.get(sample.message_id),
+            )
+        )
     return views
 
 

@@ -158,7 +158,7 @@ class _Rig:
                     message_id=answer_id,
                     kind="correction" if corrected else "rating",
                     score=0.0 if corrected else 1.0,
-                    origin="user",
+                    origin="user_rating",
                     corrected_text=corrected,
                     reason_tags=[],
                     channel="screen",

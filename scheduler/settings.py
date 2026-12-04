@@ -9,9 +9,11 @@ from dataclasses import dataclass
 from shared.config.settings import (
     AlarmSettings,
     AppSettings,
+    AutoScoreSettings,
     BackendEndpointSettings,
     DatabaseSettings,
     EngineLinkSettings,
+    FeedbackSettings,
     GpuSettings,
     InferenceServerSettings,
     JobQueueSettings,
@@ -45,6 +47,8 @@ class SchedulerSettings:
     @param inference_server: 대화·시각 추론 서버를 띄우는 방법
     @param engine_link: 추론 서버의 주소와 포트(IF-06)
     @param gpu: GPU 메모리 예산
+    @param feedback: 학습 데이터를 모을지의 초기값(TR-13)
+    @param auto_score: 쉬는 시간에 자동 점수를 매기는 방식(TR-10)
     """
 
     app: AppSettings
@@ -62,6 +66,8 @@ class SchedulerSettings:
     inference_server: InferenceServerSettings
     engine_link: EngineLinkSettings
     gpu: GpuSettings
+    feedback: FeedbackSettings
+    auto_score: AutoScoreSettings
 
 
 def load_scheduler_settings() -> SchedulerSettings:
@@ -86,4 +92,6 @@ def load_scheduler_settings() -> SchedulerSettings:
         inference_server=InferenceServerSettings(),
         engine_link=EngineLinkSettings(),
         gpu=GpuSettings(),
+        feedback=FeedbackSettings(),
+        auto_score=AutoScoreSettings(),
     )

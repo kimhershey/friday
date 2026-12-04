@@ -11,6 +11,8 @@ import { useState, type ReactNode } from "react";
 import { CandidateCard } from "@/features/feedback/components/candidate-list/CandidateCard";
 import {
   formatScore,
+  isRatedByUser,
+  notableSignalsOf,
   pickSample,
   ratingMarkOf,
   scoreToneOf,
@@ -19,6 +21,9 @@ import type { DecideSample, ScoreTone, TrainingSample } from "@/features/feedbac
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./CandidateList.module.css";
+
+/** "신호와 평가" 칸에서 평가와 신호 사이에 두는 표시. */
+const SUMMARY_SEPARATOR = " · ";
 
 /** 점수의 색마다 쓰는 스타일. */
 const TONE_CLASSES: Readonly<Record<ScoreTone, string>> = {
@@ -55,6 +60,21 @@ export function CandidateList({ items, onDecide }: CandidateListProps): ReactNod
 
   const others = items.filter((item) => item.id !== focused.id);
 
+  /** 표의 "신호와 평가" 칸에 적을 글. 사용자의 평가를 먼저, 눈에 띄는 자동 신호를 뒤에 적습니다. */
+  const summaryOf = (item: TrainingSample): string => {
+    const parts: string[] = [];
+    if (isRatedByUser(item)) {
+      parts.push(strings.feedback.data.marks[ratingMarkOf(item)]);
+    }
+    for (const signal of notableSignalsOf(item)) {
+      parts.push(strings.feedback.data.signals[signal]);
+    }
+    if (parts.length === 0) {
+      return strings.feedback.data.marks[ratingMarkOf(item)];
+    }
+    return parts.join(SUMMARY_SEPARATOR);
+  };
+
   return (
     <div>
       <CandidateCard key={focused.id} sample={focused} onDecide={onDecide} />
@@ -77,9 +97,7 @@ export function CandidateList({ items, onDecide }: CandidateListProps): ReactNod
                   <span className={styles.rowQuestion}>
                     {t("feedback.data.quoted", { text: item.question })}
                   </span>
-                  <span className={styles.rowMark}>
-                    {strings.feedback.data.marks[ratingMarkOf(item)]}
-                  </span>
+                  <span className={styles.rowMark}>{summaryOf(item)}</span>
                   <span className={`${styles.scoreCell} ${TONE_CLASSES[scoreToneOf(item.score)]}`}>
                     {formatScore(item.score)}
                   </span>

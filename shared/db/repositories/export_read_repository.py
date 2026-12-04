@@ -150,7 +150,7 @@ class ExportReadRepository:
             return []
 
         # 질문과 고친 답을 한 번씩에 읽어 붙입니다.
-        questions = await self._questions(
+        questions = await self.turn_questions(
             [(sample.conversation_id, sample.turn_index) for sample, _ in rows]
         )
         feedback = await FeedbackRepository(self._session).latest_for_messages(
@@ -230,10 +230,17 @@ class ExportReadRepository:
             for turn, turn_messages in messages.items()
         }
 
-    async def _questions(
+    async def turn_questions(
         self, turns: Sequence[tuple[uuid.UUID, int]]
     ) -> dict[tuple[uuid.UUID, int], str]:
-        """턴마다 사용자가 처음 한 말을 읽습니다."""
+        """
+        턴마다 사용자가 처음 한 말을 읽습니다. 표본의 질문입니다.
+
+        @param turns: 대화 번호와 턴 번호의 목록
+        @returns: 턴으로 찾는 표. 사용자의 말이 없는 턴은 들어 있지 않습니다.
+        """
+        if not turns:
+            return {}
         statement = (
             select(MessageRow.conversation_id, MessageRow.turn_index, MessageRow.plain_text)
             .where(
