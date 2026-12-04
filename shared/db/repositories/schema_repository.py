@@ -16,6 +16,13 @@ _TABLE_NAMES = text(
 _REVISION_TABLE = "alembic_version"
 _DROP_SCHEMA = text("DROP SCHEMA IF EXISTS public CASCADE")
 _CREATE_SCHEMA = text("CREATE SCHEMA public")
+# 되살리는 동안 지금 자료를 잠깐 옮겨 두는 자리의 이름입니다.
+_SET_ASIDE_EXISTS = text(
+    "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'friday_before_restore'"
+)
+_SET_ASIDE = text("ALTER SCHEMA public RENAME TO friday_before_restore")
+_BRING_BACK = text("ALTER SCHEMA friday_before_restore RENAME TO public")
+_DROP_SET_ASIDE = text("DROP SCHEMA IF EXISTS friday_before_restore CASCADE")
 
 
 def _quoted(name: str) -> str:
@@ -63,7 +70,32 @@ class SchemaRepository:
 
     async def reset(self) -> None:
         """
-        DB의 테이블을 모두 지우고 빈 틀로 되돌립니다. 백업을 되살리기 직전에만 씁니다.
+        DB의 테이블을 모두 지우고 빈 틀로 되돌립니다.
         """
         await self._session.execute(_DROP_SCHEMA)
         await self._session.execute(_CREATE_SCHEMA)
+
+    async def set_aside(self) -> None:
+        """
+        지금 자료를 지우지 않고 옆으로 옮겨 두고, 빈 틀을 새로 만듭니다. 백업을 되살리기 직전에 씁니다.
+
+        되살리다 실패하면 `bring_back`으로 그대로 되돌릴 수 있습니다. 지난번에 되살리다 멈춰
+        옮겨 둔 자료가 남아 있으면, 그것이 온전한 자료이므로 먼저 되돌린 뒤에 옮깁니다.
+        """
+        if await self.has_set_aside():
+            await self.bring_back()
+        await self._session.execute(_SET_ASIDE)
+        await self._session.execute(_CREATE_SCHEMA)
+
+    async def bring_back(self) -> None:
+        """되살리다 만 것을 지우고, 옮겨 둔 자료를 제자리로 되돌립니다."""
+        await self._session.execute(_DROP_SCHEMA)
+        await self._session.execute(_BRING_BACK)
+
+    async def drop_set_aside(self) -> None:
+        """되살리기가 끝나 더는 필요 없는, 옮겨 둔 자료를 지웁니다."""
+        await self._session.execute(_DROP_SET_ASIDE)
+
+    async def has_set_aside(self) -> bool:
+        """옮겨 둔 자료가 남아 있는지 봅니다."""
+        return (await self._session.execute(_SET_ASIDE_EXISTS)).scalar_one_or_none() is not None

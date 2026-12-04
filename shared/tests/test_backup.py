@@ -21,6 +21,7 @@ from shared.backup.archive import (
     read_manifest,
     write_archive,
 )
+from shared.backup.postgres_dumper import parse_tool_major
 from shared.domain.backup import (
     MANIFEST_FILE,
     BackupSchedule,
@@ -238,3 +239,9 @@ async def test_storage_lists_the_files_of_one_kind(tmp_path: Path) -> None:
     assert await storage.list_objects("exports") == []
     with pytest.raises(InvalidStorageKeyError):
         await storage.list_objects("unknown")
+
+
+def test_tool_version_is_read_from_the_program_output() -> None:
+    assert parse_tool_major("pg_dump (PostgreSQL) 16.11 (Ubuntu 16.11-0ubuntu0.24.04.1)") == 16
+    assert parse_tool_major("pg_restore (PostgreSQL) 18beta1") == 18
+    assert parse_tool_major("command not found") is None

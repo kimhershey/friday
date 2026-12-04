@@ -8,6 +8,7 @@
 
 import asyncio
 import shutil
+import stat
 import tempfile
 import uuid
 from collections.abc import AsyncIterator
@@ -32,6 +33,7 @@ from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.models import ModelRow
 from shared.db.tables.schedules import ScheduleRow
 from shared.domain.jobs import JobKind, JobStatus
+from shared.ports.database_dump import DatabaseDumpError
 from shared.storage.keys import StorageKey
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -62,19 +64,51 @@ class _Rig:
             pg_restore_path="pg_restore",
             timeout_seconds=120,
         )
+        self.database = database
+        self.url = url
         self.migrated = 0
+        self.restorer = self.restorer_with(self.dumper)
+
+    def restorer_with(
+        self, dumper: PostgresDumper, *, migrate_fails: bool = False
+    ) -> BackupRestorer:
+        """떠 내는 프로그램을 바꿔 끼운 복원기를 만듭니다."""
 
         def _migrate() -> None:
             self.migrated += 1
-            upgrade_all(url)
+            if migrate_fails:
+                raise RuntimeError("변경 이력을 올리지 못함")
+            upgrade_all(self.url)
 
-        self.restorer = BackupRestorer(
-            engine=engine,
+        return BackupRestorer(
+            engine=self.engine,
             storage=self.storage,
-            dumper=self.dumper,
+            dumper=dumper,
             migrate=_migrate,
             now=lambda: datetime(2026, 12, 5, 1, 2, 3, tzinfo=UTC),
         )
+
+    def dumper_with(
+        self, *, pg_dump: str = "pg_dump", pg_restore: str = "pg_restore"
+    ) -> PostgresDumper:
+        """프로그램의 위치를 바꾼 어댑터를 만듭니다."""
+        return PostgresDumper(
+            database=self.database,
+            pg_dump_path=pg_dump,
+            pg_restore_path=pg_restore,
+            timeout_seconds=120,
+        )
+
+    def program_of_another_version(self, name: str) -> str:
+        """판을 물으면 서버에 없는 판(99)이라고 답하는 가짜 프로그램을 만듭니다."""
+        path = self.root / name
+        path.write_text(f"#!/bin/sh\necho '{name} (PostgreSQL) 99.0'\n", encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return str(path)
+
+    async def has_set_aside(self) -> bool:
+        async with session_scope(self.session_factory) as session:
+            return await SchemaRepository(session).has_set_aside()
 
     async def make_backup(self) -> Path:
         """지금 DB와 표본 파일 하나로 백업 파일을 만듭니다."""
@@ -133,6 +167,8 @@ async def rig(
         finally:
             # 어떻게 끝났든, 다른 테스트가 쓸 수 있게 변경 이력을 모두 적용한 상태로 둡니다.
             await db_engine.dispose()
+            async with session_scope(rig.session_factory) as session:
+                await SchemaRepository(session).drop_set_aside()
             await asyncio.to_thread(upgrade_all, migrated_database_url)
             async with session_scope(rig.session_factory) as session:
                 await SettingsRepository(session).delete(_SETTING_KEY)
@@ -249,3 +285,67 @@ async def test_a_damaged_backup_is_refused_before_the_database_is_touched(rig: _
 
     assert await rig.note() == "지금의 값"
     assert rig.migrated == 0
+
+
+async def test_a_restore_tool_of_another_version_is_refused_before_the_database_is_touched(
+    rig: _Rig,
+) -> None:
+    await rig.set_note("백업할 때의 값")
+    archive = await rig.make_backup()
+    await rig.set_note("지금의 값")
+    other = rig.dumper_with(pg_restore=rig.program_of_another_version("pg_restore"))
+
+    with pytest.raises(RestoreError) as caught:
+        await rig.restorer_with(other).restore(archive, replace=True)
+
+    # 서버보다 새 판의 pg_restore는 서버가 모르는 설정을 보내 실패하므로, 시작하기 전에 막습니다.
+    assert "FRIDAY_BACKUP_PG_RESTORE_PATH" in str(caught.value)
+    assert "(99)" in str(caught.value)
+    assert await rig.note() == "지금의 값"
+    assert rig.migrated == 0
+    assert not await rig.has_set_aside()
+
+
+async def test_a_dump_tool_of_another_version_makes_no_backup(rig: _Rig) -> None:
+    other = rig.dumper_with(pg_dump=rig.program_of_another_version("pg_dump"))
+    target = rig.root / "never.dump"
+
+    with pytest.raises(DatabaseDumpError) as caught:
+        await other.dump(target)
+
+    # 서버와 다른 판으로 뜬 파일은 되살리지 못할 수 있으므로 만들지 않습니다.
+    assert "FRIDAY_BACKUP_PG_DUMP_PATH" in caught.value.detail
+    assert not target.exists()
+
+
+async def test_a_failed_restore_leaves_the_database_as_it_was(rig: _Rig) -> None:
+    schedule_id = await rig.add_schedule("지금 있는 알람")
+    await rig.set_note("지금의 값")
+    archive = await rig.make_backup()
+    # DB는 되살렸지만 그 뒤에 변경 이력을 올리다 실패한 경우입니다.
+    failing = rig.restorer_with(rig.dumper, migrate_fails=True)
+
+    with pytest.raises(RestoreError) as caught:
+        await failing.restore(archive, replace=True)
+
+    assert "되살리기 전 그대로" in str(caught.value)
+    assert await rig.note() == "지금의 값"
+    assert await rig.schedule_title(schedule_id) == "지금 있는 알람"
+    assert not await rig.has_set_aside()
+    async with session_scope(rig.session_factory) as session:
+        assert len(await SchemaRepository(session).revisions()) == len(TABLE_BUNDLES)
+
+
+async def test_data_set_aside_by_an_interrupted_restore_is_brought_back_first(rig: _Rig) -> None:
+    await rig.set_note("백업할 때의 값")
+    archive = await rig.make_backup()
+    # 지난번 되살리기가 자료를 옆으로 옮긴 직후에 꺼진 경우입니다.
+    async with session_scope(rig.session_factory) as session:
+        await SchemaRepository(session).set_aside()
+    await rig.engine.dispose()
+
+    report = await rig.restorer.restore(archive, replace=False)
+
+    assert report.restored_files == 1
+    assert await rig.note() == "백업할 때의 값"
+    assert not await rig.has_set_aside()

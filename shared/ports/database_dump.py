@@ -42,3 +42,11 @@ class DatabaseDumper(Protocol):
         @raises DatabaseDumpError: 되살리지 못했을 때
         """
         ...
+
+    async def ensure_restorable(self) -> None:
+        """
+        되살릴 수 있는 형편인지 DB에 손대기 전에 확인합니다.
+
+        @raises DatabaseDumpError: 되살리는 프로그램이 없거나 DB 서버와 판이 맞지 않을 때
+        """
+        ...

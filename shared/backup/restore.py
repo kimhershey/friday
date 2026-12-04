@@ -7,7 +7,8 @@
     python -m shared.backup.restore <백업 파일>
     python -m shared.backup.restore <백업 파일> --replace
 
-순서: 백업 파일 확인 → 지금 DB에 자료가 있는지 확인 → (있으면) 지금 DB를 따로 떠 두기 → DB 되살리기
+순서: 백업 파일 확인 → 지금 DB에 자료가 있는지 확인 → 프로그램의 판 확인 → (있으면) 지금 DB를 따로 떠 두기
+→ 지금 자료를 옆으로 옮겨 두고 DB 되살리기(실패하면 그대로 되돌림)
 → 변경 이력을 최신으로 올리기 → 백업하던 작업을 끝난 것으로 적기 → 파일 되살리기 → 없는 모델 파일 알리기.
 모델 파일은 백업에 없으므로, 되살린 뒤 모델 창에서 다시 가져와야 합니다.
 """
@@ -151,28 +152,26 @@ class BackupRestorer:
             if filled_tables and not replace:
                 raise RestoreRefusedError(filled_tables)
 
-            # 3) 덮어쓰기 전에 지금 DB를 따로 떠 둡니다.
-            safety_copy = await self._keep_safety_copy(folder) if filled_tables else None
-
-            # 4) DB를 비우고 되살린 뒤, 변경 이력을 최신으로 올립니다.
+            # 3) 되살리는 프로그램이 DB 서버와 맞는지 DB에 손대기 전에 확인합니다.
             try:
-                async with session_scope(self._session_factory) as session:
-                    await SchemaRepository(session).reset()
-                await self._dumper.restore(dump_path)
+                await self._dumper.ensure_restorable()
             except DatabaseDumpError as error:
                 raise RestoreError(error.detail) from error
-            finally:
-                # 테이블이 새로 만들어졌으므로, 옛 테이블을 기억하는 접속은 닫습니다.
-                await self._engine.dispose()
-            await asyncio.to_thread(self._migrate)
 
-            # 5) DB를 뜰 때 돌고 있던 백업 작업은 이 백업 파일을 만든 작업이므로, 끝난 것으로 적습니다.
+            # 4) 덮어쓰기 전에 지금 DB를 따로 떠 둡니다.
+            safety_copy = await self._keep_safety_copy(folder) if filled_tables else None
+
+            # 5) 지금 자료를 옆으로 옮겨 두고 되살린 뒤, 변경 이력을 최신으로 올립니다.
+            #    중간에 실패하면 옮겨 둔 자료를 되돌려, DB가 되살리기 전 그대로 남습니다.
+            await self._replace_database(dump_path)
+
+            # 6) DB를 뜰 때 돌고 있던 백업 작업은 이 백업 파일을 만든 작업이므로, 끝난 것으로 적습니다.
             await self._close_backup_jobs(archive.name)
 
-            # 6) 사용자가 만든 파일을 되살립니다.
+            # 7) 사용자가 만든 파일을 되살립니다.
             restored_files = await self._restore_files(archive, manifest, folder)
 
-        # 7) 목록에는 있지만 파일이 없는 모델을 찾아 알립니다.
+        # 8) 목록에는 있지만 파일이 없는 모델을 찾아 알립니다.
         missing = await self._missing_model_files()
         return RestoreReport(
             created_at=manifest.created_at,
@@ -180,6 +179,31 @@ class BackupRestorer:
             safety_copy=safety_copy,
             missing_model_files=tuple(missing),
         )
+
+    async def _replace_database(self, dump_path: Path) -> None:
+        """
+        지금 자료를 옆으로 옮겨 두고, 떠 낸 파일로 DB를 되살린 뒤 변경 이력을 최신으로 올립니다.
+
+        @param dump_path: DB를 떠 낸 파일의 위치
+        @raises RestoreError: 되살리지 못했을 때. 이때 DB는 되살리기 전 그대로입니다.
+        """
+        async with session_scope(self._session_factory) as session:
+            await SchemaRepository(session).set_aside()
+        try:
+            await self._dumper.restore(dump_path)
+            # 테이블이 새로 만들어졌으므로, 옛 테이블을 기억하는 접속은 닫습니다.
+            await self._engine.dispose()
+            await asyncio.to_thread(self._migrate)
+        except Exception as error:
+            await self._engine.dispose()
+            async with session_scope(self._session_factory) as session:
+                await SchemaRepository(session).bring_back()
+            await self._engine.dispose()
+            detail = error.detail if isinstance(error, DatabaseDumpError) else str(error)
+            raise RestoreError(f"{detail} (DB는 되살리기 전 그대로입니다)") from error
+
+        async with session_scope(self._session_factory) as session:
+            await SchemaRepository(session).drop_set_aside()
 
     async def _close_backup_jobs(self, archive_name: str) -> None:
         """
