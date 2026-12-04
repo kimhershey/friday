@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 import { parseModelList, parseSlotBoard, parseUploadTicket } from "@/features/models/lib/modelsParse";
 import {
   assignmentsOf,
+  baseCandidates,
   baseNameOfFile,
+  baseOf,
   budgetPercent,
   candidatesFor,
   formatFileSize,
@@ -17,6 +19,7 @@ import {
   formatOfFile,
   isImporting,
   isSameAssignments,
+  needsBaseModel,
 } from "@/features/models/lib/modelsView";
 import type { ModelItem, SlotBoard } from "@/features/models/types/models";
 
@@ -67,6 +70,7 @@ function buildModel(overrides: Partial<ModelItem> = {}): ModelItem {
     statusDetail: null,
     importProgress: null,
     isInUse: false,
+    baseModelId: null,
     ...overrides,
   };
 }
@@ -87,8 +91,15 @@ describe("parseModelList", () => {
         statusDetail: null,
         importProgress: { stepNumber: 5, stepCount: 7, cancelRequested: false },
         isInUse: true,
+        baseModelId: null,
       },
     ]);
+  });
+
+  it("어댑터의 바탕 모델을 읽는다", () => {
+    const adapter = { ...MODEL_JSON, kind: "adapter", base_model_id: "base-1" };
+
+    expect(parseModelList({ items: [adapter] })?.[0]?.baseModelId).toBe("base-1");
   });
 
   it("모르는 종류나 상태가 있으면 받지 않는다", () => {
@@ -156,6 +167,45 @@ describe("modelsView", () => {
     const candidates = candidatesFor(board.slots[0], models);
 
     expect(candidates.map((model) => model.id)).toEqual(["a"]);
+  });
+
+  it("어댑터는 바탕 모델을 쓸 수 있을 때만 대화 자리에 꽂는다", () => {
+    const models = [
+      buildModel({ id: "base" }),
+      buildModel({ id: "old-base", status: "archived" }),
+      buildModel({ id: "lora", kind: "adapter", baseModelId: "base" }),
+      buildModel({ id: "lora-of-archived", kind: "adapter", baseModelId: "old-base" }),
+      buildModel({ id: "lora-without-base", kind: "adapter" }),
+      buildModel({ id: "lora-peft", kind: "adapter", modelFormat: "safetensors", baseModelId: "base" }),
+    ];
+
+    const chatCandidates = candidatesFor(board.slots[0], models);
+    const wakeWordCandidates = candidatesFor(board.slots[2], models);
+
+    expect(chatCandidates.map((model) => model.id)).toEqual(["base", "lora"]);
+    expect(wakeWordCandidates).toEqual([]);
+    expect(baseOf(models[2], models)?.id).toBe("base");
+    expect(baseOf(models[0], models)).toBeNull();
+  });
+
+  it("바탕 모델은 사용 가능한 GGUF 대화 모델에서만 고른다", () => {
+    const models = [
+      buildModel({ id: "chat" }),
+      buildModel({ id: "archived", status: "archived" }),
+      buildModel({ id: "stt", kind: "stt" }),
+      buildModel({ id: "safetensors", modelFormat: "safetensors" }),
+      buildModel({ id: "lora", kind: "adapter", baseModelId: "chat" }),
+    ];
+
+    expect(baseCandidates(models).map((model) => model.id)).toEqual(["chat"]);
+  });
+
+  it("GGUF 어댑터를 가져올 때만 바탕 모델을 묻는다", () => {
+    expect(needsBaseModel("adapter", "gguf")).toBe(true);
+    // 파일을 아직 고르지 않았으면 물어 둡니다.
+    expect(needsBaseModel("adapter", null)).toBe(true);
+    expect(needsBaseModel("adapter", "safetensors")).toBe(false);
+    expect(needsBaseModel("chat", "gguf")).toBe(false);
   });
 
   it("배정이 달라졌는지 가린다", () => {

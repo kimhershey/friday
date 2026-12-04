@@ -81,6 +81,21 @@ async def test_header_reading_stops_before_the_tensors() -> None:
     assert consumed == -(-len(header) // 64)
 
 
+async def test_adapter_file_is_told_apart_by_its_type() -> None:
+    adapter = build_gguf({"general.type": "adapter", "general.architecture": "gemma3"})
+    model = build_gguf({"general.type": "model", "general.architecture": "gemma3"})
+    unmarked = build_gguf({"general.architecture": "gemma3"})
+
+    adapter_facts = await read_gguf_facts(_in_chunks(adapter, 64))
+    model_facts = await read_gguf_facts(_in_chunks(model, 64))
+    unmarked_facts = await read_gguf_facts(_in_chunks(unmarked, 64))
+
+    assert (adapter_facts.general_type, adapter_facts.is_adapter) == ("adapter", True)
+    assert adapter_facts.to_record()["type"] == "adapter"
+    assert model_facts.is_adapter is False
+    assert (unmarked_facts.general_type, unmarked_facts.is_adapter) == (None, False)
+
+
 async def test_missing_values_are_none() -> None:
     facts = await read_gguf_facts(_in_chunks(build_gguf({"general.file_type": 999}), 16))
 

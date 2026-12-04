@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
-import { formatFileSize, isImporting } from "@/features/models/lib/modelsView";
+import { baseOf, formatFileSize, isImporting } from "@/features/models/lib/modelsView";
 import type { ModelAction, ModelItem } from "@/features/models/types/models";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -23,6 +23,8 @@ type ModelListProps = {
 
 type ModelRowProps = {
   model: ModelItem;
+  /** 어댑터일 때, 함께 올리는 바탕 모델의 이름. 없으면 null */
+  baseName: string | null;
   /** 지우기를 한 번 눌러 확인을 기다리는 중인지 */
   isConfirmingDelete: boolean;
   onAskDelete: (modelId: string | null) => void;
@@ -42,6 +44,7 @@ type StatusView = {
  */
 function ModelRow({
   model,
+  baseName,
   isConfirmingDelete,
   onAskDelete,
   onAction,
@@ -96,6 +99,9 @@ function ModelRow({
         <span className={styles.size}>{formatFileSize(model.sizeBytes)}</span>
         <span className={status.className}>{status.text}</span>
       </div>
+      {baseName !== null && (
+        <p className={styles.base}>{t("models.imported.base", { base: baseName })}</p>
+      )}
       {failureText !== null && <p className={styles.failure}>{failureText}</p>}
       <div className={styles.actions}>
         {model.isInUse && <span className={styles.hint}>{labels.inUse}</span>}
@@ -177,6 +183,7 @@ export function ModelList({ models, onAction, onDelete }: ModelListProps): React
           <ModelRow
             key={model.id}
             model={model}
+            baseName={baseOf(model, models)?.name ?? null}
             isConfirmingDelete={confirmingId === model.id}
             onAskDelete={setConfirmingId}
             onAction={onAction}

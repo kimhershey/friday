@@ -20,13 +20,15 @@ class ModelSource:
     자리에 꽂힌 모델을 올리는 데 필요한 값.
 
     @param model_id: 모델 번호(글). 추론 서버의 별칭으로 써서 백엔드가 올라온 모델을 확인합니다.
-    @param storage_key: Data Storage의 저장 키
+    @param storage_key: Data Storage의 저장 키. 어댑터를 쓰는 배정이면 바탕 모델의 파일입니다.
     @param context_size: 운영 컨텍스트 길이(토큰)
+    @param adapter_storage_key: 바탕 모델과 함께 올릴 어댑터 파일의 저장 키. 없으면 None
     """
 
     model_id: str
     storage_key: str
     context_size: int
+    adapter_storage_key: str | None = None
 
 
 @dataclass(frozen=True)

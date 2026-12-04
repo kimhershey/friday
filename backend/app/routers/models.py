@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from backend.app.core.security import require_web_service_token
 from backend.app.schemas.errors import ErrorResponse
+from backend.app.schemas.model_evals import EvalBoardView
 from backend.app.schemas.models import (
     DeploymentList,
     ImportFromUrlBody,
@@ -25,6 +26,7 @@ from backend.app.schemas.models import (
     UploadRequestBody,
     UploadTicketView,
 )
+from backend.app.services.model_eval_service import ModelEvalService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.slot_service import SlotService
@@ -57,6 +59,12 @@ def get_slot_service(request: Request) -> SlotService:
     return service
 
 
+def get_eval_service(request: Request) -> ModelEvalService:
+    """앱에 실린 학습 결과물의 평가와 교체 서비스를 꺼냅니다."""
+    service: ModelEvalService = request.app.state.model_eval_service
+    return service
+
+
 def get_upload_service(request: Request) -> ModelUploadService:
     """앱에 실린 모델 파일 올리기 서비스를 꺼냅니다."""
     service: ModelUploadService = request.app.state.model_upload_service
@@ -66,6 +74,7 @@ def get_upload_service(request: Request) -> ModelUploadService:
 ModelServiceDependency = Annotated[ModelService, Depends(get_model_service)]
 SlotServiceDependency = Annotated[SlotService, Depends(get_slot_service)]
 UploadServiceDependency = Annotated[ModelUploadService, Depends(get_upload_service)]
+EvalServiceDependency = Annotated[ModelEvalService, Depends(get_eval_service)]
 
 
 # ── 모델 등록부 ──────────────────────────────────────────
@@ -130,6 +139,39 @@ async def list_deployments(
 ) -> DeploymentList:
     """배치 기록을 새것부터 내줍니다."""
     return await service.list_deployments(limit)
+
+
+# ── 학습 결과물의 평가와 교체 ──────────────────────────────
+
+
+@router.get("/evals")
+async def read_evals(service: EvalServiceDependency) -> EvalBoardView:
+    """지금 모델, 가져온 학습 결과물, 그 평가와 교체 판정을 내줍니다."""
+    return await service.get_board()
+
+
+@router.post("/evals/rollback")
+async def rollback_chat_model(service: EvalServiceDependency) -> EvalBoardView:
+    """대화 모델을 가장 나중에 바꾸기 전의 것으로 되돌립니다."""
+    return await service.rollback()
+
+
+@router.post("/{model_id}/evals", status_code=status.HTTP_202_ACCEPTED)
+async def request_eval(model_id: uuid.UUID, service: EvalServiceDependency) -> EvalBoardView:
+    """모델을 평가하는 작업을 등록합니다."""
+    return await service.request(model_id)
+
+
+@router.post("/{model_id}/evals/cancel")
+async def cancel_eval(model_id: uuid.UUID, service: EvalServiceDependency) -> EvalBoardView:
+    """모델의 평가를 멈춥니다."""
+    return await service.cancel(model_id)
+
+
+@router.post("/{model_id}/replace")
+async def replace_chat_model(model_id: uuid.UUID, service: EvalServiceDependency) -> EvalBoardView:
+    """지금 대화에 쓰는 모델을 이 모델로 바꿉니다. 교체 조건을 만족할 때만 바꿉니다."""
+    return await service.replace(model_id)
 
 
 # ── 모델 하나 ───────────────────────────────────────────

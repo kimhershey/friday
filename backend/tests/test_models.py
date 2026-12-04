@@ -23,7 +23,7 @@ from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.jobs_repository import JobsRepository
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.models import ModelRow
-from shared.domain.gpu_budget import MEASURED_GPU_MEMORY_KEY
+from shared.domain.gpu_budget import BASE_SIZE_BYTES_KEY, MEASURED_GPU_MEMORY_KEY
 from shared.domain.jobs import JobKind, JobStatus, ModelImportStep
 from shared.domain.models import SLOT_DEFINITIONS, ModelFormat, ModelKind, ModelStatus, OriginKind
 from shared.domain.operating_mode import OperatingMode
@@ -116,6 +116,37 @@ async def _add_model(
             )
         )
         return str(model.id)
+
+
+async def _add_adapter(
+    db_engine: AsyncEngine,
+    base_id: str | None,
+    *,
+    measured_mb: int | None = 4100,
+    base_size_bytes: int | None = None,
+) -> str:
+    """등록부에 사용 가능한 GGUF 어댑터 하나를 바로 넣습니다."""
+    measurements: dict[str, Any] = {}
+    if measured_mb is not None:
+        measurements[MEASURED_GPU_MEMORY_KEY] = measured_mb
+    if base_size_bytes is not None:
+        measurements[BASE_SIZE_BYTES_KEY] = base_size_bytes
+    async with session_scope(create_session_factory(db_engine)) as session:
+        adapter = await ModelsRepository(session).add(
+            ModelRow(
+                name=_unique("adapter"),
+                version="1",
+                kind=ModelKind.ADAPTER.value,
+                model_format=ModelFormat.GGUF.value,
+                origin_kind=OriginKind.EXTERNAL_TRAINING.value,
+                origin_ref="adapter.gguf",
+                size_bytes=64 * 1024 * 1024,
+                base_model_id=uuid.UUID(base_id) if base_id is not None else None,
+                measurements=measurements,
+                status=ModelStatus.AVAILABLE.value,
+            )
+        )
+        return str(adapter.id)
 
 
 def _import_body(**overrides: Any) -> dict[str, Any]:
@@ -501,6 +532,121 @@ async def test_archive_and_restore(client: httpx.AsyncClient, db_engine: AsyncEn
     assert archived_again.status_code == 409
     assert _error(archived_again)["code"] == "model_status_conflict"
     assert restored.json()["status"] == "available"
+
+
+# ── 어댑터와 바탕 모델 ──────────────────────────────────────────
+
+
+async def test_gguf_adapter_is_imported_with_a_usable_base_model(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    base = await _add_model(db_engine)
+    stt = await _add_model(db_engine, kind=ModelKind.STT)
+    archived = await _add_model(db_engine, status=ModelStatus.ARCHIVED)
+
+    async def _import(**overrides: Any) -> httpx.Response:
+        body = _import_body(kind="adapter", **overrides)
+        return await client.post("/models/imports", json=body)
+
+    without_base = await _import()
+    unknown = await _import(base_model_id=str(uuid.uuid4()))
+    wrong_kind = await _import(base_model_id=stt)
+    not_available = await _import(base_model_id=archived)
+    not_an_adapter = await client.post("/models/imports", json=_import_body(base_model_id=base))
+    not_gguf = await _import(model_format="safetensors", base_model_id=base)
+    accepted = await _import(base_model_id=base)
+    named = await _import(base_model_id=base, base_model="Gemma 4 31B")
+    stored_only = await _import(model_format="safetensors")
+
+    assert (without_base.status_code, _error(without_base)["code"]) == (
+        422,
+        "adapter_base_required",
+    )
+    assert (unknown.status_code, _error(unknown)["code"]) == (422, "base_model_not_found")
+    assert (wrong_kind.status_code, _error(wrong_kind)["code"]) == (409, "base_model_unusable")
+    assert (not_available.status_code, _error(not_available)["code"]) == (
+        409,
+        "base_model_unusable",
+    )
+    assert (not_an_adapter.status_code, _error(not_an_adapter)["code"]) == (
+        422,
+        "base_model_not_for_kind",
+    )
+    assert (not_gguf.status_code, _error(not_gguf)["code"]) == (422, "base_model_not_for_kind")
+
+    # 바탕 모델의 번호를 적고, 이름을 따로 적지 않으면 바탕 모델의 이름을 씁니다.
+    assert accepted.status_code == 202
+    base_name = (await client.get(f"/models/{base}")).json()["name"]
+    assert accepted.json()["base_model_id"] == base
+    assert accepted.json()["base_model"] == base_name
+    assert named.json()["base_model"] == "Gemma 4 31B"
+    # GGUF가 아닌 어댑터는 바탕 모델 없이 파일만 간직합니다.
+    assert stored_only.status_code == 202
+    assert stored_only.json()["base_model_id"] is None
+
+
+@pytest.mark.usefixtures("empty_slots")
+async def test_an_adapter_goes_into_chat_slots_together_with_its_base(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    base = await _add_model(db_engine)
+    adapter = await _add_adapter(db_engine, base)
+    unmeasured = await _add_adapter(
+        db_engine, base, measured_mb=None, base_size_bytes=4 * 1024 * 1024 * 1024
+    )
+    loose = await _add_adapter(db_engine, None)
+
+    async def _save(assignments: dict[str, str | None]) -> httpx.Response:
+        return await client.put(f"/models/slots/{_MODE}", json={"assignments": assignments})
+
+    saved = await _save({"chat_main": adapter})
+    checked = await client.post(
+        f"/models/slots/{_MODE}/check", json={"assignments": {"chat_main": unmeasured}}
+    )
+    wrong_slot = await _save({"stt": adapter})
+    without_base = await _save({"chat_main": loose})
+
+    assert saved.status_code == 200
+    main = {slot["name"]: slot for slot in saved.json()["slots"]}["chat_main"]
+    assert (main["model_id"], main["memory_mb"]) == (adapter, 4100)
+    # 잰 값이 없으면 어댑터 파일만이 아니라 바탕 모델(4GB)까지 올라가는 양으로 어림합니다.
+    estimated = {slot["name"]: slot for slot in checked.json()["slots"]}["chat_main"]
+    assert estimated["memory_is_estimated"] is True
+    assert estimated["memory_mb"] > 4096
+    assert (wrong_slot.status_code, _error(wrong_slot)["code"]) == (409, "model_kind_mismatch")
+    assert (without_base.status_code, _error(without_base)["code"]) == (
+        409,
+        "adapter_base_unavailable",
+    )
+
+
+@pytest.mark.usefixtures("empty_slots")
+async def test_a_base_model_is_kept_while_adapters_depend_on_it(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    base = await _add_model(db_engine)
+    adapter = await _add_adapter(db_engine, base)
+    adapter_name = (await client.get(f"/models/{adapter}")).json()["name"]
+    await client.put(f"/models/slots/{_MODE}", json={"assignments": {"chat_main": adapter}})
+
+    # 1) 어댑터가 있는 동안 바탕 모델은 지우지 못하고, 어댑터가 자리에 있으면 보관도 못 합니다.
+    deleted = await client.delete(f"/models/{base}")
+    archived = await client.post(f"/models/{base}/archive")
+    assert (deleted.status_code, _error(deleted)["code"]) == (409, "model_has_adapters")
+    assert _error(deleted)["data"] == {"adapters": adapter_name}
+    assert (archived.status_code, _error(archived)["code"]) == (409, "adapter_in_use")
+
+    # 2) 어댑터를 자리에서 빼면 보관할 수 있고, 보관한 바탕 모델의 어댑터는 자리에 넣지 못합니다.
+    await client.put(f"/models/slots/{_MODE}", json={"assignments": {"chat_main": None}})
+    assert (await client.post(f"/models/{base}/archive")).status_code == 200
+    refused = await client.put(
+        f"/models/slots/{_MODE}", json={"assignments": {"chat_main": adapter}}
+    )
+    assert (refused.status_code, _error(refused)["code"]) == (409, "adapter_base_unavailable")
+
+    # 3) 어댑터를 지우면 바탕 모델도 지울 수 있습니다.
+    assert (await client.delete(f"/models/{adapter}")).status_code == 204
+    assert (await client.delete(f"/models/{base}")).status_code == 204
 
 
 # ── 자리 배정 ───────────────────────────────────────────────

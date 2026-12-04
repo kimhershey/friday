@@ -10,14 +10,11 @@
 import contextlib
 import re
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
 from harness.engines.errors import EngineError, EngineResponseError
-from harness.engines.llama_cpp import LlamaCppEngine
-from harness.engines.openai_compatible import create_engine_client
 from harness.engines.ports import (
     ChatEngine,
     ChatRequest,
@@ -29,6 +26,7 @@ from harness.engines.ports import (
 from harness.engines.profile import GenerationDefaults, ModelProfile
 from harness.messages import Message, assistant_message, system_message, user_message
 from harness.parsing.language_check import is_clean
+from scheduler.jobs.trial_engine import EngineFactory, trial_engine_factory
 from shared.config.settings import EngineLinkSettings
 
 _HANGUL = re.compile(r"[가-힣]")
@@ -85,9 +83,6 @@ class ChatTrial(Protocol):
         @raises TrialCheckError 한국어 대화나 입력 형태 시험에서 떨어졌을 때
         """
         ...
-
-
-EngineFactory = Callable[[str, ModelProfile, str], AbstractAsyncContextManager[ChatEngine]]
 
 
 @dataclass(frozen=True)
@@ -210,24 +205,10 @@ class EngineChatTrial(ChatTrial):
         engine_factory: EngineFactory | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._link = link
-        self._engine_factory = engine_factory if engine_factory is not None else self._open_engine
-        self._clock = clock
-
-    @contextlib.asynccontextmanager
-    async def _open_engine(
-        self, base_url: str, profile: ModelProfile, model_alias: str
-    ) -> AsyncIterator[ChatEngine]:
-        """시험 서버로 가는 엔진을 만들고, 다 쓰면 연결을 닫습니다."""
-        client = create_engine_client(
-            base_url,
-            connect_timeout_seconds=self._link.connect_timeout_seconds,
-            read_timeout_seconds=self._link.read_timeout_seconds,
+        self._engine_factory = (
+            engine_factory if engine_factory is not None else trial_engine_factory(link)
         )
-        try:
-            yield LlamaCppEngine(client=client, profile=profile, model=model_alias)
-        finally:
-            await client.aclose()
+        self._clock = clock
 
     async def run(self, base_url: str, profile: ModelProfile, model_alias: str) -> TrialReport:
         async with self._engine_factory(base_url, profile, model_alias) as engine:

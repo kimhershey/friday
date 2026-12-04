@@ -118,10 +118,16 @@ export async function requestUploadTicket(
     model_format: request.modelFormat,
     file_name: request.file.name,
     size_bytes: request.file.size,
-    external_training: request.kind === "adapter",
+    external_training: request.externalTraining,
   };
   if (request.licenseName !== null) {
     body.license_name = request.licenseName;
+  }
+  if (request.externalTraining && request.datasetVersion !== null) {
+    body.dataset_version = request.datasetVersion;
+  }
+  if (request.baseModelId !== null) {
+    body.base_model_id = request.baseModelId;
   }
   const init = { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) };
   return parseResult(await requestJson(`${MODELS_API_PATH}/uploads`, init), parseUploadTicket);

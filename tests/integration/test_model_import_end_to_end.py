@@ -57,6 +57,8 @@ _LOOPBACK = "127.0.0.1"
 _FAKE_SERVER = Path(__file__).with_name("fake_llama_server.py")
 # 가짜 서버가 올리다 실패하게 만드는 표식. fake_llama_server.py의 값과 같아야 합니다.
 _UNLOADABLE_MARK = b"FAKE-UNLOADABLE"
+# 가짜 서버가 어댑터를 얹어 떴을 때 답에 덧붙이는 말. fake_llama_server.py의 값과 같아야 합니다.
+_ADAPTER_NOTE = "어댑터를 얹었습니다."
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 
 
@@ -158,8 +160,12 @@ class _Stack:
         await self.health_checker.aclose()
         await self.backend.aclose()
 
-    async def upload(self, name: str, content: bytes) -> str:
-        """화면이 하듯 올리기 표를 받고(IF-02), 그 표로 파일을 올립니다(IF-10)."""
+    async def upload(self, name: str, content: bytes, **extra: Any) -> str:
+        """
+        화면이 하듯 올리기 표를 받고(IF-02), 그 표로 파일을 올립니다(IF-10).
+
+        @param extra: 요청에 더하거나 바꿀 값(종류, 바탕 모델 등)
+        """
         body = {
             "name": name,
             "version": "q4",
@@ -167,6 +173,7 @@ class _Stack:
             "model_format": "gguf",
             "file_name": f"{name}.gguf",
             "size_bytes": len(content),
+            **extra,
         }
         opened = await self.backend.post("/models/uploads", json=body, headers=_HEADERS)
         assert opened.status_code == 201, opened.text
@@ -261,6 +268,47 @@ async def test_two_models_are_imported_and_switched_in_the_main_slot(stack: _Sta
     await stack.assign_main(second_id)
     await stack.wait_main_ready(second_id)
     assert f"모델 {second_id}입니다" in await stack.ask_main(second_id, "default")
+
+
+async def test_an_adapter_is_imported_and_served_on_top_of_its_base_model(stack: _Stack) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    base_id = await stack.upload(f"gemma-4-base-{suffix}", _gguf("Gemma 4 Base"))
+    assert await stack.runner.run_once() is True
+
+    # 1) 바탕 모델을 골라 어댑터를 올리면, 바탕 모델과 함께 시험 삼아 올려 보고 등록합니다.
+    adapter_file = build_gguf(
+        {"general.type": "adapter", "general.architecture": "llama", "adapter.type": "lora"},
+        tail=b"\x00" * 128,
+    )
+    adapter_id = await stack.upload(
+        f"friday-lora-{suffix}",
+        adapter_file,
+        kind="adapter",
+        base_model_id=base_id,
+        external_training=True,
+        dataset_version="v1",
+    )
+    assert await stack.runner.run_once() is True
+
+    adapter = await stack.model(adapter_id)
+    assert (adapter["status"], adapter["status_detail"]) == ("available", None)
+    assert adapter["base_model_id"] == base_id
+    # 입력 형태가 같으므로 바탕 모델의 프로필을 잇습니다.
+    assert adapter["profile_id"] == "gemma-4"
+    assert adapter["capabilities"]["korean_chat"] is True
+    assert stack.manager.states() == {}
+
+    # 2) 어댑터를 주 대화 자리에 꽂으면, 바탕 모델에 어댑터를 얹은 서버가 떠서 답합니다.
+    await stack.assign_main(adapter_id)
+    await stack.wait_main_ready(adapter_id)
+    answer = await stack.ask_main(adapter_id, "gemma-4")
+    assert f"모델 {adapter_id}입니다" in answer
+    assert _ADAPTER_NOTE in answer
+
+    # 3) 바탕 모델만 꽂으면 어댑터 없이 뜹니다.
+    await stack.assign_main(base_id)
+    await stack.wait_main_ready(base_id)
+    assert _ADAPTER_NOTE not in await stack.ask_main(base_id, "gemma-4")
 
 
 async def test_file_that_the_server_cannot_load_fails_the_import(stack: _Stack) -> None:

@@ -10,7 +10,7 @@ import pytest
 
 from eval.cases import EvalSetError, list_eval_set_ids, load_eval_set
 from eval.compare import judge_change
-from eval.mock_tools import MockToolProvider
+from eval.mock_tools import MockToolProvider, mock_tools_of
 from eval.runner import CaseResult, EvalRunner, SetReport
 from eval.scoring import CheckFailure
 from harness.engines.ports import EngineEvent, Finished, FinishReason, ToolCallDelta, ToolDefinition
@@ -240,3 +240,73 @@ def test_change_is_rejected_when_target_does_not_improve_or_set_differs() -> Non
     assert not judge_change(baseline, same, target_set="korean_chat").accepted
     assert not judge_change(baseline, other_version, target_set="korean_chat").accepted
     assert not judge_change(baseline, {}, target_set="korean_chat").accepted
+
+
+# ── 도구 호출 세트 ────────────────────────────────────────────
+
+
+def _tool_runner(scripts: list[list[EngineEvent]], eval_set_id: str = "tool_call") -> EvalRunner:
+    """저장소의 도구 호출 세트에 적힌 모의 도구로, 정해 둔 대로 답하는 평가 실행기를 만듭니다."""
+    profile = load_profile("default")
+    spec = load_spec("chat_main")
+    return EvalRunner(
+        slot="chat_main",
+        engine=ScriptedEngine(profile, scripts),
+        spec=spec,
+        system_prompt=build_system_prompt(spec, profile),
+        tools=mock_tools_of(load_eval_set(eval_set_id)),
+    )
+
+
+def _call(name: str) -> list[EngineEvent]:
+    return [
+        ToolCallDelta(index=0, id="call_1", name=name, arguments="{}"),
+        Finished(reason=FinishReason.TOOL_CALLS),
+    ]
+
+
+def test_sets_without_tools_run_without_a_provider() -> None:
+    assert mock_tools_of(load_eval_set("korean_chat")) is None
+    provider = mock_tools_of(load_eval_set("tool_call"))
+    assert provider is not None
+
+
+async def test_calling_the_expected_tool_passes() -> None:
+    eval_set = load_eval_set("tool_call")
+    case = next(case for case in eval_set.cases if case.id == "search-weather")
+    runner = _tool_runner([_call("web_search"), text_script("오늘 서울은 맑고 낮 최고 3도예요.")])
+
+    result = await runner.run_case(eval_set, case)
+
+    assert result.passed
+
+
+async def test_answering_without_the_expected_tool_fails() -> None:
+    eval_set = load_eval_set("tool_call")
+    case = next(case for case in eval_set.cases if case.id == "search-weather")
+    runner = _tool_runner([text_script("오늘 서울은 맑고 낮 최고 3도예요.")])
+
+    result = await runner.run_case(eval_set, case)
+
+    assert [failure.check for failure in result.failures] == ["calls_tool"]
+
+
+async def test_calling_a_tool_when_none_is_needed_fails() -> None:
+    eval_set = load_eval_set("tool_call")
+    case = next(case for case in eval_set.cases if case.id == "no-tool-arithmetic")
+    runner = _tool_runner([_call("web_search"), text_script("15입니다.")])
+
+    result = await runner.run_case(eval_set, case)
+
+    assert [failure.check for failure in result.failures] == ["calls_no_tool"]
+
+
+def test_duplicate_tool_names_are_refused(tmp_path: Path) -> None:
+    tool = '[[tools]]\nname = "clock"\ndescription = "지금 시각"\nresult = "21:14"\n'
+    text = _SET_TEMPLATE.format(set_id="sample", checks="").replace(
+        "[[cases]]", tool * 2 + "[[cases]]"
+    )
+    (tmp_path / "sample.toml").write_text(text, encoding="utf-8")
+
+    with pytest.raises(EvalSetError, match="도구"):
+        load_eval_set("sample", tmp_path)

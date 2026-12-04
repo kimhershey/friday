@@ -84,6 +84,8 @@ class ModelView(_Schema):
     @param profile_id: 연결된 프로필. 없으면 기본 프로필을 씁니다.
     @param import_progress: 가져오는 중일 때의 진행
     @param in_use: 꽂혀 있는 자리. 꽂혀 있으면 지우거나 보관할 수 없습니다.
+    @param base_model: 학습 결과물의 기반 모델(사람이 읽는 이름)
+    @param base_model_id: 어댑터일 때, 함께 올리는 바탕 모델의 번호
     """
 
     id: uuid.UUID
@@ -101,6 +103,7 @@ class ModelView(_Schema):
     origin_kind: OriginKind
     origin_ref: str
     base_model: str | None
+    base_model_id: uuid.UUID | None
     dataset_version: str | None
     profile_id: str | None
     capabilities: dict[str, object]
@@ -124,7 +127,12 @@ class ProfileList(_Schema):
 
 
 class _ImportBase(_Schema):
-    """가져오기 요청에 공통으로 적는 값."""
+    """
+    가져오기 요청에 공통으로 적는 값.
+
+    @param base_model: 학습 결과물의 기반 모델(사람이 읽는 이름). 비우면 바탕 모델의 이름을 씁니다.
+    @param base_model_id: GGUF 어댑터를 얹을 바탕 모델. GGUF 어댑터는 꼭 적어야 합니다.
+    """
 
     name: _Name
     version: _Version = ""
@@ -136,6 +144,7 @@ class _ImportBase(_Schema):
     license_shareable: bool | None = None
     profile_id: _ProfileId | None = None
     base_model: _Short | None = None
+    base_model_id: uuid.UUID | None = None
     dataset_version: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
         | None

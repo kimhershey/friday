@@ -27,6 +27,7 @@ class JobKind(StrEnum):
 
     MODEL_IMPORT = "model_import"  # 모델 가져오기(EX-04)
     DATASET_EXPORT = "dataset_export"  # 학습 데이터 묶음 만들기(TR-06)
+    MODEL_EVAL = "model_eval"  # 평가 세트로 모델 평가하기(TR-04)
 
 
 class JobEventKind(StrEnum):

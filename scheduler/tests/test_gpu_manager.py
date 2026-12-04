@@ -112,6 +112,32 @@ class _Rig:
                 await models.link_profile(model.id, profile_id)
             return model_id
 
+    async def add_adapter(self, base_id: str) -> str:
+        """등록부에 바탕 모델이 정해진 GGUF 어댑터 하나를 넣습니다."""
+        async with session_scope(self.session_factory) as session:
+            models = ModelsRepository(session)
+            adapter = await models.add(
+                ModelRow(
+                    name=f"adapter-{uuid.uuid4().hex[:8]}",
+                    version="1",
+                    kind=ModelKind.ADAPTER.value,
+                    model_format=ModelFormat.GGUF.value,
+                    origin_kind=OriginKind.EXTERNAL_TRAINING.value,
+                    origin_ref="adapter.gguf",
+                    base_model_id=uuid.UUID(base_id),
+                    measurements={MEASURED_GPU_MEMORY_KEY: 4100},
+                    status=ModelStatus.AVAILABLE.value,
+                )
+            )
+            adapter_id = str(adapter.id)
+            key = str(model_file_key(adapter_id, "gguf"))
+            await models.update_fields(adapter.id, storage_key=key)
+            return adapter_id
+
+    async def set_status(self, model_id: str, status: ModelStatus) -> None:
+        async with session_scope(self.session_factory) as session:
+            await ModelsRepository(session).set_status(uuid.UUID(model_id), status)
+
     async def assign(self, slot: str, model_id: str | None) -> None:
         """양보 모드의 자리에 모델을 꽂거나 비웁니다."""
         async with session_scope(self.session_factory) as session:
@@ -201,6 +227,43 @@ async def test_only_usable_models_within_budget_are_loaded(rig: _Rig) -> None:
     without_file = await rig.add_model(with_file=False)
     await rig.assign("chat_main", verifying)
     await rig.assign("chat_fast", without_file)
+    await rig.manager.reconcile()
+
+    assert rig.launcher.alive() == []
+
+
+async def test_an_adapter_is_loaded_on_top_of_its_base_model(rig: _Rig) -> None:
+    base_id = await rig.add_model(profile_id="gemma-4")
+    adapter_id = await rig.add_adapter(base_id)
+    await rig.assign("chat_main", adapter_id)
+
+    await rig.manager.reconcile()
+
+    command = rig.launcher.specs_of("llama-chat_main")[0].command
+    # 바탕 모델의 파일을 올리고, 어댑터 파일을 그 위에 얹습니다.
+    assert Path(_argument(command, "--model")).parts[-3:] == ("models", base_id, "model.gguf")
+    assert Path(_argument(command, "--lora")).parts[-3:] == ("models", adapter_id, "model.gguf")
+    # 별칭은 자리에 꽂힌 어댑터의 번호라서, 백엔드가 올라온 모델을 그대로 확인합니다.
+    assert _argument(command, "--alias") == adapter_id
+    # 따로 덧붙이는 인자는 맨 뒤에 그대로 남습니다.
+    assert command[-3:] == ("--n-gpu-layers", "999", "--jinja")
+
+
+async def test_a_plain_model_gets_no_adapter_argument(rig: _Rig) -> None:
+    model_id = await rig.add_model()
+    await rig.assign("chat_main", model_id)
+
+    await rig.manager.reconcile()
+
+    assert "--lora" not in rig.launcher.specs_of("llama-chat_main")[0].command
+
+
+async def test_an_adapter_whose_base_cannot_be_used_is_not_loaded(rig: _Rig) -> None:
+    base_id = await rig.add_model()
+    adapter_id = await rig.add_adapter(base_id)
+    await rig.set_status(base_id, ModelStatus.ARCHIVED)
+    await rig.assign("chat_main", adapter_id)
+
     await rig.manager.reconcile()
 
     assert rig.launcher.alive() == []

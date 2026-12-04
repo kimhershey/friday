@@ -68,6 +68,7 @@ from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.model_eval_service import ModelEvalService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
 from backend.app.services.operating_mark_service import OperatingMarkService
@@ -460,6 +461,9 @@ def create_app(
     app.state.model_service = model_service
     app.state.model_upload_service = model_upload_service
     app.state.slot_service = slot_service
+    app.state.model_eval_service = ModelEvalService(
+        session_factory=session_factory, slots=slot_service
+    )
     app.state.host_connection_service = host_connection_service
     app.state.status_stream_service = status_stream_service
     app.state.voice_session_service = voice_session_service

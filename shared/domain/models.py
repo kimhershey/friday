@@ -46,6 +46,35 @@ class OriginKind(StrEnum):
     EXTERNAL_TRAINING = "external_training"  # PC 밖에서 학습한 결과물
 
 
+def is_chat_servable(kind: ModelKind, model_format: ModelFormat, *, has_base: bool) -> bool:
+    """
+    대화 추론 서버에 올릴 수 있는 모델인지 봅니다.
+
+    GGUF 대화 모델은 혼자 올리고, GGUF 어댑터는 바탕 모델이 정해져 있을 때 바탕 모델과 함께 올립니다.
+
+    @param kind: 모델의 종류
+    @param model_format: 파일 형식
+    @param has_base: 바탕 모델이 정해져 있는지(어댑터일 때만 봅니다)
+    """
+    if model_format is not ModelFormat.GGUF:
+        return False
+    if kind is ModelKind.CHAT:
+        return True
+    return kind is ModelKind.ADAPTER and has_base
+
+
+def fits_slot_kinds(kind: ModelKind, allowed: tuple[ModelKind, ...]) -> bool:
+    """
+    모델의 종류가 자리에 맞는지 봅니다. 어댑터는 대화 모델을 받는 자리에 맞습니다.
+
+    @param kind: 모델의 종류
+    @param allowed: 자리에 꽂을 수 있는 종류
+    """
+    if kind is ModelKind.ADAPTER:
+        return ModelKind.CHAT in allowed
+    return kind in allowed
+
+
 @dataclass(frozen=True)
 class SlotDefinition:
     """
