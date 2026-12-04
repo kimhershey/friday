@@ -4,12 +4,13 @@
 @module shared.db.repositories.feedback_repository
 
 백엔드는 평가를 남기고, 작업 실행기는 표본을 뽑을 때 읽습니다. 줄은 덧붙이기만 하고 고치지 않습니다.
+사용자가 모은 기록을 지울 때만 한꺼번에 지웁니다(TR-13).
 """
 
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.tables.feedback import FeedbackEventRow
@@ -32,6 +33,17 @@ class FeedbackRepository:
         await self._session.flush()
         await self._session.refresh(row)
         return row
+
+    async def delete_all(self) -> int:
+        """
+        피드백을 모두 지웁니다. 모은 기록을 지울 때 씁니다(TR-13).
+
+        @returns: 지운 줄의 수
+        """
+        deleted = await self._session.execute(
+            delete(FeedbackEventRow).returning(FeedbackEventRow.id)
+        )
+        return len(deleted.all())
 
     async def latest_for_message(self, message_id: uuid.UUID) -> FeedbackEventRow | None:
         """

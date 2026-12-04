@@ -42,6 +42,8 @@ export type TrainingSamplesView = {
   decide: DecideSample;
   /** 피드백을 모을지를 바꿉니다. */
   changeCollection: (isCollecting: boolean) => Promise<void>;
+  /** 보고 있는 탭의 표본과 수를 지금 다시 가져옵니다. */
+  refresh: () => Promise<void>;
 };
 
 /**
@@ -133,5 +135,5 @@ export function useTrainingSamples(tab: SampleTab): TrainingSamplesView {
   );
 
   const items = itemsByTab[tab] ?? null;
-  return { items, counts, isCollecting, noticeCode, decide, changeCollection };
+  return { items, counts, isCollecting, noticeCode, decide, changeCollection, refresh };
 }

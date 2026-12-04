@@ -40,8 +40,8 @@ export function fetchFeedbackSettings(): Promise<BackendResult> {
 }
 
 /**
- * 피드백을 모을지를 바꿉니다.
- * @param {Record<string, unknown>} body - 모을지
+ * 피드백 설정(모을지, 민감한 도구의 결과를 뺄지)을 바꿉니다. 적지 않은 값은 그대로 둡니다.
+ * @param {Record<string, unknown>} body - 바꿀 값
  * @returns {Promise<BackendResult>} 바뀐 피드백 설정
  */
 export function saveFeedbackSettings(body: Record<string, unknown>): Promise<BackendResult> {

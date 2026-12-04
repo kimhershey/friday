@@ -144,6 +144,7 @@ class RunShellCommandTool(Tool):
             timeout_seconds=_TOOL_SECONDS,
             # 명령의 출력에는 파일이나 웹에서 온 글이 섞일 수 있어 믿지 않는 자료로 넘깁니다.
             reads_external=True,
+            sensitive=True,
         )
 
     @property

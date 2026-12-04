@@ -195,6 +195,7 @@ class ReadClipboardTool(_TextTool):
             group=ToolGroup.LOOKUP,
             location=ExecutionLocation.HOST_AGENT,
             reads_external=True,
+            sensitive=True,
             timeout_seconds=_SECONDS + _TIMEOUT_MARGIN_SECONDS,
         )
         super().__init__(host=host, spec=spec)

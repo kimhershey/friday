@@ -231,6 +231,22 @@ async def test_untrusted_tool_result_keeps_its_trust_mark() -> None:
     assert result.new_messages[2].source is Source.MCP_TOOL
 
 
+async def test_sensitive_tool_result_keeps_its_mark_and_its_text() -> None:
+    tools = _EchoTools(ToolResult(text="복사한 글", sensitive=True))
+    kit = RunnerKit(
+        [_tool_script(), text_script("읽었어요.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "복사한 거 읽어 줘")
+
+    # 모델에 넣는 글은 그대로 두고, 학습 데이터로 모을 때 빼라는 표시만 남깁니다(TR-13).
+    assert result.new_messages[2].meta.sensitive is True
+    assert result.new_messages[2].plain_text == "복사한 글"
+    assert result.new_messages[1].meta.sensitive is False
+
+
 async def test_tools_are_not_offered_when_spec_has_no_bundle() -> None:
     kit = RunnerKit([text_script("네.")], tools=_EchoTools())
 

@@ -138,6 +138,21 @@ class TurnTraceRepository:
         rows = (await self._session.execute(statement)).all()
         return [StoredInput(turn_id=row.turn_id, input_key=row.input_key) for row in rows]
 
+    async def stored_inputs(self, *, limit: int) -> Sequence[StoredInput]:
+        """
+        입력의 전문을 남긴 턴을 오래된 것부터 내줍니다. 모은 기록을 지울 때 씁니다(TR-13).
+
+        @param limit: 한 번에 내줄 수
+        """
+        statement = (
+            select(TurnTraceRow.turn_id, TurnTraceRow.input_key)
+            .where(TurnTraceRow.input_key.is_not(None))
+            .order_by(TurnTraceRow.started_at)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return [StoredInput(turn_id=row.turn_id, input_key=row.input_key) for row in rows]
+
     async def clear_inputs(self, turn_ids: Sequence[str]) -> None:
         """입력의 전문을 지운 턴에서 저장 키를 비웁니다. 수치만 담은 실행 기록은 남습니다."""
         if not turn_ids:

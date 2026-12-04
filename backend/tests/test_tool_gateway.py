@@ -774,3 +774,20 @@ async def test_a_refused_tool_shows_nothing(db_engine: AsyncEngine) -> None:
         await kit.call("pay")
 
     assert (await _operating_now(kit.stream)).window is None
+
+
+# ── 민감한 도구 (TR-13) ───────────────────────────────────────
+
+
+async def test_results_of_sensitive_tools_carry_the_mark(db_engine: AsyncEngine) -> None:
+    clipboard = FakeTool("read_clip", PermissionGrade.READ, result="복사한 글", sensitive=True)
+    clock = FakeTool("clock", PermissionGrade.READ)
+    kit = _build(db_engine, [clipboard, clock])
+
+    with _in_turn(kit):
+        private = await kit.call("read_clip")
+        plain = await kit.call("clock")
+
+    # 모델에는 결과를 그대로 돌려주고, 학습 데이터로 모을 때 빼라는 표시만 붙입니다.
+    assert (private.text, private.sensitive) == ("복사한 글", True)
+    assert plain.sensitive is False

@@ -19,8 +19,10 @@ from harness.loop.trace import (
     TurnTrace,
 )
 from harness.messages import (
+    SENSITIVE_RESULT_PLACEHOLDER,
     ImagePart,
     Message,
+    MessageMeta,
     ToolCall,
     assistant_message,
     system_message,
@@ -299,6 +301,60 @@ def test_steps_follow_the_turn_in_openjarvis_shapes() -> None:
     assert values[6] == "success"
     assert values[11] == 2.5
     assert json.loads(values[12])["spec_label"] == "screen_chat@1"
+
+
+def _clipboard_turn(pair: ConfirmedPair) -> tuple[tuple[uuid.UUID, Message], ...]:
+    """클립보드를 읽은 턴. 도구의 결과에 민감하다는 표시가 붙어 있습니다."""
+    call = ToolCall(id="c1", name="read_clipboard", arguments={})
+    return (
+        (uuid.uuid4(), user_message("복사한 거 요약해 줘")),
+        (uuid.uuid4(), assistant_message("", tool_calls=(call,))),
+        (uuid.uuid4(), tool_message("c1", "통장 메모: 월세 날", meta=MessageMeta(sensitive=True))),
+        (pair.message_id, assistant_message("월세 날에 관한 메모입니다.")),
+    )
+
+
+def test_sensitive_tool_results_are_left_out_of_every_file() -> None:
+    pair = _pair("복사한 거 요약해 줘", "월세 날에 관한 메모입니다.")
+    turn = _clipboard_turn(pair)
+    record = TurnInputRecord(
+        turn_id="turn-1",
+        messages=tuple(message for _, message in turn[:3]),
+        generation=GenerationDefaults(),
+    )
+
+    for material in (
+        TurnMaterial(pair=pair, run=_run(model_calls=2), turn_messages=turn),
+        TurnMaterial(pair=pair, run=_run(model_calls=2), turn_messages=turn, input_record=record),
+    ):
+        sample = build_sample(material, _SCANNER)
+
+        assert sample is not None
+        dumped = json.dumps(
+            [conversation_line(sample), [step.output for step in sample.steps]], ensure_ascii=False
+        )
+        assert "통장 메모" not in dumped
+        # 도구를 부른 사실과 그 자리는 남습니다.
+        assert sample.messages[2] == {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": SENSITIVE_RESULT_PLACEHOLDER,
+        }
+        assert sample.steps[1].input["tool"] == "read_clipboard"
+        assert sample.steps[1].output["result"] == SENSITIVE_RESULT_PLACEHOLDER
+
+
+def test_sensitive_tool_results_stay_when_the_user_turned_the_switch_off() -> None:
+    pair = _pair("복사한 거 요약해 줘", "월세 날에 관한 메모입니다.")
+    material = TurnMaterial(pair=pair, run=_run(model_calls=2), turn_messages=_clipboard_turn(pair))
+
+    sample = build_sample(material, _SCANNER, exclude_sensitive=False)
+
+    assert sample is not None
+    assert sample.messages[2]["content"] == "통장 메모: 월세 날"
+    assert sample.steps[1].output["result"] == "통장 메모: 월세 날"
+    assert build_criteria(0, exclude_sensitive=False)["sensitive_tool_results"] == "included"
+    assert build_criteria(0)["sensitive_tool_results"] == "excluded"
 
 
 def test_failed_tool_is_marked_unsuccessful() -> None:

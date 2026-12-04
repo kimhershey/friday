@@ -25,7 +25,16 @@ from harness.engines.profile import GenerationDefaults
 from harness.loop.input_codec import encode_record
 from harness.loop.modes import ExecutionMode
 from harness.loop.trace import ModelCallTrace, TurnInputRecord, TurnOutcome, TurnTrace
-from harness.messages import Message, assistant_message, system_message, user_message
+from harness.messages import (
+    SENSITIVE_RESULT_PLACEHOLDER,
+    Message,
+    MessageMeta,
+    ToolCall,
+    assistant_message,
+    system_message,
+    tool_message,
+    user_message,
+)
 from scheduler.jobs.dataset_export.handler import DatasetExportHandler
 from scheduler.jobs.runner import JobRunner
 from shared.config.settings import JobQueueSettings
@@ -50,7 +59,11 @@ from shared.domain.datasets import (
     TRACE_STORE_FILE,
     DatasetExportStatus,
 )
-from shared.domain.feedback import MASKED_PHRASES_SETTING_KEY, pair_hash
+from shared.domain.feedback import (
+    EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY,
+    MASKED_PHRASES_SETTING_KEY,
+    pair_hash,
+)
 from shared.domain.jobs import JobEventKind, JobKind, JobStatus
 from shared.ports.data_storage import StoredObject
 from shared.storage.keys import StorageKey, dataset_export_key
@@ -61,6 +74,8 @@ pytestmark = pytest.mark.db
 _NOW = datetime(2026, 12, 4, 1, 0, tzinfo=UTC)
 _STARTED = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
 _ALL_FILES = (TRACE_STORE_FILE, SFT_PAIRS_FILE, CONVERSATIONS_FILE, MANIFEST_FILE)
+# 턴 하나가 차지하는 메시지 자리의 수. 도구 호출이 낀 턴도 다음 턴과 자리가 겹치지 않게 합니다.
+_TURN_SPAN = 10
 
 
 class _FailingStorage(LocalFileStorage):
@@ -105,14 +120,24 @@ class _Rig:
         *,
         corrected: str | None = None,
         with_input: bool = False,
+        sensitive_result: str | None = None,
     ) -> uuid.UUID:
-        """턴 하나(질문과 답)와 그 답의 확정 표본을 넣습니다."""
-        turn: list[Message] = [user_message(question), assistant_message(answer)]
+        """
+        턴 하나(질문과 답)와 그 답의 확정 표본을 넣습니다.
+
+        sensitive_result를 주면 질문과 답 사이에 민감한 도구(클립보드 읽기)의 호출과 결과가 들어갑니다.
+        """
+        before: list[Message] = [user_message(question)]
+        if sensitive_result is not None:
+            call = ToolCall(id="c1", name="read_clipboard", arguments={})
+            before.append(assistant_message("", tool_calls=(call,)))
+            before.append(tool_message("c1", sensitive_result, meta=MessageMeta(sensitive=True)))
+        turn: list[Message] = [*before, assistant_message(answer)]
         async with session_scope(self.session_factory) as session:
             rows = [
                 MessageRow(
                     conversation_id=conversation_id,
-                    position=turn_index * 2 + offset,
+                    position=turn_index * _TURN_SPAN + offset,
                     turn_index=turn_index,
                     role=message.role.value,
                     source=message.source.value,
@@ -124,7 +149,7 @@ class _Rig:
             ]
             session.add_all(rows)
             await session.flush()
-            answer_id = rows[1].id
+            answer_id = rows[-1].id
 
             session.add(
                 FeedbackEventRow(
@@ -193,7 +218,7 @@ class _Rig:
                 turn_id=turn_id,
                 conversation_id=str(conversation_id),
                 turn_index=turn_index,
-                messages=(system_message("너는 프라이데이다."), user_message(question)),
+                messages=(system_message("너는 프라이데이다."), *before),
                 tools=(ToolDefinition(name="get_time", description="지금 시각"),),
                 generation=GenerationDefaults(),
             )
@@ -384,6 +409,39 @@ async def test_original_text_never_reaches_the_files(rig: _Rig) -> None:
         data = await rig.read(export.version, name)
         assert "달빛 프로젝트".encode() not in data
         assert b"kim@example.com" not in data
+
+
+async def test_sensitive_tool_results_are_left_out_unless_the_switch_is_off(rig: _Rig) -> None:
+    conversation_id = await rig.add_conversation()
+    await rig.add_sample(
+        conversation_id,
+        0,
+        "복사한 거 요약해 줘",
+        "월세 날에 관한 메모입니다.",
+        with_input=True,
+        sensitive_result="통장 메모: 월세 날",
+    )
+
+    # 1) 정한 적이 없으면 뺍니다.
+    excluded_id = await rig.request_export()
+    assert await rig.runner.run_once() is True
+    excluded = await rig.export(excluded_id)
+    assert excluded.status == DatasetExportStatus.READY.value
+    assert excluded.criteria["sensitive_tool_results"] == "excluded"
+    for name in _ALL_FILES:
+        assert "통장 메모".encode() not in await rig.read(excluded.version, name)
+    [line] = await rig.lines(excluded.version, CONVERSATIONS_FILE)
+    assert line["messages"][3]["content"] == SENSITIVE_RESULT_PLACEHOLDER
+
+    # 2) 사용자가 스위치를 끄면 그대로 담습니다.
+    async with session_scope(rig.session_factory) as session:
+        await SettingsRepository(session).set(EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY, False)
+    included_id = await rig.request_export()
+    assert await rig.runner.run_once() is True
+    included = await rig.export(included_id)
+    assert included.criteria["sensitive_tool_results"] == "included"
+    [line] = await rig.lines(included.version, CONVERSATIONS_FILE)
+    assert line["messages"][3]["content"] == "통장 메모: 월세 날"
 
 
 async def test_same_pair_goes_in_once(rig: _Rig) -> None:

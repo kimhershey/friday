@@ -79,6 +79,7 @@ class LookAtScreenTool(Tool):
             group=ToolGroup.SCREEN,
             location=ExecutionLocation.HOST_AGENT,
             reads_external=True,
+            sensitive=True,
             timeout_seconds=_LOOK_TIMEOUT_SECONDS,
         )
 
@@ -143,6 +144,7 @@ class OperateScreenTool(Tool):
             group=ToolGroup.SCREEN,
             location=ExecutionLocation.HOST_AGENT,
             reads_external=True,
+            sensitive=True,
             timeout_seconds=timeout_seconds,
         )
 

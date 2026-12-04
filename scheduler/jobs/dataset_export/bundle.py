@@ -15,14 +15,14 @@ import re
 import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
 
 from harness.loop.trace import TurnInputRecord, TurnTrace
-from harness.messages import Message, Role, TextPart, render_text_part
+from harness.messages import Message, Role, TextPart, hide_sensitive_results, render_text_part
 from shared.db.repositories.export_read_repository import ConfirmedPair, TurnRun
 from shared.domain.datasets import DATASET_DATA_FILES, EXPORT_FORMAT
 from shared.domain.feedback import SCORE_HIGH_FROM, pair_hash
@@ -357,17 +357,34 @@ def _steps(
     return steps
 
 
-def build_sample(material: TurnMaterial, scanner: PrivacyScanner) -> BundleSample | None:
+def _without_sensitive_results(material: TurnMaterial) -> TurnMaterial:
+    """민감하다고 표시한 도구의 결과를 자리 표시로 바꾼 재료를 내줍니다(TR-13)."""
+    ids = [message_id for message_id, _ in material.turn_messages]
+    hidden = hide_sensitive_results([message for _, message in material.turn_messages])
+    record = material.input_record
+    if record is not None:
+        record = record.model_copy(update={"messages": hide_sensitive_results(record.messages)})
+    return replace(
+        material, turn_messages=tuple(zip(ids, hidden, strict=True)), input_record=record
+    )
+
+
+def build_sample(
+    material: TurnMaterial, scanner: PrivacyScanner, *, exclude_sensitive: bool = True
+) -> BundleSample | None:
     """
     표본 하나를 묶음에 들어갈 값으로 바꿉니다. 글은 모두 가립니다.
 
     @param material: 표본의 재료
     @param scanner: 개인정보 검사기
+    @param exclude_sensitive: 민감하다고 표시한 도구의 결과를 뺄지. 질문과 답은 그대로 담습니다.
     @returns: 묶음에 들어갈 표본. 질문이나 답이 비었거나 점수가 기준에 못 미치면 None
     """
     pair = material.pair
     if pair.score < SCORE_HIGH_FROM:
         return None
+    if exclude_sensitive:
+        material = _without_sensitive_results(material)
 
     # 1) 질문과 답을 가립니다. 가린 곳의 수는 이 둘에서만 셉니다(미리 보기와 같은 기준).
     pair_masker = Masker(scanner)
@@ -493,11 +510,12 @@ def bundle_checksum(files: Sequence[Mapping[str, Any]]) -> str:
     return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
 
 
-def build_criteria(phrase_count: int) -> dict[str, Any]:
+def build_criteria(phrase_count: int, *, exclude_sensitive: bool = True) -> dict[str, Any]:
     """
     묶음의 추출 기준을 만듭니다(TR-01). 목록과 묶음의 설명 파일에 같은 값을 적습니다.
 
     @param phrase_count: 사용자가 등록한 가릴 문구의 수. 문구 자체는 적지 않습니다.
+    @param exclude_sensitive: 민감하다고 표시한 도구의 결과를 뺐는지
     """
     return {
         "sample_status": "confirmed",
@@ -506,6 +524,7 @@ def build_criteria(phrase_count: int) -> dict[str, Any]:
         "dedupe": "query_and_output",
         "masked_kinds": [kind.value for kind in MaskKind],
         "masked_phrase_count": phrase_count,
+        "sensitive_tool_results": "excluded" if exclude_sensitive else "included",
     }
 
 

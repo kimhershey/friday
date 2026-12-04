@@ -477,15 +477,20 @@ class ToolGatewayService:
 
         spec = tool.spec
         # MCP 도구와 외부에서 읽어 온 결과는 지시로 믿지 않는 자료로 넘깁니다.
+        source = Source.BUILTIN_TOOL
+        trust = Trust.TRUSTED
         if spec.location is ExecutionLocation.MCP:
-            return ToolResult(
-                text=text, is_error=output.is_error, source=Source.MCP_TOOL, trust=Trust.UNTRUSTED
-            )
-        if spec.reads_external:
-            return ToolResult(
-                text=text, is_error=output.is_error, source=Source.EXTERNAL, trust=Trust.UNTRUSTED
-            )
-        return ToolResult(text=text, is_error=output.is_error)
+            source, trust = Source.MCP_TOOL, Trust.UNTRUSTED
+        elif spec.reads_external:
+            source, trust = Source.EXTERNAL, Trust.UNTRUSTED
+        return ToolResult(
+            text=text,
+            is_error=output.is_error,
+            source=source,
+            trust=trust,
+            # 사적인 내용이 담길 수 있는 결과는 표시해 두어, 학습 데이터로 모을 때 뺍니다(TR-13).
+            sensitive=spec.sensitive,
+        )
 
     async def _record(self, attempt: _Attempt) -> None:
         """호출 하나를 활동 기록으로 남깁니다. 기록에 실패해도 턴은 이어 갑니다."""

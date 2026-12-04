@@ -144,8 +144,9 @@ def _spec(
     writes: bool = True,
     is_long: bool = False,
     unattended: bool = False,
+    sensitive: bool = False,
 ) -> ToolSpec:
-    """파일 도구의 등록 항목을 만듭니다. 찾기만 무인 실행에서 쓸 수 있습니다."""
+    """파일 도구의 등록 항목을 만듭니다. 찾기만 무인 실행에서 쓸 수 있고, 찾기의 결과만 민감한 것으로 둡니다."""
     return ToolSpec(
         name=name,
         title=title,
@@ -157,6 +158,7 @@ def _spec(
         unattended_allowed=unattended,
         capabilities=frozenset({ToolCapability.FILE_WRITE}) if writes else frozenset(),
         timeout_seconds=_LONG_TOOL_SECONDS if is_long else None,
+        sensitive=sensitive,
     )
 
 
@@ -208,6 +210,8 @@ class FindFilesTool(_FileTool):
             PermissionGrade.READ,
             writes=False,
             unattended=True,
+            # 결과에 이 PC의 파일 이름과 경로가 그대로 담깁니다.
+            sensitive=True,
         )
         super().__init__(host=host, spec=spec)
         self._zone = ZoneInfo(timezone)

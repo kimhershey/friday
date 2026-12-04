@@ -140,6 +140,8 @@ def _spec(
         capabilities=frozenset({ToolCapability.NETWORK}),
         # 페이지의 글은 외부에서 온 내용입니다. 그 안의 지시는 따르지 않습니다(WB-05).
         reads_external=True,
+        # 로그인한 페이지의 글이 담길 수 있어 학습 데이터로 모으지 않습니다(TR-13).
+        sensitive=True,
         secret_fields=frozenset({"text"}) if "text" in parameters["properties"] else frozenset(),
     )
 

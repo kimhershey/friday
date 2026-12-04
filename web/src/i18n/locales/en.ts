@@ -535,6 +535,22 @@ export const en: LocaleStrings = {
             fallback: "The bundle could not be built. Delete it and build again.",
           },
         },
+        collected: {
+          sensitive: {
+            label: "Do not collect results of sensitive tools",
+            note: "Results of looking at and operating the screen, reading the clipboard, finding files, shell commands, operating Chrome and MCP tools are left out of the training data. The fact that a tool was called is kept.",
+          },
+          clear: {
+            label: "Delete collected records",
+            note: "Deletes candidates, confirmed and excluded samples.",
+            action: "Delete",
+            confirm:
+              "This deletes all samples (candidates, confirmed, excluded), ratings, corrected answers and kept input records. It cannot be undone. Conversations and bundles already built are kept.",
+            confirmAction: "Delete all",
+            keep: "Keep them",
+            done: "Deleted {samples} samples, {feedback} ratings and {inputs} input records.",
+          },
+        },
       },
       notices: {
         request_failed: "The web server could not be reached. Try again shortly.",

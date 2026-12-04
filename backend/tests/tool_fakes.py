@@ -42,6 +42,7 @@ class FakeTool(Tool):
     @param failure: 실행할 때 낼 예외
     @param hold: 넘기면 이 신호가 켜질 때까지 실행을 붙잡아 둡니다.
     @param operated: 결과에 실을, 도구가 다룬 창
+    @param sensitive: 결과에 사적인 내용이 담길 수 있는 도구인지
     """
 
     def __init__(
@@ -61,6 +62,7 @@ class FakeTool(Tool):
         timeout_seconds: float | None = None,
         secret_fields: frozenset[str] = frozenset(),
         operated: OperatedWindow | None = None,
+        sensitive: bool = False,
     ) -> None:
         self._spec = ToolSpec(
             name=name,
@@ -75,6 +77,7 @@ class FakeTool(Tool):
             unattended_allowed=unattended_allowed,
             timeout_seconds=timeout_seconds,
             secret_fields=secret_fields,
+            sensitive=sensitive,
         )
         self._result = result
         self._raise_to = raise_to

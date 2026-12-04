@@ -98,6 +98,8 @@ class McpTool(Tool):
             # 결과는 서버가 만든 글이라 믿지 않는 자료로 넘깁니다.
             reads_external=True,
             sends_external=binding.uses_network,
+            # 서버가 무엇을 답에 담는지 알 수 없어 민감한 것으로 둡니다(TR-13).
+            sensitive=True,
         )
 
     @property
