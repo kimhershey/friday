@@ -22,12 +22,16 @@ from shared.config.settings import (
     ScheduleClockSettings,
     ScreenSettings,
     SpeechLinkSettings,
+    SpeechServerSettings,
     StorageSettings,
+    SttEngineSettings,
     ToolGatewaySettings,
+    TtsEngineSettings,
     UploadLinkSettings,
     VoiceSettings,
     WebBackendLinkSettings,
     WebEndpointSettings,
+    speech_gpu_reserve_mb,
 )
 from shared.logging.redaction import register_secret
 
@@ -58,6 +62,7 @@ class BackendSettings:
     @param storage: Data Storage의 루트 위치
     @param gpu: GPU 메모리의 전체 크기와 운영 모드별 예산
     @param backup: 자동 백업을 하는 시와 남겨 두는 수
+    @param gpu_speech_reserved_mb: 음성 서버의 몫으로 GPU 메모리 예산에서 떼어 두는 크기(MB). 환경변수에서 센 값입니다.
     """
 
     app: AppSettings
@@ -81,6 +86,7 @@ class BackendSettings:
     storage: StorageSettings
     gpu: GpuSettings
     backup: BackupSettings
+    gpu_speech_reserved_mb: int = 0
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록해 로그에 남지 않게 합니다(규칙 8)."""
@@ -96,6 +102,7 @@ def load_backend_settings() -> BackendSettings:
     @returns: 검증된 설정 묶음
     @raises pydantic.ValidationError: 필요한 값이 없거나 틀렸을 때
     """
+    gpu = GpuSettings()
     return BackendSettings(
         app=AppSettings(),
         logging=LoggingSettings(),
@@ -116,6 +123,10 @@ def load_backend_settings() -> BackendSettings:
         web_endpoint=WebEndpointSettings(),
         upload_link=UploadLinkSettings(),
         storage=StorageSettings(),
-        gpu=GpuSettings(),
+        gpu=gpu,
         backup=BackupSettings(),
+        # 작업 실행기와 같은 환경변수로 같은 값을 셉니다.
+        gpu_speech_reserved_mb=speech_gpu_reserve_mb(
+            gpu, SpeechServerSettings(), SttEngineSettings(), TtsEngineSettings()
+        ),
     )

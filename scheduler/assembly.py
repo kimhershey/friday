@@ -46,6 +46,7 @@ from scheduler.watch.restart_policy import RestartPolicy
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
 from scheduler.watch.units import build_default_registry
 from shared.backup.postgres_dumper import PostgresDumper
+from shared.config.settings import speech_gpu_reserve_mb
 from shared.db.engine import create_engine, create_session_factory
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -62,7 +63,7 @@ class SchedulerParts:
 
     @param supervisor: 프로세스 감시(SCH-WATCH)
     @param gpu_manager: GPU 관리자(SCH-GPU)
-    @param speech_servers: 음성 인식 서버를 올리고 내리는 관리자(SCH-GPU)
+    @param speech_servers: 음성 인식 서버와 음성 합성 서버를 올리고 내리는 관리자(SCH-GPU)
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param auto_score_planner: 쉬는 시간에 자동 점수 작업을 넣는 일(SCH-JOBS, TR-10)
@@ -184,13 +185,19 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         server=settings.inference_server,
         link=settings.engine_link,
         gpu=settings.gpu,
+        # 음성 서버가 GPU에서 쓰는 몫은 자리의 예산에서 미리 떼어 둡니다.
+        speech_reserved_mb=speech_gpu_reserve_mb(
+            settings.gpu, settings.speech_servers, settings.stt, settings.tts
+        ),
         policy=policy,
         stop_timeout_seconds=watch.stop_timeout_seconds,
     )
 
-    # 음성 인식 서버(EU-06)를 운영 모드에 맞게 올리고 내립니다(IF-07).
+    # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 운영 모드에 맞게 올리고 내립니다(IF-07).
     speech_servers = SpeechServerManager(
-        servers=build_speech_servers(settings.speech_servers, settings.speech_link, settings.stt),
+        servers=build_speech_servers(
+            settings.speech_servers, settings.speech_link, settings.stt, settings.tts
+        ),
         launcher=launcher,
         health_checker=health_checker,
         mode_reader=build_mode_reader(session_factory),

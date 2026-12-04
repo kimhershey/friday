@@ -129,11 +129,15 @@ class SlotService:
 
     @param session_factory: DB 세션을 만드는 공장
     @param gpu: GPU 메모리의 전체 크기와 운영 모드별 예산
+    @param speech_reserved_mb: 음성 서버의 몫으로 예산에서 떼어 두는 메모리(MB)
     """
 
-    def __init__(self, *, session_factory: SessionFactory, gpu: GpuSettings) -> None:
+    def __init__(
+        self, *, session_factory: SessionFactory, gpu: GpuSettings, speech_reserved_mb: int = 0
+    ) -> None:
         self._session_factory = session_factory
         self._gpu = gpu
+        self._speech_reserved_mb = speech_reserved_mb
 
     async def get_board(self, mode: OperatingMode) -> SlotBoard:
         """
@@ -342,7 +346,7 @@ class SlotService:
         return calculate_budget(
             budget_models,
             total_mb=self._gpu.total_memory_mb,
-            budget_mb=self._gpu.budget_for(mode),
+            budget_mb=self._gpu.budget_for(mode, reserved_mb=self._speech_reserved_mb),
         )
 
     @staticmethod

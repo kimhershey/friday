@@ -65,8 +65,7 @@ class _Rig:
                 _env_file=None,
             ),
             link=EngineLinkSettings(_env_file=None),
-            # 음성 서버의 몫을 떼지 않고, 적어 둔 예산을 그대로 자리에 씁니다.
-            gpu=GpuSettings(budget_yield_mb=9216, speech_reserved_mb=0, _env_file=None),
+            gpu=GpuSettings(budget_yield_mb=9216, _env_file=None),
             policy=RestartPolicy(
                 min_delay_seconds=5,
                 max_delay_seconds=60,

@@ -425,11 +425,61 @@ class SttEngineSettings(FridaySettings):
         return self.device.strip().lower() != "cpu"
 
 
+class TtsEngineSettings(FridaySettings):
+    """
+    음성 합성 서버(EU-07)가 CosyVoice 2를 돌리는 방법.
+
+    CosyVoice는 자기 Python 환경(3.10)에서만 돌아, 그 Python과 받아 둔 저장소의 위치를 받습니다.
+    둘 중 하나라도 비어 있으면 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+
+    @param cosyvoice_python: CosyVoice를 깐 Python의 실행 파일
+    @param cosyvoice_repo_dir: 받아 둔 CosyVoice 저장소의 폴더
+    @param model_dir: 받아 둔 모델(CosyVoice2-0.5B)의 폴더(저장소 루트 기준)
+    @param reference_audio_key: 목소리의 기준이 되는 녹음의 저장 키(Data Storage)
+    @param reference_text_key: 그 녹음에서 말한 글이 든 파일의 저장 키
+    @param speed: 말하는 빠르기(1이 보통)
+    @param fp16: 반정밀도로 돌릴지. GPU 메모리를 덜 쓰지만 소리가 달라질 수 있습니다.
+    @param start_timeout_seconds: 모델을 올릴 때까지 기다리는 시간
+    @param request_timeout_seconds: 문장 하나를 기다리는 시간
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_TTS_")
+
+    cosyvoice_python: Path | None = None
+    cosyvoice_repo_dir: Path | None = None
+    model_dir: Path = Path("var/tts-model/CosyVoice2-0.5B")
+    reference_audio_key: Annotated[str, Field(min_length=1)] = "speech/reference/voice.wav"
+    reference_text_key: Annotated[str, Field(min_length=1)] = "speech/reference/voice.txt"
+    speed: Annotated[float, Field(ge=0.5, le=2.0)] = 1.0
+    fp16: bool = False
+    start_timeout_seconds: Annotated[float, Field(gt=0)] = 600.0
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 30.0
+
+    @field_validator("cosyvoice_python", "cosyvoice_repo_dir", mode="before")
+    @classmethod
+    def _empty_path_is_none(cls, value: object) -> object:
+        # 비워 둔 환경변수가 현재 디렉터리로 읽히지 않게 합니다.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def is_configured(self) -> bool:
+        """CosyVoice의 Python과 저장소의 위치가 모두 적혀 있는지."""
+        return self.cosyvoice_python is not None and self.cosyvoice_repo_dir is not None
+
+    @property
+    def resolved_model_dir(self) -> Path:
+        """저장소 루트 기준으로 푼 모델 폴더."""
+        return resolve_project_path(self.model_dir)
+
+
 class SpeechServerSettings(FridaySettings):
     """
-    작업 실행기가 음성 인식 서버(EU-06)를 띄우고 지켜보는 방법.
+    작업 실행기가 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 띄우고 지켜보는 방법.
 
     @param stt_enabled: 음성 인식 서버를 작업 실행기가 띄울지. 끄면 띄우지 않습니다.
+    @param tts_enabled: 음성 합성 서버를 작업 실행기가 띄울지. 켜 두어도 CosyVoice가 설정되지 않았으면 띄우지 않습니다.
     @param load_timeout_seconds: 띄운 뒤 준비될 때까지 기다리는 시간. 처음에는 모델을 내려받으므로 넉넉히 둡니다.
     @param reconcile_seconds: 운영 모드와 서버의 상태를 살피는 간격
     """
@@ -437,8 +487,35 @@ class SpeechServerSettings(FridaySettings):
     model_config = SettingsConfigDict(env_prefix="FRIDAY_SPEECH_SERVERS_")
 
     stt_enabled: bool = True
+    tts_enabled: bool = True
     load_timeout_seconds: Annotated[float, Field(gt=0)] = 1800.0
     reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+
+
+def speech_gpu_reserve_mb(
+    gpu: "GpuSettings",
+    servers: SpeechServerSettings,
+    stt: SttEngineSettings,
+    tts: TtsEngineSettings,
+) -> int:
+    """
+    음성 서버의 몫으로 GPU 메모리 예산에서 떼어 둘 크기를 셉니다.
+
+    작업 실행기가 GPU로 띄우는 서버의 몫만 셉니다. 백엔드(저장 전의 확인)와 작업 실행기(올리기 전의 확인)가
+    같은 값을 쓰도록 셈은 여기에만 둡니다.
+
+    @param gpu: 서버마다의 몫이 적힌 GPU 설정
+    @param servers: 서버를 띄울지의 설정
+    @param stt: 음성 인식 서버의 설정
+    @param tts: 음성 합성 서버의 설정
+    @returns: 떼어 둘 메모리(MB)
+    """
+    reserved = 0
+    if servers.stt_enabled and stt.may_use_gpu:
+        reserved += gpu.stt_reserved_mb
+    if servers.tts_enabled and tts.is_configured:
+        reserved += gpu.tts_reserved_mb
+    return reserved
 
 
 class VoiceSettings(FridaySettings):
@@ -617,19 +694,21 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
-    # 음성 인식·합성 서버(EU-06, EU-07)의 몫으로 예산에서 떼어 두는 메모리(MB).
-    # 두 서버를 CPU로 돌리거나 띄우지 않으면 0으로 둡니다.
-    speech_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
+    # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)가 GPU에서 쓰는 메모리(MB). 재지 않은 어림이므로 PC에서 재 보고 고칩니다.
+    # GPU로 띄우는 서버의 몫만 자리의 예산에서 뗍니다(`speech_gpu_reserve_mb`).
+    stt_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
+    tts_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
     # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
     monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
 
-    def budget_for(self, mode: OperatingMode) -> int:
+    def budget_for(self, mode: OperatingMode, *, reserved_mb: int = 0) -> int:
         """
         운영 모드에서 자리의 모델이 쓸 수 있는 예산을 내줍니다.
 
         모드의 예산에서 음성 서버의 몫을 뺀 값입니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
 
         @param mode: GPU 운영 모드
+        @param reserved_mb: 음성 서버의 몫으로 떼어 둘 메모리(`speech_gpu_reserve_mb`의 값)
         @returns 예산(MB). 전체 크기를 넘지 않고 0보다 작지 않습니다.
         """
         if mode is OperatingMode.MINIMAL:
@@ -639,7 +718,7 @@ class GpuSettings(FridaySettings):
             OperatingMode.YIELD: self.budget_yield_mb,
         }
         mode_budget = min(budgets[mode], self.total_memory_mb)
-        return max(mode_budget - self.speech_reserved_mb, 0)
+        return max(mode_budget - reserved_mb, 0)
 
     @property
     def status_max_age_seconds(self) -> float:

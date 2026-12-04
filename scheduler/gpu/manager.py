@@ -114,6 +114,7 @@ class InferenceServerManager:
     @param server: 추론 서버를 띄우는 방법
     @param link: 추론 서버의 주소와 포트(IF-06)
     @param gpu: GPU 메모리 예산
+    @param speech_reserved_mb: 음성 서버의 몫으로 예산에서 떼어 두는 메모리(MB)
     @param policy: 다시 띄우는 간격의 정책
     @param stop_timeout_seconds: 내릴 때 기다리는 시간
     @param poll_seconds: 시험 적재에서 응답을 기다리며 확인하는 간격
@@ -132,6 +133,7 @@ class InferenceServerManager:
         server: InferenceServerSettings,
         link: EngineLinkSettings,
         gpu: GpuSettings,
+        speech_reserved_mb: int = 0,
         policy: RestartPolicy,
         stop_timeout_seconds: float,
         poll_seconds: float = 0.5,
@@ -146,6 +148,7 @@ class InferenceServerManager:
         self._server = server
         self._link = link
         self._gpu = gpu
+        self._speech_reserved_mb = speech_reserved_mb
         self._policy = policy
         self._stop_timeout_seconds = stop_timeout_seconds
         self._poll_seconds = poll_seconds
@@ -316,7 +319,7 @@ class InferenceServerManager:
         report = calculate_budget(
             budget_models,
             total_mb=self._gpu.total_memory_mb,
-            budget_mb=self._gpu.budget_for(mode),
+            budget_mb=self._gpu.budget_for(mode, reserved_mb=self._speech_reserved_mb),
         )
         result = plan_servers(report, sources, self._link.slot_ports)
         if result.over_budget_slots != self._warned_over_budget:

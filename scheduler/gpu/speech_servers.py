@@ -1,12 +1,11 @@
 """
 @file speech_servers.py
-@description GPU 관리자(SCH-GPU-02) — 운영 모드에 맞게 음성 인식 서버(EU-06)를 올리고 내리고 지켜봅니다.
+@description GPU 관리자(SCH-GPU-02) — 운영 모드에 맞게 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 올리고 내리고 지켜봅니다.
 @module scheduler.gpu.speech_servers
 
-음성 서버의 모델은 그 서버의 설정에서 정하고(`FRIDAY_STT_*`), 여기서는 띄울지 말지만 정합니다.
+음성 서버의 모델은 그 서버의 설정에서 정하고(`FRIDAY_STT_*`, `FRIDAY_TTS_*`), 여기서는 띄울지 말지만 정합니다.
 GPU를 쓰는 서버는 최소 모드에서 내립니다. 최소 모드는 GPU에 아무것도 올리지 않기 때문입니다.
 서버가 GPU에서 쓰는 메모리는 자리의 예산에서 미리 떼어 둡니다(`GpuSettings.speech_reserved_mb`).
-음성 합성 서버(EU-07)도 선언 한 건을 더하면 같은 방식으로 띄웁니다.
 """
 
 import asyncio
@@ -24,7 +23,12 @@ from scheduler.watch.process_control import stop_process
 from scheduler.watch.registry import ExecutionUnitSpec
 from scheduler.watch.restart_policy import RestartPolicy, RestartTracker
 from shared.config.paths import PROJECT_ROOT
-from shared.config.settings import SpeechLinkSettings, SpeechServerSettings, SttEngineSettings
+from shared.config.settings import (
+    SpeechLinkSettings,
+    SpeechServerSettings,
+    SttEngineSettings,
+    TtsEngineSettings,
+)
 from shared.domain.operating_mode import OperatingMode
 
 logger = logging.getLogger(__name__)
@@ -65,8 +69,23 @@ class _History:
     retry_at: float = 0.0
 
 
+def _module_spec(unit_id: str, name: str, module: str, base_url: str) -> ExecutionUnitSpec:
+    """지금 실행 중인 Python으로 모듈을 띄우는 실행 방법을 만듭니다. 셸을 거치지 않습니다."""
+    return ExecutionUnitSpec(
+        unit_id=unit_id,
+        name=name,
+        command=(sys.executable, "-m", module),
+        working_dir=PROJECT_ROOT,
+        start_order=0,
+        health_url=f"{base_url}{_HEALTH_PATH}",
+    )
+
+
 def build_speech_servers(
-    servers: SpeechServerSettings, link: SpeechLinkSettings, stt: SttEngineSettings
+    servers: SpeechServerSettings,
+    link: SpeechLinkSettings,
+    stt: SttEngineSettings,
+    tts: TtsEngineSettings,
 ) -> tuple[SpeechServer, ...]:
     """
     설정에서 작업 실행기가 띄울 음성 서버를 정합니다.
@@ -74,20 +93,24 @@ def build_speech_servers(
     @param servers: 띄울지 말지의 설정
     @param link: 음성 서버의 주소와 포트(IF-07)
     @param stt: 음성 인식 서버의 설정. GPU를 쓰는지 볼 때만 씁니다.
+    @param tts: 음성 합성 서버의 설정. CosyVoice가 설정됐는지 볼 때만 씁니다.
     @returns: 띄울 서버의 선언. 모두 꺼 두었으면 빈 묶음
     """
     declared: list[SpeechServer] = []
     if servers.stt_enabled:
-        spec = ExecutionUnitSpec(
-            unit_id="EU-06",
-            name="stt",
-            # 지금 실행 중인 Python으로 띄웁니다. 셸을 거치지 않습니다.
-            command=(sys.executable, "-m", "engines.stt"),
-            working_dir=PROJECT_ROOT,
-            start_order=0,
-            health_url=f"{link.stt_base_url}{_HEALTH_PATH}",
-        )
+        spec = _module_spec("EU-06", "stt", "engines.stt", link.stt_base_url)
         declared.append(SpeechServer(spec=spec, uses_gpu=stt.may_use_gpu))
+
+    # 음성 합성은 CosyVoice의 위치가 적혀 있을 때만 띄웁니다. 없는데 띄우면 실패만 되풀이합니다.
+    if servers.tts_enabled and not tts.is_configured:
+        logger.warning(
+            "CosyVoice가 설정되지 않아 음성 합성 서버를 띄우지 않습니다 "
+            "(FRIDAY_TTS_COSYVOICE_PYTHON, FRIDAY_TTS_COSYVOICE_REPO_DIR)"
+        )
+    if servers.tts_enabled and tts.is_configured:
+        spec = _module_spec("EU-07", "tts", "engines.tts", link.tts_base_url)
+        # CosyVoice는 GPU가 있으면 GPU에 올립니다.
+        declared.append(SpeechServer(spec=spec, uses_gpu=True))
     return tuple(declared)
 
 

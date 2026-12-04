@@ -8,6 +8,7 @@
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -56,8 +57,6 @@ def app(db_engine: AsyncEngine, storage: LocalFileStorage) -> FastAPI:
             total_memory_mb=32768,
             budget_normal_mb=28672,
             budget_yield_mb=_YIELD_BUDGET_MB,
-            # 음성 서버의 몫을 떼지 않고, 적어 둔 예산을 그대로 자리에 씁니다.
-            speech_reserved_mb=0,
             _env_file=None,
         ),
         upload_link=UploadLinkSettings(max_bytes=_MAX_UPLOAD_BYTES, _env_file=None),
@@ -652,6 +651,27 @@ async def test_a_base_model_is_kept_while_adapters_depend_on_it(
 
 
 # ── 자리 배정 ───────────────────────────────────────────────
+
+
+@pytest.mark.usefixtures("empty_slots")
+async def test_board_budget_leaves_out_the_share_of_the_speech_servers(
+    db_engine: AsyncEngine, storage: LocalFileStorage
+) -> None:
+    settings = replace(
+        build_test_settings(
+            gpu=GpuSettings(total_memory_mb=32768, budget_yield_mb=_YIELD_BUDGET_MB, _env_file=None)
+        ),
+        gpu_speech_reserved_mb=3072,
+    )
+    transport = httpx.ASGITransport(app=create_app(settings, engine=db_engine, storage=storage))
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as http_client:
+        response = await http_client.get(f"/models/slots/{_MODE}")
+
+    # 음성 서버가 GPU에서 쓰는 몫을 뺀 나머지가 자리의 모델이 쓸 수 있는 예산입니다.
+    assert response.json()["budget_mb"] == _YIELD_BUDGET_MB - 3072
 
 
 @pytest.mark.usefixtures("empty_slots")

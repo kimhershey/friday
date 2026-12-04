@@ -89,8 +89,36 @@ uv run python -m deploy check
 5. 메뉴의 모델 창에서 모델 파일(GGUF)을 가져오고 자리에 넣습니다.
 6. 마이크와 스피커는 Windows의 기본 장치를 씁니다. 다른 장치를 쓰려면 `.env`의 `FRIDAY_AGENT_AUDIO_INPUT_DEVICE`, `FRIDAY_AGENT_AUDIO_OUTPUT_DEVICE`에 장치 이름(일부만 적어도 됩니다)을 적습니다. Windows의 설정에서 데스크톱 앱의 마이크 접근이 켜져 있어야 합니다.
 7. 호출어 "프라이데이"를 가리는 작은 음성 인식 모델(`FRIDAY_AGENT_WAKE_MODEL`, 기본 `small`, 500MB쯤)은 호스트 에이전트가 처음 뜰 때 한 번 내려받아 `var/wake-model`에 둡니다. 이때만 인터넷이 필요합니다. 내려받지 못하면 로그에 "호출어를 들을 수 없습니다"가 남고, PC 제어와 화면의 글 대화는 그대로 됩니다.
-8. 말을 글로 바꾸는 음성 인식 서버는 작업 실행기가 함께 띄웁니다. 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)은 서버가 처음 뜰 때 한 번 내려받아 `var/stt-model`에 두며, 이때만 인터넷이 필요합니다. 내려받는 동안에는 말을 알아듣지 못하고, 내려받지 못하면 간격을 늘려 가며 다시 시도합니다. GPU에서 돌리려면 NVIDIA 드라이버와 함께 CUDA 12용 cuBLAS와 cuDNN 9 라이브러리를 Windows가 찾을 수 있는 곳(PATH)에 두어야 합니다(faster-whisper의 설치 안내를 따릅니다). GPU가 없으면 CPU로 돌고 느려집니다. 음성 서버의 몫으로 GPU 메모리 예산에서 3GB를 떼어 두므로(`FRIDAY_GPU_SPEECH_RESERVED_MB`), CPU로 돌리려면 `FRIDAY_STT_DEVICE=cpu`와 함께 이 값을 0으로 둡니다.
-9. 스피커로 들을 때는 프라이데이가 말하는 중에 "프라이데이"라고 불러 끼어듭니다. 헤드셋을 쓰면 `FRIDAY_AGENT_VOICE_BARGE_IN_ON_SPEECH=true`로 두어 아무 말로나 끼어들 수 있습니다.
+8. 말을 글로 바꾸는 음성 인식 서버는 작업 실행기가 함께 띄웁니다. 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)은 서버가 처음 뜰 때 한 번 내려받아 `var/stt-model`에 두며, 이때만 인터넷이 필요합니다. 내려받는 동안에는 말을 알아듣지 못하고, 내려받지 못하면 간격을 늘려 가며 다시 시도합니다. GPU에서 돌리려면 NVIDIA 드라이버와 함께 CUDA 12용 cuBLAS와 cuDNN 9 라이브러리를 Windows가 찾을 수 있는 곳(PATH)에 두어야 합니다(faster-whisper의 설치 안내를 따릅니다). GPU가 없으면 CPU로 돌고 느려집니다. GPU로 띄우는 동안에는 음성 인식의 몫으로 GPU 메모리 예산에서 3GB를 떼어 둡니다(`FRIDAY_GPU_STT_RESERVED_MB`). CPU로 돌리려면 `FRIDAY_STT_DEVICE=cpu`로 둡니다.
+9. 프라이데이가 소리로 답하게 하려면 음성 합성(CosyVoice 2)을 따로 준비합니다. 준비하지 않으면 음성 합성 서버를 띄우지 않고, 답은 화면의 대화 판에 글로 나옵니다. 아래의 "음성 합성 준비"를 따릅니다.
+10. 스피커로 들을 때는 프라이데이가 말하는 중에 "프라이데이"라고 불러 끼어듭니다. 헤드셋을 쓰면 `FRIDAY_AGENT_VOICE_BARGE_IN_ON_SPEECH=true`로 두어 아무 말로나 끼어들 수 있습니다.
+
+### 음성 합성 준비
+
+CosyVoice 2는 자기 Python 환경(3.10)에서만 돌아, 프라이데이와 따로 깝니다. 이 부분은 실제 PC에서 아직 확인하지 못했습니다.
+
+1. CosyVoice를 받아 그 안내대로 Python 3.10 환경을 만들고 필요한 꾸러미를 깝니다.
+
+   ```
+   git clone --recursive https://github.com/FunAudioLLM/CosyVoice.git
+   ```
+
+2. 모델 `FunAudioLLM/CosyVoice2-0.5B`를 프라이데이 저장소의 `var/tts-model/CosyVoice2-0.5B`에 받습니다(다른 곳에 두었으면 `FRIDAY_TTS_MODEL_DIR`에 적습니다). CosyVoice의 안내에 있는 `snapshot_download`를 쓰면 됩니다.
+3. `.env`에 CosyVoice 환경의 Python 실행 파일과 받아 둔 저장소의 폴더를 적습니다.
+
+   ```
+   FRIDAY_TTS_COSYVOICE_PYTHON=C:/tools/cosyvoice-env/python.exe
+   FRIDAY_TTS_COSYVOICE_REPO_DIR=C:/tools/CosyVoice
+   ```
+
+4. 프라이데이의 목소리가 될 기준 음성을 만듭니다. CosyVoice 2는 5~10초의 녹음과 그 글을 받아 그 목소리로 말합니다. 기준 음성은 다른 오픈소스 음성 합성인 MeloTTS(MIT 라이선스)의 한국어 목소리로 만듭니다. MeloTTS를 그 안내대로 깐 뒤(Windows에서는 Docker를 권한다고 적혀 있습니다), MeloTTS를 깐 Python으로 프라이데이 저장소에서 다음을 돌립니다.
+
+   ```
+   <MeloTTS의 python> engines/tts/make_reference_voice.py
+   ```
+
+   `var/storage/speech/reference`에 `voice.wav`와 `voice.txt`가 생깁니다. 읽힐 문장은 `--text`로, 빠르기는 `--speed`로 바꿉니다. `.env`의 `FRIDAY_STORAGE_ROOT`를 바꿨으면 `--storage-root`에 같은 값을 적습니다. 두 파일은 Git에 올라가지 않습니다. 목소리를 바꾸려면 같은 이름의 두 파일을 다른 녹음과 그 글로 바꿔 넣고 프라이데이를 다시 시작합니다.
+5. 프라이데이를 다시 시작하면 작업 실행기가 음성 합성 서버를 함께 띄웁니다. 띄우는 동안에는 음성 합성의 몫으로 GPU 메모리 예산에서 3GB를 더 떼어 둡니다(`FRIDAY_GPU_TTS_RESERVED_MB`). 3GB는 재지 않은 어림이므로, 시스템 판의 GPU 메모리를 보고 고칩니다.
 
 ## 4. PC가 켜지면 자동으로 시작
 
@@ -173,5 +201,6 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
 - 콘솔 창 없이 띄우는 방법(지금은 창이 하나 보입니다)
 - `powercfg`로 깨우기 타이머를 바꿀 때 관리자 권한이 필요한지, 한국어 Windows의 출력에서 값을 제대로 읽는지
 - Windows에서 `pg_dump`, `pg_restore`로 백업하고 되살리기
+- 음성 합성: CosyVoice 2를 Windows에 까는 일, 실제 모델로 한국어 문장을 소리로 만드는지와 걸리는 시간, MeloTTS로 만든 기준 음성의 목소리가 들을 만한지, GPU 메모리를 실제로 얼마나 쓰는지
 - 음성 인식 서버가 실제 모델을 내려받아 올리는지, GPU에서 도는지(cuBLAS와 cuDNN을 찾는지), 한국어를 받아 적는 정확도와 걸리는 시간, GPU 메모리를 실제로 얼마나 쓰는지(예산에서 떼어 둔 3GB는 재지 않은 어림입니다)
 - 실제 마이크와 스피커로 듣고 말하기, 호출어 "프라이데이"를 알아듣는 정도와 걸리는 시간, 장치를 뽑았다 꽂았을 때, 열려 있는 마이크가 PC의 자동 절전을 막는지

@@ -8,15 +8,21 @@
 
 import asyncio
 import sys
+from pathlib import Path
 
 import pytest
 
 from scheduler.gpu.manager import ServerState
-from scheduler.gpu.speech_servers import SpeechServerManager, build_speech_servers
+from scheduler.gpu.speech_servers import SpeechServer, SpeechServerManager, build_speech_servers
 from scheduler.tests.fakes import FakeHealthChecker, FakeLauncher, ManualClock
 from scheduler.watch.restart_policy import RestartPolicy
 from shared.config.paths import PROJECT_ROOT
-from shared.config.settings import SpeechLinkSettings, SpeechServerSettings, SttEngineSettings
+from shared.config.settings import (
+    SpeechLinkSettings,
+    SpeechServerSettings,
+    SttEngineSettings,
+    TtsEngineSettings,
+)
 from shared.domain.operating_mode import OperatingMode
 
 _LOAD_TIMEOUT_SECONDS = 600.0
@@ -25,7 +31,13 @@ _LOAD_TIMEOUT_SECONDS = 600.0
 class _Rig:
     """관리자와 가짜 준비물을 한데 묶은 시험대."""
 
-    def __init__(self, *, device: str = "auto", stt_enabled: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        device: str = "auto",
+        stt_enabled: bool = True,
+        tts: TtsEngineSettings | None = None,
+    ) -> None:
         self.mode = OperatingMode.NORMAL
         # 켜 두면 운영 모드를 읽지 못합니다(DB에 닿지 못하는 상황).
         self.mode_is_unreadable = False
@@ -43,6 +55,7 @@ class _Rig:
                 settings,
                 SpeechLinkSettings(_env_file=None),
                 SttEngineSettings(device=device, _env_file=None),
+                tts if tts is not None else TtsEngineSettings(_env_file=None),
             ),
             launcher=self.launcher,
             health_checker=self.health,
@@ -64,12 +77,35 @@ class _Rig:
         return self.mode
 
 
+def _configured_tts() -> TtsEngineSettings:
+    """CosyVoice의 위치가 적힌 음성 합성 설정."""
+    return TtsEngineSettings(
+        cosyvoice_python=Path("/opt/cosyvoice/bin/python"),
+        cosyvoice_repo_dir=Path("/opt/cosyvoice/repo"),
+        _env_file=None,
+    )
+
+
+def _declare(
+    *,
+    servers: SpeechServerSettings | None = None,
+    link: SpeechLinkSettings | None = None,
+    stt: SttEngineSettings | None = None,
+    tts: TtsEngineSettings | None = None,
+) -> tuple[SpeechServer, ...]:
+    """적지 않은 설정은 기본값으로 두고 띄울 서버를 정합니다."""
+    return build_speech_servers(
+        servers if servers is not None else SpeechServerSettings(_env_file=None),
+        link if link is not None else SpeechLinkSettings(_env_file=None),
+        stt if stt is not None else SttEngineSettings(_env_file=None),
+        tts if tts is not None else TtsEngineSettings(_env_file=None),
+    )
+
+
 def test_the_stt_server_is_declared_from_settings() -> None:
     link = SpeechLinkSettings(host="127.0.0.1", stt_port=8111, _env_file=None)
 
-    (server,) = build_speech_servers(
-        SpeechServerSettings(_env_file=None), link, SttEngineSettings(_env_file=None)
-    )
+    (server,) = _declare(link=link)
 
     # 지금의 Python으로 모듈을 띄우고, 준비됐는지는 서버의 상태 경로로 봅니다.
     assert server.spec.unit_id == "EU-06"
@@ -80,21 +116,39 @@ def test_the_stt_server_is_declared_from_settings() -> None:
 
 
 def test_a_cpu_only_server_does_not_count_as_using_the_gpu() -> None:
-    (server,) = build_speech_servers(
-        SpeechServerSettings(_env_file=None),
-        SpeechLinkSettings(_env_file=None),
-        SttEngineSettings(device="CPU", _env_file=None),
-    )
+    (server,) = _declare(stt=SttEngineSettings(device="CPU", _env_file=None))
 
     assert not server.uses_gpu
 
 
-def test_nothing_is_declared_when_turned_off() -> None:
-    servers = build_speech_servers(
-        SpeechServerSettings(stt_enabled=False, _env_file=None),
-        SpeechLinkSettings(_env_file=None),
-        SttEngineSettings(_env_file=None),
+def test_the_tts_server_is_declared_only_when_cosyvoice_is_set_up(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    link = SpeechLinkSettings(host="127.0.0.1", tts_port=8112, _env_file=None)
+
+    without = _declare(link=link)
+    with_cosyvoice = _declare(link=link, tts=_configured_tts())
+
+    # CosyVoice의 위치가 없으면 띄우지 않고, 까닭을 한 번 남깁니다.
+    assert [server.spec.name for server in without] == ["stt"]
+    assert "FRIDAY_TTS_COSYVOICE_PYTHON" in caplog.text
+    tts = with_cosyvoice[1]
+    assert tts.spec.unit_id == "EU-07"
+    assert tts.spec.command == (sys.executable, "-m", "engines.tts")
+    assert tts.spec.health_url == "http://127.0.0.1:8112/health"
+    assert tts.uses_gpu
+
+
+def test_the_tts_server_can_be_turned_off() -> None:
+    servers = _declare(
+        servers=SpeechServerSettings(tts_enabled=False, _env_file=None), tts=_configured_tts()
     )
+
+    assert [server.spec.name for server in servers] == ["stt"]
+
+
+def test_nothing_is_declared_when_turned_off() -> None:
+    servers = _declare(servers=SpeechServerSettings(stt_enabled=False, _env_file=None))
 
     assert servers == ()
 
@@ -138,6 +192,19 @@ async def test_a_gpu_server_is_taken_down_in_minimal_mode_and_comes_back() -> No
     # 최소 모드는 GPU에 아무것도 올리지 않습니다. 모드가 돌아오면 기다리지 않고 다시 띄웁니다.
     assert in_minimal == []
     assert rig.launcher.processes_of("stt")[0].terminated
+    assert rig.launcher.alive() == ["stt"]
+
+
+async def test_both_servers_are_kept_and_only_the_gpu_ones_leave_in_minimal_mode() -> None:
+    rig = _Rig(device="cpu", tts=_configured_tts())
+
+    await rig.manager.reconcile()
+    in_normal = sorted(rig.launcher.alive())
+    rig.mode = OperatingMode.MINIMAL
+    await rig.manager.reconcile()
+
+    # 음성 합성은 GPU에 올라가므로 내리고, CPU로 도는 음성 인식은 둡니다.
+    assert in_normal == ["stt", "tts"]
     assert rig.launcher.alive() == ["stt"]
 
 

@@ -83,6 +83,11 @@ ignore_missing_imports = true
 module = ["faster_whisper.*", "onnxruntime.*", "sounddevice.*"]
 ignore_missing_imports = true
 
+# 음성 합성의 작업자 프로세스와 기준 음성을 만드는 명령이 다른 Python 환경에서 가져오는 패키지. 프라이데이의 환경에는 없습니다.
+[[tool.mypy.overrides]]
+module = ["cosyvoice.*", "melo.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = [

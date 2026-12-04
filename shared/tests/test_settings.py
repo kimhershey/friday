@@ -4,6 +4,8 @@
 @module shared.tests.test_settings
 """
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -12,8 +14,12 @@ from shared.config.settings import (
     DatabaseSettings,
     GpuSettings,
     LoggingSettings,
+    SpeechServerSettings,
+    SttEngineSettings,
+    TtsEngineSettings,
     WatchSettings,
     WebBackendLinkSettings,
+    speech_gpu_reserve_mb,
 )
 from shared.domain.operating_mode import OperatingMode
 
@@ -96,34 +102,62 @@ def test_watch_command_is_read_as_json_list(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_gpu_budget_leaves_room_for_the_speech_servers() -> None:
     settings = GpuSettings(
-        total_memory_mb=32768,
-        budget_normal_mb=28672,
-        budget_yield_mb=9216,
-        speech_reserved_mb=3072,
-        _env_file=None,
+        total_memory_mb=32768, budget_normal_mb=28672, budget_yield_mb=9216, _env_file=None
     )
 
     # 자리의 모델이 쓸 수 있는 예산은 모드의 예산에서 음성 서버의 몫을 뺀 값입니다.
-    assert settings.budget_for(OperatingMode.NORMAL) == 25600
-    assert settings.budget_for(OperatingMode.YIELD) == 6144
+    assert settings.budget_for(OperatingMode.NORMAL, reserved_mb=3072) == 25600
+    assert settings.budget_for(OperatingMode.YIELD, reserved_mb=3072) == 6144
+    assert settings.budget_for(OperatingMode.NORMAL) == 28672
     # 최소 모드는 GPU에 아무것도 올리지 않습니다.
-    assert settings.budget_for(OperatingMode.MINIMAL) == 0
+    assert settings.budget_for(OperatingMode.MINIMAL, reserved_mb=3072) == 0
 
 
 def test_gpu_budget_does_not_go_below_zero_or_above_the_whole() -> None:
     small = GpuSettings(
-        total_memory_mb=8192,
-        budget_normal_mb=28672,
-        budget_yield_mb=2048,
-        speech_reserved_mb=3072,
+        total_memory_mb=8192, budget_normal_mb=28672, budget_yield_mb=2048, _env_file=None
+    )
+
+    assert small.budget_for(OperatingMode.NORMAL, reserved_mb=3072) == 8192 - 3072
+    assert small.budget_for(OperatingMode.YIELD, reserved_mb=3072) == 0
+
+
+def _cosyvoice_settings() -> TtsEngineSettings:
+    return TtsEngineSettings(
+        cosyvoice_python=Path("/opt/cosyvoice/bin/python"),
+        cosyvoice_repo_dir=Path("/opt/cosyvoice/repo"),
         _env_file=None,
     )
 
-    assert small.budget_for(OperatingMode.NORMAL) == 8192 - 3072
-    assert small.budget_for(OperatingMode.YIELD) == 0
+
+def test_only_speech_servers_started_on_the_gpu_take_a_share() -> None:
+    gpu = GpuSettings(stt_reserved_mb=3000, tts_reserved_mb=4000, _env_file=None)
+    servers = SpeechServerSettings(_env_file=None)
+    stt = SttEngineSettings(_env_file=None)
+    no_tts = TtsEngineSettings(_env_file=None)
+
+    # CosyVoice가 설정되지 않았으면 음성 합성 서버를 띄우지 않으므로 그 몫을 떼지 않습니다.
+    assert speech_gpu_reserve_mb(gpu, servers, stt, no_tts) == 3000
+    assert speech_gpu_reserve_mb(gpu, servers, stt, _cosyvoice_settings()) == 7000
+    # CPU로 도는 음성 인식은 GPU 메모리를 쓰지 않습니다.
+    on_cpu = SttEngineSettings(device="cpu", _env_file=None)
+    assert speech_gpu_reserve_mb(gpu, servers, on_cpu, _cosyvoice_settings()) == 4000
+    # 띄우지 않는 서버의 몫도 떼지 않습니다.
+    off = SpeechServerSettings(stt_enabled=False, tts_enabled=False, _env_file=None)
+    assert speech_gpu_reserve_mb(gpu, off, stt, _cosyvoice_settings()) == 0
 
 
-def test_gpu_budget_is_whole_when_speech_runs_off_the_gpu() -> None:
-    settings = GpuSettings(budget_normal_mb=28672, speech_reserved_mb=0, _env_file=None)
+def test_tts_is_configured_only_with_both_cosyvoice_locations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 비워 둔 환경변수는 적지 않은 것으로 봅니다.
+    monkeypatch.setenv("FRIDAY_TTS_COSYVOICE_PYTHON", "")
+    monkeypatch.setenv("FRIDAY_TTS_COSYVOICE_REPO_DIR", "C:/tools/CosyVoice")
 
-    assert settings.budget_for(OperatingMode.NORMAL) == 28672
+    half = TtsEngineSettings(_env_file=None)
+    monkeypatch.setenv("FRIDAY_TTS_COSYVOICE_PYTHON", "C:/tools/cosyvoice-env/python.exe")
+    both = TtsEngineSettings(_env_file=None)
+
+    assert half.cosyvoice_python is None
+    assert not half.is_configured
+    assert both.is_configured

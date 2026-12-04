@@ -440,7 +440,11 @@ def create_app(
         models=model_service,
         settings=settings.upload_link,
     )
-    slot_service = SlotService(session_factory=session_factory, gpu=settings.gpu)
+    slot_service = SlotService(
+        session_factory=session_factory,
+        gpu=settings.gpu,
+        speech_reserved_mb=settings.gpu_speech_reserved_mb,
+    )
 
     app.state.settings = settings
     app.state.engine = database_engine

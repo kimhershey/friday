@@ -34,6 +34,7 @@ from shared.config.settings import (
     StartupSettings,
     StorageSettings,
     SttEngineSettings,
+    TtsEngineSettings,
     WakeSettings,
     WatchSettings,
     WebEndpointSettings,
@@ -161,9 +162,12 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "engine_link": EngineLinkSettings(_env_file=None),
         "gpu": GpuSettings(_env_file=None),
         # 시험에서는 음성 서버를 띄우지 않습니다. 띄우는 시험은 따로 켭니다.
-        "speech_servers": SpeechServerSettings(stt_enabled=False, _env_file=None),
+        "speech_servers": SpeechServerSettings(
+            stt_enabled=False, tts_enabled=False, _env_file=None
+        ),
         "speech_link": SpeechLinkSettings(_env_file=None),
         "stt": SttEngineSettings(_env_file=None),
+        "tts": TtsEngineSettings(_env_file=None),
         "feedback": FeedbackSettings(_env_file=None),
         "auto_score": AutoScoreSettings(_env_file=None),
         "backup": BackupSettings(_env_file=None),
