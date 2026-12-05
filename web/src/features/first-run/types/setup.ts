@@ -77,6 +77,6 @@ export type SetupStatus = {
 };
 
 /** 첫 설정의 단계. 화면에는 이 순서대로 번호를 붙여 보입니다. */
-export const SETUP_STEPS = ["audio", "models", "confirm"] as const;
+export const SETUP_STEPS = ["audio", "models", "startup", "confirm"] as const;
 
 export type SetupStep = (typeof SETUP_STEPS)[number];

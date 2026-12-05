@@ -20,7 +20,9 @@ import { pickLabel } from "@/common/lib/pickLabel";
 import { AudioStep } from "@/features/first-run/components/audio-step/AudioStep";
 import { ConfirmStep } from "@/features/first-run/components/confirm-step/ConfirmStep";
 import { ModelsStep } from "@/features/first-run/components/models-step/ModelsStep";
+import { StartupStep } from "@/features/first-run/components/startup-step/StartupStep";
 import { useSetup } from "@/features/first-run/hooks/useSetup";
+import { useStartup } from "@/features/first-run/hooks/useStartup";
 import { useWakeTrial } from "@/features/first-run/hooks/useWakeTrial";
 import { SETUP_STEPS, type SetupStatus, type SetupStep } from "@/features/first-run/types/setup";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
@@ -53,6 +55,8 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
   const voice = useVoiceStatus();
   const voiceStatus = voice.status ?? WAITING_STATUS;
   const wakeCount = useWakeTrial(voice.status?.state ?? null);
+  // 깨우기 타이머는 모델 단계의 점검 줄에도, 마지막 확인에도 보이므로 화면이 한 번만 읽어 나눠 줍니다.
+  const startup = useStartup();
   const [activeStep, setActiveStep] = useState<SetupStep>(SETUP_STEPS[0]);
   const [isModelsWindowOpen, setIsModelsWindowOpen] = useState(false);
   const idPrefix = useId();
@@ -118,12 +122,18 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
         <div id={panelId} role="tabpanel" aria-labelledby={`${idPrefix}-${activeStep}`}>
           {activeStep === "audio" && <AudioStep wakeCount={wakeCount} />}
           {activeStep === "models" && (
-            <ModelsStep status={view.status} onOpenModels={() => setIsModelsWindowOpen(true)} />
+            <ModelsStep
+              status={view.status}
+              wakeTimers={startup.status?.wakeTimers ?? "unknown"}
+              onOpenModels={() => setIsModelsWindowOpen(true)}
+            />
           )}
+          {activeStep === "startup" && <StartupStep view={startup} />}
           {activeStep === "confirm" && (
             <ConfirmStep
               status={view.status}
               wakeCount={wakeCount}
+              startup={startup.status}
               isCompleting={view.isCompleting}
               onStart={start}
             />

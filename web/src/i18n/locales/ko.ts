@@ -1353,7 +1353,7 @@ export const ko = {
   firstRun: {
     caption: {
       title: "첫 설정",
-      description: "단계를 모두 마치면 트레이로 내려가 기다립니다.",
+      description: "네 단계를 마치면 트레이로 내려가 기다립니다.",
     },
     title: "프라이데이를 처음 준비합니다",
     stepsLabel: "첫 설정의 단계",
@@ -1361,7 +1361,32 @@ export const ko = {
     steps: {
       audio: "마이크와 스피커",
       models: "모델 가져오기",
+      startup: "자동 시작",
       confirm: "마지막 확인",
+    },
+    startup: {
+      autostart: "PC를 켤 때 함께 시작",
+      autostartHint: "켜지면 트레이에서 기다립니다",
+      autoLogin: "Windows 자동 로그인",
+      autoLoginHint: "완전히 꺼진 상태에서 켜도 로그인 화면에서 멈추지 않습니다",
+      autoLoginStates: {
+        on: "켜져 있음",
+        off: "꺼져 있음 · 설치 문서의 방법으로 켭니다",
+        unknown: "확인 안 됨",
+      },
+      wakeTimers: "깨우기 타이머 켜기",
+      wakeTimersHint: "예약한 시각에 PC를 깨웁니다",
+      startMode: "시작할 때의 모드",
+      modes: {
+        minimized: "최소화·음성 모드",
+        maximized: "최대화 모드",
+      },
+      unavailable: {
+        host_offline:
+          "호스트 에이전트가 붙지 않아 Windows의 설정을 볼 수 없습니다. 시작할 때의 모드는 바꿀 수 있습니다.",
+        unsupported:
+          "자동 시작과 깨우기 타이머는 호스트 에이전트가 Windows에서 돌 때만 보고 바꿀 수 있습니다.",
+      },
     },
     audio: {
       microphone: "마이크",
@@ -1409,6 +1434,10 @@ export const ko = {
       chrome: "Chrome",
       chromeOk: "설치됨",
       chromeProblem: "찾지 못함 · 웹 검색과 사이트 열기를 쓸 수 없습니다",
+      wakeTimers: "깨우기 타이머",
+      wakeTimersOn: "켜져 있음",
+      wakeTimersOff: "꺼져 있음 · {step}단계에서 켭니다",
+      wakeTimersUnknown: "확인 안 됨",
       webcam: "웹캠",
       webcamValue: "2단계 기능 · 없어도 됨",
     },
@@ -1447,6 +1476,13 @@ export const ko = {
         "2": "호출어 두 번 알아들음",
         "3": "확인함 · 호출어 세 번 알아들음",
       },
+      startup: "자동 시작",
+      startupChecking: "확인하는 중",
+      startupStates: {
+        on: "켬 · {mode}로 시작",
+        off: "끔 · PC를 켠 뒤 직접 시작해야 합니다",
+        unknown: "확인 안 됨 · {mode}로 시작",
+      },
       models: "모델",
       modelsValue: "{ready}개 준비됨 · {used} / {budget}GB",
       noChatModel:
@@ -1464,6 +1500,9 @@ export const ko = {
       audio_unavailable: "호스트 에이전트가 소리 장치 없이 돌고 있어 바꿀 수 없습니다.",
       audio_device_unknown: "그 장치를 찾지 못했습니다. 장치가 꽂혀 있는지 확인해 주세요.",
       audio_device_failed: "그 장치를 열지 못했습니다. 다른 장치를 골라 주세요.",
+      startup_unsupported: "호스트 에이전트가 Windows에서 돌 때만 바꿀 수 있습니다.",
+      startup_change_failed:
+        "Windows가 설정을 바꾸지 못하게 했습니다. 관리자 권한이 필요할 수 있습니다.",
       fallback: "요청을 처리하지 못했습니다.",
     },
   },

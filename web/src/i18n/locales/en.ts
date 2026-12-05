@@ -1364,7 +1364,7 @@ export const en: LocaleStrings = {
   firstRun: {
     caption: {
       title: "First setup",
-      description: "When every step is done, FRIDAY goes down to the tray and waits.",
+      description: "After the four steps, FRIDAY goes down to the tray and waits.",
     },
     title: "Getting FRIDAY ready for the first time",
     stepsLabel: "Steps of the first setup",
@@ -1372,7 +1372,32 @@ export const en: LocaleStrings = {
     steps: {
       audio: "Microphone and speaker",
       models: "Import models",
+      startup: "Auto start",
       confirm: "Final check",
+    },
+    startup: {
+      autostart: "Start with the PC",
+      autostartHint: "Waits in the tray once the PC is on",
+      autoLogin: "Windows automatic sign-in",
+      autoLoginHint: "The PC does not stop at the sign-in screen when turned on from a full shutdown",
+      autoLoginStates: {
+        on: "On",
+        off: "Off · turn it on as the install guide describes",
+        unknown: "Not checked",
+      },
+      wakeTimers: "Turn on wake timers",
+      wakeTimersHint: "Wakes the PC at scheduled times",
+      startMode: "Mode at start",
+      modes: {
+        minimized: "Minimized · voice mode",
+        maximized: "Maximized mode",
+      },
+      unavailable: {
+        host_offline:
+          "The host agent is not connected, so the Windows settings cannot be read. The mode at start can still be changed.",
+        unsupported:
+          "Auto start and wake timers can be read and changed only when the host agent runs on Windows.",
+      },
     },
     audio: {
       microphone: "Microphone",
@@ -1420,6 +1445,10 @@ export const en: LocaleStrings = {
       chrome: "Chrome",
       chromeOk: "Installed",
       chromeProblem: "Not found · web search and opening sites will not work",
+      wakeTimers: "Wake timers",
+      wakeTimersOn: "On",
+      wakeTimersOff: "Off · turn them on in step {step}",
+      wakeTimersUnknown: "Not checked",
       webcam: "Webcam",
       webcamValue: "Stage 2 feature · not required",
     },
@@ -1458,6 +1487,13 @@ export const en: LocaleStrings = {
         "2": "Wake word heard twice",
         "3": "Checked · wake word heard three times",
       },
+      startup: "Auto start",
+      startupChecking: "Checking",
+      startupStates: {
+        on: "On · starts in {mode}",
+        off: "Off · start FRIDAY yourself after turning the PC on",
+        unknown: "Not checked · starts in {mode}",
+      },
       models: "Models",
       modelsValue: "{ready} ready · {used} / {budget}GB",
       noChatModel:
@@ -1475,6 +1511,9 @@ export const en: LocaleStrings = {
         "The host agent is running without sound devices, so nothing can be changed.",
       audio_device_unknown: "That device was not found. Check that it is plugged in.",
       audio_device_failed: "That device could not be opened. Pick another one.",
+      startup_unsupported: "This can be changed only when the host agent runs on Windows.",
+      startup_change_failed:
+        "Windows refused the change. Administrator rights may be needed.",
       fallback: "The request could not be handled.",
     },
   },
