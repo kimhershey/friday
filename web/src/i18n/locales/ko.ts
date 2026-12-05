@@ -691,11 +691,30 @@ export const ko = {
   settings: {
     tabsLabel: "설정 창의 탭",
     tabs: {
+      voice: "음성",
       screen: "화면",
+      operating: "운영 모드",
       permissions: "권한",
       quietHours: "조용한 시간",
       system: "시스템",
       backup: "백업",
+    },
+    voice: {
+      loading: "가져오는 중입니다.",
+      microphone: "마이크",
+      speaker: "스피커",
+      defaultDevice: "Windows 기본 장치",
+      unavailable: {
+        host_offline: "호스트 에이전트가 붙지 않아 소리 장치를 볼 수 없습니다.",
+        no_audio: "호스트 에이전트가 소리 장치 없이 돌고 있습니다.",
+      },
+      order: "음성 명령은 먼저 말로 답한 뒤에 수행합니다. 이 순서는 끌 수 없습니다.",
+    },
+    operating: {
+      mode: "지금 모드",
+      modeUnknown: "확인 안 됨",
+      autostart: "PC를 켤 때 함께 시작",
+      autoLogin: "Windows 자동 로그인",
     },
     screen: {
       theme: "테마",
@@ -704,6 +723,7 @@ export const ko = {
         light: "밝은 파랑",
         os: "Windows 설정을 따름",
       },
+      startMode: "시작할 때의 모드",
       motion: "움직임 줄이기",
       motions: {
         os: "Windows 설정을 따름",

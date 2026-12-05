@@ -693,11 +693,31 @@ export const en: LocaleStrings = {
   settings: {
     tabsLabel: "Tabs of the settings window",
     tabs: {
+      voice: "Voice",
       screen: "Screen",
+      operating: "Operating mode",
       permissions: "Permissions",
       quietHours: "Quiet hours",
       system: "System",
       backup: "Backup",
+    },
+    voice: {
+      loading: "Loading.",
+      microphone: "Microphone",
+      speaker: "Speaker",
+      defaultDevice: "Windows default device",
+      unavailable: {
+        host_offline: "The host agent is not connected, so the sound devices cannot be read.",
+        no_audio: "The host agent is running without sound devices.",
+      },
+      order:
+        "Voice commands are answered aloud first and then carried out. This order cannot be turned off.",
+    },
+    operating: {
+      mode: "Current mode",
+      modeUnknown: "Not checked",
+      autostart: "Start with the PC",
+      autoLogin: "Windows automatic sign-in",
     },
     screen: {
       theme: "Theme",
@@ -706,6 +726,7 @@ export const en: LocaleStrings = {
         light: "Light blue",
         os: "Follow Windows",
       },
+      startMode: "Mode at start",
       motion: "Reduce motion",
       motions: {
         os: "Follow Windows",

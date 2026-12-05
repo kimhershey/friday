@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20)와 움직임 줄이기를 고릅니다(시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 움직임 줄이기를 고릅니다(시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -10,7 +10,9 @@ import type { ReactNode } from "react";
 
 import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/theme/motion";
 import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
+import type { StartupView } from "@/features/first-run/hooks/useStartup";
 import { SelectRow } from "@/features/settings/components/setting-row/SettingRow";
+import { SCREEN_MODES } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
 type ScreenTabProps = {
@@ -24,12 +26,14 @@ type ScreenTabProps = {
   onChangeTheme: (theme: ThemeChoice) => void;
   /** 움직임 줄이기를 골랐을 때 */
   onChangeMotion: (motion: MotionChoice) => void;
+  /** 시작할 때의 모드와 바꾸는 동작 */
+  startup: StartupView;
 };
 
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 테마 줄과 움직임 줄이기 줄
+ * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 움직임 줄이기 줄
  */
 export function ScreenTab({
   theme,
@@ -37,6 +41,7 @@ export function ScreenTab({
   isSaving,
   onChangeTheme,
   onChangeMotion,
+  startup,
 }: ScreenTabProps): ReactNode {
   const { strings } = useLocale();
   const labels = strings.settings.screen;
@@ -49,6 +54,12 @@ export function ScreenTab({
     label: labels.motions[choice],
   }));
 
+  const modeOptions = SCREEN_MODES.map((mode) => ({
+    value: mode,
+    label: strings.firstRun.startup.modes[mode],
+  }));
+  const startMode = startup.status?.startMode ?? null;
+
   const changeTheme = (value: string): void => {
     if (isThemeChoice(value)) {
       onChangeTheme(value);
@@ -57,6 +68,14 @@ export function ScreenTab({
   const changeMotion = (value: string): void => {
     if (isMotionChoice(value)) {
       onChangeMotion(value);
+    }
+  };
+
+  /** 시작할 때의 모드를 바꿉니다. 고르는 칸에는 아는 모드만 있습니다. */
+  const changeStartMode = (value: string): void => {
+    const mode = SCREEN_MODES.find((candidate) => candidate === value);
+    if (mode !== undefined) {
+      startup.save({ startMode: mode });
     }
   };
 
@@ -69,6 +88,15 @@ export function ScreenTab({
         isDisabled={isSaving}
         onChange={changeTheme}
       />
+      {startMode !== null && (
+        <SelectRow
+          label={labels.startMode}
+          value={startMode}
+          options={modeOptions}
+          isDisabled={startup.isSaving}
+          onChange={changeStartMode}
+        />
+      )}
       <SelectRow
         label={labels.motion}
         value={motion}

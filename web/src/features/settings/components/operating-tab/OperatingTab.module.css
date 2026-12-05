@@ -1,0 +1,13 @@
+/* 설정 창의 운영 모드 탭: 설명과 오류 안내. */
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}
