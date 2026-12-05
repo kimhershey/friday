@@ -160,3 +160,30 @@ async def test_a_wrong_token_never_connects() -> None:
     assert (received, link.is_connected) == ([], False)
     stop_event.set()
     await asyncio.gather(serving, running)
+
+
+async def test_quit_chosen_on_the_tray_stops_the_scheduler() -> None:
+    server = AgentLinkServer(SchedulerAgentLinkSettings(token=_TOKEN, port=0, _env_file=None))
+    scheduler_stop = asyncio.Event()
+    serving = asyncio.create_task(server.run(scheduler_stop))
+    await server.wait_listening()
+
+    agent_stop = asyncio.Event()
+    link = SchedulerLink(
+        connector=WebSocketConnector(),
+        settings=SchedulerAgentLinkSettings(token=_TOKEN, port=server.port, _env_file=None),
+        on_alarms=lambda _alarms: None,
+    )
+    # 붙기 전에는 청할 곳이 없습니다.
+    assert not await link.request_quit()
+    running = asyncio.create_task(link.run(agent_stop))
+    await _until(lambda: link.is_connected)
+
+    # 트레이의 "종료"입니다. 작업 실행기가 종료 신호를 받은 것처럼 멈춥니다.
+    assert await link.request_quit()
+    async with asyncio.timeout(5):
+        await serving
+    assert scheduler_stop.is_set()
+
+    agent_stop.set()
+    await running

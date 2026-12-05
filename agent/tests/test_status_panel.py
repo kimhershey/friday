@@ -16,7 +16,7 @@ from agent.link.ports import LinkChannel
 from agent.status.assembly import StatusDevices, build_status_panel, hotkey_keys
 from agent.status.ports import HostCommand, Submit, TrayView
 from agent.status.status_board import StatusBoard, resolve_tray_state
-from agent.status.status_panel import StatusPanel
+from agent.status.status_panel import RequestQuit, StatusPanel
 from agent.tests.input_fakes import FakeInputDevice
 from agent.tests.voice_fakes import FakeLink, until
 from shared.config.settings import AgentStatusSettings
@@ -111,6 +111,7 @@ def _panel(
     tray: _Tray | None = None,
     hotkeys: _Hotkeys | None = None,
     input_exit: InputExit | None = None,
+    request_quit: RequestQuit | None = None,
 ) -> StatusPanel:
     return build_status_panel(
         _SETTINGS,
@@ -118,6 +119,7 @@ def _panel(
         devices=StatusDevices(tray=tray, hotkeys=hotkeys),
         voice=voice,
         input_exit=input_exit,
+        request_quit=request_quit,
     )
 
 
@@ -341,3 +343,32 @@ def test_empty_hotkeys_are_not_registered() -> None:
 
     assert keys[HostCommand.CALL] == ""
     assert keys[HostCommand.TOGGLE_MUTE] == "ctrl+alt+m"
+
+
+async def test_quit_on_the_tray_asks_the_scheduler_to_stop_everything() -> None:
+    asked: list[str] = []
+
+    async def request_quit() -> bool:
+        asked.append("quit")
+        return True
+
+    panel = _panel(FakeLink(), voice=_Voice(), request_quit=request_quit)
+
+    await panel.handle(HostCommand.QUIT)
+
+    assert asked == ["quit"]
+
+
+async def test_quit_without_the_scheduler_changes_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def request_quit() -> bool:
+        return False
+
+    # 작업 실행기에 붙어 있지 않으면 알리기만 하고 계속 돕니다.
+    panel = _panel(FakeLink(), voice=_Voice(), request_quit=request_quit)
+    await panel.handle(HostCommand.QUIT)
+    assert "종료를 청하지 못했습니다" in caplog.text
+
+    # 청할 길이 없이 조립된 패널은 "종료"를 그냥 넘깁니다.
+    await _panel(FakeLink(), voice=_Voice()).handle(HostCommand.QUIT)

@@ -13,9 +13,15 @@ from collections.abc import Callable, Sequence
 
 from pydantic import ValidationError
 
-from agent.link.ports import LinkClosedError, LinkConnector
+from agent.link.ports import LinkChannel, LinkClosedError, LinkConnector
 from shared.config.settings import SchedulerAgentLinkSettings
-from shared.protocol.alarm_link import KIND_ALARM_RINGING, AlarmRinging, RingingAlarm
+from shared.protocol.alarm_link import (
+    KIND_ALARM_RINGING,
+    KIND_SCHEDULER_QUIT,
+    AlarmRinging,
+    RingingAlarm,
+    SchedulerQuit,
+)
 from shared.protocol.envelope import Envelope, ProtocolError
 from shared.protocol.service_token import build_authorization_value
 
@@ -47,11 +53,28 @@ class SchedulerLink:
         }
         self._on_alarms = on_alarms
         self._is_connected = False
+        # 열려 있는 연결. 끝내 달라는 청을 보낼 때 씁니다.
+        self._channel: LinkChannel | None = None
 
     @property
     def is_connected(self) -> bool:
         """작업 실행기에 붙어 있는지."""
         return self._is_connected
+
+    async def request_quit(self) -> bool:
+        """
+        프라이데이를 모두 끝내 달라고 작업 실행기에 청합니다(트레이의 "종료").
+
+        @returns: 청을 보냈으면 True. 작업 실행기에 붙어 있지 않으면 False
+        """
+        channel = self._channel
+        if channel is None:
+            return False
+        try:
+            await channel.send_text(Envelope.wrap(KIND_SCHEDULER_QUIT, SchedulerQuit()).encode())
+        except LinkClosedError:
+            return False
+        return True
 
     def _handle(self, raw: str) -> None:
         """받은 메시지 하나를 다룹니다. 모르는 종류와 규약에 맞지 않는 것은 버립니다."""
@@ -69,6 +92,7 @@ class SchedulerLink:
         """연결 하나를 열고, 끊기거나 멈추라는 신호가 올 때까지 메시지를 받습니다."""
         async with self._connector.connect(self._settings.url, self._headers) as channel:
             self._is_connected = True
+            self._channel = channel
             logger.info("작업 실행기에 붙었습니다")
             stopping = asyncio.create_task(stop_event.wait())
             try:
@@ -80,6 +104,7 @@ class SchedulerLink:
                         return
                     self._handle(receiving.result())
             finally:
+                self._channel = None
                 stopping.cancel()
 
     async def run(self, stop_event: asyncio.Event) -> None:

@@ -59,7 +59,7 @@ from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
 from agent.status.assembly import StatusDevices, build_status_devices, build_status_panel
 from agent.voice.assembly import Voice, build_voice
-from shared.config.settings import AgentStatusSettings
+from shared.config.settings import AgentStatusSettings, Locale
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
 from shared.protocol.host_audio import (
@@ -289,7 +289,7 @@ async def run(
     settings: AgentSettings,
     *,
     build: Callable[[AgentSettings, BackendLink], Voice | None] = build_voice,
-    build_status: Callable[[AgentStatusSettings], StatusDevices] = build_status_devices,
+    build_status: Callable[[AgentStatusSettings, Locale], StatusDevices] = build_status_devices,
 ) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -301,7 +301,7 @@ async def run(
     """
     link_settings = settings.backend_link
     # 트레이나 단축키가 있으면 음성 상태와 화면 모드를 주고받겠다고 알립니다(HST-STAT).
-    status_devices = build_status(settings.status)
+    status_devices = build_status(settings.status, settings.app.locale)
     capabilities = [CAPABILITY_CONTROL]
     if status_devices.is_available:
         capabilities += [CAPABILITY_STATUS, CAPABILITY_DISPLAY]
@@ -336,18 +336,6 @@ async def run(
         voice.wake_word.warm_up()
         parts.append(voice.session.run)
 
-    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드를 다룹니다(HST-STAT).
-    if status_devices.is_available:
-        panel = build_status_panel(
-            settings.status,
-            link=backend_link,
-            devices=status_devices,
-            voice=voice.session if voice is not None else None,
-            input_exit=input_exit,
-        )
-        panel.register_handlers(backend_link.router)
-        parts.append(panel.run)
-
     # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).
     on_alarms = _log_alarms
     if voice is not None:
@@ -358,6 +346,19 @@ async def run(
         connector=WebSocketConnector(), settings=settings.scheduler_link, on_alarms=on_alarms
     )
     parts.append(scheduler_link.run)
+
+    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드, 종료를 다룹니다(HST-STAT).
+    if status_devices.is_available:
+        panel = build_status_panel(
+            settings.status,
+            link=backend_link,
+            devices=status_devices,
+            voice=voice.session if voice is not None else None,
+            input_exit=input_exit,
+            request_quit=scheduler_link.request_quit,
+        )
+        panel.register_handlers(backend_link.router)
+        parts.append(panel.run)
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

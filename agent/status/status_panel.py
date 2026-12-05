@@ -9,7 +9,7 @@
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -33,6 +33,9 @@ from shared.protocol.host_link import (
 from shared.protocol.router import MessageRouter
 
 logger = logging.getLogger(__name__)
+
+# 프라이데이를 모두 끝내 달라고 청하는 함수. 청을 보냈으면 True를 돌려줍니다.
+type RequestQuit = Callable[[], Awaitable[bool]]
 
 
 class PanelLink(Protocol):
@@ -84,6 +87,7 @@ class StatusPanel:
         hotkey_keys: Mapping[HostCommand, str],
         refresh_seconds: float,
         stop_block_seconds: float,
+        request_quit: RequestQuit | None = None,
     ) -> None:
         """
         @param link: 백엔드 연결
@@ -95,7 +99,9 @@ class StatusPanel:
         @param hotkey_keys: 일마다의 단축키. 빈 글이면 그 일에는 단축키를 두지 않습니다.
         @param refresh_seconds: 듣기 상태와 연결이 바뀌었는지 살피는 간격
         @param stop_block_seconds: 긴급 정지 뒤 마우스와 키보드 입력을 받지 않는 시간
+        @param request_quit: 프라이데이를 모두 끝내 달라고 작업 실행기에 청하는 함수. 없으면 "종료"를 받지 않습니다.
         """
+        self._request_quit = request_quit
         self._link = link
         self._board = board
         self._voice = voice
@@ -180,6 +186,15 @@ class StatusPanel:
                 await self._change_mode(_other_mode(self._board.mode))
             case HostCommand.OPEN_SCREEN:
                 await self._change_mode(ScreenMode.MAXIMIZED)
+            case HostCommand.QUIT:
+                await self._quit()
+
+    async def _quit(self) -> None:
+        """트레이의 "종료": 작업 실행기에 청해 프라이데이를 모두 내립니다. 호스트 에이전트도 함께 내려갑니다."""
+        if self._request_quit is None:
+            return
+        if not await self._request_quit():
+            logger.warning("작업 실행기에 붙어 있지 않아 종료를 청하지 못했습니다")
 
     async def _toggle_mute(self) -> None:
         if self._voice is None:

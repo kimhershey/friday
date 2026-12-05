@@ -22,6 +22,13 @@
 | psutil | 호스트 에이전트가 PC의 상태(CPU, 메모리, 디스크, 네트워크, 프로그램)를 읽음 | BSD-3-Clause |
 | Send2Trash | 호스트 에이전트가 파일과 폴더를 휴지통으로 옮김 | BSD-3-Clause |
 | pycaw, comtypes | 호스트 에이전트가 Windows의 음량과 음소거를 읽고 바꿈(Windows에서만 설치) | MIT |
+| sounddevice | 호스트 에이전트가 마이크와 스피커를 엶(PortAudio) | MIT |
+| faster-whisper | 음성 인식 서버와 호출어 감지가 말을 받아 적음 | MIT |
+| ONNX Runtime | 호스트 에이전트의 말소리 감지 모델을 돌림 | MIT |
+| NumPy | 소리 표본과 화면 그림의 계산 | BSD-3-Clause 외(패키지에 함께 든 것 포함) |
+| jsonschema | 모델이 도구에 넘긴 인자의 검사 | MIT |
+| Pillow | 호스트 에이전트가 트레이 아이콘의 그림을 그림 | MIT-CMU |
+| pystray | 호스트 에이전트가 Windows의 시스템 트레이에 아이콘과 메뉴를 띄움(Windows에서만 설치). 고치지 않고 설치해서만 씀 | LGPL-3.0 |
 | Next.js | 웹 서버 | MIT |
 | React, React DOM | 화면 | MIT |
 | server-only | 서버 전용 코드 표시 | MIT |

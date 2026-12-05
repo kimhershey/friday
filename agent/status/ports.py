@@ -29,6 +29,8 @@ class HostCommand(StrEnum):
     TOGGLE_SCREEN_MODE = "toggle_screen_mode"
     # 최대화 모드로 엽니다(트레이의 "최대화 모드 열기").
     OPEN_SCREEN = "open_screen"
+    # 프라이데이를 모두 끝냅니다(트레이의 "종료").
+    QUIT = "quit"
 
 
 # 사용자가 고른 일을 넘기는 함수. 어느 스레드에서 불러도 됩니다.
