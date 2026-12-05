@@ -11,8 +11,17 @@ import pytest
 from scheduler.modes import OperatingMode
 from scheduler.tests.fakes import build_scheduler_settings
 from scheduler.watch.registry import ExecutionUnitSpec, ModeAction, UnitRegistry
+from scheduler.watch.screen_tokens import new_screen_tokens
 from scheduler.watch.units import build_default_registry
-from shared.config.settings import BackendEndpointSettings, WatchSettings, WebEndpointSettings
+from shared.config.settings import (
+    MIN_SERVICE_TOKEN_LENGTH,
+    SCREEN_MAIN_TOKEN_VARIABLE,
+    SCREEN_OVERLAY_TOKEN_VARIABLE,
+    BackendEndpointSettings,
+    ScreenAccessSettings,
+    WatchSettings,
+    WebEndpointSettings,
+)
 
 
 def _spec(unit_id: str, start_order: int) -> ExecutionUnitSpec:
@@ -87,3 +96,50 @@ def test_default_registry_uses_settings() -> None:
     assert specs["web"].environment == {"NEXT_TELEMETRY_DISABLED": "1"}
     assert specs["agent"].health_url is None
     assert specs["agent"].command[-2:] == ("-m", "agent")
+
+
+def test_screen_tokens_go_only_to_the_web_server_and_the_host_agent() -> None:
+    settings = build_scheduler_settings(
+        watch=WatchSettings(web_command=["node", "server.js"], _env_file=None)
+    )
+    tokens = new_screen_tokens()
+
+    specs = {spec.name: spec for spec in build_default_registry(settings, tokens).in_start_order()}
+
+    expected = {
+        "FRIDAY_SCREEN_ACCESS_MAIN_TOKEN": tokens.main,
+        "FRIDAY_SCREEN_ACCESS_OVERLAY_TOKEN": tokens.overlay,
+    }
+    assert specs["web"].environment == {"NEXT_TELEMETRY_DISABLED": "1", **expected}
+    assert specs["agent"].environment == expected
+    # 백엔드는 화면을 띄우지도 확인하지도 않으므로 받지 않습니다.
+    assert specs["backend"].environment == {}
+
+
+def test_new_screen_tokens_differ_and_stay_out_of_logs() -> None:
+    first = new_screen_tokens()
+    second = new_screen_tokens()
+
+    assert first.main != first.overlay
+    assert first.main != second.main
+    assert len(first.main) >= MIN_SERVICE_TOKEN_LENGTH
+    assert len(first.overlay) >= MIN_SERVICE_TOKEN_LENGTH
+    # 글로 바꿔도 값이 보이지 않습니다.
+    assert first.main not in repr(first)
+    assert first.overlay not in repr(first)
+
+
+def test_the_host_agent_reads_the_tokens_the_scheduler_gives() -> None:
+    tokens = new_screen_tokens()
+
+    settings = ScreenAccessSettings(
+        main_token=tokens.environment()[SCREEN_MAIN_TOKEN_VARIABLE],
+        overlay_token=tokens.environment()[SCREEN_OVERLAY_TOKEN_VARIABLE],
+        _env_file=None,
+    )
+
+    assert settings.main_token is not None
+    assert settings.main_token.get_secret_value() == tokens.main
+    assert settings.overlay_token is not None
+    assert settings.overlay_token.get_secret_value() == tokens.overlay
+    assert ScreenAccessSettings.model_config["env_prefix"] == "FRIDAY_SCREEN_ACCESS_"

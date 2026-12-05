@@ -1572,6 +1572,7 @@ export const ko = {
   },
   errors: {
     forbiddenRequest: "이 PC 안에서 온 요청만 받습니다.",
+    screenTokenRequired: "프라이데이가 띄운 화면에서만 열 수 있습니다.",
     configInvalid: "웹 서버의 설정이 올바르지 않습니다. 환경변수를 확인해 주세요.",
     internal: "요청을 처리하지 못했습니다.",
     invalidRequest: "요청의 모양이 올바르지 않습니다.",

@@ -40,7 +40,7 @@ P0 뼈대 기준의 구조입니다. 기능을 더할 때 이 문서의 규칙�
 - 트레이 아이콘(`agent/status/pystray_tray.py`, pystray)은 상태마다 그림(`tray_image.py`, 화면의 마크처럼 고리 하나)과 풍선 글을 바꾸고, 메뉴에 상태 줄, 최대화 모드 열기, 음소거, 종료를 둡니다. 메뉴의 글은 `tray_labels.py`에 한국어와 영어로 있고 `FRIDAY_LOCALE`을 따릅니다. "종료"는 호스트 에이전트가 IF-08로 작업 실행기에 청하고(`scheduler.quit`), 작업 실행기는 종료 신호를 받았을 때와 같은 순서로 모두 내립니다. 전역 단축키(`agent/status/windows_hotkeys.py`)는 스레드 하나가 Windows에 등록하고 눌린 것을 받습니다. 단축키를 바꿀 때는 새 키를 먼저 잡은 뒤에 옛 키를 놓아(`hotkey_table.py`), 다른 프로그램이 쓰는 키면 옛 키가 그대로 남습니다.
 - 설정 창의 단축키 탭(UI-19)은 단축키를 보고 바꿉니다. 웹은 BFF(`/api/settings/hotkeys`)를 거쳐 백엔드(`backend/app/services/hotkey_settings_service.py`, `GET/PUT /settings/hotkeys`)에 청하고, 백엔드는 호스트 에이전트에 제어 명령(`shared/protocol/host_hotkeys.py`의 `hotkeys.status`, `hotkeys.set`)을 보냅니다. 호스트 에이전트(`agent/status/hotkey_control.py`)가 새 키를 Windows에 등록해 보고, 잡지 못했거나 다른 일에 이미 쓴 키면 바꾸지 않은 채 지금의 키를 답합니다. 백엔드는 호스트 에이전트가 잡은 키만 설정(`hotkeys.<일>`)에 적어 두고, 호스트 에이전트가 다시 붙을 때마다 적어 둔 키를 알려 줍니다. 그래서 환경변수의 단축키는 처음의 값이고 설정 창에서 바꾼 값이 그 위에 덮입니다. 긴급 정지 단축키는 없앨 수 없습니다.
 - IF-02(웹 서버 → 백엔드)와 IF-03(호스트 에이전트 ↔ 백엔드)은 연결마다 다른 서비스 토큰을 씁니다.
-- 로그인은 없습니다. 모든 포트는 127.0.0.1에만 열고, 웹 서버는 Host와 출처를 확인합니다. 호스트 에이전트가 화면을 띄울 때 쓰는 화면 토큰은 P2에서 더합니다.
+- 로그인은 없습니다. 모든 포트는 127.0.0.1에만 열고, 웹 서버는 Host와 출처를 확인합니다. 여기에 더해 프라이데이가 띄운 창만 화면과 API를 쓰도록 화면 토큰을 확인합니다(NF-08). 작업 실행기(`scheduler/watch/screen_tokens.py`)가 뜰 때마다 토큰 두 개를 만들어 웹 서버와 호스트 에이전트에만 환경변수로 주고, 창은 열 때 한 번 토큰을 내(`/api/screen-session`) 쿠키를 받습니다. 웹 서버는 모든 요청에서(`web/src/proxy.ts`), API에서는 한 번 더(`common/server/localApi.ts`) 쿠키를 확인합니다(`common/server/screenAccess.ts`). 프라이데이 화면의 토큰은 화면과 모든 API를 쓰고, 상태 표시 화면의 토큰은 막과 마크의 화면과 상태 스트림만 읽습니다. 정적 파일과 상태 점검은 열어 둡니다. `FRIDAY_WATCH_SCREEN_TOKENS_ENABLED=false`이거나 웹 서버를 따로 띄우면 토큰을 확인하지 않습니다.
 
 ## 의존 규칙
 

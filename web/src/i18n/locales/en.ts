@@ -1584,6 +1584,7 @@ export const en: LocaleStrings = {
   },
   errors: {
     forbiddenRequest: "Only requests from this PC are accepted.",
+    screenTokenRequired: "This can only be opened from a screen that FRIDAY showed.",
     configInvalid: "The web server settings are not valid. Check the environment variables.",
     internal: "The request could not be handled.",
     invalidRequest: "The request is not valid.",

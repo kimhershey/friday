@@ -28,6 +28,11 @@ MIN_SERVICE_TOKEN_LENGTH = 32
 ServiceToken = Annotated[SecretStr, Field(min_length=MIN_SERVICE_TOKEN_LENGTH)]
 PortNumber = Annotated[int, Field(ge=1, le=65535)]
 
+# 화면 토큰을 주고받는 환경변수. 작업 실행기가 이 이름으로 자식 프로세스에 줍니다.
+SCREEN_ACCESS_ENV_PREFIX = "FRIDAY_SCREEN_ACCESS_"
+SCREEN_MAIN_TOKEN_VARIABLE = f"{SCREEN_ACCESS_ENV_PREFIX}MAIN_TOKEN"
+SCREEN_OVERLAY_TOKEN_VARIABLE = f"{SCREEN_ACCESS_ENV_PREFIX}OVERLAY_TOKEN"
+
 
 class Environment(StrEnum):
     """실행 환경 구분."""
@@ -218,6 +223,22 @@ class AgentBackendLinkSettings(FridaySettings):
     heartbeat_seconds: Annotated[float, Field(gt=0)] = 10.0
     reconnect_min_seconds: Annotated[float, Field(gt=0)] = 1.0
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
+
+
+class ScreenAccessSettings(FridaySettings):
+    """
+    화면 토큰(NF-08, IF-01, IF-14). 프라이데이가 띄운 창만 화면과 API를 쓰게 합니다.
+
+    작업 실행기가 뜰 때마다 새로 만들어 웹 서버와 호스트 에이전트의 환경변수로 줍니다. `.env`에 적지 않습니다.
+    값이 없으면 웹 서버는 화면 토큰을 확인하지 않습니다(개발할 때).
+    """
+
+    model_config = SettingsConfigDict(env_prefix=SCREEN_ACCESS_ENV_PREFIX)
+
+    # 프라이데이 화면(EU-13)의 토큰. 화면과 모든 API를 씁니다.
+    main_token: ServiceToken | None = None
+    # 상태 표시 화면(EU-15)의 토큰. 막과 마크의 화면과 상태 스트림만 읽습니다.
+    overlay_token: ServiceToken | None = None
 
 
 class AgentVoiceSettings(FridaySettings):
@@ -986,3 +1007,6 @@ class WatchSettings(FridaySettings):
     web_command: list[str] | None = None
     backend_command: list[str] | None = None
     agent_command: list[str] | None = None
+    # 뜰 때마다 화면 토큰을 만들어 웹 서버와 호스트 에이전트에 줄지(NF-08). 끄면 이 PC의 어느 브라우저로도
+    # 화면이 열립니다. 개발할 때와 표시 창을 쓸 수 없을 때만 끕니다.
+    screen_tokens_enabled: bool = True

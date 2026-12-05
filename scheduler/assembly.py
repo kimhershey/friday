@@ -43,6 +43,7 @@ from scheduler.watch.adapters import (
     LoggingFailureNotifier,
 )
 from scheduler.watch.restart_policy import RestartPolicy
+from scheduler.watch.screen_tokens import new_screen_tokens
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
 from scheduler.watch.units import build_default_registry
 from shared.backup.postgres_dumper import PostgresDumper
@@ -157,8 +158,10 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     )
 
     # 1) 프로세스 감시: 백엔드, 웹 서버, 호스트 에이전트를 띄우고 지켜봅니다.
+    #    프라이데이가 띄운 창만 화면을 쓰도록 뜰 때마다 화면 토큰을 새로 만듭니다(NF-08).
+    screen_tokens = new_screen_tokens() if watch.screen_tokens_enabled else None
     supervisor = ProcessSupervisor(
-        registry=build_default_registry(settings),
+        registry=build_default_registry(settings, screen_tokens),
         launcher=launcher,
         health_checker=health_checker,
         notifier=LoggingFailureNotifier(),

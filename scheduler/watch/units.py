@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 from scheduler.settings import SchedulerSettings
 from scheduler.watch.registry import ExecutionUnitSpec, UnitRegistry
+from scheduler.watch.screen_tokens import ScreenTokens
 from shared.config.paths import PROJECT_ROOT
 
 WEB_DIR = PROJECT_ROOT / "web"
@@ -51,15 +52,20 @@ def _choose(override: Sequence[str] | None, default: tuple[str, ...]) -> tuple[s
     return default
 
 
-def build_default_registry(settings: SchedulerSettings) -> UnitRegistry:
+def build_default_registry(
+    settings: SchedulerSettings, screen_tokens: ScreenTokens | None = None
+) -> UnitRegistry:
     """
     1단계의 실행 단위 등록부를 만듭니다. 백엔드, 웹 서버, 호스트 에이전트 순으로 띄웁니다.
 
     @param settings: 작업 실행기 설정
+    @param screen_tokens: 웹 서버와 호스트 에이전트에 줄 화면 토큰. 없으면 주지 않습니다.
     @returns: 실행 단위 등록부
     @raises UnitCommandError: 기본 실행 방법을 정하지 못했을 때
     """
     registry = UnitRegistry()
+    # 화면 토큰은 확인하는 웹 서버와 창을 여는 호스트 에이전트만 받습니다.
+    screen_environment = {} if screen_tokens is None else screen_tokens.environment()
     watch = settings.watch
     web = settings.web_endpoint
     backend = settings.backend_endpoint
@@ -86,7 +92,7 @@ def build_default_registry(settings: SchedulerSettings) -> UnitRegistry:
             working_dir=WEB_DIR,
             start_order=20,
             health_url=f"{web.http_base_url}/api/health/live",
-            environment=_WEB_ENVIRONMENT,
+            environment={**_WEB_ENVIRONMENT, **screen_environment},
         )
     )
 
@@ -98,6 +104,7 @@ def build_default_registry(settings: SchedulerSettings) -> UnitRegistry:
             command=_choose(watch.agent_command, _python_module_command("agent")),
             working_dir=PROJECT_ROOT,
             start_order=30,
+            environment=screen_environment,
         )
     )
     return registry

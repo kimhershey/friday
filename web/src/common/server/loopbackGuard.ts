@@ -6,7 +6,7 @@
  * 로그인이 없으므로 웹 서버는 127.0.0.1에만 열고, 다음 두 가지를 막습니다.
  * - 다른 이름으로 이 PC의 포트를 가리키게 하는 공격(DNS rebinding): Host가 이 PC의 이름이어야 합니다.
  * - 다른 사이트의 페이지가 API를 부르는 것: Origin과 Sec-Fetch-Site가 같은 출처여야 합니다.
- * 화면 토큰 확인은 호스트 에이전트가 화면을 띄우는 단계(P2)에서 여기에 더합니다.
+ * 프라이데이가 띄운 화면인지는 화면 토큰으로 따로 확인합니다(common/server/screenAccess).
  */
 
 const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
