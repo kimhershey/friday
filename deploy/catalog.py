@@ -7,14 +7,12 @@
 단계를 더할 때는 `build_steps`의 목록에 한 줄을 더합니다. 2단계의 카메라 점검(DEP-INST-04)도 그렇게 더합니다.
 """
 
-import getpass
 import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from deploy.commands import CommandRunner
 from deploy.postgres_admin import DatabaseAdmin
 from deploy.step import InstallStep
 from deploy.steps.database import DatabaseStep
@@ -23,8 +21,6 @@ from deploy.steps.storage import StorageStep
 from deploy.steps.tools import ChromeStep, InferenceServerStep, RequiredToolsStep
 from deploy.steps.web_build import WebBuildStep
 from deploy.steps.windows_setup import AutostartStep, WakeTimerStep
-from deploy.windows.power_config import WindowsPowerConfig
-from deploy.windows.task_scheduler import LogonTask, WindowsTaskScheduler
 from shared.config.settings import (
     BackupSettings,
     BrowserSettings,
@@ -33,10 +29,9 @@ from shared.config.settings import (
     StorageSettings,
 )
 from shared.db.migrate import script_heads, upgrade_all
-
-TASK_NAME = "FRIDAY"
-_TASK_DESCRIPTION = "로그온하면 프라이데이의 작업 실행기를 띄웁니다."
-_SCHEDULER_ARGUMENTS = "-m scheduler"
+from shared.system.commands import CommandRunner
+from shared.system.power_config import WindowsPowerConfig
+from shared.system.task_scheduler import WindowsTaskScheduler, build_friday_logon_task
 
 
 @dataclass(frozen=True)
@@ -54,36 +49,6 @@ class InstallOptions:
     admin_user: str
     reset_db_password: bool
     ask_admin_password: Callable[[str], str | None]
-
-
-def current_windows_user(environment: dict[str, str]) -> str:
-    """
-    지금 로그온한 Windows 계정을 `PC이름\\계정`의 꼴로 만듭니다.
-
-    @param environment: 환경변수
-    @returns: 작업 스케줄러에 적을 계정
-    """
-    name = environment.get("USERNAME") or getpass.getuser()
-    domain = environment.get("USERDOMAIN")
-    return f"{domain}\\{name}" if domain else name
-
-
-def build_logon_task(project_root: Path, environment: dict[str, str]) -> LogonTask:
-    """
-    로그온하면 작업 실행기를 띄우는 작업을 만듭니다. 지금 설치를 돌리는 Python으로 띄웁니다.
-
-    @param project_root: 저장소 루트
-    @param environment: 환경변수
-    @returns: 등록할 작업
-    """
-    return LogonTask(
-        name=TASK_NAME,
-        description=_TASK_DESCRIPTION,
-        user=current_windows_user(environment),
-        command=sys.executable,
-        arguments=_SCHEDULER_ARGUMENTS,
-        working_directory=str(project_root),
-    )
 
 
 def build_steps(
@@ -131,7 +96,7 @@ def build_steps(
         InferenceServerStep(configured_path=lambda: InferenceServerSettings().llama_server_path),
         AutostartStep(
             scheduler=WindowsTaskScheduler(runner),
-            task=build_logon_task(root, environment),
+            task=build_friday_logon_task(root, environment),
             is_windows=is_windows,
         ),
         WakeTimerStep(power=WindowsPowerConfig(runner), is_windows=is_windows),

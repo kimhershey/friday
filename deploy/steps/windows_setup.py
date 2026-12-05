@@ -6,12 +6,11 @@
 두 단계 모두 Windows에서만 뜻이 있고, 고를 수 있는 설치 항목입니다.
 """
 
-from pathlib import PureWindowsPath
 from typing import Protocol
 
 from deploy.step import StepResult, StepStatus
-from deploy.windows.power_config import WakeTimerSetting
-from deploy.windows.task_scheduler import LogonTask
+from shared.system.power_config import WakeTimerSetting
+from shared.system.task_scheduler import LogonTask, points_to
 
 _NOT_WINDOWS = StepResult(StepStatus.SKIPPED, "Windows에서만 하는 단계입니다.")
 
@@ -30,11 +29,6 @@ class PowerConfig(Protocol):
     async def read_wake_timers(self) -> WakeTimerSetting | None: ...
 
     async def enable_wake_timers(self) -> str | None: ...
-
-
-def _same_path(left: str, right: str) -> bool:
-    """Windows의 경로 둘이 같은 곳인지 봅니다(대소문자와 구분 기호를 가리지 않음)."""
-    return PureWindowsPath(left.strip('"')) == PureWindowsPath(right.strip('"'))
 
 
 class AutostartStep:
@@ -65,12 +59,7 @@ class AutostartStep:
         if action is None:
             return StepResult(StepStatus.ACTION, f"로그온 작업({self._task.name})이 없습니다.")
 
-        command, arguments, working_directory = action
-        points_here = (
-            _same_path(command, self._task.command)
-            and arguments == self._task.arguments
-            and _same_path(working_directory, self._task.working_directory)
-        )
+        points_here = points_to(action, self._task)
         if not points_here:
             return StepResult(
                 StepStatus.ACTION, f"로그온 작업({self._task.name})이 다른 위치를 가리킵니다."

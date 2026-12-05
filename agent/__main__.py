@@ -37,6 +37,7 @@ from agent.control.ports import (
 )
 from agent.control.power_control import PowerControl
 from agent.control.psutil_system_probe import PsutilSystemProbe
+from agent.control.startup_control import StartupControl, build_startup_control
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
 from agent.control.text_entry import TextEntry
@@ -114,6 +115,11 @@ from shared.protocol.host_control import (
 )
 from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
+from shared.protocol.host_startup import (
+    COMMAND_STARTUP_SET,
+    COMMAND_STARTUP_STATUS,
+    StartupSetArguments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +148,7 @@ def build_command_executor(
     settings: SettingsController | None = None,
     power: PowerController | None = None,
     power_grace_seconds: float = 0.0,
+    startup: StartupControl | None = None,
     idle: IdleProbe | None = None,
     text: TextController | None = None,
     pointer: InputDevice | None = None,
@@ -160,6 +167,7 @@ def build_command_executor(
     @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
     @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
+    @param startup: 자동 시작과 깨우기 타이머를 보고 바꾸는 처리기. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param idle: 사용자가 PC를 쓰지 않은 시간을 재는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param pointer: 마우스와 키 입력을 넣는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면 조작의 입력 명령을 받지 않습니다.
@@ -219,6 +227,10 @@ def build_command_executor(
     if power_controller is not None:
         power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
         executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
+    startup_control = startup or build_startup_control()
+    if startup_control is not None:
+        executor.register(COMMAND_STARTUP_STATUS, NoArguments, startup_control.status)
+        executor.register(COMMAND_STARTUP_SET, StartupSetArguments, startup_control.change)
     idle_probe = idle or build_idle_probe()
     if idle_probe is not None:
         executor.register(COMMAND_INPUT_IDLE, NoArguments, InputIdle(idle_probe).read)

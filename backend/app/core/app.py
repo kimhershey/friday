@@ -50,6 +50,7 @@ from backend.app.routers import (
     quiet_hours,
     schedules,
     setup,
+    startup,
     system,
     tools,
     training_samples,
@@ -93,6 +94,7 @@ from backend.app.services.setup_service import SetupService, SpeechModelNames
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
+from backend.app.services.startup_service import StartupService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.tool_gateway_service import ToolGatewayService
@@ -197,6 +199,10 @@ def create_app(
         schedule_command_service.start()
         # 보관 기한이 지난 입력 기록을 간격마다 치웁니다.
         input_record_service.start()
+        # 첫 설정을 마친 뒤에는 고른 모드(기본은 최소화·음성)로 시작합니다(UI-13).
+        boot_mode = await startup_service.read_boot_mode()
+        if boot_mode is not None:
+            await display_service.set_mode(boot_mode)
         yield
         await input_record_service.aclose()
         await audio_device_service.aclose()
@@ -466,6 +472,9 @@ def create_app(
         connection=host_connection_service,
     )
 
+    # 첫 설정 화면의 "자동 시작" 단계: Windows의 설정은 호스트 에이전트가, 시작할 때의 모드는 백엔드가 맡습니다.
+    startup_service = StartupService(session_factory=session_factory, control=host_control_service)
+
     # 첫 설정 화면: 이 PC의 점검과 모델의 상태를 저마다 맡은 쪽에 물어 모읍니다(UI-18).
     speech_server_probe = (
         speech_probe if speech_probe is not None else HttpSpeechServerProbe(settings.speech_link)
@@ -532,6 +541,7 @@ def create_app(
     app.state.system_overview_service = system_overview_service
     app.state.setup_service = setup_service
     app.state.audio_device_service = audio_device_service
+    app.state.startup_service = startup_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -549,6 +559,7 @@ def create_app(
     app.include_router(system.router)
     app.include_router(setup.router)
     app.include_router(audio_devices.router)
+    app.include_router(startup.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)

@@ -10,20 +10,22 @@ from collections.abc import Sequence
 from pathlib import Path
 from xml.etree import ElementTree
 
-from deploy.catalog import TASK_NAME, build_logon_task, current_windows_user
-from deploy.commands import CommandResult
 from deploy.step import StepStatus
 from deploy.steps.windows_setup import AutostartStep, WakeTimerStep
 from deploy.tests.fakes import FakeRunner, failed, ok
-from deploy.windows.power_config import (
+from shared.system.commands import CommandResult
+from shared.system.power_config import (
     WakeTimerSetting,
     WindowsPowerConfig,
     parse_wake_timer_setting,
 )
-from deploy.windows.task_scheduler import (
+from shared.system.task_scheduler import (
+    FRIDAY_TASK_NAME,
     LogonTask,
     WindowsTaskScheduler,
+    build_friday_logon_task,
     build_task_xml,
+    current_windows_user,
     read_task_action,
 )
 
@@ -97,9 +99,9 @@ def test_registered_task_action_is_read_back() -> None:
 def test_logon_task_uses_the_running_python_and_the_logged_on_user(tmp_path: Path) -> None:
     environment = {"USERNAME": "tester", "USERDOMAIN": "DESKTOP-1"}
 
-    task = build_logon_task(tmp_path, environment)
+    task = build_friday_logon_task(tmp_path, environment)
 
-    assert task.name == TASK_NAME
+    assert task.name == FRIDAY_TASK_NAME
     assert task.user == "DESKTOP-1\\tester"
     assert task.arguments == "-m scheduler"
     assert task.working_directory == str(tmp_path)

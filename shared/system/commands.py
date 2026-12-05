@@ -1,9 +1,10 @@
 """
 @file commands.py
-@description 설치(DEP-INST) — 설치 단계가 바깥 프로그램(node, npm, schtasks, powercfg)을 부르는 한 곳입니다.
-@module deploy.commands
+@description 공용 기반 — 운영체제의 바깥 프로그램(node, npm, schtasks, powercfg)을 부르는 한 곳입니다.
+@module shared.system.commands
 
-설치 단계는 무엇을 부를지만 정하고, 실제로 프로세스를 띄우는 일은 여기서만 합니다(규칙 7).
+설치 단계(DEP-INST)와 호스트 에이전트의 자동 시작 처리기가 함께 씁니다. 부르는 쪽은 무엇을 부를지만 정하고,
+실제로 프로세스를 띄우는 일은 여기서만 합니다(규칙 7).
 """
 
 import asyncio

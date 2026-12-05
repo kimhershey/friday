@@ -1,7 +1,9 @@
 """
 @file power_config.py
-@description 설치(DEP-INST-03) — Windows 전원 설정의 "절전 모드 해제 타이머 허용"을 읽고 켜는 어댑터입니다.
-@module deploy.windows.power_config
+@description 공용 기반 — Windows 전원 설정의 "절전 모드 해제 타이머 허용"을 읽고 바꾸는 어댑터입니다(DEP-INST-03).
+@module shared.system.power_config
+
+설치 단계와 호스트 에이전트(첫 설정 화면의 자동 시작 단계)가 함께 씁니다.
 
 이 설정이 "사용"이 아니면, 잠든 PC를 예약 시각에 깨우지 못합니다(PW-03).
 powercfg를 부르는 곳은 여기 하나입니다. powercfg의 출력은 Windows의 표시 언어를 따르므로,
@@ -11,13 +13,14 @@ powercfg를 부르는 곳은 여기 하나입니다. powercfg의 출력은 Windo
 import re
 from dataclasses import dataclass
 
-from deploy.commands import CommandRunner
+from shared.system.commands import CommandRunner
 
 _PROGRAM = "powercfg"
 _SCHEME = "SCHEME_CURRENT"
 _GROUP = "SUB_SLEEP"
 _SETTING = "RTCWAKE"
 _ENABLED = 1
+_DISABLED = 0
 _CURRENT_VALUE = re.compile(r"0x([0-9a-fA-F]{8})\s*$", re.MULTILINE)
 
 
@@ -82,9 +85,20 @@ class WindowsPowerConfig:
 
         @returns: 실패한 까닭. 성공이면 None
         """
+        return await self._set_wake_timers(_ENABLED)
+
+    async def disable_wake_timers(self) -> str | None:
+        """
+        깨우기 타이머를 전원에 꽂혀 있을 때와 배터리로 돌 때 모두 "사용 안 함"으로 바꿉니다.
+
+        @returns: 실패한 까닭. 성공이면 None
+        """
+        return await self._set_wake_timers(_DISABLED)
+
+    async def _set_wake_timers(self, value: int) -> str | None:
         commands = (
-            [_PROGRAM, "/setacvalueindex", _SCHEME, _GROUP, _SETTING, str(_ENABLED)],
-            [_PROGRAM, "/setdcvalueindex", _SCHEME, _GROUP, _SETTING, str(_ENABLED)],
+            [_PROGRAM, "/setacvalueindex", _SCHEME, _GROUP, _SETTING, str(value)],
+            [_PROGRAM, "/setdcvalueindex", _SCHEME, _GROUP, _SETTING, str(value)],
             # 바꾼 값은 전원 관리 옵션을 다시 골라야 적용됩니다.
             [_PROGRAM, "/setactive", _SCHEME],
         )

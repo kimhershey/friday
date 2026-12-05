@@ -11,9 +11,9 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from deploy.commands import CommandRunner
 from deploy.step import StepResult, StepStatus
 from shared.config.chrome_location import find_installed_chrome
+from shared.system.commands import CommandRunner
 
 _MINIMUM_PYTHON = (3, 12)
 _MINIMUM_NODE_MAJOR = 22

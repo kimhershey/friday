@@ -20,10 +20,10 @@ import sys
 from collections.abc import Sequence
 
 from deploy.catalog import InstallOptions, build_steps
-from deploy.commands import SubprocessRunner
 from deploy.postgres_admin import PostgresAdmin
 from deploy.step import InstallStep, StepReport, StepStatus, is_complete, run_steps
 from shared.config.paths import PROJECT_ROOT
+from shared.system.commands import SubprocessRunner
 
 _ADMIN_USER_VARIABLE = "FRIDAY_INSTALL_PG_ADMIN_USER"
 _ADMIN_PASSWORD_VARIABLE = "FRIDAY_INSTALL_PG_ADMIN_PASSWORD"  # noqa: S105 - 환경변수의 이름입니다.

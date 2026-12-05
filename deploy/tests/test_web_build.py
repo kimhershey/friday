@@ -8,10 +8,10 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from deploy.commands import CommandResult
 from deploy.step import StepStatus
 from deploy.steps.web_build import WebBuildStep
 from deploy.tests.fakes import FakeRunner, failed, ok
+from shared.system.commands import CommandResult
 
 _NPM = {"npm": "/bin/npm"}
 
