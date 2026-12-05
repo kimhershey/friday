@@ -1,0 +1,167 @@
+/**
+ * @file AudioStep.tsx
+ * @description 첫 설정의 마이크와 스피커 단계 — 마이크로 소리가 들어오는지 보이고, 장치를 고르고, 시험 소리를 내고, 호출어를 불러 보게 합니다(UI-18).
+ * @module features/first-run/components/audio-step/AudioStep
+ */
+
+"use client";
+
+import { useId, type ReactNode } from "react";
+
+import { pickLabel } from "@/common/lib/pickLabel";
+import { useAudioDevices } from "@/features/first-run/hooks/useAudioDevices";
+import {
+  deviceLabel,
+  deviceOptions,
+  microphoneState,
+  microphoneTone,
+} from "@/features/first-run/lib/audioView";
+import type { RowTone } from "@/features/first-run/lib/setupView";
+import { WAKE_TRIAL_TARGET, type AudioDeviceKind } from "@/features/first-run/types/audio";
+import { useLocale } from "@/i18n/useLocale";
+
+import styles from "./AudioStep.module.css";
+
+const TONE_CLASSES: Readonly<Record<RowTone, string>> = {
+  ok: styles.toneOk,
+  warn: styles.toneWarn,
+  muted: styles.toneMuted,
+  plain: "",
+};
+
+type DeviceSelectProps = {
+  /** 고르는 칸의 id. 이름표와 잇습니다. */
+  id: string;
+  /** 고를 수 있는 장치의 이름 */
+  names: string[];
+  /** 지금 쓰는 장치. 빈 글이면 기본 장치 */
+  current: string;
+  /** 기본 장치의 이름표 */
+  defaultLabel: string;
+  /** 고를 수 없는 동안 true */
+  isDisabled: boolean;
+  /** 장치를 골랐을 때 */
+  onSelect: (name: string) => void;
+};
+
+/**
+ * 장치를 고르는 칸을 그립니다. 맨 위는 운영체제의 기본 장치입니다.
+ * @param {DeviceSelectProps} props - 장치의 목록, 지금 쓰는 장치, 골랐을 때의 동작
+ * @returns {ReactNode} 고르는 칸
+ */
+function DeviceSelect(props: DeviceSelectProps): ReactNode {
+  const { id, names, current, defaultLabel, isDisabled, onSelect } = props;
+  return (
+    <select
+      id={id}
+      className={styles.select}
+      value={current}
+      disabled={isDisabled}
+      onChange={(event) => onSelect(event.target.value)}
+    >
+      <option value="">{defaultLabel}</option>
+      {deviceOptions(names, current).map((name) => (
+        <option key={name} value={name}>
+          {deviceLabel(name)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+type AudioStepProps = {
+  /** 호출어를 알아들은 횟수(0~3) */
+  wakeCount: number;
+};
+
+/**
+ * 마이크와 스피커 단계를 그립니다.
+ * @param {AudioStepProps} props - 호출어를 알아들은 횟수
+ * @returns {ReactNode} 마이크 줄, 스피커 줄, 호출어를 불러 보는 칸
+ */
+export function AudioStep({ wakeCount }: AudioStepProps): ReactNode {
+  const { strings } = useLocale();
+  const view = useAudioDevices();
+  const idPrefix = useId();
+  const labels = strings.firstRun.audio;
+  const { devices } = view;
+  const inputId = `${idPrefix}-input`;
+  const outputId = `${idPrefix}-output`;
+
+  const state = microphoneState(devices, view.hasHeard);
+  const isReady = devices !== null && devices.availability === "ready";
+  const isLocked = !isReady || view.isSelecting;
+  const wakeSlots = Array.from({ length: WAKE_TRIAL_TARGET }, (_unused, index) => index);
+  const wakeKey = String(wakeCount);
+
+  /** 장치를 바꿉니다. */
+  const select = (kind: AudioDeviceKind) => (name: string) => view.select(kind, name);
+
+  return (
+    <div>
+      <div className={`${styles.row} ${styles.rowFirst}`}>
+        <label className={styles.label} htmlFor={inputId}>
+          {labels.microphone}
+        </label>
+        <span className={`${styles.state} ${TONE_CLASSES[microphoneTone(state)]}`} role="status">
+          {labels.microphoneStates[state]}
+        </span>
+        <DeviceSelect
+          id={inputId}
+          names={devices?.inputs ?? []}
+          current={devices?.input ?? ""}
+          defaultLabel={labels.defaultDevice}
+          isDisabled={isLocked}
+          onSelect={select("input")}
+        />
+      </div>
+
+      <div className={styles.row}>
+        <label className={styles.label} htmlFor={outputId}>
+          {labels.speaker}
+        </label>
+        <button
+          type="button"
+          className={styles.quietButton}
+          disabled={!isReady || view.isPlaying}
+          onClick={view.playTestTone}
+        >
+          {view.isPlaying ? labels.testTonePlaying : labels.testTone}
+        </button>
+        <DeviceSelect
+          id={outputId}
+          names={devices?.outputs ?? []}
+          current={devices?.output ?? ""}
+          defaultLabel={labels.defaultDevice}
+          isDisabled={isLocked}
+          onSelect={select("output")}
+        />
+      </div>
+
+      {view.noticeCode !== null && (
+        <p className={styles.notice} role="alert">
+          {pickLabel(strings.firstRun.notices, view.noticeCode, strings.firstRun.notices.fallback)}
+        </p>
+      )}
+
+      <div className={styles.card}>
+        <p className={styles.cardTitle}>{labels.wake.title}</p>
+        <div
+          className={styles.slots}
+          role="img"
+          aria-label={pickLabel(labels.wake.heard, wakeKey, "")}
+        >
+          {wakeSlots.map((slot) => (
+            <span
+              key={slot}
+              className={slot < wakeCount ? `${styles.slot} ${styles.slotFilled}` : styles.slot}
+            />
+          ))}
+        </div>
+        <p className={styles.cardText} aria-live="polite">
+          {pickLabel(labels.wake.progress, wakeKey, "")}
+        </p>
+      </div>
+    </div>
+  );
+}

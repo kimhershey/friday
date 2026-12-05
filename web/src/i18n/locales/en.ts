@@ -1370,8 +1370,39 @@ export const en: LocaleStrings = {
     stepsLabel: "Steps of the first setup",
     stepTab: "{number} {name}",
     steps: {
+      audio: "Microphone and speaker",
       models: "Import models",
       confirm: "Final check",
+    },
+    audio: {
+      microphone: "Microphone",
+      speaker: "Speaker",
+      defaultDevice: "Windows default device",
+      microphoneStates: {
+        checking: "Checking",
+        heard: "Sounds good",
+        quiet: "Too quiet · say something",
+        closed: "The microphone is not open",
+        host_offline: "The host agent is not connected",
+        no_audio: "The host agent is running without sound devices",
+      },
+      testTone: "Play test sound",
+      testTonePlaying: "Playing",
+      wake: {
+        title: "Say “프라이데이” three times",
+        heard: {
+          "0": "Heard none of three",
+          "1": "Heard one of three",
+          "2": "Heard two of three",
+          "3": "Heard all three",
+        },
+        progress: {
+          "0": "When FRIDAY hears you, the mark on the left changes to listening.",
+          "1": "Heard one of three. Call again when the mark goes back to waiting.",
+          "2": "Heard two of three. Call once more.",
+          "3": "Heard all three.",
+        },
+      },
     },
     pc: {
       heading: "This PC",
@@ -1420,6 +1451,13 @@ export const en: LocaleStrings = {
         "Prepare the speech recognition and synthesis models as the install guide says. The speech servers load them when they start.",
     },
     confirm: {
+      audio: "Microphone and speaker",
+      audioStates: {
+        "0": "Not tried yet",
+        "1": "Wake word heard once",
+        "2": "Wake word heard twice",
+        "3": "Checked · wake word heard three times",
+      },
       models: "Models",
       modelsValue: "{ready} ready · {used} / {budget}GB",
       noChatModel:
@@ -1432,6 +1470,11 @@ export const en: LocaleStrings = {
       request_failed: "Could not reach the web server. Try again in a moment.",
       backend_unreachable: "Could not reach the backend. Check that it is running.",
       backend_rejected: "The backend refused the request. Check the service token setting.",
+      host_offline: "The host agent is not connected. Check that it is running.",
+      audio_unavailable:
+        "The host agent is running without sound devices, so nothing can be changed.",
+      audio_device_unknown: "That device was not found. Check that it is plugged in.",
+      audio_device_failed: "That device could not be opened. Pick another one.",
       fallback: "The request could not be handled.",
     },
   },

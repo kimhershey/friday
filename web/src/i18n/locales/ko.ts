@@ -1359,8 +1359,39 @@ export const ko = {
     stepsLabel: "첫 설정의 단계",
     stepTab: "{number} {name}",
     steps: {
+      audio: "마이크와 스피커",
       models: "모델 가져오기",
       confirm: "마지막 확인",
+    },
+    audio: {
+      microphone: "마이크",
+      speaker: "스피커",
+      defaultDevice: "Windows 기본 장치",
+      microphoneStates: {
+        checking: "확인하는 중",
+        heard: "잘 들립니다",
+        quiet: "소리가 작습니다 · 말해 보세요",
+        closed: "마이크가 열려 있지 않습니다",
+        host_offline: "호스트 에이전트가 붙지 않았습니다",
+        no_audio: "호스트 에이전트가 소리 장치 없이 돌고 있습니다",
+      },
+      testTone: "시험 소리 듣기",
+      testTonePlaying: "소리 내는 중",
+      wake: {
+        title: "“프라이데이”라고 세 번 불러 보세요",
+        heard: {
+          "0": "세 번 가운데 알아들은 것 없음",
+          "1": "세 번 가운데 한 번 알아들음",
+          "2": "세 번 가운데 두 번 알아들음",
+          "3": "세 번 모두 알아들음",
+        },
+        progress: {
+          "0": "알아들으면 왼쪽 마크가 듣는 모습으로 바뀝니다.",
+          "1": "세 번 가운데 한 번 알아들었습니다. 마크가 기다리는 모습으로 돌아오면 다시 불러 주세요.",
+          "2": "세 번 가운데 두 번 알아들었습니다. 한 번 더 불러 주세요.",
+          "3": "세 번 모두 알아들었습니다.",
+        },
+      },
     },
     pc: {
       heading: "이 PC 점검",
@@ -1409,6 +1440,13 @@ export const ko = {
         "음성 인식과 음성 합성의 모델은 설치 문서대로 준비해 두면 음성 서버가 켜질 때 올립니다.",
     },
     confirm: {
+      audio: "마이크와 스피커",
+      audioStates: {
+        "0": "아직 불러 보지 않음",
+        "1": "호출어 한 번 알아들음",
+        "2": "호출어 두 번 알아들음",
+        "3": "확인함 · 호출어 세 번 알아들음",
+      },
       models: "모델",
       modelsValue: "{ready}개 준비됨 · {used} / {budget}GB",
       noChatModel:
@@ -1421,6 +1459,11 @@ export const ko = {
       request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
       backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
       backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+      host_offline:
+        "호스트 에이전트가 붙어 있지 않습니다. 호스트 에이전트가 켜져 있는지 확인해 주세요.",
+      audio_unavailable: "호스트 에이전트가 소리 장치 없이 돌고 있어 바꿀 수 없습니다.",
+      audio_device_unknown: "그 장치를 찾지 못했습니다. 장치가 꽂혀 있는지 확인해 주세요.",
+      audio_device_failed: "그 장치를 열지 못했습니다. 다른 장치를 골라 주세요.",
       fallback: "요청을 처리하지 못했습니다.",
     },
   },
