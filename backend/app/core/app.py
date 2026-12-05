@@ -42,6 +42,7 @@ from backend.app.routers import (
     feedback,
     health,
     host_link,
+    hotkey_settings,
     mcp_servers,
     memories,
     model_uploads,
@@ -74,6 +75,7 @@ from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.host_status_service import HostStatusService
+from backend.app.services.hotkey_settings_service import HotkeySettingsService
 from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
@@ -207,6 +209,7 @@ def create_app(
         yield
         await input_record_service.aclose()
         await audio_device_service.aclose()
+        await hotkey_settings_service.aclose()
         await host_status_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
@@ -478,6 +481,13 @@ def create_app(
         connection=host_connection_service,
     )
 
+    # 설정 창의 단축키 탭: 등록은 호스트 에이전트가 하고, 바꾼 키는 적어 두었다가 다시 붙을 때 알립니다.
+    hotkey_settings_service = HotkeySettingsService(
+        session_factory=session_factory,
+        control=host_control_service,
+        connection=host_connection_service,
+    )
+
     # 첫 설정 화면의 "자동 시작" 단계: Windows의 설정은 호스트 에이전트가, 시작할 때의 모드는 백엔드가 맡습니다.
     startup_service = StartupService(session_factory=session_factory, control=host_control_service)
 
@@ -548,6 +558,7 @@ def create_app(
     app.state.setup_service = setup_service
     app.state.audio_device_service = audio_device_service
     app.state.startup_service = startup_service
+    app.state.hotkey_settings_service = hotkey_settings_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -566,6 +577,7 @@ def create_app(
     app.include_router(setup.router)
     app.include_router(audio_devices.router)
     app.include_router(startup.router)
+    app.include_router(hotkey_settings.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)

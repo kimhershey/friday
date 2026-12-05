@@ -693,6 +693,7 @@ export const ko = {
     tabs: {
       voice: "음성",
       screen: "화면",
+      hotkeys: "단축키",
       operating: "운영 모드",
       permissions: "권한",
       quietHours: "조용한 시간",
@@ -709,6 +710,49 @@ export const ko = {
         no_audio: "호스트 에이전트가 소리 장치 없이 돌고 있습니다.",
       },
       order: "음성 명령은 먼저 말로 답한 뒤에 수행합니다. 이 순서는 끌 수 없습니다.",
+    },
+    hotkeys: {
+      loading: "가져오는 중입니다.",
+      actions: {
+        call: "프라이데이 부르기",
+        mute: "음소거 켜고 끄기",
+        stop: "긴급 정지",
+        screen_mode: "화면 모드 바꾸기",
+      },
+      stopHint: "비워 둘 수 없음",
+      none: "없음",
+      unknown: "확인 안 됨",
+      notRegistered: "다른 프로그램이 쓰고 있어 듣지 못함",
+      change: "바꾸기",
+      changeLabel: "{action} 단축키 바꾸기",
+      remove: "없애기",
+      removeLabel: "{action} 단축키 없애기",
+      waiting: "쓸 키를 누르세요 · Esc로 취소",
+      problems: {
+        needs_modifier: "Ctrl, Alt, Shift, Win 가운데 하나와 함께 눌러 주세요.",
+        unsupported: "단축키에 쓸 수 없는 키입니다.",
+      },
+      unavailable: {
+        host_offline: "호스트 에이전트가 붙지 않아 단축키를 볼 수 없습니다.",
+        unsupported:
+          "호스트 에이전트가 전역 단축키를 쓸 수 없습니다. 단축키는 Windows에서만 씁니다.",
+      },
+      note:
+        "Windows나 다른 프로그램이 쓰는 키, 다른 동작에 이미 쓴 키는 알려 주고 바꾸지 않습니다.",
+      notices: {
+        request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+        backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+        backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+        invalid_request: "요청의 모양이 올바르지 않습니다.",
+        validation_failed: "고른 값이 올바르지 않습니다.",
+        host_offline: "호스트 에이전트가 붙지 않아 바꾸지 못했습니다.",
+        hotkey_taken: "Windows나 다른 프로그램, 또는 다른 동작이 쓰는 키라 바꾸지 않았습니다.",
+        hotkey_invalid: "단축키로 쓸 수 없는 키 조합입니다.",
+        hotkey_required: "긴급 정지 단축키는 비워 둘 수 없습니다.",
+        hotkeys_unsupported: "호스트 에이전트가 전역 단축키를 쓸 수 없습니다.",
+        hotkey_change_failed: "단축키를 바꾸지 못했습니다.",
+        fallback: "단축키를 바꾸지 못했습니다.",
+      },
     },
     operating: {
       mode: "지금 모드",

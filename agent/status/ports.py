@@ -85,6 +85,14 @@ class HotkeyRegistrar(Protocol):
         """
         ...
 
+    def unregister(self, command: HostCommand) -> None:
+        """
+        그 일의 단축키를 놓습니다. 등록한 적이 없으면 아무 일도 없습니다.
+
+        @param command: 단축키를 없앨 일
+        """
+        ...
+
     def close(self) -> None:
         """등록한 단축키를 모두 놓습니다."""
         ...

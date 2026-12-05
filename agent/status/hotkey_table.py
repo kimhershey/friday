@@ -65,6 +65,16 @@ class HotkeyTable:
         self._entries[command] = _Entry(key_id=key_id, codes=codes)
         return True
 
+    def remove(self, command: HostCommand) -> None:
+        """
+        그 일의 단축키를 놓습니다. 등록한 적이 없으면 아무 일도 없습니다.
+
+        @param command: 단축키를 없앨 일
+        """
+        entry = self._entries.pop(command, None)
+        if entry is not None:
+            self._unregister(entry.key_id)
+
     def command_of(self, key_id: int) -> HostCommand | None:
         """
         눌린 단축키의 번호로 시킬 일을 찾습니다.

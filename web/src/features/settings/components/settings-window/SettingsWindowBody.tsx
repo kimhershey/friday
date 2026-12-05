@@ -1,6 +1,6 @@
 /**
  * @file SettingsWindowBody.tsx
- * @description 설정 창(ST-01)의 내용 — 음성, 화면, 운영 모드, 권한, 조용한 시간, 시스템, 백업 탭을 그립니다. 단축키 탭은 그 기능을 만드는 단계에서 더합니다.
+ * @description 설정 창(ST-01)의 내용 — 음성, 화면, 단축키, 운영 모드, 권한, 조용한 시간, 시스템, 백업 탭을 그립니다.
  * @module features/settings/components/settings-window/SettingsWindowBody
  *
  * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
@@ -13,6 +13,7 @@ import { useId, useState, type ReactNode } from "react";
 import { pickLabel } from "@/common/lib/pickLabel";
 import { useStartup } from "@/features/first-run/hooks/useStartup";
 import { BackupTab } from "@/features/settings/components/backup-tab/BackupTab";
+import { HotkeysTab } from "@/features/settings/components/hotkeys-tab/HotkeysTab";
 import { OperatingTab } from "@/features/settings/components/operating-tab/OperatingTab";
 import { PermissionsTab } from "@/features/settings/components/permissions-tab/PermissionsTab";
 import { QuietHoursTab } from "@/features/settings/components/quiet-hours-tab/QuietHoursTab";
@@ -27,6 +28,7 @@ import styles from "./SettingsWindowBody.module.css";
 const TABS = [
   "voice",
   "screen",
+  "hotkeys",
   "operating",
   "permissions",
   "quietHours",
@@ -92,6 +94,7 @@ export function SettingsWindowBody({ onOpenApprovals }: SettingsWindowBodyProps)
           />
         )}
         {activeTab === "voice" && <VoiceTab />}
+        {activeTab === "hotkeys" && <HotkeysTab />}
         {activeTab === "operating" && <OperatingTab startup={startup} />}
         {activeTab === "permissions" && <PermissionsTab onOpenApprovals={onOpenApprovals} />}
         {activeTab === "quietHours" && <QuietHoursTab />}

@@ -12,8 +12,10 @@ import pytest
 from pydantic import BaseModel
 
 from agent.control.input_exit import ACTOR_SCREEN_CONTROL, InputBusyError, InputExit
+from agent.control.ports import ControlError
 from agent.link.ports import LinkChannel
 from agent.status.assembly import StatusDevices, build_status_panel, hotkey_keys
+from agent.status.hotkey_control import HotkeyControl
 from agent.status.ports import HostCommand, Submit, TrayView
 from agent.status.status_board import StatusBoard, resolve_tray_state
 from agent.status.status_panel import RequestQuit, StatusPanel
@@ -23,6 +25,8 @@ from shared.config.settings import AgentStatusSettings
 from shared.domain.display import ScreenMode
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.envelope import Envelope
+from shared.protocol.host_control import ControlErrorCode, NoArguments
+from shared.protocol.host_hotkeys import HotkeyAction, HotkeysSetArguments
 from shared.protocol.host_input import PointerButton
 from shared.protocol.host_link import (
     KIND_DISPLAY_MODE,
@@ -88,6 +92,9 @@ class _Hotkeys:
             return False
         self.registered[command] = keys
         return True
+
+    def unregister(self, command: HostCommand) -> None:
+        self.registered.pop(command, None)
 
     def close(self) -> None:
         self.is_closed = True
@@ -372,3 +379,111 @@ async def test_quit_without_the_scheduler_changes_nothing(
 
     # 청할 길이 없이 조립된 패널은 "종료"를 그냥 넘깁니다.
     await _panel(FakeLink(), voice=_Voice()).handle(HostCommand.QUIT)
+
+
+async def _hotkey_panel(taken: frozenset[str] = frozenset()) -> tuple[StatusPanel, _Hotkeys]:
+    """단축키를 모두 등록해 둔 패널을 만듭니다."""
+    hotkeys = _Hotkeys(taken)
+    panel = _panel(FakeLink(), voice=_Voice(), hotkeys=hotkeys)
+    # 멈추라는 신호를 켠 채로 돌리면, 시작할 때의 단축키만 등록하고 바로 돌아옵니다.
+    stop_event = asyncio.Event()
+    stop_event.set()
+    await panel.run(stop_event)
+    hotkeys.is_closed = False
+    return panel, hotkeys
+
+
+async def test_a_hotkey_is_changed_and_the_new_key_is_reported() -> None:
+    panel, hotkeys = await _hotkey_panel()
+
+    assert await panel.set_hotkey(HostCommand.TOGGLE_MUTE, "ctrl+shift+m")
+
+    assert hotkeys.registered[HostCommand.TOGGLE_MUTE] == "ctrl+shift+m"
+    state = panel.hotkey_states()[HostCommand.TOGGLE_MUTE]
+    assert (state.keys, state.is_registered) == ("ctrl+shift+m", True)
+
+
+async def test_a_key_that_cannot_be_taken_leaves_the_old_hotkey() -> None:
+    panel, hotkeys = await _hotkey_panel()
+    hotkeys.taken = frozenset({"ctrl+alt+p"})
+
+    assert not await panel.set_hotkey(HostCommand.TOGGLE_MUTE, "ctrl+alt+p")
+
+    state = panel.hotkey_states()[HostCommand.TOGGLE_MUTE]
+    assert (state.keys, state.is_registered) == (_SETTINGS.hotkey_mute, True)
+
+
+async def test_a_key_another_command_uses_is_not_accepted() -> None:
+    panel, _hotkeys = await _hotkey_panel()
+
+    assert not await panel.set_hotkey(HostCommand.TOGGLE_MUTE, _SETTINGS.hotkey_call)
+
+    assert panel.hotkey_states()[HostCommand.TOGGLE_MUTE].keys == _SETTINGS.hotkey_mute
+
+
+async def test_a_hotkey_can_be_removed_but_not_the_emergency_stop() -> None:
+    panel, hotkeys = await _hotkey_panel()
+
+    assert await panel.set_hotkey(HostCommand.CALL, "")
+    assert not await panel.set_hotkey(HostCommand.EMERGENCY_STOP, "")
+
+    assert HostCommand.CALL not in hotkeys.registered
+    states = panel.hotkey_states()
+    assert (states[HostCommand.CALL].keys, states[HostCommand.CALL].is_registered) == ("", False)
+    assert states[HostCommand.EMERGENCY_STOP].keys == _SETTINGS.hotkey_stop
+
+
+async def test_a_refused_startup_key_is_reported_and_can_be_tried_again() -> None:
+    panel, hotkeys = await _hotkey_panel(frozenset({_SETTINGS.hotkey_mute}))
+    assert not panel.hotkey_states()[HostCommand.TOGGLE_MUTE].is_registered
+
+    # 그 키를 쓰던 프로그램이 끝난 뒤에 같은 키를 다시 고르면 등록됩니다.
+    hotkeys.taken = frozenset()
+    assert await panel.set_hotkey(HostCommand.TOGGLE_MUTE, _SETTINGS.hotkey_mute)
+
+    assert panel.hotkey_states()[HostCommand.TOGGLE_MUTE].is_registered
+
+
+async def test_hotkeys_cannot_be_changed_without_a_registrar() -> None:
+    panel = _panel(FakeLink(), voice=_Voice())
+
+    assert not panel.has_hotkeys
+    assert not await panel.set_hotkey(HostCommand.CALL, "ctrl+alt+g")
+
+
+async def test_the_backend_reads_and_changes_hotkeys_by_command() -> None:
+    panel, hotkeys = await _hotkey_panel()
+    hotkeys.taken = frozenset({"ctrl+alt+p"})
+    control = HotkeyControl(panel)
+
+    before = await control.status(NoArguments())
+    assert {entry.action: entry.keys for entry in before.entries} == {
+        HotkeyAction.CALL: "ctrl+alt+f",
+        HotkeyAction.MUTE: "ctrl+alt+m",
+        HotkeyAction.STOP: "ctrl+alt+backspace",
+        HotkeyAction.SCREEN_MODE: "ctrl+alt+h",
+    }
+
+    # 글은 정해진 꼴로 고쳐 등록하고, 잡지 못한 키는 옛 키 그대로 알립니다.
+    after = await control.change(
+        HotkeysSetArguments(
+            keys={HotkeyAction.CALL: " Ctrl + Shift + F ", HotkeyAction.MUTE: "ctrl+alt+p"}
+        )
+    )
+    keys = {entry.action: entry.keys for entry in after.entries}
+    assert keys[HotkeyAction.CALL] == "ctrl+shift+f"
+    assert keys[HotkeyAction.MUTE] == "ctrl+alt+m"
+    assert all(entry.is_registered for entry in after.entries)
+
+
+async def test_a_key_that_is_not_a_combination_changes_nothing() -> None:
+    panel, hotkeys = await _hotkey_panel()
+    control = HotkeyControl(panel)
+
+    with pytest.raises(ControlError) as refused:
+        await control.change(
+            HotkeysSetArguments(keys={HotkeyAction.CALL: "ctrl+shift+g", HotkeyAction.MUTE: "m"})
+        )
+
+    assert refused.value.code is ControlErrorCode.INVALID_ARGUMENTS
+    assert hotkeys.registered[HostCommand.CALL] == _SETTINGS.hotkey_call

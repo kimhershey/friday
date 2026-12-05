@@ -87,7 +87,8 @@ if sys.platform == "win32":
         """다른 스레드가 맡긴 등록 요청 하나."""
 
         command: HostCommand
-        codes: HotkeyCodes
+        # 등록할 값. 그 일의 단축키를 없애는 요청이면 None
+        codes: HotkeyCodes | None
         done: threading.Event = field(default_factory=threading.Event)
         is_registered: bool = False
 
@@ -127,8 +128,16 @@ if sys.platform == "win32":
             except InvalidKeyComboError:
                 return False
 
-            # 단축키 스레드에 맡기고 답을 기다립니다.
-            request = _Request(command=command, codes=codes)
+            return self._ask(_Request(command=command, codes=codes))
+
+        def unregister(self, command: HostCommand) -> None:
+            """그 일의 단축키를 놓습니다."""
+            if not self._ready.is_set():
+                return
+            self._ask(_Request(command=command, codes=None))
+
+        def _ask(self, request: _Request) -> bool:
+            """단축키 스레드에 요청을 맡기고 답을 기다립니다."""
             self._requests.put(request)
             if not _user32.PostThreadMessageW(self._thread_id, _WM_REQUEST, 0, 0):
                 return False
@@ -175,5 +184,8 @@ if sys.platform == "win32":
                     request = self._requests.get_nowait()
                 except queue.Empty:
                     return
-                request.is_registered = self._table.set(request.command, request.codes)
+                if request.codes is None:
+                    self._table.remove(request.command)
+                else:
+                    request.is_registered = self._table.set(request.command, request.codes)
                 request.done.set()

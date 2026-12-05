@@ -695,6 +695,7 @@ export const en: LocaleStrings = {
     tabs: {
       voice: "Voice",
       screen: "Screen",
+      hotkeys: "Hotkeys",
       operating: "Operating mode",
       permissions: "Permissions",
       quietHours: "Quiet hours",
@@ -712,6 +713,49 @@ export const en: LocaleStrings = {
       },
       order:
         "Voice commands are answered aloud first and then carried out. This order cannot be turned off.",
+    },
+    hotkeys: {
+      loading: "Loading.",
+      actions: {
+        call: "Call FRIDAY",
+        mute: "Mute on and off",
+        stop: "Emergency stop",
+        screen_mode: "Switch the screen mode",
+      },
+      stopHint: "Cannot be left empty",
+      none: "None",
+      unknown: "Not checked",
+      notRegistered: "Used by another program, so it is not heard",
+      change: "Change",
+      changeLabel: "Change the hotkey for {action}",
+      remove: "Remove",
+      removeLabel: "Remove the hotkey for {action}",
+      waiting: "Press the keys to use · Esc to cancel",
+      problems: {
+        needs_modifier: "Press it together with Ctrl, Alt, Shift, or Win.",
+        unsupported: "That key cannot be used in a hotkey.",
+      },
+      unavailable: {
+        host_offline: "The host agent is not connected, so hotkeys cannot be shown.",
+        unsupported: "The host agent cannot use global hotkeys. Hotkeys work on Windows only.",
+      },
+      note:
+        "A key that Windows, another program, or another action already uses is reported and left unchanged.",
+      notices: {
+        request_failed: "Could not reach the web server. Try again shortly.",
+        backend_unreachable: "Could not reach the backend. Check that it is running.",
+        backend_rejected: "The backend refused the request. Check the service token setting.",
+        invalid_request: "The request is not in the right shape.",
+        validation_failed: "The chosen value is not valid.",
+        host_offline: "The host agent is not connected, so nothing was changed.",
+        hotkey_taken:
+          "Windows, another program, or another action uses that key, so it was not changed.",
+        hotkey_invalid: "That key combination cannot be used as a hotkey.",
+        hotkey_required: "The emergency stop hotkey cannot be left empty.",
+        hotkeys_unsupported: "The host agent cannot use global hotkeys.",
+        hotkey_change_failed: "Could not change the hotkey.",
+        fallback: "Could not change the hotkey.",
+      },
     },
     operating: {
       mode: "Current mode",

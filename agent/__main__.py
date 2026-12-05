@@ -58,6 +58,7 @@ from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
 from agent.status.assembly import StatusDevices, build_status_devices, build_status_panel
+from agent.status.hotkey_control import HotkeyControl
 from agent.voice.assembly import Voice, build_voice
 from shared.config.settings import AgentStatusSettings, Locale
 from shared.logging.setup import configure_logging
@@ -114,6 +115,11 @@ from shared.protocol.host_control import (
     SystemStatusData,
     TextTypeArguments,
     WindowArrangeArguments,
+)
+from shared.protocol.host_hotkeys import (
+    COMMAND_HOTKEYS_SET,
+    COMMAND_HOTKEYS_STATUS,
+    HotkeysSetArguments,
 )
 from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
 from shared.protocol.host_link import CAPABILITY_DISPLAY, CAPABILITY_STATUS
@@ -359,6 +365,11 @@ async def run(
         )
         panel.register_handlers(backend_link.router)
         parts.append(panel.run)
+        # 설정 창에서 단축키를 보고 바꾸는 명령(UI-19). 단축키를 쓸 수 있을 때만 받습니다.
+        if panel.has_hotkeys:
+            hotkey_control = HotkeyControl(panel)
+            executor.register(COMMAND_HOTKEYS_STATUS, NoArguments, hotkey_control.status)
+            executor.register(COMMAND_HOTKEYS_SET, HotkeysSetArguments, hotkey_control.change)
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

@@ -131,6 +131,22 @@ def test_a_key_another_command_uses_is_refused() -> None:
     assert table.command_of(1) is HostCommand.CALL
 
 
+def test_removing_releases_only_that_key() -> None:
+    system = _System()
+    table = _table(system)
+    table.set(HostCommand.CALL, _codes("ctrl+alt+f"))
+    table.set(HostCommand.TOGGLE_MUTE, _codes("ctrl+alt+m"))
+
+    table.remove(HostCommand.CALL)
+    # 등록한 적이 없는 일은 놓을 것이 없습니다.
+    table.remove(HostCommand.TOGGLE_SCREEN_MODE)
+
+    assert system.registered == {2: _codes("ctrl+alt+m")}
+    assert table.command_of(1) is None
+    # 놓은 키는 다른 일이 다시 잡을 수 있습니다.
+    assert table.set(HostCommand.TOGGLE_SCREEN_MODE, _codes("ctrl+alt+f"))
+
+
 def test_clearing_releases_every_key() -> None:
     system = _System()
     table = _table(system)

@@ -10,6 +10,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -33,6 +34,20 @@ from shared.protocol.host_link import (
 from shared.protocol.router import MessageRouter
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class HotkeyState:
+    """
+    일 하나의 단축키.
+
+    @param keys: 지금의 키 조합. 두지 않았으면 빈 글
+    @param is_registered: 운영체제에 등록돼 눌리면 듣는지
+    """
+
+    keys: str
+    is_registered: bool
+
 
 # 프라이데이를 모두 끝내 달라고 청하는 함수. 청을 보냈으면 True를 돌려줍니다.
 type RequestQuit = Callable[[], Awaitable[bool]]
@@ -120,6 +135,64 @@ class StatusPanel:
     def refused_hotkeys(self) -> frozenset[HostCommand]:
         """다른 프로그램이 쓰고 있어 등록하지 못한 단축키의 일."""
         return frozenset(self._refused)
+
+    @property
+    def has_hotkeys(self) -> bool:
+        """이 운영체제에서 전역 단축키를 쓸 수 있는지."""
+        return self._hotkeys is not None
+
+    def hotkey_states(self) -> dict[HostCommand, HotkeyState]:
+        """
+        일마다의 단축키와 등록 여부를 알립니다.
+
+        @returns: 단축키를 둘 수 있는 일마다의 지금 키와, 눌리면 듣는지
+        """
+        return {
+            command: HotkeyState(
+                keys=keys, is_registered=keys != "" and command not in self._refused
+            )
+            for command, keys in self._hotkey_keys.items()
+        }
+
+    async def set_hotkey(self, command: HostCommand, keys: str) -> bool:
+        """
+        그 일의 단축키를 바꿉니다. 잡지 못하면 옛 키를 그대로 둡니다(UI-19).
+
+        @param command: 단축키로 시킬 일
+        @param keys: 정해진 꼴로 적은 키 조합("ctrl+alt+m"). 빈 글이면 단축키를 없앱니다.
+        @returns: 바꿨으면 True. 다른 프로그램이나 다른 일이 쓰는 키, 비울 수 없는 일이면 False
+        """
+        hotkeys = self._hotkeys
+        if hotkeys is None or command not in self._hotkey_keys:
+            return False
+        current = self._hotkey_keys[command]
+
+        # 1) 단축키를 없앱니다. 긴급 정지는 없앨 수 없습니다(NF-11).
+        if keys == "":
+            if command is HostCommand.EMERGENCY_STOP:
+                return False
+            await asyncio.to_thread(hotkeys.unregister, command)
+            self._hotkey_keys[command] = ""
+            self._refused.discard(command)
+            return True
+
+        # 2) 이미 그 키로 듣고 있으면 할 일이 없습니다.
+        if keys == current and command not in self._refused:
+            return True
+
+        # 3) 다른 일이 쓰는 키는 받지 않습니다.
+        is_used = any(
+            other is not command and used == keys for other, used in self._hotkey_keys.items()
+        )
+        if is_used:
+            return False
+
+        # 4) 새 키를 잡습니다. 잡지 못하면 옛 키가 그대로 남습니다.
+        if not await asyncio.to_thread(hotkeys.register, command, keys):
+            return False
+        self._hotkey_keys[command] = keys
+        self._refused.discard(command)
+        return True
 
     def register_handlers(self, router: MessageRouter[LinkChannel]) -> None:
         """
