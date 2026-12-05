@@ -64,6 +64,7 @@ from shared.protocol.host_link import (
     KIND_UTTERANCE_RESULT,
     KIND_UTTERANCE_START,
     KIND_VOICE_LISTENING,
+    KIND_VOICE_STOP,
     SpeechAudio,
     SpeechFinished,
     SpeechSegmentStarted,
@@ -72,6 +73,7 @@ from shared.protocol.host_link import (
     UtteranceEnd,
     UtteranceStart,
     VoiceListening,
+    VoiceStop,
     pack_audio,
 )
 from shared.protocol.service_token import build_authorization_value
@@ -489,6 +491,39 @@ async def test_stop_button_stops_the_speech(
     assert (await client.post("/voice-session/stop")).status_code == 204
 
     # 호스트 에이전트가 뒤늦게 알리는 재생 끝은 그냥 넘깁니다.
+    await _finished(agent, speech_id, SpeechEndReason.STOPPED)
+    assert await _messages(client, conversation_id) == [
+        ("user", "말해 줘", "voice", False),
+        ("assistant", "첫 문장입니다. ", "model", True),
+    ]
+
+
+async def test_emergency_stop_on_the_pc_stops_the_speech(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 문장입니다. ", "둘째 문장입니다."))
+    recognizer.results.append(Transcript(text="말해 줘"))
+    conversation_id = await _new_conversation(client)
+    await _listening(agent, ListeningState.STANDBY)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    speech_id, _pieces, _end = await _receive_speech(agent)
+    await _started(agent, speech_id, 0)
+    assert _state(app) is VoiceState.SPEAKING
+
+    # 호스트 에이전트의 긴급 정지 단축키입니다(NF-11). 화면의 정지 단추와 같은 길로 멈춥니다.
+    await agent.send(KIND_VOICE_STOP, VoiceStop())
+    assert await agent.expect(KIND_SPEECH_STOP) == {"speech_id": speech_id}
+    await app.state.voice_turn_service.drain()
+    assert _state(app) is VoiceState.IDLE
+
     await _finished(agent, speech_id, SpeechEndReason.STOPPED)
     assert await _messages(client, conversation_id) == [
         ("user", "말해 줘", "voice", False),

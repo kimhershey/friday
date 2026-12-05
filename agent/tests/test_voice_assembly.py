@@ -24,6 +24,7 @@ from shared.config.settings import (
     AgentBackendLinkSettings,
     AgentPowerSettings,
     AgentScreenSettings,
+    AgentStatusSettings,
     AgentVoiceSettings,
     AgentWakeSettings,
     AlarmSettings,
@@ -58,6 +59,7 @@ def _settings(*, is_audio_enabled: bool = True) -> AgentSettings:
         audio=AgentAudioSettings(enabled=is_audio_enabled, _env_file=None),
         power=AgentPowerSettings(_env_file=None),
         screen=AgentScreenSettings(_env_file=None),
+        status=AgentStatusSettings(_env_file=None),
         scheduler_link=SchedulerAgentLinkSettings(token=_TOKEN, _env_file=None),
         alarm=AlarmSettings(_env_file=None),
     )

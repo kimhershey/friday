@@ -199,6 +199,32 @@ class VoiceSession:
         self._reset_detectors()
         await self._apply(self._machine.set_muted(is_muted))
 
+    async def call(self) -> None:
+        """호출어 대신 눌러서 부릅니다(단축키, UI-19). 백엔드와 연결돼 있을 때만 듣기 시작합니다."""
+        if not self._link.is_connected:
+            return
+        self._reset_detectors()
+        await self._apply(self._machine.call())
+
+    async def emergency_stop(self) -> None:
+        """
+        긴급 정지(HST-STAT-03, NF-11): 내던 소리와 듣던 말을 그 자리에서 멈춥니다.
+
+        백엔드가 응답하지 않아도 멈춰야 하므로, 소리부터 끊고 그 뒤에 알립니다.
+        """
+        # 1) 소리부터 끊습니다. 통신을 기다리지 않습니다.
+        self._playing_id = None
+        self._follow_ups.clear()
+        stopped = await self._player.stop_all()
+        self._reset_detectors()
+
+        # 2) 듣던 말을 버리고, 멈춘 말하기를 알립니다. 연결이 끊겼으면 알리지 못해도 됩니다.
+        await self._apply(self._machine.stop())
+        for speech_id in stopped:
+            finished = SpeechFinished(speech_id=speech_id, reason=SpeechEndReason.STOPPED)
+            if not await self._send(KIND_SPEECH_FINISHED, finished):
+                return
+
     # ── 마이크 ──────────────────────────────────────────────────
 
     async def _capture_loop(self) -> None:

@@ -73,6 +73,7 @@ from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import HostControlService
+from backend.app.services.host_status_service import HostStatusService
 from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
@@ -206,6 +207,7 @@ def create_app(
         yield
         await input_record_service.aclose()
         await audio_device_service.aclose()
+        await host_status_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
@@ -250,11 +252,15 @@ def create_app(
         host=host_connection_service, stream=status_stream_service
     )
     # 트레이가 없으면 최소화한 화면을 다시 열 길이 없으므로 최대화로 시작합니다.
-    # 표시 창을 다루는 호스트 에이전트는 붙으면서 자신의 시작 모드를 알려 옵니다.
+    # 트레이를 다루는 호스트 에이전트에는 붙을 때 지금의 모드를 알려 줍니다(HostStatusService).
     display_service = DisplayService(
         host=host_connection_service,
         stream=status_stream_service,
         initial_mode=ScreenMode.MAXIMIZED,
+    )
+    # 호스트 에이전트의 트레이가 화면과 같은 상태를 보이도록 음성 상태와 화면 모드를 알립니다.
+    host_status_service = HostStatusService(
+        host=host_connection_service, voice=voice_session_service, display=display_service
     )
     health_service = HealthService(
         health_repository=HealthRepository(database_engine),

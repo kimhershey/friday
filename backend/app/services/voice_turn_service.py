@@ -67,11 +67,13 @@ from shared.protocol.host_link import (
     KIND_UTTERANCE_END,
     KIND_UTTERANCE_RESULT,
     KIND_UTTERANCE_START,
+    KIND_VOICE_STOP,
     UtteranceAudio,
     UtteranceCancel,
     UtteranceEnd,
     UtteranceResult,
     UtteranceStart,
+    VoiceStop,
 )
 
 logger = logging.getLogger(__name__)
@@ -311,6 +313,7 @@ class VoiceTurnService:
         host.router.register(KIND_UTTERANCE_AUDIO, UtteranceAudio, self._on_audio)
         host.router.register(KIND_UTTERANCE_END, UtteranceEnd, self._on_end)
         host.router.register(KIND_UTTERANCE_CANCEL, UtteranceCancel, self._on_cancel)
+        host.router.register(KIND_VOICE_STOP, VoiceStop, self._on_stop)
         host.add_connection_listener(self._on_connection_changed)
 
     async def stop(self) -> None:
@@ -389,6 +392,12 @@ class VoiceTurnService:
         utterance = self._receiving(payload.utterance_id)
         if utterance is not None:
             self._cancel_unless_delivering(utterance)
+
+    async def _on_stop(
+        self, _payload: VoiceStop, _envelope: Envelope, _connection: HostConnection
+    ) -> None:
+        # 호스트 에이전트에서 긴급 정지를 눌렀습니다. 화면의 정지 단추와 같은 길로 멈춥니다(NF-11).
+        await self.stop()
 
     def _on_connection_changed(self, _is_connected: bool) -> None:
         # 말을 넘기던 호스트 에이전트가 사라졌으므로 받던 말은 버립니다.

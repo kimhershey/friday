@@ -465,3 +465,60 @@ def test_held_audio_counts_toward_the_longest_length() -> None:
 
     assert effects[-2:] == [EndUtterance("u1"), _STANDBY]
     assert sum(isinstance(effect, SendAudio) for effect in effects) == 16
+
+
+def test_calling_by_key_starts_listening_like_the_wake_word() -> None:
+    machine = _machine()
+
+    started = machine.call()
+    first = _quiet(machine)
+
+    assert started == [_LISTENING, BeginUtterance("u1"), _CHIME]
+    assert first == [SendAudio("u1", _QUIET)]
+
+
+def test_calling_by_key_changes_nothing_while_listening_or_muted() -> None:
+    machine = _machine()
+    _wake(machine)
+    assert machine.call() == []
+
+    muted = _machine()
+    muted.set_muted(True)
+    assert muted.call() == []
+    assert muted.state is ListeningState.MUTED
+
+
+def test_emergency_stop_drops_the_utterance_and_returns_to_standby() -> None:
+    machine = _machine()
+    _wake(machine)
+    _speech(machine)
+
+    stopped = machine.stop()
+
+    assert stopped == [CancelUtterance("u1"), _STANDBY]
+    assert not machine.is_capturing
+    # 다시 불러야 듣습니다.
+    assert _speech(machine) == []
+
+
+def test_emergency_stop_closes_follow_up_and_forgets_the_playback() -> None:
+    machine = _machine()
+    _follow_up(machine)
+
+    assert machine.stop() == [_STANDBY]
+    # 이어서 듣던 시간도 끝났으므로 말소리만으로는 시작하지 않습니다.
+    assert _speech(machine) == []
+
+    # 재생 중이었다면 재생도 잊습니다. 뒤늦은 재생 끝은 이어서 듣기를 열지 않습니다.
+    playing = _machine()
+    playing.playback_began()
+    assert playing.stop() == []
+    assert playing.playback_ended(is_completed=False) == []
+
+
+def test_emergency_stop_keeps_the_mute() -> None:
+    machine = _machine()
+    machine.set_muted(True)
+
+    assert machine.stop() == []
+    assert machine.state is ListeningState.MUTED

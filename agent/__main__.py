@@ -57,7 +57,9 @@ from agent.screen.screen_capture import ScreenCapture
 from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
+from agent.status.assembly import StatusDevices, build_status_devices, build_status_panel
 from agent.voice.assembly import Voice, build_voice
+from shared.config.settings import AgentStatusSettings
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
 from shared.protocol.host_audio import (
@@ -114,6 +116,7 @@ from shared.protocol.host_control import (
     WindowArrangeArguments,
 )
 from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
+from shared.protocol.host_link import CAPABILITY_DISPLAY, CAPABILITY_STATUS
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
 from shared.protocol.host_startup import (
     COMMAND_STARTUP_SET,
@@ -155,6 +158,7 @@ def build_command_executor(
     grabber: ScreenGrabber | None = None,
     elements: ElementReader | None = None,
     own_window_titles: Sequence[str] = (),
+    input_exit: InputExit | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
@@ -174,6 +178,7 @@ def build_command_executor(
     @param grabber: 화면을 찍는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면을 찍으라는 명령을 받지 않습니다.
     @param elements: 화면 요소를 읽는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그림만 돌려줍니다.
     @param own_window_titles: 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 뺍니다.
+    @param input_exit: 마우스와 키보드 입력의 출구. 긴급 정지와 함께 쓰려면 넘기고, 비우면 여기서 만듭니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -237,7 +242,7 @@ def build_command_executor(
     # 마우스, 키, 글 입력은 모두 이 출구 하나로만 나갑니다(PRE-01).
     text_controller = text or build_text_controller()
     input_device = pointer or build_input_device()
-    input_exit = InputExit(device=input_device, typist=text_controller)
+    input_exit = input_exit or InputExit(device=input_device, typist=text_controller)
     if text_controller is not None:
         text_entry = TextEntry(text_controller, apps=app_controller, exit_=input_exit)
         executor.register(COMMAND_TEXT_TYPE, TextTypeArguments, text_entry.type)
@@ -284,6 +289,7 @@ async def run(
     settings: AgentSettings,
     *,
     build: Callable[[AgentSettings, BackendLink], Voice | None] = build_voice,
+    build_status: Callable[[AgentStatusSettings], StatusDevices] = build_status_devices,
 ) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -291,8 +297,14 @@ async def run(
     @param settings: 검증된 호스트 에이전트 설정
     @param build: 음성 대화를 조립하는 함수. 소리 장치를 쓸 수 없으면 None을 돌려주고,
         그때는 알람의 목록만 받고 소리는 내지 않습니다.
+    @param build_status: 트레이와 전역 단축키를 만드는 함수. 쓸 수 있는 것이 없으면 상태 패널을 띄우지 않습니다.
     """
     link_settings = settings.backend_link
+    # 트레이나 단축키가 있으면 음성 상태와 화면 모드를 주고받겠다고 알립니다(HST-STAT).
+    status_devices = build_status(settings.status)
+    capabilities = [CAPABILITY_CONTROL]
+    if status_devices.is_available:
+        capabilities += [CAPABILITY_STATUS, CAPABILITY_DISPLAY]
     backend_link = BackendLink(
         connector=WebSocketConnector(),
         ws_base_url=settings.backend_endpoint.ws_base_url,
@@ -300,12 +312,19 @@ async def run(
         heartbeat_seconds=link_settings.heartbeat_seconds,
         reconnect_min_seconds=link_settings.reconnect_min_seconds,
         reconnect_max_seconds=link_settings.reconnect_max_seconds,
-        capabilities=[CAPABILITY_CONTROL],
+        capabilities=capabilities,
     )
+    # 마우스, 키, 글 입력의 출구는 하나뿐이고, 긴급 정지가 이 출구를 막습니다(PRE-01, HST-STAT-03).
+    text_controller = build_text_controller()
+    input_device = build_input_device()
+    input_exit = InputExit(device=input_device, typist=text_controller)
     executor = build_command_executor(
         backend_link,
         power_grace_seconds=settings.power.grace_seconds,
         own_window_titles=settings.screen.own_window_titles,
+        text=text_controller,
+        pointer=input_device,
+        input_exit=input_exit,
     )
 
     # 음성 대화: 소리 장치와 모델이 있으면 듣고 말합니다(HST-WAKE, HST-AUD).
@@ -316,6 +335,18 @@ async def run(
         _register_audio_commands(executor, voice)
         voice.wake_word.warm_up()
         parts.append(voice.session.run)
+
+    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드를 다룹니다(HST-STAT).
+    if status_devices.is_available:
+        panel = build_status_panel(
+            settings.status,
+            link=backend_link,
+            devices=status_devices,
+            voice=voice.session if voice is not None else None,
+            input_exit=input_exit,
+        )
+        panel.register_handlers(backend_link.router)
+        parts.append(panel.run)
 
     # 알람: 작업 실행기가 알려 주는 목록대로 알람음을 냅니다(IF-08, SC-02).
     on_alarms = _log_alarms

@@ -569,3 +569,72 @@ async def test_a_call_alone_is_answered_with_the_tone() -> None:
 
     # 호출만 했으면 듣고 있다는 응답음을 한 번 냅니다(VR-03).
     assert speaker.played == [(b"ding", SAMPLE_RATE)]
+
+
+async def test_calling_by_hotkey_starts_listening_without_the_wake_word(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.link.clear()
+
+    await voice.session.call()
+    await voice.microphone.hear(_SPEECH, _SPEECH)
+
+    # 호출만 한 것과 같이 듣기로 바뀌고, 그 뒤의 소리부터 넘깁니다.
+    assert voice.link.kinds(skip=_LEVELS)[:2] == [KIND_VOICE_LISTENING, KIND_UTTERANCE_START]
+    assert voice.session.listening_state is ListeningState.LISTENING
+    assert len(voice.link.payloads(KIND_UTTERANCE_AUDIO)) == 2
+
+
+async def test_calling_while_muted_or_offline_does_nothing(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    await voice.session.set_muted(True)
+    voice.link.clear()
+
+    await voice.session.call()
+    assert voice.link.sent == []
+
+    await voice.session.set_muted(False)
+    voice.link.is_connected = False
+    await voice.session.call()
+    assert voice.session.listening_state is ListeningState.STANDBY
+
+
+async def test_emergency_stop_silences_the_speaker_and_drops_the_utterance(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.speaker.hold()
+    await voice.deliver_speech("s1", _PIECE * 3)
+    await until(lambda: len(voice.speaker.played) == 1)
+    voice.link.clear()
+
+    await voice.session.emergency_stop()
+
+    assert voice.speaker.stop_count == 1
+    assert voice.finished() == [("s1", SpeechEndReason.STOPPED)]
+    # 멈춘 뒤에는 후속 대기를 열지 않습니다.
+    await voice.microphone.hear(_SPEECH, _SPEECH, _SPEECH)
+    assert voice.link.payloads(KIND_UTTERANCE_START) == []
+    assert voice.session.listening_state is ListeningState.STANDBY
+
+
+async def test_emergency_stop_while_listening_cancels_what_was_heard(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    await voice.microphone.hear(WAKE_FRAME)
+    assert voice.session.listening_state is ListeningState.LISTENING
+    voice.link.clear()
+
+    await voice.session.emergency_stop()
+
+    assert voice.link.kinds() == [KIND_UTTERANCE_CANCEL, KIND_VOICE_LISTENING]
+    assert voice.listening() == [ListeningState.STANDBY]
+
+
+async def test_emergency_stop_works_without_the_backend(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.speaker.hold()
+    await voice.deliver_speech("s1", _PIECE * 3)
+    await until(lambda: len(voice.speaker.played) == 1)
+    voice.link.is_connected = False
+
+    # 백엔드에 알리지 못해도 소리는 그 자리에서 끊깁니다(NF-11).
+    await voice.session.emergency_stop()
+
+    assert voice.speaker.stop_count == 1

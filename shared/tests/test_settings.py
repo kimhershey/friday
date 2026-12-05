@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from shared.config.settings import (
+    AgentStatusSettings,
     BackendEndpointSettings,
     DatabaseSettings,
     GpuSettings,
@@ -161,3 +162,26 @@ def test_tts_is_configured_only_with_both_cosyvoice_locations(
     assert half.cosyvoice_python is None
     assert not half.is_configured
     assert both.is_configured
+
+
+def test_hotkeys_are_normalized_and_may_be_left_empty() -> None:
+    status = AgentStatusSettings(hotkey_call=" Ctrl + Alt + F ", hotkey_screen_mode="")
+
+    assert status.hotkey_call == "ctrl+alt+f"
+    assert status.hotkey_screen_mode == ""
+    assert status.hotkey_stop == "ctrl+alt+backspace"
+
+
+def test_hotkey_that_is_not_a_key_combination_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        AgentStatusSettings(hotkey_mute="f")
+
+
+def test_the_emergency_stop_key_cannot_be_left_empty() -> None:
+    with pytest.raises(ValidationError):
+        AgentStatusSettings(hotkey_stop="")
+
+
+def test_one_key_cannot_do_two_things() -> None:
+    with pytest.raises(ValidationError):
+        AgentStatusSettings(hotkey_call="ctrl+alt+m")

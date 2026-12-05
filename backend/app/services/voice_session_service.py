@@ -78,6 +78,8 @@ class VoiceSessionService:
         self._activities: dict[int, _Activity] = {}
         self._next_activity_id = 0
         self._status = self._resolve()
+        # 상태가 바뀔 때마다 불릴 함수들. 호스트 에이전트에 알리는 서비스가 등록합니다.
+        self._listeners: list[Callable[[VoiceStatus], None]] = []
 
         host.router.register(KIND_VOICE_LISTENING, VoiceListening, self._on_listening)
         host.router.register(KIND_AUDIO_LEVELS, AudioLevels, self._on_levels)
@@ -88,6 +90,14 @@ class VoiceSessionService:
     def status(self) -> VoiceStatus:
         """화면에 알리는 지금의 음성 상태."""
         return self._status
+
+    def add_status_listener(self, listener: Callable[[VoiceStatus], None]) -> None:
+        """
+        음성 상태가 바뀔 때마다 불릴 함수를 등록합니다.
+
+        @param listener: 바뀐 상태를 받는 함수. 오래 걸리는 일은 따로 띄워야 합니다.
+        """
+        self._listeners.append(listener)
 
     @contextmanager
     def activity(self, activity: VoiceActivity, *, title: str | None = None) -> Iterator[None]:
@@ -135,6 +145,8 @@ class VoiceSessionService:
             return
         self._status = status
         self._stream.publish(EVENT_VOICE, status, keep=True)
+        for listener in self._listeners:
+            listener(status)
 
     def _on_connection_changed(self, is_connected: bool) -> None:
         # 새로 붙은 호스트 에이전트는 소리 장치가 준비되면 듣기 상태를 알립니다. 그때까지는 모르는 상태입니다.

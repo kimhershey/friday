@@ -261,6 +261,34 @@ class ListeningMachine:
         effects.append(ReportState(self._state))
         return effects
 
+    def call(self) -> list[Effect]:
+        """
+        호출어 대신 눌러서 부릅니다(단축키, UI-19). 호출만 한 것과 같이 다음 소리부터 넘깁니다.
+
+        @returns: 해야 할 일. 음소거 중이거나 이미 듣는 중이면 아무 일도 없습니다.
+        """
+        if self._state is ListeningState.MUTED or self._utterance is not None:
+            return []
+        return self._begin_on_wake(WakeHit())
+
+    def stop(self) -> list[Effect]:
+        """
+        긴급 정지(HST-STAT-03): 넘기던 말을 버리고 대기로 돌아갑니다. 재생은 부르는 쪽이 멈춥니다.
+
+        @returns: 해야 할 일. 음소거는 그대로 둡니다.
+        """
+        effects: list[Effect] = []
+        if self._utterance is not None:
+            effects.append(CancelUtterance(self._utterance.utterance_id))
+            self._utterance = None
+        self._is_playing = False
+        self._restart_speech_watch()
+        if self._state in (ListeningState.MUTED, ListeningState.STANDBY):
+            return effects
+        self._state = ListeningState.STANDBY
+        effects.append(ReportState(ListeningState.STANDBY))
+        return effects
+
     def reset(self) -> None:
         """백엔드와의 연결이 끊겼을 때 부릅니다. 넘기던 말과 재생을 잊고 대기로 돌아갑니다."""
         self._utterance = None

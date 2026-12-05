@@ -11,6 +11,7 @@ from shared.config.settings import (
     AgentBackendLinkSettings,
     AgentPowerSettings,
     AgentScreenSettings,
+    AgentStatusSettings,
     AgentVoiceSettings,
     AgentWakeSettings,
     AlarmSettings,
@@ -36,6 +37,7 @@ class AgentSettings:
     @param audio: 소리 장치
     @param power: 전원 동작에 쓰는 시간 값
     @param screen: 화면을 찍을 때 쓰는 값
+    @param status: 트레이와 전역 단축키
     @param scheduler_link: IF-08(작업 실행기 ↔ 호스트 에이전트)의 주소와 서비스 토큰
     @param alarm: 알람음의 크기와 스스로 그치는 한도
     """
@@ -49,6 +51,7 @@ class AgentSettings:
     audio: AgentAudioSettings
     power: AgentPowerSettings
     screen: AgentScreenSettings
+    status: AgentStatusSettings
     scheduler_link: SchedulerAgentLinkSettings
     alarm: AlarmSettings
 
@@ -74,6 +77,7 @@ def load_agent_settings() -> AgentSettings:
         audio=AgentAudioSettings(),
         power=AgentPowerSettings(),
         screen=AgentScreenSettings(),
+        status=AgentStatusSettings(),
         scheduler_link=SchedulerAgentLinkSettings(),
         alarm=AlarmSettings(),
     )

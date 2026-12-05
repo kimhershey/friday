@@ -29,6 +29,7 @@ from shared.domain.voice import (
     ListeningState,
     SpeechEndReason,
     UtteranceOutcome,
+    VoiceState,
 )
 
 # 호스트 에이전트 → 백엔드
@@ -42,6 +43,7 @@ KIND_UTTERANCE_END = "voice.utterance.end"
 KIND_UTTERANCE_CANCEL = "voice.utterance.cancel"
 KIND_SPEECH_SEGMENT_STARTED = "speech.segment.started"
 KIND_SPEECH_FINISHED = "speech.finished"
+KIND_VOICE_STOP = "voice.stop"
 # 백엔드 → 호스트 에이전트
 KIND_HOST_WELCOME = "host.welcome"
 KIND_DISPLAY_SET_MODE = "display.set_mode"
@@ -49,6 +51,7 @@ KIND_UTTERANCE_RESULT = "voice.utterance.result"
 KIND_SPEECH_AUDIO = "speech.audio"
 KIND_SPEECH_END = "speech.end"
 KIND_SPEECH_STOP = "speech.stop"
+KIND_VOICE_STATE = "voice.state"
 # 양방향
 KIND_LINK_PING = "link.ping"
 KIND_LINK_PONG = "link.pong"
@@ -60,6 +63,8 @@ HOST_LINK_PATH = "/links/host"
 # 자기소개에 적는 기능 이름. 백엔드는 이 기능이 있는 호스트 에이전트에만 해당 요청을 보냅니다.
 # 표시 창(막과 마크 창, 프라이데이 화면 창)과 트레이를 다룰 수 있음(HST-STAT-04).
 CAPABILITY_DISPLAY = "display"
+# 프라이데이의 상태를 트레이 아이콘으로 보일 수 있음(HST-STAT-01). 백엔드가 음성 상태를 알려 줍니다.
+CAPABILITY_STATUS = "status"
 
 # 자기소개에 적는 운영체제 판 번호의 최대 길이(글자). 보내는 쪽이 이 길이로 자릅니다.
 OS_VERSION_MAX_CHARACTERS = 64
@@ -295,3 +300,24 @@ class SpeechFinished(_Message):
 
     speech_id: _Identifier
     reason: SpeechEndReason
+
+
+class VoiceStateNotice(_Message):
+    """
+    화면에 알리는 음성 상태가 바뀌었음을 호스트 에이전트에 알리는 메시지(HST-STAT-01).
+
+    호스트 에이전트는 듣기 상태만 알고, 생각하는 중이나 수행 중은 백엔드만 압니다. 트레이 아이콘이
+    화면의 마크와 같은 상태를 보이도록, 붙었을 때 한 번 보내고 그 뒤로는 바뀔 때마다 보냅니다.
+
+    @param state: 지금의 음성 상태
+    """
+
+    state: VoiceState
+
+
+class VoiceStop(_Message):
+    """
+    호스트 에이전트에서 긴급 정지를 눌렀다는 알림(HST-STAT-03, NF-11).
+
+    호스트 에이전트는 듣던 말과 내던 소리를 이미 멈췄습니다. 백엔드는 하던 답을 멈춥니다.
+    """

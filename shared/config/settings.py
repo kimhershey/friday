@@ -11,14 +11,15 @@
 import ipaddress
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.domain.hotkey import parse_key_combo
 from shared.domain.operating_mode import OperatingMode
 
 # 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
@@ -324,6 +325,55 @@ class AgentScreenSettings(FridaySettings):
     # 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 빼고, "지금 쓰는 창"을 고를 때도 건너뜁니다(PRE-09).
     # 제목이 이 글과 같거나, 이 글 뒤에 " - 프로그램 이름"이 붙은 창을 프라이데이의 창으로 봅니다.
     own_window_titles: tuple[str, ...] = ("FRIDAY",)
+
+
+class AgentStatusSettings(FridaySettings):
+    """호스트 에이전트의 트레이와 전역 단축키(HST-STAT-01~03)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_STATUS_")
+
+    # 트레이 아이콘을 띄울지. Windows에서만 뜹니다.
+    tray_enabled: bool = True
+    # 전역 단축키를 들을지. Windows에서만 듣습니다.
+    hotkeys_enabled: bool = True
+    # 일마다의 단축키("ctrl+alt+m" 꼴). 비우면 그 일에는 단축키를 두지 않습니다.
+    hotkey_call: str = "ctrl+alt+f"
+    hotkey_mute: str = "ctrl+alt+m"
+    hotkey_stop: str = "ctrl+alt+backspace"
+    hotkey_screen_mode: str = "ctrl+alt+h"
+    # 듣기 상태와 연결이 바뀌었는지 살펴 트레이를 고치는 간격(초).
+    refresh_seconds: Annotated[float, Field(gt=0, le=5)] = 0.2
+    # 긴급 정지 뒤 프라이데이의 마우스와 키보드 입력을 받지 않는 시간(초). 하던 화면 조작이 그칩니다.
+    stop_block_seconds: Annotated[float, Field(ge=0, le=600)] = 5.0
+
+    @field_validator("hotkey_call", "hotkey_mute", "hotkey_stop", "hotkey_screen_mode")
+    @classmethod
+    def _check_key_combo(cls, value: str) -> str:
+        # 뜨기 전에 잘못 적은 키를 알립니다. 빈 글은 단축키를 두지 않는다는 뜻입니다.
+        text = value.strip()
+        if text == "":
+            return ""
+        return parse_key_combo(text).to_text()
+
+    @model_validator(mode="after")
+    def _check_stop_key_and_duplicates(self) -> Self:
+        # 긴급 정지는 비워 둘 수 없습니다(UI-19). 모델이 멈춰 있어도 듣는 유일한 길입니다(NF-11).
+        if self.hotkey_stop == "":
+            raise ValueError("긴급 정지 단축키(hotkey_stop)는 비워 둘 수 없습니다")
+        # 같은 키를 두 가지 일에 쓰면 뒤의 것이 등록되지 않습니다.
+        keys = [
+            key
+            for key in (
+                self.hotkey_call,
+                self.hotkey_mute,
+                self.hotkey_stop,
+                self.hotkey_screen_mode,
+            )
+            if key != ""
+        ]
+        if len(set(keys)) != len(keys):
+            raise ValueError("같은 단축키를 두 가지 일에 쓸 수 없습니다")
+        return self
 
 
 class EngineLinkSettings(FridaySettings):
