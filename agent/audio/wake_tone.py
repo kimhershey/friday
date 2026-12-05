@@ -9,6 +9,7 @@
 
 import array
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 WAKE_TONE_SAMPLE_RATE = 16000
@@ -44,6 +45,20 @@ def _note(frequency: float, seconds: float, volume: float) -> list[int]:
     return samples
 
 
+def build_tone(notes: Sequence[tuple[float, float]], volume: float) -> Tone:
+    """
+    음을 차례로 이어 짧은 소리를 만듭니다.
+
+    @param notes: 차례로 낼 음의 높이(Hz)와 길이(초)
+    @param volume: 소리 크기(0~1)
+    @returns: 스피커로 낼 소리
+    """
+    samples: list[int] = []
+    for frequency, seconds in notes:
+        samples.extend(_note(frequency, seconds, min(volume, 1.0)))
+    return Tone(audio=array.array("h", samples).tobytes(), sample_rate=WAKE_TONE_SAMPLE_RATE)
+
+
 def build_wake_tone(volume: float) -> Tone | None:
     """
     호출 응답음을 만듭니다.
@@ -53,7 +68,4 @@ def build_wake_tone(volume: float) -> Tone | None:
     """
     if volume <= 0:
         return None
-    samples: list[int] = []
-    for frequency, seconds in _NOTES:
-        samples.extend(_note(frequency, seconds, min(volume, 1.0)))
-    return Tone(audio=array.array("h", samples).tobytes(), sample_rate=WAKE_TONE_SAMPLE_RATE)
+    return build_tone(_NOTES, volume)

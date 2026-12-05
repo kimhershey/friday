@@ -10,7 +10,8 @@
 import logging
 from dataclasses import dataclass
 
-from agent.audio.sound_streams import PortAudioStreams, SoundStreams, has_sound_library
+from agent.audio.device_control import AudioDeviceControl
+from agent.audio.sound_streams import PortAudioStreams, SoundSystem, has_sound_library
 from agent.audio.stream_microphone import StreamMicrophone
 from agent.audio.stream_speaker import StreamSpeaker
 from agent.audio.wake_tone import build_wake_tone
@@ -46,6 +47,8 @@ class Voice:
     @param microphone: 마이크. 끝낼 때 닫습니다.
     @param speaker: 프라이데이의 음성과 응답음을 내는 스피커
     @param alarm_speaker: 알람음을 내는 스피커. 음성과 겹쳐도 되게 따로 둡니다.
+    @param test_speaker: 시험 소리를 내는 스피커
+    @param device_control: 소리 장치의 상태를 알리고 장치를 바꾸는 처리기(첫 설정 화면이 씁니다)
     """
 
     session: VoiceSession
@@ -53,6 +56,8 @@ class Voice:
     microphone: StreamMicrophone
     speaker: StreamSpeaker
     alarm_speaker: StreamSpeaker
+    test_speaker: StreamSpeaker
+    device_control: AudioDeviceControl
 
     def close(self) -> None:
         """장치와 인식 스레드를 놓아줍니다."""
@@ -60,6 +65,7 @@ class Voice:
         self.microphone.close()
         self.speaker.close()
         self.alarm_speaker.close()
+        self.test_speaker.close()
 
 
 def build_wake_probe_rules(wake: AgentWakeSettings, voice: AgentVoiceSettings) -> WakeProbeRules:
@@ -104,7 +110,7 @@ def build_voice(
     settings: AgentSettings,
     link: VoiceLink,
     *,
-    streams: SoundStreams | None = None,
+    streams: SoundSystem | None = None,
     recognizer: PhraseRecognizer | None = None,
 ) -> Voice | None:
     """
@@ -112,7 +118,7 @@ def build_voice(
 
     @param settings: 호스트 에이전트 설정
     @param link: 백엔드 연결
-    @param streams: 소리 흐름을 여는 구현. 비우면 이 PC의 소리 장치를 씁니다.
+    @param streams: 소리 흐름을 열고 장치를 고르는 구현. 비우면 이 PC의 소리 장치를 씁니다.
     @param recognizer: 호출어를 가리는 인식기. 비우면 설정의 모델로 만듭니다.
     @returns: 조립한 음성 대화. 소리 장치를 쓰지 않기로 했거나 쓸 수 없으면 None
     """
@@ -151,6 +157,13 @@ def build_voice(
     )
     speaker = StreamSpeaker(streams)
     alarm_speaker = StreamSpeaker(streams)
+    test_speaker = StreamSpeaker(streams)
+    device_control = AudioDeviceControl(
+        devices=streams,
+        microphone=microphone,
+        speakers=[speaker, alarm_speaker],
+        test_speaker=test_speaker,
+    )
     wake_word = TranscribingWakeWordDetector(
         sample_rate=VAD_SAMPLE_RATE,
         speech_detector=wake_speech_detector,
@@ -176,4 +189,6 @@ def build_voice(
         microphone=microphone,
         speaker=speaker,
         alarm_speaker=alarm_speaker,
+        test_speaker=test_speaker,
+        device_control=device_control,
     )

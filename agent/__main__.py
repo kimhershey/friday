@@ -59,6 +59,12 @@ from agent.settings import AgentSettings, load_agent_settings
 from agent.voice.assembly import Voice, build_voice
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
+from shared.protocol.host_audio import (
+    COMMAND_AUDIO_SELECT,
+    COMMAND_AUDIO_STATUS,
+    COMMAND_AUDIO_TEST_TONE,
+    AudioSelectArguments,
+)
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
     COMMAND_APPS_CLOSE,
@@ -254,6 +260,14 @@ def _log_alarms(alarms: Sequence[RingingAlarm]) -> None:
         logger.warning("소리 장치가 없어 알람 %d건의 알람음을 내지 못합니다", len(alarms))
 
 
+def _register_audio_commands(executor: CommandExecutor, voice: Voice) -> None:
+    """소리 장치를 보고 바꾸는 명령을 등록합니다. 음성 대화가 있을 때만 받습니다(HST-AUD)."""
+    control = voice.device_control
+    executor.register(COMMAND_AUDIO_STATUS, NoArguments, control.status)
+    executor.register(COMMAND_AUDIO_SELECT, AudioSelectArguments, control.select)
+    executor.register(COMMAND_AUDIO_TEST_TONE, NoArguments, control.test_tone)
+
+
 async def run(
     settings: AgentSettings,
     *,
@@ -287,6 +301,7 @@ async def run(
     voice = build(settings, backend_link)
     if voice is not None:
         voice.session.register_handlers(backend_link.router)
+        _register_audio_commands(executor, voice)
         voice.wake_word.warm_up()
         parts.append(voice.session.run)
 

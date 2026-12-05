@@ -7,7 +7,12 @@
 """
 
 from agent.audio.ports import AudioDeviceError
-from agent.audio.sound_streams import CaptureCallback, RenderCallback, SoundStream
+from agent.audio.sound_streams import (
+    CaptureCallback,
+    RenderCallback,
+    SoundDeviceNames,
+    SoundStream,
+)
 
 
 class FakeStream:
@@ -54,14 +59,34 @@ class FakeStreams:
         self.outputs: list[FakeStream] = []
         self.frame_samples = 0
         self.is_broken = False
+        # 장치의 목록과 고른 장치. `broken_inputs`에 든 마이크는 열리지 않습니다.
+        self.names = SoundDeviceNames()
+        self.input_device = ""
+        self.output_device = ""
+        self.broken_inputs: set[str] = set()
+        self.is_list_broken = False
+        self.opened_input_devices: list[str] = []
+        self.opened_output_devices: list[str] = []
+
+    def list_devices(self) -> SoundDeviceNames:
+        if self.is_list_broken:
+            raise AudioDeviceError("시험용 오류")
+        return self.names
+
+    def select(self, *, input_device: str | None = None, output_device: str | None = None) -> None:
+        if input_device is not None:
+            self.input_device = input_device
+        if output_device is not None:
+            self.output_device = output_device
 
     def open_input(
         self, *, sample_rate: int, frame_samples: int, on_audio: CaptureCallback
     ) -> SoundStream:
-        if self.is_broken:
+        if self.is_broken or self.input_device in self.broken_inputs:
             raise AudioDeviceError("시험용 오류")
         stream = FakeStream(sample_rate=sample_rate)
         stream.on_audio = on_audio
+        self.opened_input_devices.append(self.input_device)
         self.frame_samples = frame_samples
         self.inputs.append(stream)
         return stream
@@ -71,5 +96,6 @@ class FakeStreams:
             raise AudioDeviceError("시험용 오류")
         stream = FakeStream(sample_rate=sample_rate)
         stream.on_render = on_render
+        self.opened_output_devices.append(self.output_device)
         self.outputs.append(stream)
         return stream

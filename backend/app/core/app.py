@@ -34,6 +34,7 @@ from backend.app.routers import (
     activities,
     alarms,
     approvals,
+    audio_devices,
     backups,
     conversations,
     dataset_exports,
@@ -59,6 +60,7 @@ from backend.app.routers import (
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
+from backend.app.services.audio_device_service import AudioDeviceService
 from backend.app.services.backup_service import BackupService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
@@ -197,6 +199,7 @@ def create_app(
         input_record_service.start()
         yield
         await input_record_service.aclose()
+        await audio_device_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
@@ -456,6 +459,13 @@ def create_app(
         speech_reserved_mb=settings.gpu_speech_reserved_mb,
     )
 
+    # 첫 설정 화면의 "마이크와 스피커" 단계: 호스트 에이전트의 소리 장치를 보고 바꿉니다(UI-18).
+    audio_device_service = AudioDeviceService(
+        session_factory=session_factory,
+        control=host_control_service,
+        connection=host_connection_service,
+    )
+
     # 첫 설정 화면: 이 PC의 점검과 모델의 상태를 저마다 맡은 쪽에 물어 모읍니다(UI-18).
     speech_server_probe = (
         speech_probe if speech_probe is not None else HttpSpeechServerProbe(settings.speech_link)
@@ -521,6 +531,7 @@ def create_app(
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.setup_service = setup_service
+    app.state.audio_device_service = audio_device_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -537,6 +548,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(system.router)
     app.include_router(setup.router)
+    app.include_router(audio_devices.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)
