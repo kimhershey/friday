@@ -10,18 +10,15 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from enum import StrEnum
 from typing import Protocol
+
+from shared.protocol.speech_link import SpeechEngineState
 
 logger = logging.getLogger(__name__)
 
 
-class EngineState(StrEnum):
-    """엔진의 상태. `/health`가 이 값을 알려 줍니다."""
-
-    LOADING = "loading"
-    READY = "ready"
-    FAILED = "failed"
+# 엔진의 상태. `/health`가 이 값을 알려 주고, 백엔드와 작업 실행기도 같은 값을 읽습니다(IF-07).
+EngineState = SpeechEngineState
 
 
 class EngineLoadError(Exception):

@@ -1,0 +1,65 @@
+/* 첫 설정 창의 한 줄: 이름과 값(시안 hud.css의 .rw). 모델 줄은 크기와 상태의 칸이 더 있다. */
+
+.row,
+.modelRow {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.row {
+  grid-template-columns: 180px 1fr;
+}
+
+/* 단계의 첫 줄이면 탭 줄의 밑줄과 겹치지 않게 윗줄을 긋지 않는다. */
+.row:first-child {
+  border-top: 0;
+}
+
+.modelRow {
+  grid-template-columns: 180px 1fr 80px 96px;
+}
+
+.label {
+  color: var(--frd-muted);
+}
+
+.value,
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.size {
+  font-variant-numeric: tabular-nums;
+}
+
+.toneOk {
+  color: var(--frd-ok);
+}
+
+.toneWarn {
+  color: var(--frd-warn);
+}
+
+.toneMuted {
+  color: var(--frd-muted);
+}
+
+.tonePlain {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 좁은 화면에서는 이름 칸을 줄여 값이 잘리지 않게 한다. */
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: 120px 1fr;
+  }
+
+  .modelRow {
+    grid-template-columns: 120px 1fr;
+  }
+}

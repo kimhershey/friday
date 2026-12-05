@@ -1,0 +1,41 @@
+/* 첫 설정의 마지막 확인 단계: 지금까지 한 것의 요약과 시작 단추(시안 FirstRun의 4단계). */
+
+.warning {
+  margin: 8px 0 0;
+  color: var(--frd-warn);
+}
+
+.note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  line-height: 1.6;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
+
+.actions {
+  display: flex;
+  margin-top: 12px;
+}
+
+.primaryButton {
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.primaryButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

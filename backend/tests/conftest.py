@@ -30,7 +30,9 @@ from shared.config.settings import (
     ScreenSettings,
     SpeechLinkSettings,
     StorageSettings,
+    SttEngineSettings,
     ToolGatewaySettings,
+    TtsEngineSettings,
     UploadLinkSettings,
     VoiceSettings,
     WebBackendLinkSettings,
@@ -94,6 +96,8 @@ def build_test_settings(
         storage=StorageSettings(_env_file=None),
         gpu=gpu if gpu is not None else GpuSettings(_env_file=None),
         backup=BackupSettings(_env_file=None),
+        stt=SttEngineSettings(_env_file=None),
+        tts=TtsEngineSettings(_env_file=None),
     )
 
 

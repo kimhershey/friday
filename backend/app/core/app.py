@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.adapters.database_trace_sink import DatabaseTraceSink
 from backend.app.adapters.guarded_http_proxy import GuardedHttpProxy
 from backend.app.adapters.http_speech_engines import HttpSpeechRecognizer, HttpSpeechSynthesizer
+from backend.app.adapters.http_speech_server_probe import HttpSpeechServerProbe
+from backend.app.adapters.installed_chrome_locator import InstalledChromeLocator
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
 from backend.app.adapters.mcp_sdk_connector import SdkMcpConnector
 from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
@@ -24,6 +26,7 @@ from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.ports.internet_probe import InternetProbe
 from backend.app.ports.mcp import McpConnector
+from backend.app.ports.setup_probes import ChromeLocator, SpeechServerProbe
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
@@ -45,6 +48,7 @@ from backend.app.routers import (
     permission_settings,
     quiet_hours,
     schedules,
+    setup,
     system,
     tools,
     training_samples,
@@ -83,6 +87,7 @@ from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.screen_operation_service import ScreenOperationService
 from backend.app.services.screen_service import ScreenService
+from backend.app.services.setup_service import SetupService, SpeechModelNames
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
@@ -117,6 +122,8 @@ def create_app(
     operated_browser: OperatedBrowser | None = None,
     internet_probe: InternetProbe | None = None,
     mcp_connector: McpConnector | None = None,
+    speech_probe: SpeechServerProbe | None = None,
+    chrome_locator: ChromeLocator | None = None,
 ) -> FastAPI:
     """
     백엔드 앱을 만듭니다.
@@ -131,6 +138,8 @@ def create_app(
     @param operated_browser: Chrome 창을 조작하는 어댑터. 테스트에서 넣고, 비우면 설치된 Chrome을 씁니다.
     @param internet_probe: 인터넷에 닿는지 알아보는 탐침. 테스트에서 넣고, 비우면 검색 주소에 접속해 봅니다.
     @param mcp_connector: MCP 서버를 띄워 붙는 어댑터. 테스트에서 넣고, 비우면 공식 SDK로 프로세스를 띄웁니다.
+    @param speech_probe: 음성 서버의 상태를 묻는 어댑터. 테스트에서 넣고, 비우면 음성 서버의 상태 확인 경로에 묻습니다.
+    @param chrome_locator: Chrome이 있는지 알아보는 어댑터. 테스트에서 넣고, 비우면 이 PC에서 찾습니다.
     @returns: FastAPI 앱
     """
     owns_engine = engine is None
@@ -202,6 +211,7 @@ def create_app(
         await engine_provider.aclose()
         await speech_recognizer.aclose()
         await speech_synthesizer.aclose()
+        await speech_server_probe.aclose()
         await connectivity_service.aclose()
         await web_browser.aclose()
         await web_operator.aclose()
@@ -446,6 +456,29 @@ def create_app(
         speech_reserved_mb=settings.gpu_speech_reserved_mb,
     )
 
+    # 첫 설정 화면: 이 PC의 점검과 모델의 상태를 저마다 맡은 쪽에 물어 모읍니다(UI-18).
+    speech_server_probe = (
+        speech_probe if speech_probe is not None else HttpSpeechServerProbe(settings.speech_link)
+    )
+    setup_service = SetupService(
+        session_factory=session_factory,
+        host=host_connection_service,
+        slots=slot_service,
+        overview=system_overview_service,
+        space=data_storage if isinstance(data_storage, LocalFileStorage) else None,
+        chrome=(
+            chrome_locator
+            if chrome_locator is not None
+            else InstalledChromeLocator(settings.browser)
+        ),
+        speech=speech_server_probe,
+        speech_names=SpeechModelNames(
+            stt=settings.stt.model,
+            tts=settings.tts.resolved_model_dir.name,
+            tts_is_configured=settings.tts.is_configured,
+        ),
+    )
+
     app.state.settings = settings
     app.state.engine = database_engine
     app.state.session_factory = session_factory
@@ -487,6 +520,7 @@ def create_app(
     app.state.quiet_hours_service = quiet_hours_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
+    app.state.setup_service = setup_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -502,6 +536,7 @@ def create_app(
     install_error_handlers(app)
     app.include_router(health.router)
     app.include_router(system.router)
+    app.include_router(setup.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)

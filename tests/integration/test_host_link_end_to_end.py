@@ -55,7 +55,9 @@ from shared.config.settings import (
     ScreenSettings,
     SpeechLinkSettings,
     StorageSettings,
+    SttEngineSettings,
     ToolGatewaySettings,
+    TtsEngineSettings,
     UploadLinkSettings,
     VoiceSettings,
     WebBackendLinkSettings,
@@ -118,6 +120,8 @@ def _build_settings(port: int) -> BackendSettings:
         storage=StorageSettings(_env_file=None),
         gpu=GpuSettings(_env_file=None),
         backup=BackupSettings(_env_file=None),
+        stt=SttEngineSettings(_env_file=None),
+        tts=TtsEngineSettings(_env_file=None),
     )
 
 

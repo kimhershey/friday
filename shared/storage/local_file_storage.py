@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import shutil
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from shared.ports.data_storage import (
     DataStorage,
     ListableStorage,
     LocalPathStorage,
+    SpaceReportingStorage,
     StorageObjectNotFoundError,
     StoredObject,
 )
@@ -22,7 +24,7 @@ from shared.storage.keys import STORAGE_KINDS, InvalidStorageKeyError, StorageKe
 _TEMP_DIR_NAME = ".incoming"
 
 
-class LocalFileStorage(DataStorage, LocalPathStorage, ListableStorage):
+class LocalFileStorage(DataStorage, LocalPathStorage, ListableStorage, SpaceReportingStorage):
     """
     루트 디렉터리 아래에 저장 키대로 파일을 두는 Data Storage.
 
@@ -173,3 +175,13 @@ class LocalFileStorage(DataStorage, LocalPathStorage, ListableStorage):
             return objects
 
         return await asyncio.to_thread(_list)
+
+    async def free_bytes(self) -> int:
+        def _free() -> int:
+            # 루트를 아직 만들지 않았으면 가장 가까운 윗폴더가 놓인 디스크를 봅니다.
+            place = self._root
+            while not place.exists() and place != place.parent:
+                place = place.parent
+            return shutil.disk_usage(place).free
+
+        return await asyncio.to_thread(_free)

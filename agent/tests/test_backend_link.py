@@ -5,6 +5,8 @@
 """
 
 import asyncio
+import platform
+import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -22,6 +24,7 @@ from shared.protocol.host_link import (
     KIND_LINK_ERROR,
     KIND_LINK_PING,
     KIND_LINK_PONG,
+    OS_VERSION_MAX_CHARACTERS,
     HostHello,
     HostWelcome,
     LinkPing,
@@ -138,7 +141,11 @@ async def test_sends_hello_with_service_token() -> None:
         hello = channel.sent[0]
         assert hello.kind == KIND_HOST_HELLO
         assert hello.version == PROTOCOL_VERSION
-        assert HostHello.model_validate(hello.payload).capabilities == ["link"]
+        introduction = HostHello.model_validate(hello.payload)
+        assert introduction.capabilities == ["link"]
+        # 첫 설정의 점검이 Windows 11인지 가리도록 운영체제의 판 번호도 알립니다.
+        assert introduction.platform == sys.platform
+        assert introduction.os_version == platform.version()[:OS_VERSION_MAX_CHARACTERS]
         assert not harness.link.is_connected
 
 

@@ -63,6 +63,8 @@ class BackendSettings:
     @param gpu: GPU 메모리의 전체 크기와 운영 모드별 예산
     @param backup: 자동 백업을 하는 시와 남겨 두는 수
     @param gpu_speech_reserved_mb: 음성 서버의 몫으로 GPU 메모리 예산에서 떼어 두는 크기(MB). 환경변수에서 센 값입니다.
+    @param stt: 음성 인식 서버의 설정. 백엔드는 화면에 보일 모델의 이름만 읽습니다.
+    @param tts: 음성 합성 서버의 설정. 백엔드는 모델의 이름과, 서버를 띄울 설정을 적었는지만 읽습니다.
     """
 
     app: AppSettings
@@ -86,6 +88,8 @@ class BackendSettings:
     storage: StorageSettings
     gpu: GpuSettings
     backup: BackupSettings
+    stt: SttEngineSettings
+    tts: TtsEngineSettings
     gpu_speech_reserved_mb: int = 0
 
     def register_secrets(self) -> None:
@@ -103,6 +107,8 @@ def load_backend_settings() -> BackendSettings:
     @raises pydantic.ValidationError: 필요한 값이 없거나 틀렸을 때
     """
     gpu = GpuSettings()
+    stt = SttEngineSettings()
+    tts = TtsEngineSettings()
     return BackendSettings(
         app=AppSettings(),
         logging=LoggingSettings(),
@@ -125,8 +131,8 @@ def load_backend_settings() -> BackendSettings:
         storage=StorageSettings(),
         gpu=gpu,
         backup=BackupSettings(),
+        stt=stt,
+        tts=tts,
         # 작업 실행기와 같은 환경변수로 같은 값을 셉니다.
-        gpu_speech_reserved_mb=speech_gpu_reserve_mb(
-            gpu, SpeechServerSettings(), SttEngineSettings(), TtsEngineSettings()
-        ),
+        gpu_speech_reserved_mb=speech_gpu_reserve_mb(gpu, SpeechServerSettings(), stt, tts),
     )

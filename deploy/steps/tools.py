@@ -13,16 +13,12 @@ from pathlib import Path
 
 from deploy.commands import CommandRunner
 from deploy.step import StepResult, StepStatus
+from shared.config.chrome_location import find_installed_chrome
 
 _MINIMUM_PYTHON = (3, 12)
 _MINIMUM_NODE_MAJOR = 22
 _NODE_VERSION = re.compile(r"v(\d+)\.")
 _INSTALL_GUIDE = "docs/install.md의 '준비물'을 보고 설치한 뒤 다시 실행하세요."
-
-# Chrome을 찾아볼 이름과 자리. 자리는 Windows의 기본 설치 위치입니다.
-_CHROME_NAMES = ("chrome", "google-chrome", "google-chrome-stable")
-_CHROME_WINDOWS_PARTS = ("Google", "Chrome", "Application", "chrome.exe")
-_CHROME_ROOT_VARIABLES = ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
 
 
 class RequiredToolsStep:
@@ -141,18 +137,7 @@ class ChromeStep:
 
     def _find_installed(self) -> str | None:
         """PATH와 Windows의 기본 설치 위치에서 Chrome을 찾습니다."""
-        for name in _CHROME_NAMES:
-            path = self._runner.find(name)
-            if path is not None:
-                return path
-        for variable in _CHROME_ROOT_VARIABLES:
-            root = self._environment.get(variable)
-            if not root:
-                continue
-            candidate = Path(root).joinpath(*_CHROME_WINDOWS_PARTS)
-            if candidate.is_file():
-                return str(candidate)
-        return None
+        return find_installed_chrome(self._runner.find, self._environment)
 
 
 class InferenceServerStep:

@@ -30,12 +30,11 @@ from shared.config.settings import (
     TtsEngineSettings,
 )
 from shared.domain.operating_mode import OperatingMode
+from shared.protocol.speech_link import SPEECH_HEALTH_PATH
 
 logger = logging.getLogger(__name__)
 
 _UNHEALTHY_THRESHOLD = 3
-# 음성 서버가 준비됐는지 답하는 경로(IF-07). 준비됐으면 200, 아니면 503입니다.
-_HEALTH_PATH = "/health"
 
 
 @dataclass(frozen=True)
@@ -77,7 +76,7 @@ def _module_spec(unit_id: str, name: str, module: str, base_url: str) -> Executi
         command=(sys.executable, "-m", module),
         working_dir=PROJECT_ROOT,
         start_order=0,
-        health_url=f"{base_url}{_HEALTH_PATH}",
+        health_url=f"{base_url}{SPEECH_HEALTH_PATH}",
     )
 
 

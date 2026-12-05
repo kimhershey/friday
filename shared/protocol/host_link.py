@@ -61,6 +61,9 @@ HOST_LINK_PATH = "/links/host"
 # 표시 창(막과 마크 창, 프라이데이 화면 창)과 트레이를 다룰 수 있음(HST-STAT-04).
 CAPABILITY_DISPLAY = "display"
 
+# 자기소개에 적는 운영체제 판 번호의 최대 길이(글자). 보내는 쪽이 이 길이로 자릅니다.
+OS_VERSION_MAX_CHARACTERS = 64
+
 _Level = Annotated[int, Field(ge=LEVEL_MIN, le=LEVEL_MAX)]
 _Identifier = Annotated[str, Field(min_length=1, max_length=64)]
 _SampleRate = Annotated[int, Field(ge=SAMPLE_RATE_MIN, le=SAMPLE_RATE_MAX)]
@@ -89,11 +92,13 @@ class HostHello(_Message):
 
     @param agent_version: 호스트 에이전트의 버전
     @param platform: 운영체제 이름(예: win32)
+    @param os_version: 운영체제의 판 번호(예: 10.0.22631). 알리지 않는 옛 에이전트는 빈 글
     @param capabilities: 이 호스트 에이전트가 수행할 수 있는 기능 이름 목록
     """
 
     agent_version: str
     platform: str
+    os_version: Annotated[str, Field(max_length=OS_VERSION_MAX_CHARACTERS)] = ""
     capabilities: list[str] = Field(default_factory=list)
 
 

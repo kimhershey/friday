@@ -7,21 +7,11 @@
 """
 
 from fastapi import APIRouter, Response, status
-from pydantic import BaseModel
 
 from engines.runtime import Engine, EngineRunner, EngineState
+from shared.protocol.speech_link import SPEECH_HEALTH_PATH, SpeechHealthResponse
 
-HEALTH_PATH = "/health"
-
-
-class HealthResponse(BaseModel):
-    """
-    서버의 상태.
-
-    @param state: 엔진의 상태(올리는 중, 준비됨, 실패)
-    """
-
-    state: EngineState
+HEALTH_PATH = SPEECH_HEALTH_PATH
 
 
 def create_health_router[EngineT: Engine](runner: EngineRunner[EngineT]) -> APIRouter:
@@ -34,9 +24,9 @@ def create_health_router[EngineT: Engine](runner: EngineRunner[EngineT]) -> APIR
     router = APIRouter()
 
     @router.get(HEALTH_PATH)
-    async def health(response: Response) -> HealthResponse:
+    async def health(response: Response) -> SpeechHealthResponse:
         if runner.state is not EngineState.READY:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return HealthResponse(state=runner.state)
+        return SpeechHealthResponse(state=runner.state)
 
     return router
