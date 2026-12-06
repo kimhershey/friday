@@ -108,6 +108,43 @@
   resize: vertical;
 }
 
+.toolFields {
+  margin-top: 8px;
+}
+
+.toolFields .formLabel + .select,
+.toolFields .select + .formLabel {
+  margin-top: 4px;
+}
+
+.select {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.code {
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.input[aria-invalid="true"] {
+  border-style: dashed;
+}
+
+.formHint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-text);
+}
+
 .formActions {
   display: flex;
   flex-wrap: wrap;
@@ -154,6 +191,7 @@
 .iconButton:focus-visible,
 .chip:focus-visible,
 .input:focus-visible,
+.select:focus-visible,
 .textButton:focus-visible,
 .primaryButton:focus-visible {
   outline: 2px solid var(--frd-accent);

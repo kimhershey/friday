@@ -217,6 +217,25 @@ async def test_a_corrected_answer_left_in_the_chat_is_confirmed(
     assert (sample["score"], sample["corrected_text"]) == (1.0, "서울입니다")
 
 
+async def test_the_correct_tool_call_stays_when_the_answer_is_corrected_again_in_review(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    _, answers = await _conversation(db_engine, _plain_turn("내일 날씨는", "모르겠습니다"))
+    tool_call = {"name": "web_search", "arguments": {"query": "내일 날씨"}}
+    await _leave(client, answers[0], corrected_text="맑습니다", corrected_tool_call=tool_call)
+    sample = await _only(client, "confirmed")
+    assert sample["corrected_tool_call"] == tool_call
+
+    # 검토 화면에서 글만 다시 고쳐도 올바른 도구 호출은 남습니다.
+    response = await _decide(
+        client, sample["id"], status="confirmed", corrected_text="내일은 맑습니다"
+    )
+
+    assert response.status_code == 200, response.text
+    view = response.json()
+    assert (view["corrected_text"], view["corrected_tool_call"]) == ("내일은 맑습니다", tool_call)
+
+
 @pytest.mark.parametrize(("score", "status"), [(0.7, "confirmed"), (0.6, "candidate")])
 async def test_a_direct_score_is_confirmed_from_the_threshold(
     client: httpx.AsyncClient, db_engine: AsyncEngine, score: float, status: str

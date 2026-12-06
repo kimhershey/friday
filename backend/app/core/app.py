@@ -352,6 +352,8 @@ def create_app(
             timezone=settings.app.timezone,
         )
     )
+    # 올바른 도구 호출(TR-09)로 적은 이름이 등록된 도구인지 확인하게 잇습니다.
+    feedback_service.use_tool_lookup(lambda name: tool_registry.get(name) is not None)
     # MCP 서버: 사용자가 도구 창에서 더하고 검토한 서버의 도구만 같은 등록부에 올립니다(EX-03).
     if mcp_connector is None:
         mcp_connector = SdkMcpConnector(

@@ -13,6 +13,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
+from backend.app.schemas.feedback import CorrectedToolCall
 from shared.domain.auto_score import AutoSignal
 from shared.domain.feedback import (
     MAX_CORRECTION_CHARACTERS,
@@ -54,6 +55,7 @@ class SampleView(_Schema):
     @param question: 사용자가 한 말
     @param answer: 프라이데이가 한 원래의 답
     @param corrected_text: 고친 답. 없으면 None
+    @param corrected_tool_call: 고친 답과 함께 남긴 올바른 도구 호출(TR-09). 없으면 None
     @param reason_tags: 이유 태그
     @param needs_review: 밖에서 읽은 글이 든 턴인지
     @param can_confirm: 고친 답을 적지 않고도 확정할 수 있는지(점수가 기준 이상이거나 고친 답이 있음)
@@ -77,6 +79,7 @@ class SampleView(_Schema):
     question: str
     answer: str
     corrected_text: str | None
+    corrected_tool_call: CorrectedToolCall | None = None
     reason_tags: list[ReasonTag]
     needs_review: bool
     can_confirm: bool

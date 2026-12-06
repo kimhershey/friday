@@ -59,6 +59,7 @@ function sample(overrides: Partial<TrainingSample> = {}): TrainingSample {
     question: "질문",
     answer: "답",
     correctedText: null,
+    correctedToolCall: null,
     reasonTags: [],
     needsReview: false,
     canConfirm: true,

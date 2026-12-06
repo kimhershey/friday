@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { withToolReason } from "@/features/feedback/lib/correctedTool";
 import {
   canTakeReasons,
   indexByMessage,
@@ -23,6 +24,7 @@ import {
 } from "@/features/feedback/services/feedbackClient";
 import type {
   AnswerFeedback,
+  CorrectedToolCall,
   FeedbackActions,
   FeedbackDraft,
   FeedbackRating,
@@ -153,12 +155,14 @@ export function useAnswerFeedback(
   );
 
   const correct = useCallback(
-    (messageId: string, text: string): Promise<boolean> => {
+    (messageId: string, text: string, toolCall: CorrectedToolCall | null): Promise<boolean> => {
       // 나쁨에 붙여 둔 이유는 고친 답으로 넘어가도 그대로 둡니다.
       const previous = feedbackOf(messageId);
       const keepsReasons = previous !== null && canTakeReasons(markOf(previous));
-      const reasonTags = keepsReasons ? previous.reasonTags : [];
-      return leave(messageId, { correctedText: text, reasonTags });
+      const keptTags = keepsReasons ? previous.reasonTags : [];
+      // 올바른 도구 호출을 적었으면 "도구를 잘못 씀"이라는 이유도 함께 붙입니다.
+      const reasonTags = withToolReason(keptTags, toolCall);
+      return leave(messageId, { correctedText: text, reasonTags, correctedToolCall: toolCall });
     },
     [feedbackOf, leave],
   );

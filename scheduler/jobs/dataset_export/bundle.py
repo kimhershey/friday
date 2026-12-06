@@ -25,7 +25,7 @@ from harness.loop.trace import TurnInputRecord, TurnTrace
 from harness.messages import Message, Role, TextPart, hide_sensitive_results, render_text_part
 from shared.db.repositories.export_read_repository import ConfirmedPair, TurnRun
 from shared.domain.datasets import DATASET_DATA_FILES, EXPORT_FORMAT
-from shared.domain.feedback import SCORE_HIGH_FROM, pair_hash
+from shared.domain.feedback import NO_TOOL_NAME, SCORE_HIGH_FROM, pair_hash
 from shared.privacy.scan import MaskKind, PrivacyScanner
 
 # 실행 기록에 적는 에이전트의 이름
@@ -140,6 +140,7 @@ class BundleSample:
     @param tools: 모델에 알려 준 도구 정의
     @param steps: 실행 기록의 단계
     @param has_full_input: 입력의 전문이 남아 있어 지시문과 지난 대화까지 담았는지
+    @param corrected_tool_call: 고친 답과 함께 남긴 올바른 도구 호출(TR-09). 남기지 않았으면 None
     """
 
     sample_id: uuid.UUID
@@ -159,6 +160,7 @@ class BundleSample:
     total_tokens: int
     metadata: Mapping[str, Any]
     has_full_input: bool
+    corrected_tool_call: Mapping[str, Any] | None = None
 
     @property
     def mask_count(self) -> int:
@@ -357,6 +359,20 @@ def _steps(
     return steps
 
 
+def _corrected_tool_call(pair: ConfirmedPair, masker: Masker) -> dict[str, Any] | None:
+    """
+    고친 답과 함께 남긴 올바른 도구 호출을 묶음에 적을 모양으로 바꿉니다(TR-09). 인자의 글은 가립니다.
+
+    @returns: 도구의 이름과 인자. 도구를 부르지 않았어야 하면 이름이 None, 남기지 않았으면 값 자체가 None
+    """
+    if pair.corrected_text is None or pair.corrected_tool_name is None:
+        return None
+    if pair.corrected_tool_name == NO_TOOL_NAME:
+        return {"name": None, "arguments": {}}
+    arguments = masker.json(dict(pair.corrected_tool_arguments or {}))
+    return {"name": pair.corrected_tool_name, "arguments": arguments}
+
+
 def _without_sensitive_results(material: TurnMaterial) -> TurnMaterial:
     """민감하다고 표시한 도구의 결과를 자리 표시로 바꾼 재료를 내줍니다(TR-13)."""
     ids = [message_id for message_id, _ in material.turn_messages]
@@ -418,6 +434,8 @@ def build_sample(
         masker=extra_masker,
     )
 
+    # 4) 올바른 도구 호출과 그 밖의 곁들이는 값
+    corrected_tool_call = _corrected_tool_call(pair, extra_masker)
     metadata: dict[str, Any] = {
         "source": AGENT_NAME,
         "sample_id": str(pair.sample_id),
@@ -426,6 +444,8 @@ def build_sample(
         "corrected": pair.corrected_text is not None,
         "has_full_input": material.input_record is not None,
     }
+    if corrected_tool_call is not None:
+        metadata["corrected_tool_call"] = corrected_tool_call
     if run is not None:
         metadata.update(spec_label=run.spec_label, slot=run.slot, mode=run.mode)
 
@@ -447,6 +467,7 @@ def build_sample(
         total_tokens=total_tokens,
         metadata=metadata,
         has_full_input=material.input_record is not None,
+        corrected_tool_call=corrected_tool_call,
     )
 
 
@@ -462,14 +483,23 @@ def sft_line(sample: BundleSample) -> dict[str, Any]:
 
 
 def conversation_line(sample: BundleSample) -> dict[str, Any]:
-    """대화 전체 형식 한 줄. 지시문, 지난 대화, 도구 호출 과정, 답과 도구 정의를 담습니다."""
-    return {
+    """
+    대화 전체 형식 한 줄. 지시문, 지난 대화, 도구 호출 과정, 답과 도구 정의를 담습니다.
+
+    사용자가 올바른 도구 호출을 남긴 표본에는 `corrected_tool_call`을 더합니다(TR-09). 그 표본의
+    `messages`에 든 이 턴의 도구 호출은 사용자가 틀렸다고 한 것이므로, 학습기는 그 자리에
+    `corrected_tool_call`을 써야 합니다.
+    """
+    line: dict[str, Any] = {
         "messages": list(sample.messages),
         "tools": list(sample.tools),
         "model": sample.model,
         "feedback": sample.feedback,
         "sample_id": str(sample.sample_id),
     }
+    if sample.corrected_tool_call is not None:
+        line["corrected_tool_call"] = dict(sample.corrected_tool_call)
+    return line
 
 
 def trace_values(sample: BundleSample) -> tuple[Any, ...]:

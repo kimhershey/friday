@@ -8,13 +8,14 @@
 
 import { useId, useState, type ReactNode } from "react";
 
+import { formatToolArguments } from "@/features/feedback/lib/correctedTool";
 import {
   formatSampleTime,
   formatScore,
   isRatedByUser,
   ratingMarkOf,
 } from "@/features/feedback/lib/sampleView";
-import { MAX_CORRECTION_LENGTH } from "@/features/feedback/types/feedback";
+import { MAX_CORRECTION_LENGTH, NO_TOOL_NAME } from "@/features/feedback/types/feedback";
 import type {
   DecideSample,
   SampleStatus,
@@ -60,6 +61,14 @@ export function CandidateCard({ sample, onDecide }: CandidateCardProps): ReactNo
   // 사용자의 평가와 자동 점수가 함께 있으면 자동 점수도 따로 적습니다.
   const hasSeparateAutoScore = isUserRated && sample.autoScore !== null;
   const autoMark = sample.autoOrigin === "judge" ? marks.judge : marks.auto;
+  // 고친 답과 함께 남긴 올바른 도구 호출(TR-09). 쓰지 않았어야 하는 경우는 문구로 적습니다.
+  const toolCall = sample.correctedToolCall;
+  let toolLine: string | null = null;
+  if (toolCall !== null && toolCall.name === NO_TOOL_NAME) {
+    toolLine = labels.correctedToolNone;
+  } else if (toolCall !== null) {
+    toolLine = `${toolCall.name} ${formatToolArguments(toolCall)}`.trim();
+  }
 
   /** 고른 상태로 옮깁니다. 고친 답을 적었으면 함께 보냅니다. */
   const decide = async (status: SampleStatus, takesCorrection: boolean): Promise<void> => {
@@ -84,6 +93,12 @@ export function CandidateCard({ sample, onDecide }: CandidateCardProps): ReactNo
         <>
           <p className={styles.caption}>{labels.corrected}</p>
           <p className={styles.answer}>{sample.correctedText}</p>
+        </>
+      )}
+      {toolLine !== null && (
+        <>
+          <p className={styles.caption}>{labels.correctedTool}</p>
+          <p className={styles.answer}>{toolLine}</p>
         </>
       )}
 

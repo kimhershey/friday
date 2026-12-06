@@ -9,7 +9,7 @@
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -39,6 +39,9 @@ class ConfirmedPair:
     @param corrected_text: 고친 답. 없으면 None
     @param score: 표본의 점수
     @param answered_at: 답한 시각
+    @param corrected_tool_name: 고친 답과 함께 남긴 올바른 도구의 이름(TR-09). 부르지 않았어야 하면 `none`,
+        남기지 않았으면 None
+    @param corrected_tool_arguments: 그 도구에 넘겼어야 하는 인자. 남기지 않았으면 None
     """
 
     sample_id: uuid.UUID
@@ -50,6 +53,8 @@ class ConfirmedPair:
     corrected_text: str | None
     score: float
     answered_at: datetime
+    corrected_tool_name: str | None = None
+    corrected_tool_arguments: Mapping[str, Any] | None = None
 
     @property
     def output(self) -> str:
@@ -160,8 +165,12 @@ class ExportReadRepository:
         for sample, answer in rows:
             latest = feedback.get(sample.message_id)
             corrected_text: str | None = None
+            tool_name: str | None = None
+            tool_arguments: Mapping[str, Any] | None = None
             if latest is not None and latest.kind == FeedbackKind.CORRECTION.value:
                 corrected_text = latest.corrected_text
+                tool_name = latest.corrected_tool_name
+                tool_arguments = latest.corrected_tool_arguments
             pairs.append(
                 ConfirmedPair(
                     sample_id=sample.id,
@@ -173,6 +182,8 @@ class ExportReadRepository:
                     corrected_text=corrected_text,
                     score=sample.score,
                     answered_at=answer.created_at,
+                    corrected_tool_name=tool_name,
+                    corrected_tool_arguments=tool_arguments,
                 )
             )
         return pairs

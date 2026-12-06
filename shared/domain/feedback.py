@@ -21,6 +21,11 @@ MAX_CORRECTION_CHARACTERS = 8000
 # 한 번에 붙일 수 있는 이유 태그의 수.
 MAX_REASON_TAGS = 5
 
+# 고친 답에 함께 남기는 올바른 도구 호출(TR-09)에서 "도구를 부르지 않았어야 한다"를 뜻하는 이름.
+NO_TOOL_NAME = "none"
+# 올바른 도구 호출의 인자를 JSON으로 적었을 때의 최대 글자 수.
+MAX_TOOL_ARGUMENTS_CHARACTERS = 4000
+
 
 class FeedbackKind(StrEnum):
     """피드백의 종류."""

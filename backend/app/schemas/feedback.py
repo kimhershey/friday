@@ -7,19 +7,23 @@
 화면에 보일 문구는 웹이 고릅니다.
 """
 
+import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from shared.domain.feedback import (
     MAX_CORRECTION_CHARACTERS,
     MAX_REASON_TAGS,
+    MAX_TOOL_ARGUMENTS_CHARACTERS,
+    NO_TOOL_NAME,
     FeedbackKind,
     ReasonTag,
     ScoreOrigin,
 )
+from shared.domain.tools import MAX_TOOL_NAME_CHARACTERS
 
 _CorrectedText = Annotated[
     str,
@@ -33,6 +37,33 @@ class _Schema(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+_ToolName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TOOL_NAME_CHARACTERS),
+]
+
+
+class CorrectedToolCall(_Schema):
+    """
+    고친 답과 함께 남기는 올바른 도구 호출(TR-09).
+
+    @param name: 불렀어야 하는 도구의 이름. 도구를 부르지 않았어야 하면 `none`
+    @param arguments: 그 도구에 넘겼어야 하는 인자. 모르면 비워 둡니다.
+    """
+
+    name: _ToolName
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _arguments_fit(self) -> Self:
+        if self.name == NO_TOOL_NAME and self.arguments:
+            raise ValueError("도구를 부르지 않았어야 한다면 인자를 적을 수 없습니다")
+        written = json.dumps(self.arguments, ensure_ascii=False)
+        if len(written) > MAX_TOOL_ARGUMENTS_CHARACTERS:
+            raise ValueError("인자가 너무 깁니다")
+        return self
+
+
 class FeedbackBody(_Schema):
     """
     답 하나에 남기는 피드백. `rating`, `score`, `corrected_text` 가운데 하나만 적습니다.
@@ -41,6 +72,7 @@ class FeedbackBody(_Schema):
     @param score: 0에서 1 사이의 점수
     @param corrected_text: 고친 답. 원래의 답에는 나쁨이 매겨집니다.
     @param reason_tags: 이유 태그. 같은 것을 두 번 적을 수 없습니다.
+    @param corrected_tool_call: 올바른 도구 호출. 고친 답과 함께만 적을 수 있습니다.
     """
 
     rating: Literal["good", "bad"] | None = None
@@ -49,12 +81,15 @@ class FeedbackBody(_Schema):
     reason_tags: Annotated[list[ReasonTag], Field(max_length=MAX_REASON_TAGS)] = Field(
         default_factory=list
     )
+    corrected_tool_call: CorrectedToolCall | None = None
 
     @model_validator(mode="after")
     def _exactly_one_kind(self) -> Self:
         given = [self.rating is not None, self.score is not None, self.corrected_text is not None]
         if sum(given) != 1:
             raise ValueError("rating, score, corrected_text 가운데 하나만 적어야 합니다")
+        if self.corrected_tool_call is not None and self.corrected_text is None:
+            raise ValueError("올바른 도구 호출은 고친 답과 함께 적어야 합니다")
         if len(set(self.reason_tags)) != len(self.reason_tags):
             raise ValueError("같은 이유 태그를 두 번 적을 수 없습니다")
         return self
@@ -70,6 +105,7 @@ class FeedbackView(_Schema):
     @param score: 원래의 답에 매긴 점수(0에서 1)
     @param origin: 점수를 누가 매겼는지
     @param corrected_text: 고친 답. 평가만 했으면 None
+    @param corrected_tool_call: 올바른 도구 호출. 남기지 않았으면 None
     @param needs_review: 밖에서 읽은 글이 든 턴이라, 학습 표본으로 쓰기 전에 확인이 필요한지
     """
 
@@ -79,6 +115,7 @@ class FeedbackView(_Schema):
     score: float
     origin: ScoreOrigin
     corrected_text: str | None
+    corrected_tool_call: CorrectedToolCall | None = None
     reason_tags: list[ReasonTag]
     needs_review: bool
     created_at: datetime

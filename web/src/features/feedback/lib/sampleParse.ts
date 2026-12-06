@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "@/common/lib/apiError";
+import { parseCorrectedToolCall } from "@/features/feedback/lib/correctedTool";
 import { FEEDBACK_KINDS, REASON_TAGS, type ReasonTag } from "@/features/feedback/types/feedback";
 import {
   AUTO_SIGNALS,
@@ -106,6 +107,7 @@ export function parseTrainingSample(data: unknown): TrainingSample | null {
     question,
     answer,
     correctedText: typeof data.corrected_text === "string" ? data.corrected_text : null,
+    correctedToolCall: parseCorrectedToolCall(data.corrected_tool_call),
     reasonTags: parseReasonTags(data.reason_tags),
     needsReview: data.needs_review === true,
     canConfirm: data.can_confirm === true,

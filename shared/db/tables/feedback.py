@@ -46,6 +46,8 @@ class FeedbackEventRow(Base):
     @param score: 원래의 답에 매긴 점수(0에서 1). 거둔 줄은 None
     @param origin: 점수를 누가 매겼는지
     @param corrected_text: 고친 답. 고친 답이 아니면 None
+    @param corrected_tool_name: 고친 답과 함께 남긴 올바른 도구의 이름. 부르지 않았어야 하면 `none`, 남기지 않았으면 None
+    @param corrected_tool_arguments: 그 도구에 넘겼어야 하는 인자. 남기지 않았으면 None
     @param reason_tags: 이유 태그의 목록
     @param channel: 어디서 남겼는지(화면, 음성)
     @param needs_review: 외부 내용을 읽은 턴이라 표본으로 쓰기 전에 확인이 필요한지
@@ -70,6 +72,8 @@ class FeedbackEventRow(Base):
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     origin: Mapped[str] = mapped_column(String(16), nullable=False)
     corrected_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    corrected_tool_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    corrected_tool_arguments: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     reason_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")

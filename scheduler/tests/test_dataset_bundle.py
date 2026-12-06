@@ -57,6 +57,8 @@ def _pair(
     corrected: str | None = None,
     score: float = 1.0,
     message_id: uuid.UUID | None = None,
+    tool_name: str | None = None,
+    tool_arguments: dict[str, object] | None = None,
 ) -> ConfirmedPair:
     return ConfirmedPair(
         sample_id=uuid.uuid4(),
@@ -68,6 +70,8 @@ def _pair(
         corrected_text=corrected,
         score=score,
         answered_at=_STARTED,
+        corrected_tool_name=tool_name,
+        corrected_tool_arguments=tool_arguments,
     )
 
 
@@ -137,6 +141,44 @@ def test_corrected_text_is_the_output() -> None:
     assert sample.output == "고친 답"
     assert sample.metadata["corrected"] is True
     assert sample.messages[-1] == {"role": "assistant", "content": "고친 답"}
+
+
+def test_the_correct_tool_call_goes_into_the_conversation_line_and_metadata() -> None:
+    pair = _pair(
+        "민수에게 메일 보내 줘",
+        "보낼 수 없습니다.",
+        corrected="메일을 보냈습니다.",
+        tool_name="send_mail",
+        tool_arguments={"to": "minsu@example.co.kr", "count": 1},
+    )
+
+    sample = build_sample(TurnMaterial(pair=pair), _SCANNER)
+
+    assert sample is not None
+    # 인자에 든 개인정보는 가리고, 글이 아닌 값은 그대로 둡니다.
+    expected = {"name": "send_mail", "arguments": {"to": "[이메일 가림]", "count": 1}}
+    assert sample.corrected_tool_call == expected
+    assert sample.metadata["corrected_tool_call"] == expected
+    assert conversation_line(sample)["corrected_tool_call"] == expected
+    assert json.loads(trace_values(sample)[12])["corrected_tool_call"] == expected
+    assert sample.extra_mask_count == 1
+
+
+def test_no_tool_is_written_as_a_call_without_a_name() -> None:
+    pair = _pair(answer="검색해 보니 안녕하세요", corrected="안녕하세요", tool_name="none")
+
+    sample = build_sample(TurnMaterial(pair=pair), _SCANNER)
+
+    assert sample is not None
+    assert conversation_line(sample)["corrected_tool_call"] == {"name": None, "arguments": {}}
+
+
+def test_samples_without_a_correct_tool_call_keep_the_old_line_shape() -> None:
+    sample = build_sample(TurnMaterial(pair=_pair(answer="틀린 답", corrected="고친 답")), _SCANNER)
+
+    assert sample is not None
+    assert "corrected_tool_call" not in conversation_line(sample)
+    assert "corrected_tool_call" not in sample.metadata
 
 
 def test_personal_data_is_masked_everywhere() -> None:

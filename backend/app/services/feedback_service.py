@@ -10,12 +10,14 @@
 
 import logging
 import uuid
+from collections.abc import Callable
 
 from fastapi import status
 
 from backend.app.core.errors import ApiError
 from backend.app.repositories.conversation_repository import ConversationRepository
 from backend.app.schemas.feedback import (
+    CorrectedToolCall,
     FeedbackBody,
     FeedbackList,
     FeedbackSettingsBody,
@@ -33,6 +35,7 @@ from shared.domain.feedback import (
     COLLECTION_SETTING_KEY,
     EXCLUDE_SENSITIVE_TOOLS_DEFAULT,
     EXCLUDE_SENSITIVE_TOOLS_SETTING_KEY,
+    NO_TOOL_NAME,
     SCORE_BAD,
     SCORE_GOOD,
     FeedbackKind,
@@ -45,6 +48,20 @@ from shared.feedback.sample_sync import SampleSynchronizer
 logger = logging.getLogger(__name__)
 
 
+def corrected_tool_call_of(row: FeedbackEventRow) -> CorrectedToolCall | None:
+    """
+    피드백의 줄에 남은 올바른 도구 호출을 꺼냅니다(TR-09).
+
+    @param row: 피드백 한 줄
+    @returns: 올바른 도구 호출. 남기지 않았으면 None
+    """
+    if row.corrected_tool_name is None:
+        return None
+    return CorrectedToolCall(
+        name=row.corrected_tool_name, arguments=dict(row.corrected_tool_arguments or {})
+    )
+
+
 def _view(row: FeedbackEventRow) -> FeedbackView:
     """테이블의 줄을 화면용으로 바꿉니다. 거둔 줄은 넘기지 않습니다."""
     return FeedbackView(
@@ -54,6 +71,7 @@ def _view(row: FeedbackEventRow) -> FeedbackView:
         score=row.score if row.score is not None else SCORE_BAD,
         origin=ScoreOrigin(row.origin),
         corrected_text=row.corrected_text,
+        corrected_tool_call=corrected_tool_call_of(row),
         reason_tags=[ReasonTag(tag) for tag in row.reason_tags],
         needs_review=row.needs_review,
         created_at=row.created_at,
@@ -66,6 +84,14 @@ def _is_withdrawn(row: FeedbackEventRow) -> bool:
 
 def _answer_not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "feedback_answer_not_found", "평가할 답이 없습니다")
+
+
+def _tool_unknown() -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "feedback_tool_unknown",
+        "올바른 도구로 적은 이름의 도구가 없습니다",
+    )
 
 
 def _collection_off() -> ApiError:
@@ -86,6 +112,8 @@ class FeedbackService:
     @param session_factory: DB 세션을 만드는 공장
     @param collection_default: 사용자가 정한 적이 없을 때 피드백을 모을지(환경변수에서 읽은 값)
     @param sample_sync: 피드백이 바뀔 때 그 답의 학습 표본을 맞추는 일. 넘기지 않으면 기본 규칙을 씁니다.
+    @param is_known_tool: 이름이 지금 등록된 도구인지 알려 주는 함수. 올바른 도구 호출의 이름을 확인합니다.
+        넘기지 않으면 이름을 확인하지 않습니다.
     """
 
     def __init__(
@@ -94,10 +122,20 @@ class FeedbackService:
         session_factory: SessionFactory,
         collection_default: bool,
         sample_sync: SampleSynchronizer | None = None,
+        is_known_tool: Callable[[str], bool] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._collection_default = collection_default
         self._sample_sync = sample_sync if sample_sync is not None else SampleSynchronizer()
+        self._is_known_tool = is_known_tool
+
+    def use_tool_lookup(self, is_known_tool: Callable[[str], bool]) -> None:
+        """
+        올바른 도구 호출의 이름을 확인할 함수를 잇습니다. 도구 등록부가 이 서비스보다 나중에 만들어져 따로 잇습니다.
+
+        @param is_known_tool: 이름이 지금 등록된 도구인지 알려 주는 함수
+        """
+        self._is_known_tool = is_known_tool
 
     # ── 설정 ───────────────────────────────────────────────
 
@@ -170,7 +208,8 @@ class FeedbackService:
         @param body: 평가, 점수, 고친 답 가운데 하나와 이유 태그
         @param channel: 어디서 남겼는지(화면, 음성)
         @param reviewing: 이미 모은 표본을 검토하며 남기는 것인지. 그러면 수집을 꺼 두었어도 받습니다.
-        @raises ApiError 수집이 꺼져 있을 때(409), 그런 답이 없을 때(404)
+        @raises ApiError 수집이 꺼져 있을 때(409), 그런 답이 없을 때(404),
+            올바른 도구로 적은 이름의 도구가 없을 때(422)
         """
         if not reviewing:
             await self._require_collection()
@@ -188,8 +227,13 @@ class FeedbackService:
             read_external = await conversations.turn_read_external(
                 message.conversation_id, message.turn_index
             )
+            repository = FeedbackRepository(session)
+            # 올바른 도구의 이름은 등록된 도구여야 합니다. 앞서 남긴 이름을 그대로 다시 남기는 것은 받습니다.
+            previous = await repository.latest_for_message(message_id)
+            if not self._accepts_tool(body.corrected_tool_call, previous):
+                raise _tool_unknown()
             row = _build_row(message, body, channel=channel, needs_review=read_external)
-            saved = await FeedbackRepository(session).add(row)
+            saved = await repository.add(row)
             # 같은 트랜잭션에서 이 답의 학습 표본을 맞춥니다.
             await self._sample_sync.sync(session, message)
             return _view(saved)
@@ -263,6 +307,24 @@ class FeedbackService:
             is_recorded = conversation.recorded
         return FeedbackList(items=items, collection=settings.collection, recorded=is_recorded)
 
+    def _accepts_tool(
+        self, tool_call: CorrectedToolCall | None, previous: FeedbackEventRow | None
+    ) -> bool:
+        """
+        올바른 도구로 적은 이름을 받아도 되는지 봅니다.
+
+        @param tool_call: 이번에 적은 올바른 도구 호출. 적지 않았으면 None
+        @param previous: 같은 답에 앞서 남긴 피드백. 없으면 None
+        @returns: 적지 않았거나, 도구를 부르지 않았어야 한다는 뜻이거나, 등록된 도구이거나,
+            앞서 남긴 이름과 같으면 True
+        """
+        if tool_call is None or tool_call.name == NO_TOOL_NAME:
+            return True
+        if self._is_known_tool is None or self._is_known_tool(tool_call.name):
+            return True
+        # 그 사이에 빠진 도구(예: 연결을 끊은 MCP 서버의 도구)라도 이유만 바꿔 다시 남길 수 있게 합니다.
+        return previous is not None and previous.corrected_tool_name == tool_call.name
+
     async def _require_collection(self) -> None:
         """수집이 꺼져 있으면 받지 않습니다(TR-13)."""
         settings = await self.get_settings()
@@ -290,6 +352,7 @@ def _build_row(
 ) -> FeedbackEventRow:
     """요청을 피드백 한 줄로 바꿉니다."""
     kind, origin, score = _grade(body)
+    tool_call = body.corrected_tool_call
     return FeedbackEventRow(
         conversation_id=message.conversation_id,
         turn_index=message.turn_index,
@@ -298,6 +361,8 @@ def _build_row(
         score=score,
         origin=origin.value,
         corrected_text=body.corrected_text,
+        corrected_tool_name=tool_call.name if tool_call is not None else None,
+        corrected_tool_arguments=dict(tool_call.arguments) if tool_call is not None else None,
         reason_tags=[tag.value for tag in body.reason_tags],
         channel=channel.value,
         needs_review=needs_review,
