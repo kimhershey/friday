@@ -36,6 +36,7 @@ _WINDOW_TITLES = {
     FeatureWindow.MODELS: "모델 창",
     FeatureWindow.MEMORY: "기억 창",
     FeatureWindow.APPROVALS: "승인과 권한 창",
+    FeatureWindow.JOBS: "작업 창",
     FeatureWindow.ACTIVITY: "활동 기록 창",
     FeatureWindow.TOOLS: "도구 창",
     FeatureWindow.SCHEDULES: "예약 창",

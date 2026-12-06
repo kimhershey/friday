@@ -1,0 +1,97 @@
+/* 작업 창의 진행 중 카드: 제목과 상태 줄, 진행 막대, 단계 줄, 단추(시안 WJobs). */
+
+.card {
+  padding: 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.35);
+}
+
+.card + .card {
+  margin-top: 10px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--frd-text);
+}
+
+.status {
+  font-size: 12px;
+  color: var(--frd-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 10px;
+  appearance: none;
+  border: 0;
+  background: rgba(var(--frd-text-rgb), 0.14);
+  color: var(--frd-accent);
+}
+
+.progress::-webkit-progress-bar {
+  background: rgba(var(--frd-text-rgb), 0.14);
+}
+
+.progress::-webkit-progress-value {
+  background: var(--frd-accent);
+}
+
+.progress::-moz-progress-bar {
+  background: var(--frd-accent);
+}
+
+.step {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.button,
+.dangerButton {
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  background: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  color: var(--frd-text);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.dangerButton {
+  color: var(--frd-danger);
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.dangerButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

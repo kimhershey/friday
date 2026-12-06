@@ -140,6 +140,7 @@ def test_muting_after_outside_content_needs_approval(control: HostControlService
     [
         ({"window": "settings"}, "기능 창 열기", "설정 창"),
         ({"window": "training_data"}, "기능 창 열기", "학습 데이터 창"),
+        ({"window": "jobs"}, "기능 창 열기", "작업 창"),
         ({"window": "none"}, "기능 창 닫기", None),
     ],
 )

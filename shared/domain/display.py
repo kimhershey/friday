@@ -26,6 +26,7 @@ class FeatureWindow(StrEnum):
     MODELS = "models"
     MEMORY = "memory"
     APPROVALS = "approvals"
+    JOBS = "jobs"
     ACTIVITY = "activity"
     TOOLS = "tools"
     SCHEDULES = "schedules"

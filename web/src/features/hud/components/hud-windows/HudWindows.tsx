@@ -15,6 +15,7 @@ import type { ApprovalsView } from "@/features/approval/hooks/useApprovals";
 import { DataWindowBody } from "@/features/feedback/components/data-window/DataWindowBody";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
 import type { OpenWindow } from "@/features/hud/types/windows";
+import { JobsWindowBody } from "@/features/jobs/components/jobs-window/JobsWindowBody";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
 import { SchedulesWindowBody } from "@/features/schedule/components/schedules-window/SchedulesWindowBody";
@@ -132,6 +133,18 @@ export function HudWindows({
             onOpenActivity={openActivity}
             onOpenTools={openTools}
           />
+        </FloatingWindow>
+      )}
+
+      {openWindow === "jobs" && (
+        <FloatingWindow
+          titleId={FEATURE_TITLE_ID}
+          title={labels.menu.items.jobs.name}
+          labels={windowLabels}
+          onOpenMenu={openMenu}
+          onClose={close}
+        >
+          <JobsWindowBody onOpenRelated={onChangeWindow} />
         </FloatingWindow>
       )}
 

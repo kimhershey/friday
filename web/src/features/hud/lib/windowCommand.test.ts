@@ -12,6 +12,7 @@ describe("parseWindowCommand", () => {
   it("백엔드가 부르는 이름을 이 화면의 창 이름으로 읽는다", () => {
     expect(parseWindowCommand({ window: "settings" })).toEqual({ window: "settings" });
     expect(parseWindowCommand({ window: "training_data" })).toEqual({ window: "trainingData" });
+    expect(parseWindowCommand({ window: "jobs" })).toEqual({ window: "jobs" });
   });
 
   it("이름이 비어 있으면 닫으라는 뜻으로 읽는다", () => {
@@ -20,7 +21,6 @@ describe("parseWindowCommand", () => {
 
   it("모르는 창과 아직 열 수 없는 창, 모양이 다른 알림은 받지 않는다", () => {
     expect(parseWindowCommand({ window: "unknown" })).toBeNull();
-    expect(parseWindowCommand({ window: "jobs" })).toBeNull();
     expect(parseWindowCommand({ window: "gesture" })).toBeNull();
     expect(parseWindowCommand({ window: "toString" })).toBeNull();
     expect(parseWindowCommand({ window: 3 })).toBeNull();

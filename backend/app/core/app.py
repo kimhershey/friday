@@ -43,6 +43,7 @@ from backend.app.routers import (
     health,
     host_link,
     hotkey_settings,
+    jobs,
     mcp_servers,
     memories,
     model_uploads,
@@ -79,6 +80,7 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.host_status_service import HostStatusService
 from backend.app.services.hotkey_settings_service import HotkeySettingsService
 from backend.app.services.input_record_service import InputRecordService
+from backend.app.services.job_service import JobService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
 from backend.app.services.memory_service import MemoryService
@@ -118,6 +120,7 @@ from backend.app.tools.builtin import create_builtin_tools, create_screen_tools
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
+from shared.domain.jobs import JobKind
 from shared.ports.data_storage import DataStorage
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -570,14 +573,22 @@ def create_app(
     app.state.model_service = model_service
     app.state.model_upload_service = model_upload_service
     app.state.slot_service = slot_service
-    app.state.model_eval_service = ModelEvalService(
-        session_factory=session_factory, slots=slot_service
-    )
+    model_eval_service = ModelEvalService(session_factory=session_factory, slots=slot_service)
+    app.state.model_eval_service = model_eval_service
     app.state.host_connection_service = host_connection_service
     app.state.status_stream_service = status_stream_service
     app.state.voice_session_service = voice_session_service
     app.state.voice_turn_service = voice_turn_service
     app.state.notice_voice_service = notice_voice_service
+    # 작업 창의 취소. 주인이 있는 작업(가져오기, 묶음 만들기, 평가)은 주인의 기록도 함께 고칩니다.
+    app.state.job_service = JobService(
+        session_factory=session_factory,
+        owners={
+            JobKind.MODEL_IMPORT: model_service,
+            JobKind.DATASET_EXPORT: dataset_export_service,
+            JobKind.MODEL_EVAL: model_eval_service,
+        },
+    )
     app.state.speech_service = speech_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
@@ -631,4 +642,5 @@ def create_app(
     app.include_router(permission_settings.router)
     app.include_router(quiet_hours.router)
     app.include_router(voice_output.router)
+    app.include_router(jobs.router)
     return app

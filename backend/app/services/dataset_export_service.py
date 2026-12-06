@@ -9,7 +9,7 @@
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 
 from backend.app.core.errors import ApiError
@@ -130,6 +130,24 @@ class DatasetExportService:
                 await exports.mark_failed(export_id, _CANCELLED_CODE, finished_at=self._now())
                 await session.refresh(row)
             return self._view(row, job)
+
+    async def cancel_job(self, payload: Mapping[str, object]) -> None:
+        """
+        작업 창에서 묶음 만들기 작업을 취소할 때, 그 작업이 만들던 묶음을 멈춥니다.
+        학습 데이터 창의 취소와 같은 길이라 묶음의 목록에도 취소로 남습니다.
+
+        @param payload: 작업에 넘긴 값(만들던 묶음의 번호가 들어 있음)
+        """
+        raw = payload.get(EXPORT_ID_PAYLOAD_KEY)
+        try:
+            export_id = uuid.UUID(str(raw))
+        except ValueError:
+            return
+        try:
+            await self.cancel(export_id)
+        except ApiError:
+            # 묶음이 이미 지워졌으면 목록에서 고칠 것이 없습니다.
+            return
 
     async def delete(self, export_id: uuid.UUID) -> None:
         """
