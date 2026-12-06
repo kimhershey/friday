@@ -6,7 +6,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
 
 from shared.domain.listening import FOLLOW_UP_CHOICES, WakeSensitivity
 
@@ -33,11 +33,14 @@ class ListeningSettingsView(_Schema):
     @param wake_sensitivity: 호출어 감도
     @param follow_up_seconds: 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다.
     @param follow_up_choices: 고를 수 있는 이어서 듣는 시간(초)
+    @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지(VR-17).
+        볼 수 없거나 이 PC에서 다른 프로그램의 음량을 다룰 수 없으면 비어 있습니다.
     """
 
     availability: ListeningAvailability
     wake_sensitivity: WakeSensitivity | None = None
     follow_up_seconds: float | None = None
+    lowers_other_sounds: bool | None = None
     follow_up_choices: tuple[int, ...] = FOLLOW_UP_CHOICES
 
 
@@ -46,6 +49,8 @@ class ListeningSettingsBody(_Schema):
 
     wake_sensitivity: WakeSensitivity | None = None
     follow_up_seconds: int | None = None
+    # "yes"나 1 같은 값을 참으로 읽지 않습니다.
+    lowers_other_sounds: StrictBool | None = None
 
     @field_validator("follow_up_seconds")
     @classmethod

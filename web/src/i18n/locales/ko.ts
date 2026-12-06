@@ -746,6 +746,8 @@ export const ko = {
         followUp: "대답한 뒤 이어서 듣는 시간",
         seconds: "{seconds}초",
         followUpOff: "이어서 듣지 않음",
+        lowersOtherSounds: "프라이데이가 말할 때 다른 소리 낮추기",
+        lowersOtherSoundsHint: "켜면 프라이데이가 말하는 동안 음악이나 영상처럼 소리를 내고 있는 다른 프로그램의 음량을 낮추고, 말이 끝나면 되돌립니다.",
         unknown: "확인 안 됨",
         hint: "감도를 높이면 작은 목소리로 불러도 듣지만 주변 소리에도 더 자주 반응합니다. 이어서 듣는 시간 동안에는 \"프라이데이\"라고 부르지 않고 바로 말해도 듣습니다.",
         notices: {

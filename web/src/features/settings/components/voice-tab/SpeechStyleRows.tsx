@@ -25,11 +25,17 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./VoiceTab.module.css";
 
+type SpeechStyleRowsProps = {
+  /** 음량 줄과 글로 물은 답의 줄 사이에 넣을 줄 */
+  children?: ReactNode;
+};
+
 /**
  * 말하는 속도와 음량의 줄을 그립니다. 고르면 바로 저장하고 다음 문장부터 따릅니다.
+ * @param {SpeechStyleRowsProps} props - 사이에 넣을 줄
  * @returns {ReactNode} 속도 줄, 음량 줄, 글로 물은 답도 읽을지의 줄과 설명. 값을 받기 전에는 오류 안내만 그립니다.
  */
-export function SpeechStyleRows(): ReactNode {
+export function SpeechStyleRows({ children }: SpeechStyleRowsProps): ReactNode {
   const { strings, t } = useLocale();
   const view = useVoiceOutput();
   const labels = strings.settings.voice;
@@ -78,6 +84,7 @@ export function SpeechStyleRows(): ReactNode {
         onChange={(value) => view.change({ volume: Number(value) })}
       />
       <p className={styles.hint}>{labels.speechStyleHint}</p>
+      {children}
       <CheckRow
         label={labels.readsTypedAnswers}
         isChecked={settings.readsTypedAnswers}

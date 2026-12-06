@@ -19,7 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.services.host_connection_service import HostConnectionService
-from backend.app.services.listening_settings_service import FOLLOW_UP_KEY, SENSITIVITY_KEY
+from backend.app.services.listening_settings_service import (
+    FOLLOW_UP_KEY,
+    OTHER_SOUNDS_KEY,
+    SENSITIVITY_KEY,
+)
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.db.engine import create_session_factory, session_scope
@@ -65,6 +69,7 @@ async def _forget(db_engine: AsyncEngine) -> None:
         settings = SettingsRepository(session)
         await settings.delete(SENSITIVITY_KEY)
         await settings.delete(FOLLOW_UP_KEY)
+        await settings.delete(OTHER_SOUNDS_KEY)
 
 
 @pytest.fixture
@@ -130,6 +135,7 @@ async def test_settings_come_from_the_host_agent(
         "wake_sensitivity": "high",
         "follow_up_seconds": 12.0,
         "follow_up_choices": [0, 5, 8, 12],
+        "lowers_other_sounds": None,
     }
 
 
@@ -163,7 +169,11 @@ async def test_a_changed_sensitivity_is_applied_and_remembered(
 
     # 적은 항목만 호스트 에이전트에 보내고, 받아들인 값을 적어 둡니다.
     assert request["command"] == COMMAND_LISTENING_SET
-    assert request["arguments"] == {"wake_sensitivity": "high", "follow_up_seconds": None}
+    assert request["arguments"] == {
+        "wake_sensitivity": "high",
+        "follow_up_seconds": None,
+        "lowers_other_sounds": None,
+    }
     assert response.status_code == 200
     assert response.json()["wake_sensitivity"] == "high"
     assert await _stored(db_engine, SENSITIVITY_KEY) == "high"
@@ -177,7 +187,11 @@ async def test_follow_up_can_be_turned_off(
     request = await _answer(agent, _status(follow_up=0.0))
     response = await changing
 
-    assert request["arguments"] == {"wake_sensitivity": None, "follow_up_seconds": 0.0}
+    assert request["arguments"] == {
+        "wake_sensitivity": None,
+        "follow_up_seconds": 0.0,
+        "lowers_other_sounds": None,
+    }
     assert response.json()["follow_up_seconds"] == 0.0
     assert await _stored(db_engine, FOLLOW_UP_KEY) == 0
 
@@ -240,7 +254,11 @@ async def test_remembered_settings_are_sent_when_the_agent_connects(
     await asyncio.sleep(0)
 
     assert request["command"] == COMMAND_LISTENING_SET
-    assert request["arguments"] == {"wake_sensitivity": "low", "follow_up_seconds": 12.0}
+    assert request["arguments"] == {
+        "wake_sensitivity": "low",
+        "follow_up_seconds": 12.0,
+        "lowers_other_sounds": None,
+    }
     assert host.is_connected is True
     link.disconnect()
     await serving
@@ -280,3 +298,63 @@ async def test_listening_api_needs_the_web_token(app: FastAPI) -> None:
         ]
 
     assert [response.status_code for response in responses] == [401, 401]
+
+
+async def test_lowering_other_sounds_is_applied_and_remembered(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    lowered = ListeningStatusData(
+        wake_sensitivity=WakeSensitivity.NORMAL, follow_up_seconds=8.0, lowers_other_sounds=False
+    )
+    changing = asyncio.create_task(client.put(_PATH, json={"lowers_other_sounds": False}))
+    request = await _answer(agent, lowered)
+    response = await changing
+
+    # 말하는 동안 다른 소리를 낮출지(VR-17)도 호스트 에이전트가 받아들인 뒤에 적어 둡니다.
+    assert request["arguments"]["lowers_other_sounds"] is False
+    assert response.status_code == 200
+    assert response.json()["lowers_other_sounds"] is False
+    assert await _stored(db_engine, OTHER_SOUNDS_KEY) is False
+
+
+async def test_a_pc_that_cannot_lower_other_sounds_does_not_remember_the_choice(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    changing = asyncio.create_task(client.put(_PATH, json={"lowers_other_sounds": True}))
+    # 다른 프로그램의 음량을 다룰 수 없는 PC는 그 항목을 비워서 답합니다.
+    await _answer(agent, _status())
+    response = await changing
+
+    assert response.status_code == 200
+    assert response.json()["lowers_other_sounds"] is None
+    assert await _stored(db_engine, OTHER_SOUNDS_KEY) is None
+
+
+async def test_the_remembered_choice_about_other_sounds_is_sent_when_the_agent_connects(
+    app: FastAPI, db_engine: AsyncEngine
+) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(OTHER_SOUNDS_KEY, False)
+
+    host: HostConnectionService = app.state.host_connection_service
+    link = FakeAgentLink()
+    serving = asyncio.create_task(host.serve(link))
+    await link.hello(capabilities=(CAPABILITY_CONTROL,))
+    request = await _answer(link, _status())
+    await asyncio.sleep(0)
+
+    assert request["command"] == COMMAND_LISTENING_SET
+    assert request["arguments"] == {
+        "wake_sensitivity": None,
+        "follow_up_seconds": None,
+        "lowers_other_sounds": False,
+    }
+    link.disconnect()
+    await serving
+    await app.state.listening_settings_service.aclose()
+
+
+async def test_a_value_that_is_not_a_flag_is_refused(client: httpx.AsyncClient) -> None:
+    response = await client.put(_PATH, json={"lowers_other_sounds": "yes"})
+
+    assert response.status_code == 422

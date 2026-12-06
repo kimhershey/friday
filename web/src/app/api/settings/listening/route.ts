@@ -1,6 +1,6 @@
 /**
  * @file route.ts
- * @description GET /api/settings/listening — 호출어 감도와 대답한 뒤 이어서 듣는 시간을 알립니다. PUT — 그 값을 바꿉니다. 설정 창의 음성 탭이 부릅니다.
+ * @description GET /api/settings/listening — 호출어 감도, 대답한 뒤 이어서 듣는 시간, 말하는 동안 다른 소리를 낮출지를 알립니다. PUT — 그 값을 바꿉니다. 설정 창의 음성 탭이 부릅니다.
  * @module app/api/settings/listening/route
  */
 

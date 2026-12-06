@@ -56,6 +56,7 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   const sensitivity = record.wake_sensitivity;
   const followUp = record.follow_up_seconds;
   const choices = record.follow_up_choices;
+  const lowersOtherSounds = record.lowers_other_sounds;
 
   // 낱말과 고를 수 있는 값의 모양을 확인합니다.
   if (!isAvailability(availability) || !Array.isArray(choices)) {
@@ -67,7 +68,8 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   // 값은 볼 수 없을 때 비어 있습니다.
   const hasSensitivity = sensitivity === null || isWakeSensitivity(sensitivity);
   const hasFollowUp = followUp === null || isFollowUpSeconds(followUp);
-  if (!hasSensitivity || !hasFollowUp) {
+  const hasOtherSounds = lowersOtherSounds === null || typeof lowersOtherSounds === "boolean";
+  if (!hasSensitivity || !hasFollowUp || !hasOtherSounds) {
     return null;
   }
   return {
@@ -75,6 +77,7 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
     wakeSensitivity: sensitivity,
     followUpSeconds: followUp,
     followUpChoices: choices,
+    lowersOtherSounds,
   };
 }
 
@@ -91,6 +94,9 @@ export function toListeningBody(patch: ListeningPatch): Record<string, unknown> 
   if (patch.followUpSeconds !== undefined) {
     body.follow_up_seconds = patch.followUpSeconds;
   }
+  if (patch.lowersOtherSounds !== undefined) {
+    body.lowers_other_sounds = patch.lowersOtherSounds;
+  }
   return body;
 }
 
@@ -106,6 +112,9 @@ function isPatchItemValid(name: string, value: unknown): boolean {
   }
   if (name === "follow_up_seconds") {
     return isFollowUpSeconds(value) && Number.isInteger(value);
+  }
+  if (name === "lowers_other_sounds") {
+    return typeof value === "boolean";
   }
   return false;
 }

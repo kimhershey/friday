@@ -201,3 +201,47 @@ async def test_nothing_is_written_when_no_other_program_is_playing() -> None:
 
     assert volumes.writes == []
     assert memory.saved == {}
+
+
+async def test_turning_it_off_restores_now_and_stops_lowering() -> None:
+    volumes = FakeProgramVolumes(music=0.8)
+    memory = FakeDuckingMemory()
+    ducker = SoundDucker(volumes, memory, ratio=_RATIO, restore_delay_seconds=30.0)
+
+    # 1) 낮춘 동안에 끄면 되돌리는 틈을 기다리지 않고 되돌립니다.
+    ducker.speech_started()
+    await _lowered(volumes, "music", 0.24)
+    ducker.set_enabled(False)
+    await _lowered(volumes, "music", 0.8)
+    assert ducker.is_enabled is False
+
+    # 2) 꺼 둔 동안에는 낮추지 않습니다.
+    ducker.speech_ended()
+    ducker.speech_started()
+    await asyncio.sleep(_DELAY_SECONDS)
+    assert len(volumes.writes) == 2
+
+    # 3) 다시 켜면 다음 말부터 낮춥니다.
+    ducker.speech_ended()
+    ducker.set_enabled(True)
+    ducker.speech_started()
+    await _lowered(volumes, "music", 0.24)
+    await ducker.aclose()
+    assert memory.saved == {}
+
+
+async def test_one_that_starts_turned_off_does_nothing_until_turned_on() -> None:
+    volumes = FakeProgramVolumes(music=0.8)
+    ducker = SoundDucker(
+        volumes, FakeDuckingMemory(), ratio=_RATIO, restore_delay_seconds=0.0, is_enabled=False
+    )
+
+    ducker.speech_started()
+    await asyncio.sleep(_DELAY_SECONDS)
+    assert volumes.writes == []
+
+    ducker.speech_ended()
+    ducker.set_enabled(True)
+    ducker.speech_started()
+    await _lowered(volumes, "music", 0.24)
+    await ducker.aclose()

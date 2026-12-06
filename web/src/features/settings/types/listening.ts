@@ -25,10 +25,13 @@ export type ListeningSettings = {
   followUpSeconds: number | null;
   /** 고를 수 있는 이어서 듣는 시간(초) */
   followUpChoices: number[];
+  /** 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지. 볼 수 없거나 이 PC에서 할 수 없으면 null */
+  lowersOtherSounds: boolean | null;
 };
 
 /** 듣기 설정에서 바꿀 항목. 적은 것만 바뀝니다. */
 export type ListeningPatch = {
   wakeSensitivity?: WakeSensitivity;
   followUpSeconds?: number;
+  lowersOtherSounds?: boolean;
 };

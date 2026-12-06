@@ -69,6 +69,7 @@ class SoundDucker:
         *,
         ratio: float,
         restore_delay_seconds: float,
+        is_enabled: bool = True,
         now: Callable[[], float] = time.time,
     ) -> None:
         """
@@ -76,12 +77,14 @@ class SoundDucker:
         @param memory: 낮춰 둔 음량을 적어 두는 곳
         @param ratio: 낮춘 동안의 음량(원래 음량에 곱하는 값, 0 이상 1 미만)
         @param restore_delay_seconds: 말이 끝난 뒤 되돌리기까지 두는 틈(초)
+        @param is_enabled: 처음에 켜 둘지. 꺼 두면 `set_enabled`로 켤 때까지 낮추지 않습니다.
         @param now: 지금의 유닉스 시각을 내주는 함수
         """
         self._volumes = volumes
         self._memory = memory
         self._ratio = ratio
         self._restore_delay_seconds = restore_delay_seconds
+        self._is_enabled = is_enabled
         self._now = now
         # 낮춰 두고 아직 되돌리지 못한 음량. 처음 쓸 때 적어 둔 것을 읽어 옵니다.
         self._ducked: dict[str, DuckedVolume] | None = None
@@ -92,17 +95,42 @@ class SoundDucker:
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
+    @property
+    def is_enabled(self) -> bool:
+        """말하는 동안 다른 소리를 낮추도록 켜져 있는지."""
+        return self._is_enabled
+
+    def set_enabled(self, is_enabled: bool) -> None:
+        """
+        다른 소리를 낮출지를 바꿉니다. 끄면 낮춰 둔 음량을 바로 되돌리고, 켜면 다음 말부터 낮춥니다.
+
+        @param is_enabled: 낮출지
+        """
+        if is_enabled == self._is_enabled:
+            return
+        self._is_enabled = is_enabled
+        if is_enabled:
+            return
+        # 지금 낮춰 둔 것이 있으면 기다리지 않고 되돌립니다.
+        self._is_speaking = False
+        self._turn += 1
+        self._spawn(self._restore_later(self._turn, delay_seconds=0))
+
     def speech_started(self) -> None:
         """프라이데이가 소리를 내기 시작했습니다. 다른 소리를 낮춥니다."""
+        if not self._is_enabled:
+            return
         self._is_speaking = True
         self._turn += 1
         self._spawn(self._lower_now())
 
     def speech_ended(self) -> None:
         """프라이데이의 소리가 그쳤습니다. 조금 뒤에 다른 소리를 되돌립니다."""
+        if not self._is_enabled:
+            return
         self._is_speaking = False
         self._turn += 1
-        self._spawn(self._restore_later(self._turn))
+        self._spawn(self._restore_later(self._turn, delay_seconds=self._restore_delay_seconds))
 
     async def recover(self) -> None:
         """낮춘 채로 남은 음량이 있으면 되돌립니다. 에이전트를 띄울 때 부릅니다."""
@@ -136,8 +164,8 @@ class SoundDucker:
                 return
             await self._in_thread(self._lower)
 
-    async def _restore_later(self, turn: int) -> None:
-        await asyncio.sleep(self._restore_delay_seconds)
+    async def _restore_later(self, turn: int, *, delay_seconds: float) -> None:
+        await asyncio.sleep(delay_seconds)
         async with self._lock:
             # 기다리는 사이에 말이 이어졌으면 낮춘 채로 둡니다.
             if self._is_speaking or turn != self._turn:

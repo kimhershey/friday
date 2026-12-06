@@ -1,6 +1,6 @@
 """
 @file host_listening.py
-@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 듣기 설정(호출어 감도, 이어서 듣는 시간)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-06).
+@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 듣기 설정(호출어 감도, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-06, VR-17).
 @module shared.protocol.host_listening
 
 명령을 주고받는 틀(요청, 결과, 그만두기)은 `shared.protocol.host_control`의 것을 그대로 씁니다.
@@ -30,10 +30,13 @@ class ListeningStatusData(_Message):
 
     @param wake_sensitivity: 호출어 감도
     @param follow_up_seconds: 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다.
+    @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지(VR-17).
+        이 PC에서 다른 프로그램의 음량을 다룰 수 없으면 None
     """
 
     wake_sensitivity: WakeSensitivity
     follow_up_seconds: FollowUpSeconds
+    lowers_other_sounds: bool | None = None
 
 
 class ListeningSetArguments(_Message):
@@ -42,7 +45,10 @@ class ListeningSetArguments(_Message):
 
     @param wake_sensitivity: 호출어 감도
     @param follow_up_seconds: 대답한 뒤 이어서 듣는 시간(초)
+    @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮출지(VR-17).
+        다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 흘려보냅니다.
     """
 
     wake_sensitivity: WakeSensitivity | None = None
     follow_up_seconds: FollowUpSeconds | None = None
+    lowers_other_sounds: bool | None = None

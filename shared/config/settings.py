@@ -332,6 +332,7 @@ class AgentAudioSettings(FridaySettings):
     # 음성을 만들지 못했을 때 말 대신 내는 안내음의 크기(VR-18). 0이면 내지 않습니다.
     failure_tone_volume: Annotated[float, Field(ge=0, le=1)] = 0.3
     # 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮출지(VR-17). Windows에서만 됩니다.
+    # 처음 값이고, 설정 창의 음성 탭에서 바꾸면 그 값을 따릅니다.
     ducking_enabled: bool = True
     # 낮춘 동안의 음량. 원래 음량에 곱하는 값이라 0.3이면 30퍼센트로 낮춥니다.
     ducking_ratio: Annotated[float, Field(ge=0, lt=1)] = 0.3

@@ -13,7 +13,7 @@ import {
   SelectRow,
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
-import { useListeningSettings } from "@/features/settings/hooks/useListeningSettings";
+import type { ListeningSettingsView } from "@/features/settings/hooks/useListeningSettings";
 import { followUpOptions, isWakeSensitivity } from "@/features/settings/lib/listening";
 import { WAKE_SENSITIVITIES } from "@/features/settings/types/listening";
 import { useLocale } from "@/i18n/useLocale";
@@ -23,13 +23,18 @@ import styles from "./VoiceTab.module.css";
 /** 값을 볼 수 없을 때 고르는 칸에 놓는 빈 값. */
 const UNKNOWN_VALUE = "";
 
+type ListeningRowsProps = {
+  /** 듣기 설정과 그것을 바꾸는 동작 */
+  view: ListeningSettingsView;
+};
+
 /**
  * 호출어 감도와 이어서 듣는 시간의 줄을 그립니다. 고르면 바로 저장하고, 호스트 에이전트를 다시 띄우지 않고 따릅니다.
+ * @param {ListeningRowsProps} props - 듣기 설정과 동작
  * @returns {ReactNode} 감도 줄, 시간 줄과 설명. 값을 받기 전에는 오류 안내만 그립니다.
  */
-export function ListeningRows(): ReactNode {
+export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
   const { strings, t } = useLocale();
-  const view = useListeningSettings();
   const labels = strings.settings.voice.listening;
   const { settings } = view;
 

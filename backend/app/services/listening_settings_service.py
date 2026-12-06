@@ -1,6 +1,6 @@
 """
 @file listening_settings_service.py
-@description service 계층 — 설정 창의 음성 탭이 보고 바꾸는 듣기 설정(호출어 감도, 대답한 뒤 이어서 듣는 시간)을 맡습니다(UI-06).
+@description service 계층 — 설정 창의 음성 탭이 보고 바꾸는 듣기 설정(호출어 감도, 대답한 뒤 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 맡습니다(UI-06, VR-17).
 @module backend.app.services.listening_settings_service
 
 호출어와 말소리는 호스트 에이전트가 듣습니다. 이 서비스는 지금 값을 호스트 에이전트에 묻고,
@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 LISTENING_SETTING_PREFIX = "listening."
 SENSITIVITY_KEY = "listening.wake_sensitivity"
 FOLLOW_UP_KEY = "listening.follow_up_seconds"
+OTHER_SOUNDS_KEY = "listening.lowers_other_sounds"
 
 # 호스트 에이전트가 명령을 끝내야 하는 시간(초).
 _TIMEOUT_SECONDS = 10.0
@@ -65,6 +66,7 @@ def _view(data: ListeningStatusData) -> ListeningSettingsView:
         availability=ListeningAvailability.READY,
         wake_sensitivity=data.wake_sensitivity,
         follow_up_seconds=data.follow_up_seconds,
+        lowers_other_sounds=data.lowers_other_sounds,
     )
 
 
@@ -82,6 +84,11 @@ def _read_follow_up(stored: Any) -> int | None:
     """저장된 값을 이어서 듣는 시간으로 읽습니다. 고를 수 있는 값이 아니면 없는 것으로 봅니다."""
     is_choice = isinstance(stored, int) and not isinstance(stored, bool)
     return stored if is_choice and stored in FOLLOW_UP_CHOICES else None
+
+
+def _read_flag(stored: Any) -> bool | None:
+    """저장된 값을 켜고 끄는 값으로 읽습니다. 참과 거짓이 아니면 없는 것으로 봅니다."""
+    return stored if isinstance(stored, bool) else None
 
 
 class ListeningSettingsService:
@@ -136,7 +143,9 @@ class ListeningSettingsService:
         """
         follow_up = None if body.follow_up_seconds is None else float(body.follow_up_seconds)
         arguments = ListeningSetArguments(
-            wake_sensitivity=body.wake_sensitivity, follow_up_seconds=follow_up
+            wake_sensitivity=body.wake_sensitivity,
+            follow_up_seconds=follow_up,
+            lowers_other_sounds=body.lowers_other_sounds,
         )
 
         # 1) 호스트 에이전트가 새 값을 쓰게 합니다.
@@ -157,10 +166,14 @@ class ListeningSettingsService:
                 await settings.set(SENSITIVITY_KEY, body.wake_sensitivity.value)
             if body.follow_up_seconds is not None:
                 await settings.set(FOLLOW_UP_KEY, body.follow_up_seconds)
+            # 다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 받아들이지 않으므로 적지 않습니다.
+            if body.lowers_other_sounds is not None and data.lowers_other_sounds is not None:
+                await settings.set(OTHER_SOUNDS_KEY, body.lowers_other_sounds)
         logger.info(
-            "듣기 설정을 바꿨습니다 (wake_sensitivity=%s, follow_up_seconds=%s)",
+            "듣기 설정을 바꿨습니다 (wake_sensitivity=%s, follow_up_seconds=%s, lowers_other_sounds=%s)",
             data.wake_sensitivity.value,
             data.follow_up_seconds,
+            data.lowers_other_sounds,
         )
         return _view(data)
 
@@ -174,11 +187,13 @@ class ListeningSettingsService:
             stored = await SettingsRepository(session).get_by_prefix(LISTENING_SETTING_PREFIX)
         sensitivity = _read_sensitivity(stored.get(SENSITIVITY_KEY))
         follow_up = _read_follow_up(stored.get(FOLLOW_UP_KEY))
-        if sensitivity is None and follow_up is None:
+        lowers_other_sounds = _read_flag(stored.get(OTHER_SOUNDS_KEY))
+        if sensitivity is None and follow_up is None and lowers_other_sounds is None:
             return
         arguments = ListeningSetArguments(
             wake_sensitivity=sensitivity,
             follow_up_seconds=None if follow_up is None else float(follow_up),
+            lowers_other_sounds=lowers_other_sounds,
         )
         try:
             await self._control.run(

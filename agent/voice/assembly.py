@@ -149,10 +149,8 @@ def build_sound_ducker(
 
     @param audio: 소리 설정
     @param build_volumes: 다른 프로그램의 음량을 다루는 구현을 만드는 함수
-    @returns: 처리기. 설정으로 껐거나 이 운영체제에서 음량을 다룰 수 없으면 None
+    @returns: 처리기. 이 운영체제에서 음량을 다룰 수 없으면 None. 설정으로 껐으면 꺼 둔 채로 만듭니다(설정 창에서 켤 수 있음).
     """
-    if not audio.ducking_enabled:
-        return None
     volumes = build_volumes()
     if volumes is None:
         return None
@@ -161,6 +159,7 @@ def build_sound_ducker(
         DuckingStateFile(resolve_project_path(audio.ducking_state_path)),
         ratio=audio.ducking_ratio,
         restore_delay_seconds=audio.ducking_restore_seconds,
+        is_enabled=audio.ducking_enabled,
     )
 
 
@@ -239,6 +238,7 @@ def build_voice(
     )
 
     # 4) 음성 대화를 묶습니다.
+    ducker = build_sound_ducker(settings.audio, build_volumes)
     session = VoiceSession(
         link,
         microphone,
@@ -249,7 +249,7 @@ def build_voice(
         device_retry_seconds=settings.voice.device_retry_seconds,
         wake_tone=build_wake_tone(settings.wake.tone_volume),
         failure_tone=build_failure_tone(settings.audio.failure_tone_volume),
-        ducker=build_sound_ducker(settings.audio, build_volumes),
+        ducker=ducker,
     )
     return Voice(
         session=session,
@@ -263,5 +263,6 @@ def build_voice(
             session=session,
             detectors=[speech_detector, wake_speech_detector],
             base_threshold=settings.wake.vad_threshold,
+            other_sounds=ducker,
         ),
     )

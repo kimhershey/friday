@@ -9,7 +9,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
 
 # 고를 수 있는 속도(1이 보통)와 음량(1이 만든 소리 그대로). 낮은 것부터 적습니다.
 SPEED_LEVELS = (0.7, 0.85, 1.0, 1.15, 1.3, 1.5)
@@ -80,7 +80,8 @@ class VoiceOutputBody(_Schema):
 
     speed: float | None = None
     volume: float | None = None
-    reads_typed_answers: bool | None = None
+    # "yes"나 1 같은 값을 참으로 읽지 않습니다.
+    reads_typed_answers: StrictBool | None = None
 
     @field_validator("speed")
     @classmethod

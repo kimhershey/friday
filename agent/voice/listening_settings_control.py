@@ -1,6 +1,6 @@
 """
 @file listening_settings_control.py
-@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도, 이어서 듣는 시간)을 알리고 바꿉니다(UI-06).
+@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 알리고 바꿉니다(UI-06, VR-17).
 @module agent.voice.listening_settings_control
 
 설정 창에서 바꾼 값을 호스트 에이전트를 다시 띄우지 않고 입힙니다. 감도는 말소리 감지기의 문턱을,
@@ -39,6 +39,19 @@ class FollowUpListener(Protocol):
         ...
 
 
+class OtherSoundsSwitch(Protocol):
+    """말하는 동안 다른 소리를 낮출지를 켜고 끌 수 있는 처리기. `SoundDucker`가 이 모양입니다."""
+
+    @property
+    def is_enabled(self) -> bool:
+        """낮추도록 켜져 있는지."""
+        ...
+
+    def set_enabled(self, is_enabled: bool) -> None:
+        """낮출지를 바꿉니다."""
+        ...
+
+
 class ListeningSettingsControl:
     """듣기 설정을 알리고 바꾸는 명령의 처리기."""
 
@@ -48,15 +61,18 @@ class ListeningSettingsControl:
         session: FollowUpListener,
         detectors: Sequence[ThresholdDetector],
         base_threshold: float,
+        other_sounds: OtherSoundsSwitch | None = None,
     ) -> None:
         """
         @param session: 이어서 듣는 시간을 쥔 음성 대화
         @param detectors: 감도를 입힐 말소리 감지기(음성 대화의 것과 호출어 감지기의 것)
         @param base_threshold: 보통 감도일 때의 문턱(환경변수의 값)
+        @param other_sounds: 말하는 동안 다른 소리를 낮추는 처리기(VR-17). 이 PC에서 다룰 수 없으면 None
         """
         self._session = session
         self._detectors = tuple(detectors)
         self._base_threshold = base_threshold
+        self._other_sounds = other_sounds
         self._sensitivity = WakeSensitivity.NORMAL
 
     async def status(self, _arguments: NoArguments) -> ListeningStatusData:
@@ -83,10 +99,19 @@ class ListeningSettingsControl:
         if arguments.follow_up_seconds is not None:
             self._session.set_follow_up_seconds(arguments.follow_up_seconds)
             logger.info("이어서 듣는 시간을 바꿨습니다 (%.0f초)", arguments.follow_up_seconds)
+
+        # 3) 말하는 동안 다른 소리를 낮출지. 다룰 수 없는 PC에서는 흘려보냅니다.
+        if arguments.lowers_other_sounds is not None and self._other_sounds is not None:
+            self._other_sounds.set_enabled(arguments.lowers_other_sounds)
+            logger.info(
+                "말하는 동안 다른 소리를 낮출지를 바꿨습니다 (%s)", arguments.lowers_other_sounds
+            )
         return self._read()
 
     def _read(self) -> ListeningStatusData:
+        other_sounds = self._other_sounds
         return ListeningStatusData(
             wake_sensitivity=self._sensitivity,
             follow_up_seconds=self._session.follow_up_seconds,
+            lowers_other_sounds=None if other_sounds is None else other_sounds.is_enabled,
         )

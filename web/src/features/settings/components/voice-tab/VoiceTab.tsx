@@ -16,21 +16,34 @@ import {
   SelectRow,
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
+import { useListeningSettings } from "@/features/settings/hooks/useListeningSettings";
 import { useLocale } from "@/i18n/useLocale";
 
 import { ListeningRows } from "./ListeningRows";
+import { OtherSoundsRow } from "./OtherSoundsRow";
 import { SpeechStyleRows } from "./SpeechStyleRows";
 import styles from "./VoiceTab.module.css";
 
 /**
  * 음성 탭을 그립니다.
- * @returns {ReactNode} 마이크 줄, 스피커 줄, 호출어 감도와 이어서 듣는 시간의 줄, 말하는 속도와 음량의 줄, 설명
+ * @returns {ReactNode} 마이크 줄, 스피커 줄, 호출어 감도와 이어서 듣는 시간의 줄, 말하는 속도와 음량의 줄, 다른 소리를 낮출지의 줄, 설명
  */
 export function VoiceTab(): ReactNode {
   const { strings } = useLocale();
   const view = useAudioDevices();
+  const listening = useListeningSettings();
   const labels = strings.settings.voice;
   const { devices } = view;
+
+  // 호스트 에이전트가 쥔 설정(듣기, 다른 소리 낮추기)과 백엔드가 쥔 설정(말하는 방식)의 줄. 시안의 순서대로 놓습니다.
+  const voiceRows = (
+    <>
+      <ListeningRows view={listening} />
+      <SpeechStyleRows>
+        <OtherSoundsRow view={listening} />
+      </SpeechStyleRows>
+    </>
+  );
 
   const notice = view.noticeCode !== null && (
     <p className={styles.problem} role="alert">
@@ -43,8 +56,7 @@ export function VoiceTab(): ReactNode {
       <div>
         {view.noticeCode === null && <p className={styles.hint}>{labels.loading}</p>}
         {notice}
-        <ListeningRows />
-        <SpeechStyleRows />
+        {voiceRows}
       </div>
     );
   }
@@ -81,8 +93,7 @@ export function VoiceTab(): ReactNode {
           {labels.unavailable[devices.availability]}
         </p>
       )}
-      <ListeningRows />
-      <SpeechStyleRows />
+      {voiceRows}
       <p className={styles.hint}>{labels.order}</p>
       {notice}
     </div>

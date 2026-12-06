@@ -228,10 +228,14 @@ def test_the_ducker_is_built_only_when_other_volumes_can_be_handled(tmp_path: Pa
     turned_off = AgentAudioSettings(ducking_enabled=False, _env_file=None)
     volumes = FakeProgramVolumes(music=0.8)
 
-    # Windows가 아니면 음량을 다루는 구현이 없어 낮추지 않습니다(VR-17). 설정으로 꺼도 같습니다.
+    # Windows가 아니면 음량을 다루는 구현이 없어 낮추지 않습니다(VR-17).
     assert build_sound_ducker(audio, lambda: None) is None
-    assert build_sound_ducker(turned_off, lambda: volumes) is None
-    assert build_sound_ducker(audio, lambda: volumes) is not None
+
+    # 설정으로 껐으면 꺼 둔 채로 만듭니다. 설정 창에서 켤 수 있습니다.
+    built_off = build_sound_ducker(turned_off, lambda: volumes)
+    built_on = build_sound_ducker(audio, lambda: volumes)
+    assert built_off is not None and built_off.is_enabled is False
+    assert built_on is not None and built_on.is_enabled is True
 
 
 async def test_the_built_ducker_writes_its_record_where_the_settings_say(tmp_path: Path) -> None:

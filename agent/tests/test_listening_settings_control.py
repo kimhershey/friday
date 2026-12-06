@@ -78,3 +78,37 @@ async def test_follow_up_time_is_changed_without_touching_the_sensitivity() -> N
     )
     assert session.follow_up_seconds == 0
     assert detector.thresholds == []
+
+
+class _OtherSounds:
+    """켜고 끈 것만 적어 두는, 다른 소리를 낮추는 처리기."""
+
+    def __init__(self, *, is_enabled: bool) -> None:
+        self.is_enabled = is_enabled
+
+    def set_enabled(self, is_enabled: bool) -> None:
+        self.is_enabled = is_enabled
+
+
+async def test_lowering_other_sounds_is_reported_and_changed() -> None:
+    other_sounds = _OtherSounds(is_enabled=True)
+    control = ListeningSettingsControl(
+        session=_Session(8.0), detectors=[], base_threshold=0.5, other_sounds=other_sounds
+    )
+
+    assert (await control.status(NoArguments())).lowers_other_sounds is True
+
+    changed = await control.change(ListeningSetArguments(lowers_other_sounds=False))
+
+    assert changed.lowers_other_sounds is False
+    assert other_sounds.is_enabled is False
+
+
+async def test_a_pc_that_cannot_lower_other_sounds_lets_the_choice_pass() -> None:
+    control = _control(_Session(8.0), [_Detector()])
+
+    changed = await control.change(ListeningSetArguments(lowers_other_sounds=True))
+
+    # 다룰 수 없다고 알리고, 다른 설정은 그대로 둡니다.
+    assert changed.lowers_other_sounds is None
+    assert changed.follow_up_seconds == 8.0

@@ -749,6 +749,8 @@ export const en: LocaleStrings = {
         followUp: "Keep listening after an answer",
         seconds: "{seconds} seconds",
         followUpOff: "Do not keep listening",
+        lowersOtherSounds: "Lower other sounds while Friday speaks",
+        lowersOtherSoundsHint: "When on, other programs that are playing sound, such as music or video, are turned down while Friday speaks and turned back up when it finishes.",
         unknown: "Unknown",
         hint: 'A higher sensitivity hears a quiet call but also reacts to background sound more often. While Friday keeps listening you can speak right away without saying "Friday".',
         notices: {

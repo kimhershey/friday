@@ -304,6 +304,8 @@ async def test_the_settings_are_read_and_changed_one_field_at_a_time(
         {"speed": "fast"},
         {"loudness": 1.0},
         {"reads_typed_answers": "sometimes"},
+        {"reads_typed_answers": "yes"},
+        {"reads_typed_answers": 1},
     ],
 )
 async def test_values_outside_the_levels_are_refused(

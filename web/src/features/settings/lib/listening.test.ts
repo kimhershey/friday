@@ -18,6 +18,7 @@ const READY = {
   wake_sensitivity: "normal",
   follow_up_seconds: 8,
   follow_up_choices: [0, 5, 8, 12],
+  lowers_other_sounds: true,
 };
 
 describe("parseListeningSettings", () => {
@@ -27,7 +28,14 @@ describe("parseListeningSettings", () => {
       wakeSensitivity: "normal",
       followUpSeconds: 8,
       followUpChoices: [0, 5, 8, 12],
+      lowersOtherSounds: true,
     });
+  });
+
+  it("reads a PC that cannot lower other sounds", () => {
+    const settings = parseListeningSettings({ ...READY, lowers_other_sounds: null });
+
+    expect(settings?.lowersOtherSounds).toBeNull();
   });
 
   it("reads empty values when the host agent is away", () => {
@@ -36,6 +44,7 @@ describe("parseListeningSettings", () => {
       availability: "host_offline",
       wake_sensitivity: null,
       follow_up_seconds: null,
+      lowers_other_sounds: null,
     };
 
     expect(parseListeningSettings(offline)).toEqual({
@@ -43,6 +52,7 @@ describe("parseListeningSettings", () => {
       wakeSensitivity: null,
       followUpSeconds: null,
       followUpChoices: [0, 5, 8, 12],
+      lowersOtherSounds: null,
     });
   });
 
@@ -52,6 +62,8 @@ describe("parseListeningSettings", () => {
     ["a negative time", { ...READY, follow_up_seconds: -1 }],
     ["choices that are not a list", { ...READY, follow_up_choices: "0,5" }],
     ["a text choice", { ...READY, follow_up_choices: [0, "5"] }],
+    ["a text flag", { ...READY, lowers_other_sounds: "yes" }],
+    ["a missing flag", { ...READY, lowers_other_sounds: undefined }],
   ])("does not accept %s", (_name, raw) => {
     expect(parseListeningSettings(raw)).toBeNull();
   });
@@ -61,12 +73,13 @@ describe("toListeningBody", () => {
   it("sends only the changed items in the backend's words", () => {
     expect(toListeningBody({ wakeSensitivity: "high" })).toEqual({ wake_sensitivity: "high" });
     expect(toListeningBody({ followUpSeconds: 0 })).toEqual({ follow_up_seconds: 0 });
+    expect(toListeningBody({ lowersOtherSounds: false })).toEqual({ lowers_other_sounds: false });
   });
 });
 
 describe("sanitizeListeningPatch", () => {
   it("passes known items with usable values", () => {
-    const patch = { wake_sensitivity: "low", follow_up_seconds: 12 };
+    const patch = { wake_sensitivity: "low", follow_up_seconds: 12, lowers_other_sounds: true };
 
     expect(sanitizeListeningPatch(patch)).toEqual(patch);
   });
@@ -78,6 +91,7 @@ describe("sanitizeListeningPatch", () => {
     ["a fractional time", { follow_up_seconds: 7.5 }],
     ["a time over the limit", { follow_up_seconds: 601 }],
     ["a text time", { follow_up_seconds: "8" }],
+    ["a text flag", { lowers_other_sounds: "true" }],
   ])("refuses %s", (_name, body) => {
     expect(sanitizeListeningPatch(body)).toBeNull();
   });
