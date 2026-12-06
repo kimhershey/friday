@@ -66,6 +66,7 @@ from agent.status.assembly import (
 from agent.status.display_director import DisplayDirector
 from agent.status.hotkey_control import HotkeyControl
 from agent.voice.assembly import Voice, build_voice
+from agent.voice.listening_control import ListeningControl
 from shared.config.settings import AgentStatusSettings, Locale
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
@@ -73,7 +74,9 @@ from shared.protocol.host_audio import (
     COMMAND_AUDIO_SELECT,
     COMMAND_AUDIO_STATUS,
     COMMAND_AUDIO_TEST_TONE,
+    COMMAND_VOICE_SET_MUTED,
     AudioSelectArguments,
+    VoiceMuteArguments,
 )
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
@@ -290,11 +293,14 @@ def _log_alarms(alarms: Sequence[RingingAlarm]) -> None:
 
 
 def _register_audio_commands(executor: CommandExecutor, voice: Voice) -> None:
-    """소리 장치를 보고 바꾸는 명령을 등록합니다. 음성 대화가 있을 때만 받습니다(HST-AUD)."""
+    """소리 장치를 보고 바꾸는 명령과 듣기를 끄고 켜는 명령을 등록합니다. 음성 대화가 있을 때만 받습니다(HST-AUD)."""
     control = voice.device_control
     executor.register(COMMAND_AUDIO_STATUS, NoArguments, control.status)
     executor.register(COMMAND_AUDIO_SELECT, AudioSelectArguments, control.select)
     executor.register(COMMAND_AUDIO_TEST_TONE, NoArguments, control.test_tone)
+    # 말이나 글로 시킨 음소거(VO-08). 트레이와 단축키의 음소거와 같은 일을 합니다.
+    listening = ListeningControl(voice.session)
+    executor.register(COMMAND_VOICE_SET_MUTED, VoiceMuteArguments, listening.set_muted)
 
 
 async def run(

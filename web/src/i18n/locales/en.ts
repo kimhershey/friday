@@ -1005,6 +1005,7 @@ export const en: LocaleStrings = {
         lookup: { name: "Lookup", raises: "Never" },
         memory: { name: "Memory", raises: "Never" },
         feedback: { name: "Rating answers", raises: "Never" },
+        display: { name: "Friday screen and listening", raises: "None" },
         web: { name: "Web search", raises: "Never" },
         apps: { name: "Programs and windows", raises: "Force close is 2" },
         files: {

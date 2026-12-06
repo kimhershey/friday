@@ -26,6 +26,7 @@ from agent.tests.voice_fakes import (
     speech_frame,
     until,
 )
+from agent.voice.listening_control import ListeningControl
 from agent.voice.voice_session import VoiceSession, build_listening_rules
 from agent.wake.listening_state import ListeningRules
 from shared.config.settings import AgentVoiceSettings
@@ -37,6 +38,7 @@ from shared.domain.voice import (
     UtteranceOutcome,
 )
 from shared.protocol.envelope import Envelope
+from shared.protocol.host_audio import VoiceMuteArguments, VoiceMuteData
 from shared.protocol.host_link import (
     KIND_AUDIO_LEVELS,
     KIND_SPEECH_AUDIO,
@@ -472,6 +474,18 @@ async def test_muting_stops_feeding_the_detectors(voice: _Voice) -> None:
     ]
     assert len(voice.link.payloads(KIND_UTTERANCE_CANCEL)) == 1
     assert len(voice.link.payloads(KIND_UTTERANCE_START)) == 2
+
+
+async def test_the_backend_can_mute_and_unmute_listening(voice: _Voice) -> None:
+    control = ListeningControl(voice.session)
+
+    muted = await control.set_muted(VoiceMuteArguments(is_muted=True))
+    assert muted == VoiceMuteData(is_muted=True)
+    assert voice.session.listening_state is ListeningState.MUTED
+
+    unmuted = await control.set_muted(VoiceMuteArguments(is_muted=False))
+    assert unmuted == VoiceMuteData(is_muted=False)
+    assert voice.session.listening_state is not ListeningState.MUTED
 
 
 async def test_microphone_failure_is_retried(voice: _Voice) -> None:

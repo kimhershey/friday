@@ -9,6 +9,7 @@ export const TOOL_GROUPS = [
   "lookup",
   "memory",
   "feedback",
+  "display",
   "web",
   "apps",
   "files",

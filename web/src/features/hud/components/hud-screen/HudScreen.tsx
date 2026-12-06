@@ -9,12 +9,13 @@
  * 놓여 가려지지 않고, 같은 요청을 보이는 승인과 권한 창이 열려 있는 동안에는 띄우지 않습니다.
  * 울리는 알람과 알림, 예약을 수행한 결과는 오른쪽 위의 알림 판(HD-06)에 카드로 쌓고, 승인 판은 그 아래로 밀립니다.
  * 프라이데이가 방금 다룬 창에는 막 위, 판 아래에 테두리와 꼬리표를 그립니다(UI-16).
+ * 말로 기능 창을 열거나 닫으라고 하면 상태 스트림의 알림을 받아 그 창을 열고 닫습니다(UI-17).
  * 작업 단계는 해당 구현 단계에서 이 틀에 더합니다.
  */
 
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
@@ -25,7 +26,8 @@ import type { ApprovalDecision } from "@/features/approval/types/approval";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
-import type { OpenWindow } from "@/features/hud/types/windows";
+import { applyWindowCommand, parseWindowCommand } from "@/features/hud/lib/windowCommand";
+import { WINDOW_EVENT, type OpenWindow } from "@/features/hud/types/windows";
 import { SystemPanel } from "@/features/hud/components/system-panel/SystemPanel";
 import { NoticePanel } from "@/features/notice/components/notice-panel/NoticePanel";
 import { useNotices } from "@/features/notice/hooks/useNotices";
@@ -66,8 +68,16 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   const { receive: receiveOperating, reset: resetOperating } = operating;
   const notices = useNotices();
   const { receiveRinging, receiveResults, receiveSpeechOutput, reset: resetNotices } = notices;
-  // 승인 요청의 목록, 울리는 알람과 알림, 예약의 결과, 음성을 만들 수 있는지, 조작 중인 창, 다른 창에서 바꾼 화면 설정은
-  // 음성 상태와 같은 스트림으로 옵니다.
+  // 말로 기능 창을 열거나 닫으라고 하면 그대로 따릅니다(UI-17). 모양이 다른 알림은 흘려보냅니다.
+  const receiveWindowCommand = useCallback((data: unknown): void => {
+    const command = parseWindowCommand(data);
+    if (command === null) {
+      return;
+    }
+    setOpenWindow((current) => applyWindowCommand(current, command));
+  }, []);
+  // 승인 요청의 목록, 울리는 알람과 알림, 예약의 결과, 음성을 만들 수 있는지, 조작 중인 창, 다른 창에서 바꾼 화면 설정,
+  // 말로 여닫는 기능 창은 음성 상태와 같은 스트림으로 옵니다.
   const streamTaps = useMemo<StatusStreamTaps>(
     () => ({
       events: {
@@ -77,6 +87,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
         [SPEECH_OUTPUT_EVENT]: receiveSpeechOutput,
         [OPERATING_EVENT]: receiveOperating,
         [UI_SETTINGS_EVENT]: receiveUiSettings,
+        [WINDOW_EVENT]: receiveWindowCommand,
       },
       onDown: () => {
         resetApprovals();
@@ -91,6 +102,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
       receiveRinging,
       receiveSpeechOutput,
       receiveUiSettings,
+      receiveWindowCommand,
       resetApprovals,
       resetNotices,
       resetOperating,

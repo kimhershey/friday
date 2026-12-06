@@ -320,6 +320,7 @@ def create_app(
             web=web_service,
             operations=WebOperationService(browser=web_operator, guard=web_guard),
             host=host_control_service,
+            display=display_service,
             overview=system_overview_service,
             schedules=schedule_service,
             timezone=settings.app.timezone,

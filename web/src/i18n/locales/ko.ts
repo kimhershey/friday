@@ -1001,6 +1001,7 @@ export const ko = {
         lookup: { name: "조회", raises: "없음" },
         memory: { name: "기억", raises: "없음" },
         feedback: { name: "답의 평가", raises: "없음" },
+        display: { name: "프라이데이 화면과 듣기", raises: "없음" },
         web: { name: "웹 검색", raises: "없음" },
         apps: { name: "프로그램과 창", raises: "강제 종료는 2" },
         files: {

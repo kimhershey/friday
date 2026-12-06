@@ -66,6 +66,8 @@ class ToolGroup(StrEnum):
     SCHEDULES = "schedules"
     SCREEN = "screen"
     FEEDBACK = "feedback"
+    # 프라이데이의 화면과 듣기(화면 열고 닫기, 기능 창, 음소거).
+    DISPLAY = "display"
     # 사용자가 붙인 MCP 서버의 도구. 도구 창의 MCP 서버 탭에 따로 보입니다.
     MCP = "mcp"
 

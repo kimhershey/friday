@@ -1,6 +1,6 @@
 """
 @file display.py
-@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드입니다(UI-13).
+@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13)와 주 화면 위에 여는 기능 창(UI-17)입니다.
 @module shared.domain.display
 """
 
@@ -14,3 +14,20 @@ class ScreenMode(StrEnum):
     MINIMIZED = "minimized"
     # 최대화 모드: 주 화면(판과 기능 창)을 띄웁니다.
     MAXIMIZED = "maximized"
+
+
+class FeatureWindow(StrEnum):
+    """
+    주 화면 위에 여는 기능 창(UI-17). 열 수 있는 창이 생길 때 더합니다.
+
+    값은 웹의 창 이름(features/hud/types/windows.ts)과 짝을 이룹니다.
+    """
+
+    MODELS = "models"
+    MEMORY = "memory"
+    APPROVALS = "approvals"
+    ACTIVITY = "activity"
+    TOOLS = "tools"
+    SCHEDULES = "schedules"
+    TRAINING_DATA = "training_data"
+    SETTINGS = "settings"

@@ -12,7 +12,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from shared.domain.display import ScreenMode
+from shared.domain.display import FeatureWindow, ScreenMode
 from shared.domain.voice import LevelSource, VoiceState
 
 # 상태 스트림의 사건 이름.
@@ -22,6 +22,7 @@ EVENT_LEVEL = "level"
 EVENT_TURN = "turn"
 EVENT_OPERATING = "operating"
 EVENT_SPEECH_OUTPUT = "speech_output"
+EVENT_WINDOW = "window"
 
 
 class _Schema(BaseModel):
@@ -102,6 +103,16 @@ class DisplayStatus(_Schema):
     """
 
     mode: ScreenMode
+
+
+class WindowCommand(_Schema):
+    """
+    주 화면에 기능 창을 열거나 닫으라는 알림(UI-17). 말이나 글로 시켰을 때 한 번 보냅니다.
+
+    @param window: 열 기능 창. None이면 열려 있는 기능 창을 닫습니다.
+    """
+
+    window: FeatureWindow | None = None
 
 
 class LevelSample(_Schema):

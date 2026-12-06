@@ -7,6 +7,7 @@
 나머지 PC 제어 도구와 MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
+from backend.app.services.display_service import DisplayService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
@@ -32,6 +33,7 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.display_tools import SetListeningTool, SetScreenModeTool, ShowWindowTool
 from backend.app.tools.feedback_tools import RateLastAnswerTool
 from backend.app.tools.file_tools import (
     CopyPathTool,
@@ -66,6 +68,7 @@ def create_builtin_tools(
     web: WebService,
     operations: WebOperationService,
     host: HostControlService,
+    display: DisplayService,
     overview: SystemOverviewService,
     schedules: ScheduleService,
     timezone: str,
@@ -78,6 +81,7 @@ def create_builtin_tools(
     @param web: 웹 검색과 페이지 읽기 서비스
     @param operations: Chrome 창을 조작하는 서비스
     @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
+    @param display: 프라이데이 화면의 모드와 기능 창을 맡는 서비스
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
@@ -120,6 +124,9 @@ def create_builtin_tools(
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
         RateLastAnswerTool(feedback=feedback),
+        SetScreenModeTool(display=display),
+        ShowWindowTool(display=display),
+        SetListeningTool(host=host),
     ]
 
 
