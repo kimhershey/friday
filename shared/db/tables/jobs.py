@@ -1,11 +1,11 @@
 """
 @file jobs.py
-@description DB(CMN-DB-02) — 묶음 "작업"의 테이블 정의입니다(jobs, job_events).
+@description DB(CMN-DB-02) — 묶음 "작업"의 테이블 정의입니다(jobs, job_events, procedures).
 @module shared.db.tables.jobs
 
 백엔드가 작업을 등록하고 작업 실행기가 읽어 수행합니다(IF-04, 규칙 4). 모델 가져오기처럼
 오래 걸리는 일은 HTTP 요청 안에서 하지 않고 여기에 줄을 세웁니다.
-이름을 붙여 저장한 절차(procedures)는 도구 단계에서 이 묶음에 더합니다.
+이름을 붙여 저장한 절차(procedures)도 이 묶음에 둡니다(AG-07).
 """
 
 import uuid
@@ -22,12 +22,14 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from shared.db.base import Base
+from shared.domain.procedures import MAX_PROCEDURE_NAME_CHARACTERS
 
 
 class JobRow(Base):
@@ -86,4 +88,32 @@ class JobEventRow(Base):
     data: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ProcedureRow(Base):
+    """
+    이름을 붙여 저장한 절차 하나(AG-07).
+
+    @param name: 사용자가 붙인 이름(보이는 그대로)
+    @param name_key: 이름을 견주는 값(빈칸과 대소문자를 뗀 것). 같은 값의 절차는 하나만 둡니다.
+    @param steps: 사람의 말로 적은 단계(차례대로)
+    @param run_count: 실행한 횟수
+    @param last_run_at: 마지막으로 실행한 시각
+    """
+
+    __tablename__ = "procedures"
+    __table_args__ = (UniqueConstraint("name_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(MAX_PROCEDURE_NAME_CHARACTERS), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(MAX_PROCEDURE_NAME_CHARACTERS), nullable=False)
+    steps: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    run_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

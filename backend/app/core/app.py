@@ -51,6 +51,7 @@ from backend.app.routers import (
     model_uploads,
     models,
     permission_settings,
+    procedures,
     quiet_hours,
     schedules,
     setup,
@@ -100,6 +101,7 @@ from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.operating_mode_reader import build_operating_mode_reader
 from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.power_off_service import PowerOffService
+from backend.app.services.procedure_service import ProcedureService
 from backend.app.services.quiet_hours_service import QuietHoursService
 from backend.app.services.sample_service import SampleService
 from backend.app.services.schedule_command_service import ScheduleCommandService
@@ -221,6 +223,8 @@ def create_app(
         await voice_output_service.load()
         # 설정 창에서 고른 보조 모니터에 띄울 것을 읽어 듭니다.
         await display_service.load()
+        # 저장된 절차의 이름을 읽어, 모델이 이름만 듣고도 알아보게 도구 설명에 싣습니다.
+        await procedure_service.load()
         notice_voice_service.start()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
@@ -361,6 +365,7 @@ def create_app(
         quiet=quiet_hours_service,
         quiet_volume_ratio=settings.voice.quiet_volume_ratio,
     )
+    procedure_service = ProcedureService(session_factory=session_factory)
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
@@ -372,6 +377,7 @@ def create_app(
             voice_output=voice_output_service,
             overview=system_overview_service,
             schedules=schedule_service,
+            procedures=procedure_service,
             timezone=settings.app.timezone,
         )
     )
@@ -629,6 +635,7 @@ def create_app(
     app.state.input_record_service = input_record_service
     app.state.collected_record_service = collected_record_service
     app.state.schedule_service = schedule_service
+    app.state.procedure_service = procedure_service
     app.state.alarm_service = alarm_service
     app.state.schedule_notice_service = schedule_notice_service
     app.state.schedule_command_service = schedule_command_service
@@ -708,6 +715,7 @@ def create_app(
     app.include_router(tools.router)
     app.include_router(mcp_servers.router)
     app.include_router(schedules.router)
+    app.include_router(procedures.router)
     app.include_router(alarms.router)
     app.include_router(models.router)
     app.include_router(model_uploads.router)

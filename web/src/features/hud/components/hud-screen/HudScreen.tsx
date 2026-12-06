@@ -15,7 +15,7 @@
 
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
@@ -25,6 +25,7 @@ import { useApprovals } from "@/features/approval/hooks/useApprovals";
 import type { ApprovalDecision } from "@/features/approval/types/approval";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
+import type { ChatRequest } from "@/features/chat/types/chat";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
 import { useWindowPositions } from "@/features/hud/hooks/useWindowPositions";
 import { applyWindowCommand, parseWindowCommand } from "@/features/hud/lib/windowCommand";
@@ -63,6 +64,9 @@ type HudScreenProps = {
 export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   const { strings } = useLocale();
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
+  // 기능 창의 단추가 대화 판에 대신 적어 달라고 한 말(예: 저장된 절차의 실행).
+  const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null);
+  const chatRequestCountRef = useRef(0);
   const approvals = useApprovals();
   const { receive: receiveApprovals, reset: resetApprovals } = approvals;
   const receiveUiSettings = useUiSettingsReceiver();
@@ -122,6 +126,13 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
     () => ({ view: presence.secondaryView, change: presence.changeSecondaryView }),
     [presence.secondaryView, presence.changeSecondaryView],
   );
+  /** 대화 판에 대신 적어 보내고, 답이 보이게 열려 있던 창을 닫습니다. */
+  const askChat = useCallback((text: string): void => {
+    chatRequestCountRef.current += 1;
+    setChatRequest({ id: chatRequestCountRef.current, text });
+    setOpenWindow(null);
+  }, []);
+  const clearChatRequest = useCallback((): void => setChatRequest(null), []);
   const minimize = (): void => presence.changeScreenMode("minimized");
   const maximize = (): void => presence.changeScreenMode("maximized");
   const decideApproval = (approvalId: string, decision: ApprovalDecision): void => {
@@ -149,7 +160,12 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
             <RecentActivityPanel />
           </div>
           <div className={styles.chatSlot}>
-            <ChatPanel spokenTurn={presence.voiceTurn} onStopSpoken={presence.stopVoice} />
+            <ChatPanel
+              spokenTurn={presence.voiceTurn}
+              onStopSpoken={presence.stopVoice}
+              request={chatRequest}
+              onRequestTaken={clearChatRequest}
+            />
           </div>
         </div>
         <div className={styles.rightColumn}>
@@ -171,6 +187,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
         <HudWindows
           openWindow={openWindow}
           onChangeWindow={setOpenWindow}
+          onAskChat={askChat}
           approvals={approvals}
           secondary={secondary}
           windowPlaces={windowPlaces}

@@ -15,6 +15,7 @@ export const TOOL_GROUPS = [
   "files",
   "system_settings",
   "schedules",
+  "procedures",
   "power",
   "shell",
   "browser",

@@ -64,6 +64,8 @@ class ToolGroup(StrEnum):
     POWER = "power"
     SHELL = "shell"
     SCHEDULES = "schedules"
+    # 이름을 붙여 저장한 절차(AG-07).
+    PROCEDURES = "procedures"
     SCREEN = "screen"
     FEEDBACK = "feedback"
     # 프라이데이의 화면과 듣기(화면 열고 닫기, 기능 창, 음소거).

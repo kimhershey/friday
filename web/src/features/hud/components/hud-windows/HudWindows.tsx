@@ -35,6 +35,8 @@ type HudWindowsProps = {
   openWindow: OpenWindow;
   /** 여는 창을 바꿉니다. null이면 닫습니다. */
   onChangeWindow: (next: OpenWindow) => void;
+  /** 대화 판에 대신 적어 보냅니다. 작업 창의 절차 실행 단추가 씁니다. */
+  onAskChat: (text: string) => void;
   /** 기다리는 승인 요청과 그것에 답하는 동작. 승인과 권한 창에 넘깁니다. */
   approvals: ApprovalsView;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 설정 창에 넘깁니다. */
@@ -47,12 +49,13 @@ type HudWindowsProps = {
 
 /**
  * 메뉴 단추, 최소화 단추와 열린 창을 그립니다.
- * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 보조 모니터에 띄울 것, 창의 자리, 최소화 단추의 동작
+ * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 대화 판에 적어 보내는 함수, 기다리는 승인 요청, 보조 모니터에 띄울 것, 창의 자리, 최소화 단추의 동작
  * @returns {ReactNode} 단추 줄과 떠 있는 창
  */
 export function HudWindows({
   openWindow,
   onChangeWindow,
+  onAskChat,
   approvals,
   secondary,
   windowPlaces,
@@ -157,7 +160,7 @@ export function HudWindows({
           onOpenMenu={openMenu}
           onClose={close}
         >
-          <JobsWindowBody onOpenRelated={onChangeWindow} />
+          <JobsWindowBody onOpenRelated={onChangeWindow} onAsk={onAskChat} />
         </FloatingWindow>
       )}
 

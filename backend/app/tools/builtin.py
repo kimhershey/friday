@@ -12,6 +12,7 @@ from backend.app.services.document_service import DocumentService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.procedure_service import ProcedureService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.screen_operation_service import ScreenOperationService
 from backend.app.services.screen_service import ScreenService
@@ -49,6 +50,12 @@ from backend.app.tools.file_tools import (
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
 from backend.app.tools.power_tools import ControlPowerTool
+from backend.app.tools.procedure_tools import (
+    DeleteProcedureTool,
+    GetProceduresTool,
+    RunProcedureTool,
+    SaveProcedureTool,
+)
 from backend.app.tools.schedule_tools import (
     CreateScheduleTool,
     DeleteScheduleTool,
@@ -76,6 +83,7 @@ def create_builtin_tools(
     voice_output: VoiceOutputService,
     overview: SystemOverviewService,
     schedules: ScheduleService,
+    procedures: ProcedureService,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -90,6 +98,7 @@ def create_builtin_tools(
     @param voice_output: 말하는 속도와 음량의 서비스
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
+    @param procedures: 저장한 절차의 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -129,6 +138,10 @@ def create_builtin_tools(
         CreateScheduleTool(schedules=schedules),
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
+        RunProcedureTool(procedures=procedures),
+        GetProceduresTool(procedures=procedures),
+        SaveProcedureTool(procedures=procedures),
+        DeleteProcedureTool(procedures=procedures),
         RateLastAnswerTool(feedback=feedback),
         SetScreenModeTool(display=display),
         ShowWindowTool(display=display),
