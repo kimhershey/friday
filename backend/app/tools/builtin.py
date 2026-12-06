@@ -8,6 +8,7 @@
 """
 
 from backend.app.services.display_service import DisplayService
+from backend.app.services.document_service import DocumentService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
@@ -35,6 +36,7 @@ from backend.app.tools.browser_tools import (
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
 from backend.app.tools.display_tools import SetListeningTool, SetScreenModeTool, ShowWindowTool
+from backend.app.tools.document_tools import ReadDocumentTool
 from backend.app.tools.feedback_tools import RateLastAnswerTool
 from backend.app.tools.file_tools import (
     CopyPathTool,
@@ -60,7 +62,7 @@ from backend.app.tools.speech_tools import SetSpeechStyleTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
-from shared.config.settings import ScreenSettings
+from shared.config.settings import DocumentSettings, ScreenSettings
 
 
 def create_builtin_tools(
@@ -133,6 +135,19 @@ def create_builtin_tools(
         SetListeningTool(host=host),
         SetSpeechStyleTool(voice_output=voice_output),
     ]
+
+
+def create_document_tools(*, documents: DocumentService, settings: DocumentSettings) -> list[Tool]:
+    """
+    그림 파일과 PDF를 읽는 내장 도구를 만들어 내줍니다.
+
+    이 도구도 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 따로 더합니다.
+
+    @param documents: 그림 파일과 PDF에서 글을 읽는 서비스
+    @param settings: 그림 파일과 PDF 읽기의 한도
+    @returns: 내장 도구의 목록
+    """
+    return [ReadDocumentTool(documents=documents, timeout_seconds=settings.timeout_seconds)]
 
 
 def create_screen_tools(

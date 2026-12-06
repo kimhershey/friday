@@ -129,6 +129,25 @@ def move_to_trash(path: Path) -> None:
     send2trash(str(path))
 
 
+def expand_user_path(text: str, home: Path) -> Path:
+    """
+    받은 경로의 `~`를 사용자 폴더로 바꾸고, 전체 경로인지 확인합니다. 파일을 다루는 구현이 함께 씁니다.
+
+    @param text: 받은 경로
+    @param home: 사용자 폴더
+    @returns: 정리한 절대 경로(바로 가기는 풀지 않음)
+    @raises ControlError: 전체 경로가 아닐 때
+    """
+    cleaned = text.strip()
+    is_home = cleaned == _HOME_MARK
+    if is_home or cleaned.startswith(tuple(_HOME_MARK + mark for mark in _SEPARATORS)):
+        cleaned = str(home) + cleaned[len(_HOME_MARK) :]
+    path = Path(os.path.normpath(cleaned))
+    if not path.is_absolute():
+        raise ControlError(ControlErrorCode.INVALID_ARGUMENTS, _NOT_ABSOLUTE.format(path=text))
+    return path
+
+
 def _fold(text: str) -> str:
     """이름을 견주기 좋게 고칩니다(한글 자모 합치기, 대소문자 무시)."""
     return unicodedata.normalize("NFC", text).casefold()
@@ -264,14 +283,7 @@ class LocalFileManager:
 
     def _expand(self, text: str) -> Path:
         """`~`를 사용자 폴더로 바꾸고, 전체 경로인지 확인합니다."""
-        cleaned = text.strip()
-        is_home = cleaned == _HOME_MARK
-        if is_home or cleaned.startswith(tuple(_HOME_MARK + mark for mark in _SEPARATORS)):
-            cleaned = str(self._home) + cleaned[len(_HOME_MARK) :]
-        path = Path(os.path.normpath(cleaned))
-        if not path.is_absolute():
-            raise ControlError(ControlErrorCode.INVALID_ARGUMENTS, _NOT_ABSOLUTE.format(path=text))
-        return path
+        return expand_user_path(text, self._home)
 
     def _locate(self, text: str) -> Path:
         """

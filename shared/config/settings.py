@@ -699,6 +699,26 @@ class ScreenSettings(FridaySettings):
     blocked_apps: tuple[str, ...] = ("chrome", "msedge", "firefox", "whale", "brave", "opera")
 
 
+class DocumentSettings(FridaySettings):
+    """그림 파일과 PDF 읽기의 한도(SVC-BLT-08, VI-03)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_DOCUMENT_")
+
+    # 호스트 에이전트가 파일의 한 쪽을 꺼내는 데 주는 시간(초).
+    render_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 30.0
+    # 모델 프로필이 그림의 크기를 정하지 않았을 때, 한 쪽을 그리는 긴 변의 화소 수.
+    default_long_side: Annotated[int, Field(ge=256, le=4096)] = 1600
+    # 한 번에 읽는 쪽수. 더 있으면 이어서 읽을 쪽을 알려 줍니다.
+    pages_per_call: Annotated[int, Field(ge=1, le=20)] = 4
+    # PDF의 한 쪽에 든 글이 이 글자 수(빈칸 빼고) 이상이면 그 글을 그대로 쓰고,
+    # 모자라면 스캔한 쪽으로 보고 그림을 모델에 보여 읽습니다.
+    text_layer_min_characters: Annotated[int, Field(ge=1, le=10_000)] = 40
+    # 한 번에 모델에 돌려주는 글의 최대 글자 수. 넘으면 자르고 이어서 읽을 쪽을 알려 줍니다.
+    max_characters: Annotated[int, Field(ge=1000, le=100_000)] = 12_000
+    # 한 번 전체에 주는 시간(초). 절반이 지나면 새 쪽을 시작하지 않고 읽은 데까지 돌려줍니다.
+    timeout_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
+
+
 class FeedbackSettings(FridaySettings):
     """피드백과 학습 데이터 수집의 초기값(SVC-FB, TR-13)."""
 

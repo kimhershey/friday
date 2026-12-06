@@ -23,6 +23,7 @@ dependencies = [
     "pycaw>=20240210 ; sys_platform == 'win32'",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "pypdfium2>=5",
     "pystray>=0.19.5 ; sys_platform == 'win32'",
     "pywebview>=6.2 ; sys_platform == 'win32'",
     "send2trash>=1.8",
@@ -85,6 +86,11 @@ ignore_missing_imports = true
 # 호스트 에이전트의 소리 장치, 말소리 감지, 호출어 인식이 쓰는 라이브러리(형 정보 없음).
 [[tool.mypy.overrides]]
 module = ["faster_whisper.*", "onnxruntime.*", "sounddevice.*"]
+ignore_missing_imports = true
+
+# 호스트 에이전트가 PDF를 읽는 데 쓰는 라이브러리(형 정보 없음).
+[[tool.mypy.overrides]]
+module = ["pypdfium2.*"]
 ignore_missing_imports = true
 
 # 음성 합성의 작업자 프로세스와 기준 음성을 만드는 명령이 다른 Python 환경에서 가져오는 패키지. 프라이데이의 환경에는 없습니다.

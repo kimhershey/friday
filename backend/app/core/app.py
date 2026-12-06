@@ -77,6 +77,7 @@ from backend.app.services.conversation_service import ConversationService
 from backend.app.services.dataset_export_service import DatasetExportService
 from backend.app.services.display_options_service import DisplayOptionsService
 from backend.app.services.display_service import DisplayService
+from backend.app.services.document_service import DocumentService
 from backend.app.services.export_preview_service import ExportPreviewService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.health_service import HealthService
@@ -127,7 +128,11 @@ from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.services.window_position_service import WindowPositionService
 from backend.app.services.yield_settings_service import YieldSettingsService
-from backend.app.tools.builtin import create_builtin_tools, create_screen_tools
+from backend.app.tools.builtin import (
+    create_builtin_tools,
+    create_document_tools,
+    create_screen_tools,
+)
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
@@ -430,6 +435,14 @@ def create_app(
         input_sink=input_record_service,
         tools=tool_gateway_service,
     )
+    # 그림 파일과 PDF를 읽는 도구도 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 더합니다(VI-03).
+    document_service = DocumentService(
+        host=host_control_service, slots=slot_runtime_service, settings=settings.documents
+    )
+    for document_tool in create_document_tools(
+        documents=document_service, settings=settings.documents
+    ):
+        tool_registry.register(document_tool)
     # 화면을 보는 도구는 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 등록부에 더합니다(VI-01).
     screen_service = ScreenService(
         host=host_control_service,
@@ -605,6 +618,7 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.slot_runtime_service = slot_runtime_service
     app.state.screen_service = screen_service
+    app.state.document_service = document_service
     app.state.conversation_service = conversation_service
     app.state.memory_service = memory_service
     app.state.feedback_service = feedback_service

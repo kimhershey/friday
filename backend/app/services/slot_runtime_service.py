@@ -20,6 +20,7 @@ from harness.context.memory import FactExtractor
 from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
+from harness.loop.document_reader import DocumentReader
 from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from harness.loop.tools import NullToolProvider, ToolProvider
@@ -42,6 +43,7 @@ _SUMMARY_PIECE = "conversation_summary"
 _FACT_EXTRACTION_PIECE = "fact_extraction"
 _SCREEN_READING_PIECE = "screen_reading"
 _SCREEN_CONTROL_PIECE = "screen_control"
+_DOCUMENT_READING_PIECE = "document_reading"
 
 
 class SlotEmptyError(Exception):
@@ -69,6 +71,7 @@ class SlotRuntime:
     @param counter: 토큰 수를 세는 도구
     @param screen_reader: 화면을 찍은 그림을 읽어 주는 호출
     @param screen_operator: 화면 조작의 한 걸음을 정하는 호출
+    @param document_reader: 문서의 한 쪽을 그린 그림에서 글을 옮겨 적는 호출
     """
 
     slot: str
@@ -83,6 +86,7 @@ class SlotRuntime:
     counter: TokenCounter
     screen_reader: ScreenReader
     screen_operator: ScreenOperator
+    document_reader: DocumentReader
 
 
 class SlotRuntimeService:
@@ -169,6 +173,12 @@ class SlotRuntimeService:
             max_tokens=spec.vision.control_max_tokens,
             recent_steps=spec.vision.control_recent_steps,
         )
+        # 그림 파일과 스캔한 문서의 글을 옮겨 적는 일도 같은 자리의 모델에 맡깁니다(VI-03).
+        document_reader = DocumentReader(
+            engine=engine,
+            prompt=load_piece(_DOCUMENT_READING_PIECE, spec.vision.document_prompt),
+            max_tokens=spec.vision.document_max_tokens,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -182,6 +192,7 @@ class SlotRuntimeService:
             counter=counter,
             screen_reader=screen_reader,
             screen_operator=screen_operator,
+            document_reader=document_reader,
         )
 
     async def get(self, slot: str) -> SlotRuntime:

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from agent.audio.alarm_player import AlarmPlayer
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
+from agent.control.document_renderer import LocalDocumentRenderer
 from agent.control.input_actions import InputActions
 from agent.control.input_exit import InputExit
 from agent.control.input_idle import InputIdle
@@ -26,6 +27,7 @@ from agent.control.local_file_manager import LocalFileManager
 from agent.control.media_control import MediaControl
 from agent.control.ports import (
     AppController,
+    DocumentRenderer,
     FileManager,
     IdleProbe,
     InputDevice,
@@ -131,6 +133,7 @@ from shared.protocol.host_display import (
     COMMAND_DISPLAY_OPTIONS_STATUS,
     DisplayOptionsSetArguments,
 )
+from shared.protocol.host_document import COMMAND_DOCUMENT_RENDER, DocumentRenderArguments
 from shared.protocol.host_hotkeys import (
     COMMAND_HOTKEYS_SET,
     COMMAND_HOTKEYS_STATUS,
@@ -171,6 +174,7 @@ def build_command_executor(
     backend_link: BackendLink,
     *,
     files: FileManager | None = None,
+    documents: DocumentRenderer | None = None,
     shell: ShellRunner | None = None,
     apps: AppController | None = None,
     media: MediaController | None = None,
@@ -191,6 +195,7 @@ def build_command_executor(
 
     @param backend_link: 백엔드 연결
     @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
+    @param documents: 그림 파일과 PDF를 한 쪽씩 꺼내는 구현. 비우면 이 PC의 파일을 읽습니다.
     @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
     @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
     @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
@@ -216,6 +221,7 @@ def build_command_executor(
         await backend_link.send(kind, payload, reply_to=reply_to)
 
     files = files or LocalFileManager()
+    documents = documents or LocalDocumentRenderer()
     shell = shell or SubprocessShellRunner()
 
     async def inspect_path(arguments: FilePathArguments) -> FileInspectData:
@@ -233,6 +239,7 @@ def build_command_executor(
     executor.register(COMMAND_FILES_MOVE, FileTransferArguments, files.move)
     executor.register(COMMAND_FILES_COPY, FileTransferArguments, files.copy)
     executor.register(COMMAND_FILES_DELETE, FileDeleteArguments, files.delete)
+    executor.register(COMMAND_DOCUMENT_RENDER, DocumentRenderArguments, documents.render)
     executor.register(COMMAND_SHELL_RUN, ShellRunArguments, shell.run)
 
     # 프로그램과 창은 운영체제마다 구현이 달라, 구현이 있는 곳에서만 명령을 받습니다.
