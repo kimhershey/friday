@@ -18,7 +18,12 @@ from dataclasses import dataclass
 
 from scheduler.gpu.manager import ServerState
 from scheduler.gpu.mode import ModeReader
-from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
+from scheduler.watch.ports import (
+    HealthChecker,
+    ManagedProcess,
+    ProcessLauncher,
+    UnitFailureNotifier,
+)
 from scheduler.watch.process_control import stop_process
 from scheduler.watch.registry import ExecutionUnitSpec
 from scheduler.watch.restart_policy import RestartPolicy, RestartTracker
@@ -125,6 +130,7 @@ class SpeechServerManager:
     @param settings: 준비를 기다리는 시간과 살피는 간격
     @param stop_timeout_seconds: 내릴 때 기다리는 시간
     @param clock: 단조 증가 시계
+    @param notifier: 같은 서버가 거듭 멈추면 사용자에게 알리는 쪽(PW-07). 비우면 로그에만 남깁니다.
     """
 
     def __init__(
@@ -138,8 +144,10 @@ class SpeechServerManager:
         settings: SpeechServerSettings,
         stop_timeout_seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        notifier: UnitFailureNotifier | None = None,
     ) -> None:
         self._servers = {server.spec.name: server for server in servers}
+        self._notifier = notifier
         self._launcher = launcher
         self._health_checker = health_checker
         self._mode_reader = mode_reader
@@ -212,7 +220,7 @@ class SpeechServerManager:
         try:
             process = await self._launcher.start(self._servers[name].spec)
         except OSError:
-            self._record_failure(name, "띄우지 못함")
+            await self._record_failure(name, "띄우지 못함")
             return
 
         self._running[name] = _Running(process=process, started_at=self._clock())
@@ -225,7 +233,7 @@ class SpeechServerManager:
         # 프로세스가 끝났으면 실패로 적고 다음에 다시 띄웁니다. 모델을 올리지 못한 서버는 스스로 끝납니다.
         if running.process.returncode is not None:
             del self._running[name]
-            self._record_failure(name, f"프로세스 종료(코드 {running.process.returncode})")
+            await self._record_failure(name, f"프로세스 종료(코드 {running.process.returncode})")
             return
 
         if await self._health_checker.is_healthy(self._servers[name].spec):
@@ -240,13 +248,13 @@ class SpeechServerManager:
             if self._clock() - running.started_at < self._settings.load_timeout_seconds:
                 return
             await self._stop(name)
-            self._record_failure(name, "모델을 올리다 시간이 다 됨")
+            await self._record_failure(name, "모델을 올리다 시간이 다 됨")
             return
 
         running.unhealthy_count += 1
         if running.unhealthy_count >= _UNHEALTHY_THRESHOLD:
             await self._stop(name)
-            self._record_failure(name, "상태 점검에 응답 없음")
+            await self._record_failure(name, "상태 점검에 응답 없음")
 
     async def _stop(self, name: str) -> None:
         """서버를 내립니다."""
@@ -256,8 +264,8 @@ class SpeechServerManager:
         await stop_process(running.process, timeout_seconds=self._stop_timeout_seconds)
         logger.info("음성 서버 내림: %s", name)
 
-    def _record_failure(self, name: str, reason: str) -> None:
-        """실패를 적고 다음에 다시 띄울 수 있는 때를 정합니다."""
+    async def _record_failure(self, name: str, reason: str) -> None:
+        """실패를 적고 다음에 다시 띄울 수 있는 때를 정합니다. 거듭 실패했으면 사용자에게 알립니다(PW-07)."""
         history = self._history.setdefault(name, _History(RestartTracker(self._policy)))
         decision = history.tracker.record_failure(self._clock())
         history.retry_at = self._clock() + decision.delay_seconds
@@ -268,6 +276,8 @@ class SpeechServerManager:
             reason,
             decision.delay_seconds,
         )
+        if decision.gave_up and self._notifier is not None:
+            await self._notifier.notify_unit(name, decision.failure_count)
 
 
 def _is_wanted(server: SpeechServer, mode: OperatingMode) -> bool:

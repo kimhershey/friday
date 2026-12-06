@@ -1040,3 +1040,7 @@ class WatchSettings(FridaySettings):
     # 뜰 때마다 화면 토큰을 만들어 웹 서버와 호스트 에이전트에 줄지(NF-08). 끄면 이 PC의 어느 브라우저로도
     # 화면이 열립니다. 개발할 때와 표시 창을 쓸 수 없을 때만 끕니다.
     screen_tokens_enabled: bool = True
+    # 구성 요소가 거듭 멈추면 운영체제의 알림 창으로 알릴지(PW-07). 끄면 로그에만 남깁니다.
+    failure_dialog_enabled: bool = True
+    # 같은 구성 요소의 알림 창을 다시 띄우기까지 두는 간격(초). 계속 멈추는 동안 창이 몇 분마다 뜨지 않게 합니다.
+    failure_dialog_repeat_seconds: Annotated[float, Field(ge=0)] = 3600.0

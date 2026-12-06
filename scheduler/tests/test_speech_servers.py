@@ -14,7 +14,12 @@ import pytest
 
 from scheduler.gpu.manager import ServerState
 from scheduler.gpu.speech_servers import SpeechServer, SpeechServerManager, build_speech_servers
-from scheduler.tests.fakes import FakeHealthChecker, FakeLauncher, ManualClock
+from scheduler.tests.fakes import (
+    FakeHealthChecker,
+    FakeLauncher,
+    ManualClock,
+    RecordingUnitNotifier,
+)
 from scheduler.watch.restart_policy import RestartPolicy
 from shared.config.paths import PROJECT_ROOT
 from shared.config.settings import (
@@ -44,6 +49,7 @@ class _Rig:
         self.launcher = FakeLauncher()
         self.health = FakeHealthChecker()
         self.clock = ManualClock()
+        self.notices = RecordingUnitNotifier()
         settings = SpeechServerSettings(
             stt_enabled=stt_enabled,
             load_timeout_seconds=_LOAD_TIMEOUT_SECONDS,
@@ -69,6 +75,7 @@ class _Rig:
             settings=settings,
             stop_timeout_seconds=1,
             clock=self.clock,
+            notifier=self.notices,
         )
 
     async def _read_mode(self) -> OperatingMode:
@@ -283,6 +290,21 @@ async def test_a_server_that_cannot_be_started_is_tried_again_later() -> None:
 
     assert too_early == []
     assert rig.launcher.alive() == ["stt"]
+
+
+async def test_a_server_that_keeps_failing_is_reported_to_the_user() -> None:
+    rig = _Rig()
+    rig.launcher.fail_to_start.add("stt")
+
+    # 다섯 번째로 실패할 때 한 번 알립니다(PW-07).
+    for _ in range(4):
+        await rig.manager.reconcile()
+        rig.clock.advance(61)
+    before_the_fifth = list(rig.notices.notified)
+    await rig.manager.reconcile()
+
+    assert before_the_fifth == []
+    assert rig.notices.notified == [("stt", 5)]
 
 
 async def test_running_keeps_the_server_until_the_stop_signal() -> None:

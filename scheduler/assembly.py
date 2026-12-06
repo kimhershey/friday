@@ -37,15 +37,13 @@ from scheduler.power.windows_wake import build_awake_lock, build_wake_timer
 from scheduler.settings import SchedulerSettings
 from scheduler.timing.clock import ScheduleClock
 from scheduler.timing.ringer import AlarmRinger
-from scheduler.watch.adapters import (
-    AsyncioProcessLauncher,
-    HttpHealthChecker,
-    LoggingFailureNotifier,
-)
+from scheduler.watch.adapters import AsyncioProcessLauncher, HttpHealthChecker
 from scheduler.watch.restart_policy import RestartPolicy
 from scheduler.watch.screen_tokens import new_screen_tokens
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
+from scheduler.watch.trouble import UserFailureNotifier
 from scheduler.watch.units import build_default_registry
+from scheduler.watch.windows_dialog import build_trouble_dialog
 from shared.backup.postgres_dumper import PostgresDumper
 from shared.config.settings import speech_gpu_reserve_mb
 from shared.db.engine import create_engine, create_session_factory
@@ -160,11 +158,19 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     # 1) 프로세스 감시: 백엔드, 웹 서버, 호스트 에이전트를 띄우고 지켜봅니다.
     #    프라이데이가 띄운 창만 화면을 쓰도록 뜰 때마다 화면 토큰을 새로 만듭니다(NF-08).
     screen_tokens = new_screen_tokens() if watch.screen_tokens_enabled else None
+    # 구성 요소가 거듭 멈추면 알림 창으로 알립니다. 백엔드나 호스트 에이전트가 멈춘 때에도 알릴 수 있게
+    # 작업 실행기가 창을 직접 띄웁니다(PW-07).
+    notifier = UserFailureNotifier(
+        dialog=build_trouble_dialog() if watch.failure_dialog_enabled else None,
+        locale=settings.app.locale,
+        retry_seconds=watch.failure_window_seconds,
+        repeat_seconds=watch.failure_dialog_repeat_seconds,
+    )
     supervisor = ProcessSupervisor(
         registry=build_default_registry(settings, screen_tokens),
         launcher=launcher,
         health_checker=health_checker,
-        notifier=LoggingFailureNotifier(),
+        notifier=notifier,
         policy=policy,
         timings=SupervisorTimings(
             poll_seconds=watch.poll_seconds,
@@ -194,6 +200,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         ),
         policy=policy,
         stop_timeout_seconds=watch.stop_timeout_seconds,
+        notifier=notifier,
     )
 
     # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 운영 모드에 맞게 올리고 내립니다(IF-07).
@@ -207,6 +214,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         policy=policy,
         settings=settings.speech_servers,
         stop_timeout_seconds=watch.stop_timeout_seconds,
+        notifier=notifier,
     )
 
     # GPU 메모리를 간격마다 재서 백엔드가 읽을 자리에 적습니다(시스템 판, PC 상태 조회).

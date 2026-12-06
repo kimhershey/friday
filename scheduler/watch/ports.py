@@ -77,3 +77,29 @@ class FailureNotifier(Protocol):
         @param failure_count: 정해진 시간 안에 실패한 횟수
         """
         ...
+
+
+class UnitFailureNotifier(Protocol):
+    """감시기 밖에서 띄우는 실행 단위(추론 서버, 음성 서버)의 반복 실패를 알리는 약속(PW-07)."""
+
+    async def notify_unit(self, unit_name: str, failure_count: int) -> None:
+        """
+        이름으로 가리키는 실행 단위가 반복해서 실패했음을 알립니다.
+
+        @param unit_name: 실행 단위의 이름(예: llama-chat_main, stt)
+        @param failure_count: 정해진 시간 안에 실패한 횟수
+        """
+        ...
+
+
+class TroubleDialog(Protocol):
+    """화면에 알림 창을 띄우는 약속. 다른 구성 요소가 모두 멈춰도 작업 실행기 혼자 띄울 수 있어야 합니다."""
+
+    def show(self, title: str, message: str) -> None:
+        """
+        알림 창을 띄웁니다. 사용자가 닫기를 기다리지 않고 바로 돌아옵니다.
+
+        @param title: 창의 제목
+        @param message: 알리는 글
+        """
+        ...

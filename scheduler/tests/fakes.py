@@ -211,3 +211,13 @@ def build_gguf(metadata: dict[str, Any], *, version: int = 3, tail: bytes = b"")
     """
     body = b"".join(_gguf_string(key) + _gguf_value(value) for key, value in metadata.items())
     return b"GGUF" + struct.pack("<IQQ", version, 0, len(metadata)) + body + tail
+
+
+class RecordingUnitNotifier:
+    """거듭 멈췄다고 알려 온 실행 단위의 이름과 횟수를 적어 두는 가짜(PW-07)."""
+
+    def __init__(self) -> None:
+        self.notified: list[tuple[str, int]] = []
+
+    async def notify_unit(self, unit_name: str, failure_count: int) -> None:
+        self.notified.append((unit_name, failure_count))
