@@ -87,6 +87,9 @@ uv run python -m deploy check
 
    작업 실행기가 뜨면서 DB의 테이블을 최신으로 올리고, 백엔드, 웹 서버, 호스트 에이전트를 띄워 지켜봅니다. 브라우저에서 `http://127.0.0.1:3000`(`.env`의 `FRIDAY_WEB_PORT`)을 엽니다. 끝낼 때는 Ctrl+C를 누릅니다.
 5. 메뉴의 모델 창에서 모델 파일(GGUF)을 가져오고 자리에 넣습니다.
+6. 마이크와 스피커는 Windows의 기본 장치를 씁니다. 다른 장치를 쓰려면 `.env`의 `FRIDAY_AGENT_AUDIO_INPUT_DEVICE`, `FRIDAY_AGENT_AUDIO_OUTPUT_DEVICE`에 장치 이름(일부만 적어도 됩니다)을 적습니다. Windows의 설정에서 데스크톱 앱의 마이크 접근이 켜져 있어야 합니다.
+7. 호출어 "프라이데이"를 가리는 작은 음성 인식 모델(`FRIDAY_AGENT_WAKE_MODEL`, 기본 `small`, 500MB쯤)은 호스트 에이전트가 처음 뜰 때 한 번 내려받아 `var/wake-model`에 둡니다. 이때만 인터넷이 필요합니다. 내려받지 못하면 로그에 "호출어를 들을 수 없습니다"가 남고, PC 제어와 화면의 글 대화는 그대로 됩니다.
+8. 스피커로 들을 때는 프라이데이가 말하는 중에 "프라이데이"라고 불러 끼어듭니다. 헤드셋을 쓰면 `FRIDAY_AGENT_VOICE_BARGE_IN_ON_SPEECH=true`로 두어 아무 말로나 끼어들 수 있습니다.
 
 ## 4. PC가 켜지면 자동으로 시작
 
@@ -169,3 +172,4 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
 - 콘솔 창 없이 띄우는 방법(지금은 창이 하나 보입니다)
 - `powercfg`로 깨우기 타이머를 바꿀 때 관리자 권한이 필요한지, 한국어 Windows의 출력에서 값을 제대로 읽는지
 - Windows에서 `pg_dump`, `pg_restore`로 백업하고 되살리기
+- 실제 마이크와 스피커로 듣고 말하기, 호출어 "프라이데이"를 알아듣는 정도와 걸리는 시간, 장치를 뽑았다 꽂았을 때, 열려 있는 마이크가 PC의 자동 절전을 막는지

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from agent.audio.ports import AudioDeviceError
 from agent.link.ports import LinkClosedError
+from agent.wake.ports import WakeHit
 
 SAMPLE_RATE = 16_000
 # 토막 하나는 500표본(1/32초)입니다. 시간 값을 이 배수로 두면 셈이 딱 떨어집니다.
@@ -83,8 +84,12 @@ class FakeSpeaker:
         self.stop_count = 0
         self._is_held = False
         self._released = asyncio.Event()
+        # 켜 두면 소리를 낼 때마다 장치 오류가 납니다.
+        self.is_broken = False
 
     async def play(self, audio: bytes, sample_rate: int) -> None:
+        if self.is_broken:
+            raise AudioDeviceError("시험용 오류")
         self.played.append((audio, sample_rate))
         await self._wait_if_held()
 
@@ -123,9 +128,11 @@ class FakeWakeWord:
         self.frame_count = 0
         self.reset_count = 0
 
-    def detect(self, frame: bytes) -> bool:
+    def detect(self, frame: bytes) -> WakeHit | None:
         self.frame_count += 1
-        return frame == WAKE_FRAME
+        if frame != WAKE_FRAME:
+            return None
+        return WakeHit()
 
     def reset(self) -> None:
         self.reset_count += 1

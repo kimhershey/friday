@@ -6,18 +6,37 @@
 두 감지기 모두 마이크의 토막을 차례대로 받습니다. 토막 하나를 몇 ms 안에 처리해야 합니다.
 """
 
+from dataclasses import dataclass
 from typing import Protocol
 
 
-class WakeWordDetector(Protocol):
-    """호출어 감지(HST-WAKE-01). 소리를 저장하거나 밖으로 보내지 않습니다(NF-07)."""
+@dataclass(frozen=True)
+class WakeHit:
+    """
+    호출어를 들었을 때 감지기가 함께 알려 주는 것.
 
-    def detect(self, frame: bytes) -> bool:
+    호출어가 끝나자마자 알아채는 감지기는 비워 둡니다. 알아채는 데 시간이 걸리는 감지기는
+    그동안 이어진 말이 잘리지 않게, 호출어가 든 말의 처음부터 지금 토막까지의 소리를 담아 줍니다.
+
+    @param audio: 호출어가 든 말의 처음부터 지금 토막까지의 PCM 소리. 없으면 빈 값
+    @param seconds: 그 소리의 길이(초)
+    @param has_more_speech: 호출어 뒤에 말이 이어졌는지. 호출만 한 것이면 False(VR-03)
+    """
+
+    audio: bytes = b""
+    seconds: float = 0.0
+    has_more_speech: bool = False
+
+
+class WakeWordDetector(Protocol):
+    """호출어 감지(HST-WAKE-01). 호출어를 듣기 전의 소리는 저장하지도 내주지도 않습니다(NF-07)."""
+
+    def detect(self, frame: bytes) -> WakeHit | None:
         """
-        토막 하나를 받아, 이 토막에서 호출어가 끝났는지 알려 줍니다.
+        토막 하나를 받아, 호출어를 들었는지 알려 줍니다.
 
         @param frame: 마이크의 PCM 토막
-        @returns: 호출어를 들었으면 True. 한 번 부른 것에 한 번만 True를 냅니다.
+        @returns: 호출어를 들었으면 그 결과, 아니면 None. 한 번 부른 것에 한 번만 냅니다.
         """
         ...
 

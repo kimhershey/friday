@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pytest
 from pydantic import BaseModel
 
+from agent.audio.wake_tone import Tone
 from agent.link.ports import LinkChannel
 from agent.tests.voice_fakes import (
     FRAME_SECONDS,
@@ -538,3 +539,33 @@ def test_rules_come_from_the_environment_settings() -> None:
     assert not rules.barge_in_on_speech
     assert rules.speech_end_seconds == settings.speech_end_seconds
     assert rules.max_utterance_seconds == settings.max_utterance_seconds
+
+
+async def _session_with_tone() -> tuple[VoiceSession, FakeMicrophone, FakeSpeaker]:
+    microphone = FakeMicrophone()
+    speaker = FakeSpeaker()
+    session = VoiceSession(
+        FakeLink(),
+        microphone,
+        speaker,
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        wake_tone=Tone(audio=b"ding", sample_rate=SAMPLE_RATE),
+    )
+    return session, microphone, speaker
+
+
+async def test_a_call_alone_is_answered_with_the_tone() -> None:
+    session, microphone, speaker = await _session_with_tone()
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+
+    await microphone.hear(_QUIET, WAKE_FRAME, _QUIET)
+    await until(lambda: bool(speaker.played))
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    # 호출만 했으면 듣고 있다는 응답음을 한 번 냅니다(VR-03).
+    assert speaker.played == [(b"ding", SAMPLE_RATE)]
