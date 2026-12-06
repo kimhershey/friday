@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 
-from agent.status.display_plan import DisplayInputs, is_called, plan_windows
+from agent.status.display_plan import DisplayInputs, arrange_monitors, is_called, plan_windows
 from agent.status.ports import (
     DisplayWindow,
     DisplayWindows,
@@ -19,7 +19,7 @@ from agent.status.ports import (
     MonitorReader,
     TrayView,
 )
-from shared.domain.display import ScreenMode, SecondaryView
+from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState
 from shared.protocol.host_control import ScreenRect
 
@@ -36,6 +36,8 @@ class DisplayDirector:
         monitors: MonitorReader,
         fullscreen: FullscreenProbe | None,
         over_fullscreen: bool,
+        is_capture_excluded: bool = True,
+        mark_monitor: MarkMonitor = MarkMonitor.PRIMARY,
         shows_side: bool = True,
         survey_seconds: float,
         hide_delay_seconds: float,
@@ -46,6 +48,8 @@ class DisplayDirector:
         @param monitors: 모니터의 구성을 읽는 쪽
         @param fullscreen: 화면을 독점하는 프로그램이 앞에 있는지 보는 쪽. 볼 수 없으면 None
         @param over_fullscreen: 화면을 독점하는 프로그램 위에도 막과 마크를 띄울지
+        @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 빼 두었는지. 창을 띄우는 쪽에 준 처음 값과 같아야 합니다.
+        @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
         @param shows_side: 보조 모니터의 화면을 띄울 수 있는지. 판 밖의 클릭을 넘기지 못하면 띄우지 않습니다.
         @param survey_seconds: 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격
         @param hide_delay_seconds: 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간. 상태 사이의 깜빡임을 막습니다.
@@ -55,6 +59,8 @@ class DisplayDirector:
         self._monitor_reader = monitors
         self._fullscreen = fullscreen
         self._over_fullscreen = over_fullscreen
+        self._is_capture_excluded = is_capture_excluded
+        self._mark_monitor = mark_monitor
         self._shows_side = shows_side
         self._survey_seconds = survey_seconds
         self._hide_delay_seconds = hide_delay_seconds
@@ -64,6 +70,40 @@ class DisplayDirector:
         self._surveyed_at: float | None = None
         self._called_at: float | None = None
         self._shown: tuple[DisplayWindow, ...] | None = None
+
+    @property
+    def over_fullscreen(self) -> bool:
+        """화면을 독점하는 프로그램 위에도 막과 마크를 띄우는지."""
+        return self._over_fullscreen
+
+    @property
+    def is_capture_excluded(self) -> bool:
+        """막과 마크의 창을 화면 캡처에서 빼는지."""
+        return self._is_capture_excluded
+
+    @property
+    def mark_monitor(self) -> MarkMonitor:
+        """마크와 프라이데이 화면을 띄울 모니터."""
+        return self._mark_monitor
+
+    def set_over_fullscreen(self, over_fullscreen: bool) -> None:
+        """화면을 독점하는 프로그램 위에도 막과 마크를 띄울지를 바꿉니다. 다음에 창을 정할 때부터 따릅니다."""
+        self._over_fullscreen = over_fullscreen
+
+    def set_capture_excluded(self, is_excluded: bool) -> None:
+        """
+        막과 마크의 창을 화면 캡처에서 뺄지를 바꿉니다.
+
+        @param is_excluded: 빼면 True
+        """
+        self._is_capture_excluded = is_excluded
+        self._windows.set_capture_excluded(is_excluded)
+        # 떠 있는 창이 같아도 주문을 다시 보내, 이미 만든 창에도 입히게 합니다.
+        self._shown = None
+
+    def set_mark_monitor(self, mark_monitor: MarkMonitor) -> None:
+        """마크와 프라이데이 화면을 띄울 모니터를 바꿉니다. 다음에 창을 정할 때부터 따릅니다."""
+        self._mark_monitor = mark_monitor
 
     def start(self) -> None:
         """창을 띄울 준비를 합니다."""
@@ -102,7 +142,7 @@ class DisplayDirector:
         inputs = DisplayInputs(
             mode=mode,
             is_called=is_called_now or is_lingering,
-            monitors=self._monitors,
+            monitors=arrange_monitors(self._monitors, self._mark_monitor),
             is_fullscreen_busy=self._is_fullscreen_busy,
             secondary=secondary if self._shows_side else SecondaryView.NONE,
         )

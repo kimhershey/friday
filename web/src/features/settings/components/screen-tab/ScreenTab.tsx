@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 모드별 막의 투명도(UI-12), 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 모드별 막의 투명도와 마크를 띄울 모니터(UI-12), 보조 모니터에 띄울 것(UI-11), 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함을 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -19,6 +19,7 @@ import {
   RangeRow,
   SelectRow,
 } from "@/features/settings/components/setting-row/SettingRow";
+import { useDisplayOptions } from "@/features/settings/hooks/useDisplayOptions";
 import type { VeilControl } from "@/features/settings/types/veil";
 import {
   SCREEN_MODES,
@@ -27,6 +28,11 @@ import {
 } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
+import {
+  CaptureIncludedRow,
+  MarkMonitorRow,
+  OverFullscreenRow,
+} from "./DisplayOptionRows";
 import styles from "./ScreenTab.module.css";
 
 type ScreenTabProps = {
@@ -53,7 +59,7 @@ type ScreenTabProps = {
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 막의 투명도 두 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄, 옮긴 창의 자리 줄
+ * @returns {ReactNode} 시안의 순서대로 놓은 줄: 테마, 시작할 때의 모드, 막의 투명도 둘, 마크를 띄울 모니터, 보조 모니터에 띄울 것, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함, 옮긴 창의 자리
  */
 export function ScreenTab({
   theme,
@@ -69,6 +75,8 @@ export function ScreenTab({
   const { strings, t } = useLocale();
   const labels = strings.settings.screen;
   const notices = strings.settings.quietHours.notices;
+  // 표시 창의 설정은 호스트 에이전트가 쥐고 있어, 이 탭이 열려 있는 동안에만 묻습니다.
+  const displayOptions = useDisplayOptions();
   const themeOptions = THEME_CHOICES.map((choice) => ({
     value: choice,
     label: labels.themes[choice],
@@ -146,6 +154,7 @@ export function ScreenTab({
           onCommit={(percent) => veil.commit(mode, percent)}
         />
       ))}
+      <MarkMonitorRow view={displayOptions} />
       {secondary.view !== null && (
         <SelectRow
           label={labels.secondaryView}
@@ -155,6 +164,7 @@ export function ScreenTab({
           onChange={changeSecondaryView}
         />
       )}
+      <OverFullscreenRow view={displayOptions} />
       <SelectRow
         label={labels.motion}
         value={motion}
@@ -162,6 +172,7 @@ export function ScreenTab({
         isDisabled={isSaving}
         onChange={changeMotion}
       />
+      <CaptureIncludedRow view={displayOptions} />
       <ActionRow
         label={labels.windowPlaces}
         hint={labels.windowPlacesHint}

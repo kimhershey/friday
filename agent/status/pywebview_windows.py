@@ -75,6 +75,7 @@ if sys.platform == "win32":
     _SW_HIDE = 0
     _SW_SHOWNOACTIVATE = 4
     # 화면 캡처와 녹화에서 이 창을 뺍니다(Windows 10 2004부터).
+    _WDA_NONE = 0x00000000
     _WDA_EXCLUDEFROMCAPTURE = 0x00000011
     _DPI_AWARENESS_PER_MONITOR_V2 = -4
     # 창을 띄운 채로 화면에 그리지 않게 합니다(Windows 8부터).
@@ -283,6 +284,13 @@ if sys.platform == "win32":
                 return
             command = _SW_SHOWNOACTIVATE if is_visible else _SW_HIDE
             _user32.ShowWindow(self._handle(key), command)
+
+        def set_capture_excluded(self, key: str, is_excluded: bool) -> None:
+            """이미 만든 막과 마크의 창을 화면 캡처에서 빼거나 다시 넣습니다. 입력을 받는 창은 그대로 둡니다."""
+            if _takes_input(self._kinds[key]):
+                return
+            affinity = _WDA_EXCLUDEFROMCAPTURE if is_excluded else _WDA_NONE
+            _user32.SetWindowDisplayAffinity(self._handle(key), affinity)
 
         def destroy(self, key: str) -> None:
             """창을 닫습니다."""

@@ -18,6 +18,8 @@ class FakeWindows:
         self.is_started = False
         self.is_closed = False
         self.is_broken = False
+        # 화면 캡처에서 뺄지를 바꾸라고 받은 값.
+        self.capture_excluded: list[bool] = []
 
     def start(self) -> None:
         self.is_started = True
@@ -26,6 +28,9 @@ class FakeWindows:
         if self.is_broken:
             raise RuntimeError("창을 띄우지 못함")
         self.shown.append(tuple(windows))
+
+    def set_capture_excluded(self, is_excluded: bool) -> None:
+        self.capture_excluded.append(is_excluded)
 
     def close(self) -> None:
         self.is_closed = True

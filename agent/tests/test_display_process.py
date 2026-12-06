@@ -90,13 +90,19 @@ def test_orders_reach_the_child_and_closing_ends_it(tmp_path: Path) -> None:
     assert _OVERLAY_TOKEN in orders.windows[0].url
     assert _is_running(windows)
 
+    # 화면 캡처에서 뺄지를 바꾸면 다음 주문부터 실립니다(UI-12).
+    windows.set_capture_excluded(False)
+    windows.show([_window(visible=True)])
+    _wait(lambda: len(_lines(out)) == 2)
+    assert not DisplayOrders.model_validate_json(_lines(out)[1]).is_capture_excluded
+
     windows.close()
     assert _lines(out)[-1] == "closed"
     assert not _is_running(windows)
 
     # 닫은 뒤의 주문은 버립니다.
     windows.show([_window(visible=False)])
-    assert len(_lines(out)) == 2
+    assert len(_lines(out)) == 3
 
 
 def test_a_dead_child_is_started_again_after_a_while(tmp_path: Path) -> None:

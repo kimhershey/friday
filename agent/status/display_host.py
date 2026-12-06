@@ -52,6 +52,8 @@ class WindowReconciler:
         self._backend = backend
         self._is_ready = is_ready
         self._open: dict[str, WindowOrder] = {}
+        # 창마다 화면 캡처에서 빼 두었는지. 주문의 값과 달라지면 이미 만든 창에도 입힙니다(UI-12).
+        self._capture_excluded: dict[str, bool] = {}
         self._is_waiting = False
 
     @property
@@ -121,6 +123,12 @@ class WindowReconciler:
             self._backend.create(order, is_capture_excluded=is_capture_excluded)
             known = order.model_copy(update={"is_visible": False})
             self._open[order.key] = known
+            self._capture_excluded[order.key] = is_capture_excluded
+
+        # 화면 캡처에서 뺄지가 달라졌으면 만들어 둔 창에 입힙니다(설정 창에서 바꿨을 때).
+        if self._capture_excluded.get(order.key) != is_capture_excluded:
+            self._backend.set_capture_excluded(order.key, is_capture_excluded)
+            self._capture_excluded[order.key] = is_capture_excluded
 
         # 자리가 달라졌으면 옮깁니다(모니터를 꽂거나 뽑았을 때, 해상도가 바뀌었을 때).
         if not _same_place(known, order):
@@ -133,6 +141,7 @@ class WindowReconciler:
 
     def _close(self, key: str) -> None:
         self._open.pop(key, None)
+        self._capture_excluded.pop(key, None)
         try:
             self._backend.destroy(key)
         except Exception:

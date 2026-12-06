@@ -144,6 +144,14 @@ class DisplayWindows(Protocol):
         """
         ...
 
+    def set_capture_excluded(self, is_excluded: bool) -> None:
+        """
+        막과 마크의 창을 화면 캡처에서 뺄지를 바꿉니다. 다음에 목록을 맞출 때 이미 만든 창에도 입힙니다(UI-12).
+
+        @param is_excluded: 빼면 True
+        """
+        ...
+
     def close(self) -> None:
         """창을 모두 닫습니다."""
         ...

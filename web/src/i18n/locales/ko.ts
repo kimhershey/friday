@@ -861,6 +861,31 @@ export const ko = {
         maximized: "최대화 모드의 막 투명도",
       },
       veilPercent: "{value}%",
+      display: {
+        markMonitor: "마크를 띄울 모니터",
+        markMonitors: {
+          primary: "주 모니터",
+          second: "모니터 2",
+        },
+        overFullscreen: "전체 화면 프로그램 위에 띄우기",
+        captureIncluded: "화면 캡처에 포함",
+        unknown: "확인 안 됨",
+        unavailable: {
+          host_offline: "호스트 에이전트가 붙지 않아 마크를 띄울 모니터, 전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함은 지금 볼 수 없습니다.",
+          unsupported: "호스트 에이전트가 막과 마크의 창 없이 돌고 있어 마크를 띄울 모니터, 전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함은 쓰지 않습니다.",
+        },
+        notices: {
+          request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+          backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+          backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+          invalid_request: "요청의 모양이 올바르지 않습니다.",
+          validation_failed: "고른 값이 올바르지 않습니다.",
+          host_offline: "호스트 에이전트가 붙지 않아 바꾸지 못했습니다.",
+          display_options_unsupported: "호스트 에이전트가 막과 마크의 창 없이 돌고 있어 바꾸지 못했습니다.",
+          display_options_change_failed: "호스트 에이전트가 값을 바꾸지 못했습니다.",
+          fallback: "표시 창의 설정을 바꾸지 못했습니다.",
+        },
+      },
       secondaryView: "보조 모니터에 띄울 것",
       secondaryViews: {
         panels: "작업과 활동 기록",

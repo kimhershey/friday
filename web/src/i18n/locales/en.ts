@@ -865,6 +865,31 @@ export const en: LocaleStrings = {
         maximized: "Veil transparency in maximized mode",
       },
       veilPercent: "{value}%",
+      display: {
+        markMonitor: "Monitor for the mark",
+        markMonitors: {
+          primary: "Main monitor",
+          second: "Monitor 2",
+        },
+        overFullscreen: "Show over full-screen programs",
+        captureIncluded: "Include in screen capture",
+        unknown: "Unknown",
+        unavailable: {
+          host_offline: "The host agent is not connected, so the monitor for the mark, showing over full-screen programs and screen capture cannot be read right now.",
+          unsupported: "The host agent is running without the veil and mark windows, so the monitor for the mark, showing over full-screen programs and screen capture are not used.",
+        },
+        notices: {
+          request_failed: "Could not reach the web server. Please try again shortly.",
+          backend_unreachable: "Could not reach the backend. Check that the backend is running.",
+          backend_rejected: "The backend refused the request. Check the service token setting.",
+          invalid_request: "The request is not in the right shape.",
+          validation_failed: "The chosen value is not valid.",
+          host_offline: "The host agent is not connected, so nothing was changed.",
+          display_options_unsupported: "The host agent is running without the veil and mark windows, so nothing was changed.",
+          display_options_change_failed: "The host agent could not change the value.",
+          fallback: "Could not change the display window settings.",
+        },
+      },
       secondaryView: "On the second monitor",
       secondaryViews: {
         panels: "Jobs and activity log",

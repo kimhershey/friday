@@ -87,6 +87,14 @@ class ChildDisplayWindows:
             return
         self._write(orders.model_dump_json())
 
+    def set_capture_excluded(self, is_excluded: bool) -> None:
+        """
+        막과 마크의 창을 화면 캡처에서 뺄지를 바꿉니다. 다음 주문부터 실어 보냅니다.
+
+        @param is_excluded: 빼면 True
+        """
+        self._is_capture_excluded = is_excluded
+
     def close(self) -> None:
         """표준 입력을 닫아 창을 모두 닫게 하고, 끝나기를 잠깐 기다립니다."""
         self._is_closed = True

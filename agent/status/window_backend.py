@@ -32,6 +32,15 @@ class WindowBackend(Protocol):
         """창을 띄우거나 감춥니다."""
         ...
 
+    def set_capture_excluded(self, key: str, is_excluded: bool) -> None:
+        """
+        이미 만든 창을 화면 캡처에서 빼거나 다시 넣습니다. 막과 마크의 창에만 듣습니다.
+
+        @param key: 창의 이름
+        @param is_excluded: 빼면 True
+        """
+        ...
+
     def destroy(self, key: str) -> None:
         """창을 닫습니다."""
         ...

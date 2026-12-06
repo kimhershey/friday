@@ -64,6 +64,7 @@ from agent.status.assembly import (
     build_status_panel,
 )
 from agent.status.display_director import DisplayDirector
+from agent.status.display_options_control import DisplayOptionsControl
 from agent.status.hotkey_control import HotkeyControl
 from agent.voice.assembly import Voice, build_voice
 from agent.voice.listening_control import ListeningControl
@@ -124,6 +125,11 @@ from shared.protocol.host_control import (
     SystemStatusData,
     TextTypeArguments,
     WindowArrangeArguments,
+)
+from shared.protocol.host_display import (
+    COMMAND_DISPLAY_OPTIONS_SET,
+    COMMAND_DISPLAY_OPTIONS_STATUS,
+    DisplayOptionsSetArguments,
 )
 from shared.protocol.host_hotkeys import (
     COMMAND_HOTKEYS_SET,
@@ -397,6 +403,13 @@ async def run(
             hotkey_control = HotkeyControl(panel)
             executor.register(COMMAND_HOTKEYS_STATUS, NoArguments, hotkey_control.status)
             executor.register(COMMAND_HOTKEYS_SET, HotkeysSetArguments, hotkey_control.change)
+        # 설정 창에서 표시 창의 설정을 보고 바꾸는 명령(UI-12). 창을 띄울 수 있을 때만 받습니다.
+        if display is not None:
+            options_control = DisplayOptionsControl(display)
+            executor.register(COMMAND_DISPLAY_OPTIONS_STATUS, NoArguments, options_control.status)
+            executor.register(
+                COMMAND_DISPLAY_OPTIONS_SET, DisplayOptionsSetArguments, options_control.change
+            )
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

@@ -92,6 +92,8 @@ def build_display_director(settings: AgentSettings) -> DisplayDirector | None:
         monitors=monitors,
         fullscreen=build_fullscreen_probe(),
         over_fullscreen=display.over_fullscreen,
+        is_capture_excluded=display.capture_excluded,
+        mark_monitor=display.mark_monitor,
         # 판 밖의 클릭을 넘기지 못하면 보조 모니터를 통째로 막게 되므로 띄우지 않습니다.
         shows_side=display.click_through_enabled,
         survey_seconds=display.survey_seconds,

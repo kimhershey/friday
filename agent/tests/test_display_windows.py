@@ -12,12 +12,12 @@ import pytest
 from agent.status.display_director import DisplayDirector
 from agent.status.display_host import WindowReconciler, serve
 from agent.status.display_messages import DisplayAddresses, DisplayOrders, WindowOrder
-from agent.status.display_plan import DisplayInputs, is_called, plan_windows
+from agent.status.display_plan import DisplayInputs, arrange_monitors, is_called, plan_windows
 from agent.status.ports import DisplayWindow, TrayView, WindowKind
 from agent.status.pywebview_windows import build_window_host
 from agent.status.windows_fullscreen import build_fullscreen_probe, is_busy_state
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
-from shared.domain.display import ScreenMode, SecondaryView
+from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -123,6 +123,25 @@ def test_there_is_no_side_screen_when_none_is_chosen_or_there_is_one_monitor() -
 
     assert "side" not in _visible(chosen_none)
     assert "side" not in _visible(one_monitor)
+
+
+def test_the_chosen_mark_monitor_comes_first() -> None:
+    third = ScreenRect(left=-1920, top=0, width=1920, height=1080)
+
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.PRIMARY) == (
+        _PRIMARY,
+        _SECOND,
+        third,
+    )
+    # 모니터 2를 고르면 그 모니터가 맨 앞이고, 주 모니터가 그 다음입니다(UI-12).
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.SECOND) == (
+        _SECOND,
+        _PRIMARY,
+        third,
+    )
+    # 모니터가 하나뿐이면 주 모니터에 띄웁니다.
+    assert arrange_monitors((_PRIMARY,), MarkMonitor.SECOND) == (_PRIMARY,)
+    assert arrange_monitors((), MarkMonitor.SECOND) == ()
 
 
 def test_no_windows_without_monitors() -> None:
@@ -314,6 +333,77 @@ def test_the_side_screen_is_left_out_when_clicks_cannot_pass_through() -> None:
     assert "side" not in _visible(windows.shown[-1])
 
 
+def test_the_mark_and_the_screen_move_to_the_chosen_monitor() -> None:
+    windows, clock = FakeWindows(), FakeClock()
+    director = _director(windows, FakeMonitors([_PRIMARY, _SECOND]), clock)
+    maximized = _view(VoiceState.IDLE, ScreenMode.MAXIMIZED)
+    director.update(maximized, ListeningState.STANDBY, secondary=SecondaryView.PANELS)
+    first = {window.key: window.rect for window in windows.shown[-1]}
+    assert (first["screen"], first["side"]) == (_PRIMARY, _SECOND)
+
+    # 다시 띄우지 않고, 다음에 창을 정할 때 바로 따릅니다(UI-12).
+    director.set_mark_monitor(MarkMonitor.SECOND)
+    director.update(maximized, ListeningState.STANDBY, secondary=SecondaryView.PANELS)
+
+    moved = {window.key: window for window in windows.shown[-1]}
+    assert director.mark_monitor is MarkMonitor.SECOND
+    assert (moved["screen"].rect, moved["side"].rect) == (_SECOND, _PRIMARY)
+    # 마크의 창(overlay-0)도 고른 모니터를 따릅니다.
+    assert (moved["overlay-0"].kind, moved["overlay-0"].rect) == (WindowKind.OVERLAY, _SECOND)
+    assert (moved["overlay-1"].kind, moved["overlay-1"].rect) == (WindowKind.VEIL, _PRIMARY)
+
+
+def test_the_mark_stays_on_the_primary_monitor_when_the_chosen_one_is_gone() -> None:
+    windows, clock = FakeWindows(), FakeClock()
+    monitors = FakeMonitors([_PRIMARY, _SECOND])
+    director = _director(windows, monitors, clock)
+    director.set_mark_monitor(MarkMonitor.SECOND)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+    assert {window.key: window.rect for window in windows.shown[-1]}["overlay-0"] == _SECOND
+
+    monitors.value = [_PRIMARY]
+    clock.now += 1.0
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+
+    assert {window.key: window.rect for window in windows.shown[-1]}["overlay-0"] == _PRIMARY
+
+
+def test_showing_over_fullscreen_programs_can_be_turned_on_while_running() -> None:
+    windows, clock, fullscreen = FakeWindows(), FakeClock(), FakeFullscreen()
+    fullscreen.value = True
+    director = _director(windows, FakeMonitors([_PRIMARY]), clock, fullscreen=fullscreen)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+    assert not _visible(windows.shown[-1])["overlay-0"]
+
+    director.set_over_fullscreen(True)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+
+    assert director.over_fullscreen
+    assert _visible(windows.shown[-1])["overlay-0"]
+
+    director.set_over_fullscreen(False)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+
+    assert not _visible(windows.shown[-1])["overlay-0"]
+
+
+def test_a_changed_capture_choice_is_sent_again_even_when_the_windows_are_the_same() -> None:
+    windows, clock = FakeWindows(), FakeClock()
+    director = _director(windows, FakeMonitors([_PRIMARY]), clock)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+    assert len(windows.shown) == 1
+
+    director.set_capture_excluded(False)
+    director.update(_view(VoiceState.SPEAKING), ListeningState.STANDBY)
+
+    # 창을 띄우는 쪽이 새 값을 받고, 같은 목록이 한 번 더 갑니다.
+    assert windows.capture_excluded == [False]
+    assert not director.is_capture_excluded
+    assert len(windows.shown) == 2
+    assert windows.shown[0] == windows.shown[1]
+
+
 def test_closing_the_director_closes_the_windows() -> None:
     windows = FakeWindows()
     director = _director(windows, FakeMonitors([_PRIMARY]), FakeClock())
@@ -398,6 +488,9 @@ class _Backend:
     def set_visible(self, key: str, is_visible: bool) -> None:
         self.log.append(f"{'show' if is_visible else 'hide'} {key}")
 
+    def set_capture_excluded(self, key: str, is_excluded: bool) -> None:
+        self.log.append(f"{'exclude' if is_excluded else 'capture'} {key}")
+
     def destroy(self, key: str) -> None:
         self.log.append(f"destroy {key}")
 
@@ -449,6 +542,31 @@ def test_a_window_wanted_visible_is_created_then_shown() -> None:
     )
 
     assert backend.log == ["create screen screen captured", "show screen"]
+
+
+def test_a_changed_capture_choice_is_put_on_windows_that_are_already_open() -> None:
+    backend = _Backend()
+    reconciler = WindowReconciler(backend)
+    reconciler.apply(_orders(_order("overlay-0", visible=True)))
+    backend.log.clear()
+
+    reconciler.apply(_orders(_order("overlay-0", visible=True), is_capture_excluded=False))
+    reconciler.apply(_orders(_order("overlay-0", visible=True), is_capture_excluded=False))
+
+    # 창을 다시 만들지 않고 한 번만 입힙니다(UI-12).
+    assert backend.log == ["capture overlay-0"]
+
+    # 그 뒤에 새로 만드는 창은 만들 때의 값으로 충분합니다.
+    backend.log.clear()
+    reconciler.apply(
+        _orders(
+            _order("overlay-0", visible=True),
+            _order("overlay-1", visible=False, rect=_SECOND),
+            is_capture_excluded=True,
+        )
+    )
+
+    assert backend.log == ["exclude overlay-0", "create overlay-1 overlay excluded"]
 
 
 def test_windows_move_when_the_monitors_change_and_close_when_dropped() -> None:

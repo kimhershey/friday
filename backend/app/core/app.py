@@ -39,6 +39,7 @@ from backend.app.routers import (
     conversations,
     dataset_exports,
     display,
+    display_options,
     feedback,
     health,
     host_link,
@@ -74,6 +75,7 @@ from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.dataset_export_service import DatasetExportService
+from backend.app.services.display_options_service import DisplayOptionsService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.export_preview_service import ExportPreviewService
 from backend.app.services.feedback_service import FeedbackService
@@ -234,6 +236,7 @@ def create_app(
         await audio_device_service.aclose()
         await hotkey_settings_service.aclose()
         await listening_settings_service.aclose()
+        await display_options_service.aclose()
         await host_status_service.aclose()
         await schedule_command_service.aclose()
         await schedule_notice_service.aclose()
@@ -563,6 +566,13 @@ def create_app(
         connection=host_connection_service,
     )
 
+    # 설정 창의 화면 탭: 전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터는 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
+    display_options_service = DisplayOptionsService(
+        session_factory=session_factory,
+        control=host_control_service,
+        connection=host_connection_service,
+    )
+
     # 첫 설정 화면의 "자동 시작" 단계: Windows의 설정은 호스트 에이전트가, 시작할 때의 모드는 백엔드가 맡습니다.
     startup_service = StartupService(session_factory=session_factory, control=host_control_service)
 
@@ -649,6 +659,7 @@ def create_app(
     app.state.startup_service = startup_service
     app.state.hotkey_settings_service = hotkey_settings_service
     app.state.listening_settings_service = listening_settings_service
+    app.state.display_options_service = display_options_service
     app.state.connectivity_service = connectivity_service
 
     # 화면이 직접 부르는 길은 파일 올리기(IF-10)뿐이라, 웹 서버의 출처와 올리기에 쓰는 방식만 엽니다.
@@ -669,6 +680,7 @@ def create_app(
     app.include_router(startup.router)
     app.include_router(hotkey_settings.router)
     app.include_router(listening_settings.router)
+    app.include_router(display_options.router)
     app.include_router(host_link.router)
     app.include_router(conversations.router)
     app.include_router(memories.router)

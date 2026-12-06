@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from agent.status.ports import DisplayWindow, WindowKind
-from shared.domain.display import ScreenMode, SecondaryView
+from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -122,6 +122,25 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
             )
         )
     return tuple(windows)
+
+
+def arrange_monitors(
+    monitors: Sequence[ScreenRect], mark_monitor: MarkMonitor
+) -> tuple[ScreenRect, ...]:
+    """
+    마크를 띄울 모니터가 맨 앞에 오게 모니터의 순서를 고칩니다(UI-12).
+
+    맨 앞의 모니터에 프라이데이 화면과 마크를, 그 다음 모니터에 보조 모니터의 화면을 띄웁니다.
+
+    @param monitors: 모니터마다의 자리. 주 모니터가 먼저입니다.
+    @param mark_monitor: 마크를 띄울 모니터
+    @returns: 마크를 띄울 모니터부터 놓은 자리. 고른 모니터가 없으면 그대로
+    """
+    arranged = tuple(monitors)
+    if mark_monitor is not MarkMonitor.SECOND or len(arranged) < 2:
+        return arranged
+    # 모니터 2를 맨 앞으로 옮깁니다. 주 모니터가 그 다음이라 보조 모니터의 화면은 주 모니터에 뜹니다.
+    return (arranged[1], arranged[0], *arranged[2:])
 
 
 def same_monitors(first: Sequence[ScreenRect], second: Sequence[ScreenRect]) -> bool:

@@ -19,6 +19,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.domain.display import MarkMonitor
 from shared.domain.hotkey import parse_key_combo
 from shared.domain.operating_mode import OperatingMode
 
@@ -422,6 +423,9 @@ class AgentDisplaySettings(FridaySettings):
     over_fullscreen: bool = False
     # 막과 마크의 창을 화면 캡처와 녹화에서 뺄지(UI-10, UI-12).
     capture_excluded: bool = True
+    # 마크와 프라이데이 화면을 띄울 모니터(UI-12): primary(주 모니터), second(모니터 2).
+    # 위의 둘과 이 값은 처음 값이고, 설정 창의 화면 탭에서 바꾸면 그 값을 따릅니다.
+    mark_monitor: MarkMonitor = MarkMonitor.PRIMARY
     # 프라이데이 화면에서 판 밖의 클릭을 아래 창으로 넘길지(UI-15). 켜면 그 창을 늘 위에 둡니다.
     # 끄면 창 전체가 입력을 받고, 다른 창이 앞에 올 수 있습니다.
     click_through_enabled: bool = True

@@ -1,6 +1,6 @@
 """
 @file display.py
-@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13), 보조 모니터에 띄울 것(UI-11), 주 화면 위에 여는 기능 창(UI-17)입니다.
+@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13), 보조 모니터에 띄울 것(UI-11), 마크를 띄울 모니터(UI-12), 주 화면 위에 여는 기능 창(UI-17)입니다.
 @module shared.domain.display
 """
 
@@ -29,6 +29,19 @@ class SecondaryView(StrEnum):
 
 # 고른 적이 없을 때 보조 모니터에 띄울 것(시안 WSettings의 처음 값).
 DEFAULT_SECONDARY_VIEW = SecondaryView.PANELS
+
+
+class MarkMonitor(StrEnum):
+    """
+    마크와 프라이데이 화면을 띄울 모니터(UI-12). 보조 모니터의 화면은 그 다음 모니터에 띄웁니다.
+
+    고른 모니터가 없으면(모니터가 하나뿐이면) 주 모니터에 띄웁니다.
+    """
+
+    # Windows의 주 모니터.
+    PRIMARY = "primary"
+    # 주 모니터 다음의 모니터(모니터 2).
+    SECOND = "second"
 
 
 class FeatureWindow(StrEnum):
