@@ -892,6 +892,12 @@ export const ko = {
         mark_only: "조작 중인 창의 표시만",
         none: "띄우지 않음",
       },
+      visualContent: "눈으로 봐야 할 내용이 생기면",
+      visualContentActions: {
+        maximize: "최대화 모드로 바꿔 보여 줌",
+        announce: "모드는 두고 말로 알림",
+      },
+      standbyHint: "호출하기 전에는 트레이에서 기다리고, 화면에 아무것도 띄우지 않습니다.",
       motion: "움직임 줄이기",
       motions: {
         os: "Windows 설정을 따름",

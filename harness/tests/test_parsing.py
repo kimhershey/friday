@@ -19,7 +19,7 @@ from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatErr
 from harness.parsing.reasoning_splitter import ReasoningMarkerSplitter
 from harness.parsing.sensitive_text import has_sensitive_value
 from harness.parsing.sentence_splitter import SentenceSplitter, split_sentences
-from harness.parsing.speech_text import speakable_text
+from harness.parsing.speech_text import has_visual_content, speakable_text
 
 
 def _stream(splitter: SentenceSplitter, chunks: list[str]) -> list[str]:
@@ -178,6 +178,40 @@ def test_speakable_text_drops_decorations_and_keeps_the_words(sentence: str, spo
 )
 def test_speakable_text_is_empty_when_there_is_nothing_to_read(sentence: str) -> None:
     assert speakable_text(sentence) == ""
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "이렇게 씁니다.\n\n```python\nprint(1)\n```",
+        "아직 닫지 않은 코드입니다.\n```\nls -al",
+        "| 이름 | 값 |\n| --- | --- |\n| 가 | 1 |",
+        "이름|값\n---|---\n가|1",
+        "그림입니다. ![고양이](cat.png)",
+        "자세한 것은 [공식 문서](https://example.com/docs)에 있어요.",
+        "주소는 https://example.com/a 입니다.",
+        "www.example.com 에서 받으세요.",
+        "네 가지입니다.\n- 하나\n- 둘\n- 셋\n- 넷",
+        "순서는 이렇습니다.\n1. 하나\n2. 둘\n3. 셋\n4. 넷\n5. 다섯",
+    ],
+)
+def test_code_tables_addresses_and_long_lists_need_the_screen(answer: str) -> None:
+    assert has_visual_content(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "지금은 오후 세 시입니다.",
+        "**중요한** 것은 `snake_case` 이름입니다.",
+        "세 가지입니다.\n- 하나\n- 둘\n- 셋",
+        "앞의 이야기입니다.\n\n---\n\n뒤의 이야기입니다.",
+        "3 - 1은 2이고, 2 * 3은 6입니다.",
+        "",
+    ],
+)
+def test_an_answer_that_can_be_read_in_full_does_not_need_the_screen(answer: str) -> None:
+    assert not has_visual_content(answer)
 
 
 @pytest.mark.parametrize(

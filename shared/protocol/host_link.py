@@ -177,10 +177,14 @@ class DisplayMode(_Message):
 
     @param mode: 화면 모드
     @param secondary: 보조 모니터에 띄울 것(UI-11). 백엔드가 알릴 때만 싣고, 호스트 에이전트가 모드를 알릴 때는 비웁니다.
+    @param is_automatic: 사용자가 시킨 것이 아니라 백엔드가 스스로 바꾸는 모드인지(눈으로 봐야 할 내용이
+        생겼을 때, UI-12). 화면을 독점하는 프로그램이 앞에 있고 그 위에 띄우지 않기로 했으면 호스트
+        에이전트는 따르지 않고 지금의 모드를 다시 알립니다.
     """
 
     mode: ScreenMode
     secondary: SecondaryView | None = None
+    is_automatic: bool = False
 
 
 class UtteranceStart(_Message):

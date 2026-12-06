@@ -26,7 +26,7 @@ from agent.status.hotkey_control import HotkeyControl
 from agent.status.ports import HostCommand, Submit, TrayView
 from agent.status.status_board import StatusBoard, resolve_tray_state
 from agent.status.status_panel import RequestQuit, StatusPanel
-from agent.tests.display_fakes import FakeMonitors, FakeWindows
+from agent.tests.display_fakes import FakeFullscreen, FakeMonitors, FakeWindows
 from agent.tests.input_fakes import FakeInputDevice
 from agent.tests.voice_fakes import FakeLink, until
 from shared.config.settings import (
@@ -515,7 +515,13 @@ async def test_a_key_that_is_not_a_combination_changes_nothing() -> None:
     assert hotkeys.registered[HostCommand.CALL] == _SETTINGS.hotkey_call
 
 
-def _display(windows: FakeWindows, *, monitor_count: int = 1) -> DisplayDirector:
+def _display(
+    windows: FakeWindows,
+    *,
+    monitor_count: int = 1,
+    fullscreen: FakeFullscreen | None = None,
+    over_fullscreen: bool = False,
+) -> DisplayDirector:
     rects = [
         ScreenRect(left=1920 * index, top=0, width=1920, height=1080)
         for index in range(monitor_count)
@@ -524,8 +530,8 @@ def _display(windows: FakeWindows, *, monitor_count: int = 1) -> DisplayDirector
     return DisplayDirector(
         windows=windows,
         monitors=monitors,
-        fullscreen=None,
-        over_fullscreen=False,
+        fullscreen=fullscreen,
+        over_fullscreen=over_fullscreen,
         survey_seconds=60.0,
         hide_delay_seconds=0.0,
     )
@@ -588,6 +594,64 @@ async def test_the_side_screen_follows_what_the_backend_chose_for_the_second_mon
     await _deliver(panel, KIND_DISPLAY_SET_MODE, none)
     await until(lambda: "side" not in _shown(windows) and _shown(windows)["screen"] is True)
 
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
+async def test_a_screen_the_backend_opens_by_itself_stays_closed_behind_a_fullscreen_program() -> (
+    None
+):
+    link = FakeLink()
+    windows = FakeWindows()
+    fullscreen = FakeFullscreen()
+    panel = _panel(link, voice=_Voice(), display=_display(windows, fullscreen=fullscreen))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MINIMIZED))
+    link.clear()
+
+    # 게임이나 발표가 화면을 독점하고 있으면, 눈으로 봐야 할 내용이 생겨도 화면을 열지 않습니다(UI-12).
+    fullscreen.value = True
+    opened = DisplayMode(mode=ScreenMode.MAXIMIZED, is_automatic=True)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, opened)
+    assert _shown(windows)["screen"] is False
+    # 따르지 않았다고 지금의 모드를 다시 알립니다.
+    assert link.payloads(KIND_DISPLAY_MODE) == [DisplayMode(mode=ScreenMode.MINIMIZED)]
+
+    # 사용자가 시킨 것(단추, 말)은 그대로 따릅니다.
+    link.clear()
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+    await until(lambda: _shown(windows)["screen"] is True)
+    assert link.payloads(KIND_DISPLAY_MODE) == []
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
+@pytest.mark.parametrize(
+    ("is_busy", "over_fullscreen"), [(False, False), (True, True)], ids=["free", "allowed"]
+)
+async def test_a_screen_the_backend_opens_by_itself_is_shown_when_nothing_holds_it_back(
+    is_busy: bool, over_fullscreen: bool
+) -> None:
+    link = FakeLink()
+    windows = FakeWindows()
+    fullscreen = FakeFullscreen()
+    fullscreen.value = is_busy
+    display = _display(windows, fullscreen=fullscreen, over_fullscreen=over_fullscreen)
+    panel = _panel(link, voice=_Voice(), display=display)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MINIMIZED))
+    link.clear()
+
+    opened = DisplayMode(mode=ScreenMode.MAXIMIZED, is_automatic=True)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, opened)
+
+    await until(lambda: _shown(windows)["screen"] is True)
+    assert link.payloads(KIND_DISPLAY_MODE) == []
     stop_event.set()
     await asyncio.wait_for(task, timeout=2.0)
 

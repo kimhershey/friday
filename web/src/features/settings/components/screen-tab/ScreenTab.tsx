@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 모드별 막의 투명도와 마크를 띄울 모니터(UI-12), 보조 모니터에 띄울 것(UI-11), 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함을 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 모드별 막의 투명도와 마크를 띄울 모니터(UI-12), 보조 모니터에 띄울 것(UI-11), 눈으로 봐야 할 내용이 생기면 할 일, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함을 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -20,6 +20,9 @@ import {
   SelectRow,
 } from "@/features/settings/components/setting-row/SettingRow";
 import { useDisplayOptions } from "@/features/settings/hooks/useDisplayOptions";
+import { useVisualContent } from "@/features/settings/hooks/useVisualContent";
+import { isVisualContentAction } from "@/features/settings/lib/visualContent";
+import { VISUAL_CONTENT_ACTIONS } from "@/features/settings/types/visualContent";
 import type { VeilControl } from "@/features/settings/types/veil";
 import {
   SCREEN_MODES,
@@ -59,7 +62,7 @@ type ScreenTabProps = {
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 시안의 순서대로 놓은 줄: 테마, 시작할 때의 모드, 막의 투명도 둘, 마크를 띄울 모니터, 보조 모니터에 띄울 것, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함, 옮긴 창의 자리
+ * @returns {ReactNode} 시안의 순서대로 놓은 줄: 테마, 시작할 때의 모드, 막의 투명도 둘, 마크를 띄울 모니터, 보조 모니터에 띄울 것, 눈으로 봐야 할 내용이 생기면, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함, 옮긴 창의 자리, 그리고 기다리는 동안의 안내
  */
 export function ScreenTab({
   theme,
@@ -77,6 +80,11 @@ export function ScreenTab({
   const notices = strings.settings.quietHours.notices;
   // 표시 창의 설정은 호스트 에이전트가 쥐고 있어, 이 탭이 열려 있는 동안에만 묻습니다.
   const displayOptions = useDisplayOptions();
+  const visualContent = useVisualContent();
+  const visualContentOptions = VISUAL_CONTENT_ACTIONS.map((action) => ({
+    value: action,
+    label: labels.visualContentActions[action],
+  }));
   const themeOptions = THEME_CHOICES.map((choice) => ({
     value: choice,
     label: labels.themes[choice],
@@ -125,6 +133,13 @@ export function ScreenTab({
     }
   };
 
+  /** 눈으로 봐야 할 내용이 생겼을 때 할 일을 바꿉니다. 고르는 칸에는 아는 값만 있습니다. */
+  const changeVisualContent = (value: string): void => {
+    if (isVisualContentAction(value)) {
+      visualContent.change(value);
+    }
+  };
+
   return (
     <>
       <SelectRow
@@ -164,6 +179,20 @@ export function ScreenTab({
           onChange={changeSecondaryView}
         />
       )}
+      {visualContent.action !== null && (
+        <SelectRow
+          label={labels.visualContent}
+          value={visualContent.action}
+          options={visualContentOptions}
+          isDisabled={false}
+          onChange={changeVisualContent}
+        />
+      )}
+      {visualContent.noticeCode !== null && (
+        <p className={styles.problem} role="alert">
+          {pickLabel(notices, visualContent.noticeCode, notices.fallback)}
+        </p>
+      )}
       <OverFullscreenRow view={displayOptions} />
       <SelectRow
         label={labels.motion}
@@ -185,6 +214,7 @@ export function ScreenTab({
           {pickLabel(notices, windowPlaces.noticeCode, notices.fallback)}
         </p>
       )}
+      <p className={styles.hint}>{labels.standbyHint}</p>
     </>
   );
 }

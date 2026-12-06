@@ -317,12 +317,26 @@ class StatusPanel:
     async def _on_set_mode(
         self, payload: DisplayMode, _envelope: Envelope, _channel: LinkChannel
     ) -> None:
-        # 화면의 단추로 바꾼 모드입니다. 백엔드는 이미 알고 있으므로 다시 알리지 않습니다.
-        self._board.set_mode(payload.mode)
         # 보조 모니터에 띄울 것도 함께 옵니다(UI-11).
         if payload.secondary is not None:
             self._board.set_secondary(payload.secondary)
+        # 백엔드가 스스로 여는 화면은 화면을 독점하는 프로그램 위에 띄우지 않습니다(UI-12).
+        # 따르지 않았으면 지금의 모드를 다시 알려, 백엔드와 화면이 그 모드로 돌아가게 합니다.
+        if payload.is_automatic and self._holds_back(payload.mode):
+            self._refresh()
+            await self._send(KIND_DISPLAY_MODE, DisplayMode(mode=self._board.mode))
+            logger.info("전체 화면 프로그램이 앞에 있어 프라이데이 화면을 스스로 열지 않았습니다.")
+            return
+        # 화면의 단추로 바꾼 모드입니다. 백엔드는 이미 알고 있으므로 다시 알리지 않습니다.
+        self._board.set_mode(payload.mode)
         self._refresh()
+
+    def _holds_back(self, mode: ScreenMode) -> bool:
+        """백엔드가 스스로 바꾸려는 모드를 지금은 따르지 않아야 하는지 봅니다."""
+        is_opening = mode is ScreenMode.MAXIMIZED and self._board.mode is not ScreenMode.MAXIMIZED
+        if not is_opening or self._display is None:
+            return False
+        return self._display.blocks_automatic_screen()
 
     # ── 트레이와 단축키 ─────────────────────────────────────────
 

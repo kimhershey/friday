@@ -896,6 +896,12 @@ export const en: LocaleStrings = {
         mark_only: "Only the mark on the window in use",
         none: "Nothing",
       },
+      visualContent: "When there is something to look at",
+      visualContentActions: {
+        maximize: "Switch to maximized mode and show it",
+        announce: "Keep the mode and say so",
+      },
+      standbyHint: "Until it is called, Friday waits in the tray and shows nothing on the screen.",
       motion: "Reduce motion",
       motions: {
         os: "Follow Windows",

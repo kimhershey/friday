@@ -27,10 +27,12 @@ from backend.app.schemas.voice_status import (
     VoiceTurnView,
 )
 from backend.app.services.alarm_phrases import NOTICE_DISMISSED
+from backend.app.services.display_service import VISUAL_CONTENT_KEY, DisplayService
 from backend.app.services.notice_voice_service import NoticeVoiceService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
     NOTICE_MINIMAL_MODE,
+    NOTICE_MORE_ON_SCREEN,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
     NOTICE_ON_SCREEN,
@@ -56,6 +58,7 @@ from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.schedules import ScheduleRunRow
 from shared.db.tables.settings import SettingRow
+from shared.domain.display import ScreenMode, VisualContentAction
 from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import (
@@ -1127,3 +1130,113 @@ async def test_first_spoken_turn_starts_a_conversation(
         ("user", "안녕, 프라이데이", "voice", False),
         ("assistant", "안녕하세요.", "model", False),
     ]
+
+
+# ── 눈으로 봐야 할 내용(UI-12) ───────────────────────────
+
+
+def _screen_mode(app: FastAPI) -> ScreenMode:
+    """지금의 화면 모드. 함수로 읽어, 타입 검사기가 앞선 확인의 값으로 좁혀 보지 않게 합니다."""
+    display: DisplayService = app.state.display_service
+    return display.status.mode
+
+
+@pytest.fixture
+async def minimized(app: FastAPI, db_engine: AsyncEngine) -> AsyncIterator[DisplayService]:
+    """최소화·음성 모드로 둔 화면 표시 서비스. 고른 값이 다른 시험으로 새지 않게 끝나면 지웁니다."""
+    display: DisplayService = app.state.display_service
+    await display.set_mode(ScreenMode.MINIMIZED)
+    yield display
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).delete(VISUAL_CONTENT_KEY)
+
+
+@pytest.mark.parametrize(
+    ("answer", "spoken"),
+    [
+        # 말한 뒤에 읽지 않은 코드가 남았습니다.
+        (
+            "함수는 이렇게 씁니다.\n\n```python\nprint('안녕')\n```",
+            ["함수는 이렇게 씁니다.", NOTICE_MORE_ON_SCREEN],
+        ),
+        # 읽을 것이 하나도 없습니다.
+        ("```python\nprint('안녕')\n```", [NOTICE_ON_SCREEN]),
+        # 민감한 값을 읽지 않았습니다. 그 안내가 화면을 보라고 말하므로 덧붙이지 않습니다.
+        ("와이파이 비밀번호는 hunter2!입니다.", [NOTICE_SENSITIVE_HIDDEN]),
+    ],
+)
+async def test_content_that_is_not_read_aloud_opens_the_screen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+    answer: str,
+    spoken: list[str],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(answer))
+    recognizer.results.append(Transcript(text="보여 줘"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 화면에 적어 두었다고 말하고(VR-05), 최대화 모드로 바꿔 보여 줍니다(UI-12).
+    assert synthesizer.texts == spoken
+    assert _screen_mode(app) is ScreenMode.MAXIMIZED
+
+
+async def test_an_answer_read_in_full_keeps_the_screen_minimized(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("지금은 오후 세 시입니다."))
+    recognizer.results.append(Transcript(text="몇 시야"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    assert synthesizer.texts == ["지금은 오후 세 시입니다."]
+    assert _screen_mode(app) is ScreenMode.MINIMIZED
+
+
+async def test_the_mode_is_kept_and_only_told_when_that_is_chosen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+) -> None:
+    await assign_model(db_engine)
+    await minimized.set_visual_content(VisualContentAction.ANNOUNCE)
+    engines.scripts.append(text_script("주소는 이렇습니다. https://example.com/a"))
+    recognizer.results.append(Transcript(text="주소 알려 줘"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 모드는 그대로 두고 말로만 알립니다.
+    assert synthesizer.texts == ["주소는 이렇습니다.", NOTICE_MORE_ON_SCREEN]
+    assert _screen_mode(app) is ScreenMode.MINIMIZED

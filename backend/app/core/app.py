@@ -530,6 +530,7 @@ def create_app(
         operating_mode=build_operating_mode_reader(session_factory),
         on_heard=schedule_notice_service.conversation_started,
         on_stopped=schedule_notice_service.speech_stopped,
+        on_content_to_see=display_service.show_visual_content,
     )
 
     model_service = ModelService(session_factory=session_factory, storage=data_storage)

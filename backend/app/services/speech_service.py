@@ -161,6 +161,11 @@ class Speech:
         return any(segment.speakable and not segment.is_discarded for segment in self._segments)
 
     @property
+    def has_hidden_text(self) -> bool:
+        """민감한 값이 들어 있어 읽지 않고 안내로 바꾼 문장이 있는지(VR-15)."""
+        return self._has_told_sensitive
+
+    @property
     def is_ended(self) -> bool:
         """말하기가 끝났는지(다 들려줬거나 도중에 그쳤는지)."""
         return self._outcome is not None

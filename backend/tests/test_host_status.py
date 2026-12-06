@@ -80,6 +80,7 @@ async def test_a_new_agent_is_told_the_mode_and_the_voice_state(services: _Servi
     assert await link.expect(KIND_DISPLAY_SET_MODE) == {
         "mode": "minimized",
         "secondary": "panels",
+        "is_automatic": False,
     }
     assert await link.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
 
@@ -135,6 +136,7 @@ async def test_an_agent_that_comes_back_is_told_again(services: _Services) -> No
     assert await link.expect(KIND_DISPLAY_SET_MODE) == {
         "mode": "minimized",
         "secondary": "panels",
+        "is_automatic": False,
     }
     assert await link.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
     await _disconnect(link, serving)
@@ -146,6 +148,7 @@ async def test_an_agent_that_comes_back_is_told_again(services: _Services) -> No
     assert await again.expect(KIND_DISPLAY_SET_MODE) == {
         "mode": "maximized",
         "secondary": "panels",
+        "is_automatic": False,
     }
     assert await again.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
     await _disconnect(again, serving)

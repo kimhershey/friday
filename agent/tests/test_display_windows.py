@@ -682,3 +682,30 @@ def test_there_are_no_windows_outside_windows() -> None:
 )
 def test_only_fullscreen_states_count_as_busy(state: int, expected: bool) -> None:
     assert is_busy_state(state) is expected
+
+
+def _blocks(director: DisplayDirector) -> bool:
+    """스스로 여는 화면을 지금 막는지. 함수로 읽어, 타입 검사기가 앞선 확인의 값으로 좁혀 보지 않게 합니다."""
+    return director.blocks_automatic_screen()
+
+
+def test_a_screen_opened_without_being_asked_is_held_back_by_a_fullscreen_program() -> None:
+    fullscreen = FakeFullscreen()
+    director = _director(
+        FakeWindows(), FakeMonitors([_PRIMARY]), FakeClock(), fullscreen=fullscreen
+    )
+
+    # 살필 때를 기다리지 않고 그때그때 다시 읽습니다(UI-12).
+    assert not _blocks(director)
+    fullscreen.value = True
+    assert _blocks(director)
+
+    # 그 위에도 띄우기로 했으면 막지 않습니다.
+    director.set_over_fullscreen(True)
+    assert not _blocks(director)
+
+
+def test_a_pc_that_cannot_see_fullscreen_programs_never_holds_the_screen_back() -> None:
+    director = _director(FakeWindows(), FakeMonitors([_PRIMARY]), FakeClock())
+
+    assert not _blocks(director)

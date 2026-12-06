@@ -25,6 +25,8 @@ NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. �
 NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠시 뒤에 다시 말씀해 주세요."
 # 답에 소리 내어 읽을 것이 없을 때(코드나 표뿐인 답, VR-05).
 NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
+# 답을 말했지만, 읽지 않은 내용(코드, 표, 주소, 긴 목록)이 화면에 더 있을 때(VR-05, UI-12).
+NOTICE_MORE_ON_SCREEN = "자세한 내용은 화면에 적어 두었어요."
 # 답에 비밀번호, 인증번호, 토큰 같은 민감한 값이 있어 그 문장을 읽지 않을 때(VR-15).
 NOTICE_SENSITIVE_HIDDEN = (
     "비밀번호 같은 민감한 값은 소리 내어 읽지 않아요. 화면에 적어 두었으니 거기서 확인해 주세요."
@@ -70,6 +72,7 @@ FIXED_NOTICES: tuple[str, ...] = (
     NOTICE_NO_ANSWER,
     *_NOTICES_BY_ERROR_CODE.values(),
     NOTICE_ON_SCREEN,
+    NOTICE_MORE_ON_SCREEN,
     NOTICE_SENSITIVE_HIDDEN,
     NOTICE_STOPPED,
     NOTICE_NOTHING_TO_REPEAT,

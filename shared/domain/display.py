@@ -31,6 +31,23 @@ class SecondaryView(StrEnum):
 DEFAULT_SECONDARY_VIEW = SecondaryView.PANELS
 
 
+class VisualContentAction(StrEnum):
+    """
+    말로 주고받다가 눈으로 봐야 할 내용(코드, 표, 주소, 긴 목록, 읽지 않은 값)이 생겼을 때 할 일(UI-12).
+
+    최소화·음성 모드에서만 뜻이 있습니다. 어느 쪽이든 화면에 적어 두었다고 말로 알립니다(VR-05).
+    """
+
+    # 최대화 모드로 바꿔 보여 줍니다.
+    MAXIMIZE = "maximize"
+    # 모드는 그대로 두고 말로만 알립니다.
+    ANNOUNCE = "announce"
+
+
+# 고른 적이 없을 때의 값(시안 WSettings의 처음 값).
+DEFAULT_VISUAL_CONTENT_ACTION = VisualContentAction.MAXIMIZE
+
+
 class MarkMonitor(StrEnum):
     """
     마크와 프라이데이 화면을 띄울 모니터(UI-12). 보조 모니터의 화면은 그 다음 모니터에 띄웁니다.

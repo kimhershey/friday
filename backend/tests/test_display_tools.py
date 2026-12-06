@@ -183,7 +183,7 @@ async def test_opening_the_screen_tells_the_screen_and_the_agent(
     request = await agent.receive()
     assert (request.kind, request.payload) == (
         KIND_DISPLAY_SET_MODE,
-        {"mode": "maximized", "secondary": "panels"},
+        {"mode": "maximized", "secondary": "panels", "is_automatic": False},
     )
     assert output.text == "프라이데이 화면을 열었습니다."
     assert not output.is_error

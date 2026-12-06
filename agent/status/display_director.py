@@ -86,6 +86,20 @@ class DisplayDirector:
         """마크와 프라이데이 화면을 띄울 모니터."""
         return self._mark_monitor
 
+    def blocks_automatic_screen(self) -> bool:
+        """
+        시키지 않은 화면(눈으로 봐야 할 내용이 생겨 여는 프라이데이 화면)을 지금 띄우면 안 되는지 봅니다(UI-12).
+
+        @returns: 화면을 독점하는 프로그램이 앞에 있고, 그 위에 띄우지 않기로 했으면 True
+        """
+        if self._fullscreen is None or self._over_fullscreen:
+            return False
+        try:
+            self._is_fullscreen_busy = self._fullscreen.is_busy()
+        except Exception:
+            logger.exception("화면을 독점하는 프로그램이 있는지 살피지 못했습니다")
+        return self._is_fullscreen_busy
+
     def set_over_fullscreen(self, over_fullscreen: bool) -> None:
         """화면을 독점하는 프로그램 위에도 막과 마크를 띄울지를 바꿉니다. 다음에 창을 정할 때부터 따릅니다."""
         self._over_fullscreen = over_fullscreen

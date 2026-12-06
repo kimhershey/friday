@@ -17,6 +17,7 @@ from shared.domain.display import (
     FeatureWindow,
     ScreenMode,
     SecondaryView,
+    VisualContentAction,
 )
 from shared.domain.voice import LevelSource, VoiceState
 
@@ -166,6 +167,16 @@ class SecondaryViewBody(_Schema):
     """
 
     view: SecondaryView
+
+
+class VisualContentView(_Schema):
+    """
+    눈으로 봐야 할 내용이 생겼을 때 할 일(UI-12). 읽을 때와 바꿀 때 함께 씁니다.
+
+    @param action: 할 일(최대화 모드로 바꿔 보여 줌, 모드는 두고 말로 알림)
+    """
+
+    action: VisualContentAction
 
 
 class VoiceTurnPhase(StrEnum):
