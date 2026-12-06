@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseResults, parseRinging } from "@/features/notice/lib/noticeParse";
+import { parseResults, parseRinging, parseSpeechOutput } from "@/features/notice/lib/noticeParse";
 import { formatClock } from "@/features/notice/lib/noticeView";
 
 const RINGING = {
@@ -51,6 +51,19 @@ describe("parseRinging", () => {
     expect(parseRinging({ items: [{ ...RINGING, title: 3 }] })).toBeNull();
     expect(parseRinging({})).toBeNull();
     expect(parseRinging(null)).toBeNull();
+  });
+});
+
+describe("parseSpeechOutput", () => {
+  it("음성을 만들지 못하고 있는지를 읽는다", () => {
+    expect(parseSpeechOutput({ is_failing: true })).toBe(true);
+    expect(parseSpeechOutput({ is_failing: false })).toBe(false);
+  });
+
+  it("모양이 다르면 받지 않는다", () => {
+    expect(parseSpeechOutput({ is_failing: "yes" })).toBeNull();
+    expect(parseSpeechOutput({})).toBeNull();
+    expect(parseSpeechOutput(null)).toBeNull();
   });
 });
 

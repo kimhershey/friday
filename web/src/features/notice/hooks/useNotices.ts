@@ -1,9 +1,10 @@
 /**
  * @file useNotices.ts
- * @description 지금 울리는 알람과 알림, 닫지 않은 결과를 최신으로 유지하고, 화면의 단추로 끄거나 미루거나 닫는 훅입니다.
+ * @description 지금 울리는 알람과 알림, 닫지 않은 결과, 음성을 만들지 못한다는 알림을 최신으로 유지하고, 화면의 단추로 끄거나 미루거나 닫는 훅입니다.
  * @module features/notice/hooks/useNotices
  *
- * 목록은 상태 스트림이 알려 줍니다. 스트림을 여는 쪽이 `receiveRinging`과 `receiveResults`에 사건의 내용을 넘깁니다.
+ * 목록은 상태 스트림이 알려 줍니다. 스트림을 여는 쪽이 `receiveRinging`, `receiveResults`, `receiveSpeechOutput`에
+ * 사건의 내용을 넘깁니다.
  */
 
 "use client";
@@ -11,7 +12,7 @@
 import { useCallback, useState } from "react";
 
 import type { ApiResult } from "@/common/types/api";
-import { parseResults, parseRinging } from "@/features/notice/lib/noticeParse";
+import { parseResults, parseRinging, parseSpeechOutput } from "@/features/notice/lib/noticeParse";
 import {
   requestAlarmDismiss,
   requestAlarmSnooze,
@@ -30,6 +31,8 @@ export type NoticesView = {
   ringing: readonly RingingItem[];
   /** 닫지 않은 결과(새로 끝난 것부터) */
   results: readonly ResultItem[];
+  /** 음성을 만들지 못하고 있는지(VR-18). 다시 만들 수 있게 되면 false */
+  isSpeechFailing: boolean;
   /** 단추의 요청을 보내고 있는 항목의 번호. 없으면 null */
   busyId: string | null;
   /** 화면에 알릴 오류의 코드 */
@@ -38,6 +41,8 @@ export type NoticesView = {
   receiveRinging: (data: unknown) => void;
   /** 상태 스트림의 schedule_results 사건 내용을 받습니다. */
   receiveResults: (data: unknown) => void;
+  /** 상태 스트림의 speech_output 사건 내용을 받습니다. */
+  receiveSpeechOutput: (data: unknown) => void;
   /** 스트림이 끊겼을 때 부릅니다. 목록을 비웁니다. */
   reset: () => void;
   /** 울리는 알람이나 알림 하나를 끕니다. */
@@ -55,6 +60,7 @@ export type NoticesView = {
 export function useNotices(): NoticesView {
   const [ringing, setRinging] = useState<readonly RingingItem[]>(NO_RINGING);
   const [results, setResults] = useState<readonly ResultItem[]>(NO_RESULTS);
+  const [isSpeechFailing, setIsSpeechFailing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noticeCode, setNoticeCode] = useState<string | null>(null);
 
@@ -76,9 +82,18 @@ export function useNotices(): NoticesView {
     setResults(parsed);
   }, []);
 
+  const receiveSpeechOutput = useCallback((data: unknown): void => {
+    const parsed = parseSpeechOutput(data);
+    if (parsed === null) {
+      return;
+    }
+    setIsSpeechFailing(parsed);
+  }, []);
+
   const reset = useCallback((): void => {
     setRinging(NO_RINGING);
     setResults(NO_RESULTS);
+    setIsSpeechFailing(false);
   }, []);
 
   /** 단추의 요청 하나를 보내고, 보내는 동안 그 항목의 단추를 막습니다. */
@@ -112,10 +127,12 @@ export function useNotices(): NoticesView {
   return {
     ringing,
     results,
+    isSpeechFailing,
     busyId,
     noticeCode,
     receiveRinging,
     receiveResults,
+    receiveSpeechOutput,
     reset,
     dismiss,
     snooze,

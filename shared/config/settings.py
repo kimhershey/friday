@@ -318,7 +318,7 @@ class AgentWakeSettings(FridaySettings):
 
 
 class AgentAudioSettings(FridaySettings):
-    """호스트 에이전트의 소리 장치(HST-AUD-01~03)."""
+    """호스트 에이전트의 소리 장치(HST-AUD-01~04)."""
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_AUDIO_")
 
@@ -329,6 +329,8 @@ class AgentAudioSettings(FridaySettings):
     output_device: str = ""
     # 마이크의 소리에서 스피커로 낸 프라이데이의 소리를 지울지(HST-AUD-03). 헤드셋만 쓰면 꺼도 됩니다.
     echo_cancellation: bool = True
+    # 음성을 만들지 못했을 때 말 대신 내는 안내음의 크기(VR-18). 0이면 내지 않습니다.
+    failure_tone_volume: Annotated[float, Field(ge=0, le=1)] = 0.3
 
 
 class AgentPowerSettings(FridaySettings):

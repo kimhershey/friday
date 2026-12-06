@@ -5,6 +5,7 @@
 
 문장이 오는 대로 차례로 음성을 만들어 보내므로, 답 전체가 완성되기 전에 첫 문장이 재생됩니다(VO-04).
 호스트 에이전트가 알려 주는 재생 진행으로 실제로 소리 낸 데까지를 기억합니다(VR-19).
+음성을 끝내 만들지 못하면 호스트 에이전트가 안내음을 내게 하고, 화면에도 그 사실을 알립니다(VR-18).
 """
 
 import asyncio
@@ -19,7 +20,9 @@ from backend.app.ports.speech_engines import (
     SpeechSynthesizer,
     SynthesizedSpeech,
 )
+from backend.app.schemas.voice_status import EVENT_SPEECH_OUTPUT, SpeechOutputStatus
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
+from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.parsing.speech_text import speakable_text
 from shared.domain.voice import (
@@ -309,26 +312,37 @@ class SpeechService:
         *,
         host: HostConnectionService,
         voice: VoiceSessionService,
+        stream: StatusStreamService,
         synthesizer: SpeechSynthesizer,
         playback_margin_seconds: float,
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 재생 진행 메시지의 처리기를 여기에 등록합니다.
         @param voice: 말하는 중임을 화면에 알리는 음성 세션 서비스
+        @param stream: 음성을 만들지 못하고 있음을 화면으로 넘기는 상태 전달 서비스
         @param synthesizer: 음성 합성 어댑터
         @param playback_margin_seconds: 재생이 끝났다는 알림을, 보낸 음성의 길이보다 더 기다리는 시간
         """
         self.host = host
         self.voice = voice
         self.playback_margin_seconds = playback_margin_seconds
+        self._stream = stream
         self._synthesizer = synthesizer
         self._active: dict[str, Speech] = {}
+        # 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 화면이 이 값으로 알림을 보입니다.
+        self._output = SpeechOutputStatus()
+        self._stream.publish(EVENT_SPEECH_OUTPUT, self._output, keep=True)
 
         host.router.register(
             KIND_SPEECH_SEGMENT_STARTED, SpeechSegmentStarted, self._on_segment_started
         )
         host.router.register(KIND_SPEECH_FINISHED, SpeechFinished, self._on_finished)
         host.add_connection_listener(self._on_connection_changed)
+
+    @property
+    def output(self) -> SpeechOutputStatus:
+        """음성으로 답하는 일의 지금 상태."""
+        return self._output
 
     def begin(
         self,
@@ -390,14 +404,25 @@ class SpeechService:
         """
         for attempt in range(1, _SYNTHESIS_ATTEMPTS + 1):
             try:
-                return await self._synthesizer.synthesize(text)
+                synthesized = await self._synthesizer.synthesize(text)
             except SpeechEngineError as error:
                 logger.warning(
                     "음성을 만들지 못했습니다(%d번째 시도): %s",
                     attempt,
                     error,
                 )
+                continue
+            self._report_output(is_failing=False)
+            return synthesized
+        self._report_output(is_failing=True)
         return None
+
+    def _report_output(self, *, is_failing: bool) -> None:
+        """음성을 만들 수 있는지가 바뀌었으면 화면에 알립니다(VR-18)."""
+        if is_failing == self._output.is_failing:
+            return
+        self._output = SpeechOutputStatus(is_failing=is_failing)
+        self._stream.publish(EVENT_SPEECH_OUTPUT, self._output, keep=True)
 
     def _on_connection_changed(self, _is_connected: bool) -> None:
         # 재생하던 호스트 에이전트가 사라졌으므로, 하던 말하기는 여기까지입니다.

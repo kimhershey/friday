@@ -1407,6 +1407,13 @@ export const ko = {
       },
       close: "닫기",
     },
+    speechTrouble: {
+      label: "음성",
+      status: "소리 없음",
+      title: "답을 음성으로 들려드리지 못했습니다",
+      summary:
+        "음성을 만들지 못해 안내음만 냈습니다. 답은 대화 창에 적어 두었습니다. 음성을 다시 만들 수 있게 되면 이 알림은 사라집니다.",
+    },
     notices: {
       request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
       backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",

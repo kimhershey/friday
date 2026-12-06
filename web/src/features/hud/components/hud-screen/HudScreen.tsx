@@ -29,7 +29,11 @@ import type { OpenWindow } from "@/features/hud/types/windows";
 import { SystemPanel } from "@/features/hud/components/system-panel/SystemPanel";
 import { NoticePanel } from "@/features/notice/components/notice-panel/NoticePanel";
 import { useNotices } from "@/features/notice/hooks/useNotices";
-import { ALARMS_EVENT, SCHEDULE_RESULTS_EVENT } from "@/features/notice/types/notice";
+import {
+  ALARMS_EVENT,
+  SCHEDULE_RESULTS_EVENT,
+  SPEECH_OUTPUT_EVENT,
+} from "@/features/notice/types/notice";
 import { OperatingWindowMark } from "@/features/operating-mark/components/operating-window-mark/OperatingWindowMark";
 import { useOperatingMark } from "@/features/operating-mark/hooks/useOperatingMark";
 import { OPERATING_EVENT } from "@/features/operating-mark/types/operatingMark";
@@ -61,14 +65,16 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   const operating = useOperatingMark();
   const { receive: receiveOperating, reset: resetOperating } = operating;
   const notices = useNotices();
-  const { receiveRinging, receiveResults, reset: resetNotices } = notices;
-  // 승인 요청의 목록, 울리는 알람과 알림, 예약의 결과, 조작 중인 창, 다른 창에서 바꾼 화면 설정은 음성 상태와 같은 스트림으로 옵니다.
+  const { receiveRinging, receiveResults, receiveSpeechOutput, reset: resetNotices } = notices;
+  // 승인 요청의 목록, 울리는 알람과 알림, 예약의 결과, 음성을 만들 수 있는지, 조작 중인 창, 다른 창에서 바꾼 화면 설정은
+  // 음성 상태와 같은 스트림으로 옵니다.
   const streamTaps = useMemo<StatusStreamTaps>(
     () => ({
       events: {
         [APPROVALS_EVENT]: receiveApprovals,
         [ALARMS_EVENT]: receiveRinging,
         [SCHEDULE_RESULTS_EVENT]: receiveResults,
+        [SPEECH_OUTPUT_EVENT]: receiveSpeechOutput,
         [OPERATING_EVENT]: receiveOperating,
         [UI_SETTINGS_EVENT]: receiveUiSettings,
       },
@@ -83,6 +89,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
       receiveOperating,
       receiveResults,
       receiveRinging,
+      receiveSpeechOutput,
       receiveUiSettings,
       resetApprovals,
       resetNotices,

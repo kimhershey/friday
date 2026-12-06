@@ -121,6 +121,7 @@ class VoiceSession:
         *,
         device_retry_seconds: float,
         wake_tone: Tone | None = None,
+        failure_tone: Tone | None = None,
     ) -> None:
         """
         @param link: 백엔드 연결
@@ -131,6 +132,7 @@ class VoiceSession:
         @param rules: 듣기 상태를 정하는 시간 값과 선택
         @param device_retry_seconds: 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간
         @param wake_tone: 호출만 했을 때 내는 응답음(VR-03). 없으면 내지 않습니다.
+        @param failure_tone: 백엔드가 음성을 만들지 못했을 때 내는 안내음(VR-18). 없으면 내지 않습니다.
         """
         self._link = link
         self._microphone = microphone
@@ -142,7 +144,7 @@ class VoiceSession:
         # 내고 있는 응답음. 끝나면 스스로 빠집니다.
         self._tone_tasks: set[asyncio.Task[None]] = set()
         self._machine = ListeningMachine(rules)
-        self._player = SpeechPlayer(speaker, self)
+        self._player = SpeechPlayer(speaker, self, failure_tone=failure_tone)
         self._microphone_levels = LevelStream(microphone.sample_rate)
         self._was_connected = False
         # 소리를 내고 있는 말하기. 재생이 끝나거나 멈추면 None.

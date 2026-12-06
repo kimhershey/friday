@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from agent.audio.device_control import AudioDeviceControl
 from agent.audio.echo_path import EchoPath
 from agent.audio.echo_streams import EchoCancellingStreams
+from agent.audio.failure_tone import build_failure_tone
 from agent.audio.ports import EchoEngine
 from agent.audio.sound_streams import PortAudioStreams, SoundSystem, has_sound_library
 from agent.audio.stream_microphone import StreamMicrophone
@@ -215,6 +216,7 @@ def build_voice(
         build_listening_rules(settings.voice),
         device_retry_seconds=settings.voice.device_retry_seconds,
         wake_tone=build_wake_tone(settings.wake.tone_volume),
+        failure_tone=build_failure_tone(settings.audio.failure_tone_volume),
     )
     return Voice(
         session=session,

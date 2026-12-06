@@ -1,6 +1,6 @@
 /**
  * @file noticeParse.ts
- * @description 상태 스트림이 준 울리는 알람과 알림의 목록, 결과의 목록의 모양을 확인해 읽습니다.
+ * @description 상태 스트림이 준 울리는 알람과 알림의 목록, 결과의 목록, 음성을 만들 수 있는지의 모양을 확인해 읽습니다.
  * @module features/notice/lib/noticeParse
  */
 
@@ -101,4 +101,16 @@ export function parseRinging(data: unknown): RingingItem[] | null {
  */
 export function parseResults(data: unknown): ResultItem[] | null {
   return parseItems(data, parseResultItem);
+}
+
+/**
+ * 음성을 만들지 못하고 있는지를 읽습니다(VR-18).
+ * @param {unknown} data - 상태 스트림의 speech_output 사건 내용
+ * @returns {boolean | null} 만들지 못하고 있으면 true. 모양이 다르면 null
+ */
+export function parseSpeechOutput(data: unknown): boolean | null {
+  if (!isRecord(data) || typeof data.is_failing !== "boolean") {
+    return null;
+  }
+  return data.is_failing;
 }

@@ -411,6 +411,7 @@ def create_app(
     speech_service = SpeechService(
         host=host_connection_service,
         voice=voice_session_service,
+        stream=status_stream_service,
         synthesizer=speech_synthesizer,
         playback_margin_seconds=settings.voice.playback_margin_seconds,
     )

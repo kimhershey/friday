@@ -21,6 +21,7 @@ EVENT_DISPLAY = "display"
 EVENT_LEVEL = "level"
 EVENT_TURN = "turn"
 EVENT_OPERATING = "operating"
+EVENT_SPEECH_OUTPUT = "speech_output"
 
 
 class _Schema(BaseModel):
@@ -81,6 +82,16 @@ class OperatingStatus(_Schema):
     """
 
     window: OperatingWindow | None = None
+
+
+class SpeechOutputStatus(_Schema):
+    """
+    음성으로 답하는 일의 상태. 음성을 만들지 못하면 화면이 그 사실을 알립니다(VR-18).
+
+    @param is_failing: 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 다시 만들 수 있게 되면 False
+    """
+
+    is_failing: bool = False
 
 
 class DisplayStatus(_Schema):

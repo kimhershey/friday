@@ -1419,6 +1419,13 @@ export const en: LocaleStrings = {
       },
       close: "Close",
     },
+    speechTrouble: {
+      label: "Voice",
+      status: "No sound",
+      title: "The answer could not be spoken",
+      summary:
+        "Speech could not be made, so only a tone was played. The answer is in the chat panel. This notice goes away once speech can be made again.",
+    },
     notices: {
       request_failed: "Could not reach the web server. Please try again shortly.",
       backend_unreachable: "Could not reach the backend. Check that the backend is running.",

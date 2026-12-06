@@ -19,7 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.ports.speech_engines import SpeechEngineError, Transcript
-from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnView
+from backend.app.schemas.voice_status import (
+    EVENT_SPEECH_OUTPUT,
+    EVENT_TURN,
+    SpeechOutputStatus,
+    VoiceTurnView,
+)
 from backend.app.services.alarm_phrases import NOTICE_DISMISSED
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
@@ -156,6 +161,23 @@ def turn_views(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[VoiceTurnV
 
     def spy(name: str, payload: Any, *, keep: bool) -> None:
         if name == EVENT_TURN:
+            views.append(payload)
+        original(name, payload, keep=keep)
+
+    monkeypatch.setattr(stream, "publish", spy)
+    return views
+
+
+@pytest.fixture
+def output_views(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[SpeechOutputStatus]:
+    """화면으로 나간, 음성을 만들 수 있는지의 알림을 차례로 모읍니다."""
+    stream: StatusStreamService = app.state.status_stream_service
+    views: list[SpeechOutputStatus] = []
+    original = stream.publish
+
+    def spy(name: str, payload: Any, *, keep: bool) -> None:
+        if name == EVENT_SPEECH_OUTPUT:
+            assert keep
             views.append(payload)
         original(name, payload, keep=keep)
 
@@ -663,6 +685,68 @@ async def test_answer_stays_on_screen_when_synthesis_keeps_failing(
         ("user", "말해 줘", "voice", False),
         ("assistant", "첫 문장입니다. 둘째 문장입니다.", "model", False),
     ]
+
+
+async def test_the_screen_is_told_while_speech_cannot_be_made(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    output_views: list[SpeechOutputStatus],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 답입니다."))
+    engines.scripts.append(text_script("둘째 답입니다."))
+    recognizer.results.append(Transcript(text="말해 줘"))
+    recognizer.results.append(Transcript(text="다시 말해 줘"))
+    await _new_conversation(client)
+
+    # 1) 두 번 해도 음성을 만들지 못하면 화면에 알립니다(VR-18).
+    synthesizer.failures_left = 2
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    speech_id, _pieces, end = await _receive_speech(agent)
+    assert end["has_failed"] is True
+    await _finished(agent, speech_id, SpeechEndReason.COMPLETED)
+    await app.state.voice_turn_service.drain()
+    assert output_views == [SpeechOutputStatus(is_failing=True)]
+
+    # 2) 다음 답의 음성을 만들면 알림을 거둡니다.
+    await _say(agent, "u2")
+    await _accepted(agent, "u2")
+    assert len(await _play_to_the_end(agent)) == 1
+    await app.state.voice_turn_service.drain()
+    assert output_views == [
+        SpeechOutputStatus(is_failing=True),
+        SpeechOutputStatus(is_failing=False),
+    ]
+
+
+async def test_one_failed_attempt_is_not_told_to_the_screen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    output_views: list[SpeechOutputStatus],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("네, 알겠습니다."))
+    recognizer.results.append(Transcript(text="부탁해"))
+    synthesizer.failures_left = 1
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+
+    # 다시 해서 만든 답은 소리로 나갔으므로 알리지 않습니다.
+    assert output_views == []
 
 
 async def test_problems_are_spoken_instead_of_silence(

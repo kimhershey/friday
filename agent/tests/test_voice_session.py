@@ -571,6 +571,39 @@ async def test_a_call_alone_is_answered_with_the_tone() -> None:
     assert speaker.played == [(b"ding", SAMPLE_RATE)]
 
 
+async def test_a_speech_the_backend_could_not_make_ends_with_the_failure_tone() -> None:
+    link = FakeLink()
+    microphone = FakeMicrophone()
+    speaker = FakeSpeaker()
+    session = VoiceSession(
+        link,
+        microphone,
+        speaker,
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        failure_tone=Tone(audio=b"dong", sample_rate=SAMPLE_RATE),
+    )
+    router: MessageRouter[LinkChannel] = MessageRouter()
+    session.register_handlers(router)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+
+    # 백엔드가 첫 문장부터 음성을 만들지 못해, 소리 없이 끝 표시만 보냈습니다.
+    end = SpeechEnd(speech_id="s1", has_failed=True, follow_up_seconds=None)
+    await router.dispatch(
+        Envelope.decode(Envelope.wrap(KIND_SPEECH_END, end).encode()), _NO_CHANNEL
+    )
+    await until(lambda: KIND_SPEECH_FINISHED in link.kinds())
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    # 말 대신 안내음을 내고(VR-18), 다 낸 뒤에 끝났다고 알립니다.
+    assert speaker.played == [(b"dong", SAMPLE_RATE)]
+    assert session.listening_state is ListeningState.STANDBY
+
+
 async def test_calling_by_hotkey_starts_listening_without_the_wake_word(voice: _Voice) -> None:
     await voice.microphone.hear(_QUIET)
     voice.link.clear()
