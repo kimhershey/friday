@@ -1,0 +1,135 @@
+"""
+@file display_director.py
+@description 표시 창 관리(HST-STAT-04~06) — 상태가 바뀔 때마다 떠 있어야 할 창을 다시 정해 창을 띄우는 쪽에 알립니다.
+@module agent.status.display_director
+
+상태 패널이 트레이를 고칠 때마다 `update`를 부릅니다. 모니터의 구성과 화면을 독점하는 프로그램은
+간격을 두고 살핍니다(UI-11: 모니터를 꽂거나 뽑으면 1초 안에 맞춤).
+"""
+
+import logging
+import time
+from collections.abc import Callable
+
+from agent.status.display_plan import DisplayInputs, is_called, plan_windows
+from agent.status.ports import (
+    DisplayWindow,
+    DisplayWindows,
+    FullscreenProbe,
+    MonitorReader,
+    TrayView,
+)
+from shared.domain.display import ScreenMode
+from shared.domain.voice import ListeningState
+from shared.protocol.host_control import ScreenRect
+
+logger = logging.getLogger(__name__)
+
+
+class DisplayDirector:
+    """떠 있어야 할 창을 정해 알리는 쪽."""
+
+    def __init__(
+        self,
+        *,
+        windows: DisplayWindows,
+        monitors: MonitorReader,
+        fullscreen: FullscreenProbe | None,
+        over_fullscreen: bool,
+        survey_seconds: float,
+        hide_delay_seconds: float,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """
+        @param windows: 창을 만들고 띄우고 감추는 쪽
+        @param monitors: 모니터의 구성을 읽는 쪽
+        @param fullscreen: 화면을 독점하는 프로그램이 앞에 있는지 보는 쪽. 볼 수 없으면 None
+        @param over_fullscreen: 화면을 독점하는 프로그램 위에도 막과 마크를 띄울지
+        @param survey_seconds: 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격
+        @param hide_delay_seconds: 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간. 상태 사이의 깜빡임을 막습니다.
+        @param clock: 흐른 시간을 재는 시계
+        """
+        self._windows = windows
+        self._monitor_reader = monitors
+        self._fullscreen = fullscreen
+        self._over_fullscreen = over_fullscreen
+        self._survey_seconds = survey_seconds
+        self._hide_delay_seconds = hide_delay_seconds
+        self._clock = clock
+        self._monitors: tuple[ScreenRect, ...] = ()
+        self._is_fullscreen_busy = False
+        self._surveyed_at: float | None = None
+        self._called_at: float | None = None
+        self._shown: tuple[DisplayWindow, ...] | None = None
+
+    def start(self) -> None:
+        """창을 띄울 준비를 합니다."""
+        self._windows.start()
+
+    def update(
+        self,
+        view: TrayView,
+        listening: ListeningState | None,
+        *,
+        is_mode_known: bool = True,
+    ) -> None:
+        """
+        지금의 상태에 맞는 창을 정해, 바뀌었으면 알립니다.
+
+        @param view: 트레이에 보이는 상태와 화면 모드
+        @param listening: 호스트 에이전트의 듣기 상태. 음성 대화 없이 돌면 None
+        @param is_mode_known: 화면 모드를 한 번이라도 들었는지. 듣기 전에는 프라이데이 화면을 띄우지 않습니다.
+        """
+        now = self._clock()
+        # 1) 간격이 됐으면 모니터와 화면을 독점하는 프로그램을 다시 살핍니다.
+        has_surveyed = self._survey(now)
+
+        # 2) 호출이 끝난 뒤에도 잠깐은 창을 그대로 둡니다.
+        is_called_now = is_called(view.state, listening)
+        if is_called_now:
+            self._called_at = now
+        is_lingering = (
+            self._called_at is not None and now - self._called_at < self._hide_delay_seconds
+        )
+        # 3) 켜진 직후에는 화면 모드를 아직 모릅니다. 음성 모드로 시작하는 PC에서 화면이 잠깐 떴다 사라지지 않게,
+        #    백엔드가 알리거나 사용자가 바꿀 때까지는 최소화·음성 모드로 봅니다.
+        mode = view.mode if is_mode_known else ScreenMode.MINIMIZED
+        inputs = DisplayInputs(
+            mode=mode,
+            is_called=is_called_now or is_lingering,
+            monitors=self._monitors,
+            is_fullscreen_busy=self._is_fullscreen_busy,
+        )
+        plan = plan_windows(inputs, over_fullscreen=self._over_fullscreen)
+
+        # 4) 바뀌었으면 알립니다. 살핀 때에는 같아도 다시 알려, 창을 띄우는 쪽이 죽었다 살아나도 맞춰지게 합니다.
+        if plan == self._shown and not has_surveyed:
+            return
+        self._shown = plan
+        self._windows.show(plan)
+
+    def close(self) -> None:
+        """창을 모두 닫습니다."""
+        self._windows.close()
+
+    def _survey(self, now: float) -> bool:
+        """
+        살필 때가 됐으면 모니터의 구성과 화면을 독점하는 프로그램을 읽습니다.
+
+        @param now: 지금의 시각
+        @returns: 이번에 살폈으면 True
+        """
+        is_due = self._surveyed_at is None or now - self._surveyed_at >= self._survey_seconds
+        if not is_due:
+            return False
+        self._surveyed_at = now
+        try:
+            monitors = tuple(self._monitor_reader.monitors())
+            # 읽지 못했으면(빈 목록) 앞서 읽은 구성을 그대로 씁니다.
+            if monitors:
+                self._monitors = monitors
+            if self._fullscreen is not None:
+                self._is_fullscreen_busy = self._fullscreen.is_busy()
+        except Exception:
+            logger.exception("모니터의 구성을 살피지 못했습니다")
+        return True

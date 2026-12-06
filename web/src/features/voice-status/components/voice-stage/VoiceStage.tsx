@@ -29,14 +29,21 @@ type VoiceStageProps = {
   status: VoiceStatus | null;
   /** 마지막으로 받은 소리 크기 측정값 */
   levels: RefObject<LevelReading | null>;
+  /** 마크 없이 막만 그릴지. 주 모니터가 아닌 모니터에서 켭니다(UI-11). */
+  isMarkHidden?: boolean;
 };
 
 /**
  * 막과 마크를 그립니다.
- * @param {VoiceStageProps} props - 화면 모드, 음성 상태, 측정값
+ * @param {VoiceStageProps} props - 화면 모드, 음성 상태, 측정값, 막만 그릴지
  * @returns {ReactNode} 막과 마크. 상태를 아직 모르거나, 최소화·음성 모드에서 호출 전이면 아무것도 그리지 않습니다.
  */
-export function VoiceStage({ mode, status, levels }: VoiceStageProps): ReactNode {
+export function VoiceStage({
+  mode,
+  status,
+  levels,
+  isMarkHidden = false,
+}: VoiceStageProps): ReactNode {
   // 첫 상태를 받기 전에 연결 끊김으로 잘못 보이지 않게 기다립니다.
   if (status === null) {
     return null;
@@ -47,9 +54,19 @@ export function VoiceStage({ mode, status, levels }: VoiceStageProps): ReactNode
     return null;
   }
 
+  const filmClass = isMinimized ? styles.filmMinimized : styles.film;
+  // 주 모니터가 아닌 모니터에는 막만 깝니다.
+  if (isMarkHidden) {
+    return (
+      <div className={styles.stage}>
+        <div className={filmClass} aria-hidden="true" />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.stage}>
-      <div className={isMinimized ? styles.filmMinimized : styles.film} aria-hidden="true" />
+      <div className={filmClass} aria-hidden="true" />
       <div className={isMinimized ? styles.markCentered : styles.markRaised}>
         <FridayMark status={status} levels={levels} />
         {!isMinimized && (

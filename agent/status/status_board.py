@@ -51,11 +51,17 @@ class StatusBoard:
         """
         self._reported: VoiceState | None = None
         self._mode = initial_mode
+        self._is_mode_known = False
 
     @property
     def mode(self) -> ScreenMode:
         """지금의 화면 모드."""
         return self._mode
+
+    @property
+    def is_mode_known(self) -> bool:
+        """화면 모드를 한 번이라도 들었는지. 백엔드가 알리거나 사용자가 바꾸기 전에는 처음의 값일 뿐입니다."""
+        return self._is_mode_known
 
     def set_reported(self, state: VoiceState | None) -> None:
         """
@@ -68,6 +74,7 @@ class StatusBoard:
     def set_mode(self, mode: ScreenMode) -> None:
         """화면 모드를 적습니다."""
         self._mode = mode
+        self._is_mode_known = True
 
     def view(self, *, is_connected: bool, listening: ListeningState | None) -> TrayView:
         """

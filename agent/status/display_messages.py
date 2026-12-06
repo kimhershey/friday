@@ -1,0 +1,130 @@
+"""
+@file display_messages.py
+@description 표시 창 관리(HST-STAT-04) — 호스트 에이전트가 표시 창 프로세스에 보내는 주문의 꼴과 창이 여는 주소입니다.
+@module agent.status.display_messages
+
+호스트 에이전트는 "지금 떠 있어야 할 창 모두"를 한 줄의 JSON으로 보내고, 표시 창 프로세스가 거기에 맞춥니다.
+창이 여는 주소에는 화면 토큰이 실리므로, 주문은 표준 입력으로만 넘기고 로그에 남기지 않습니다(NF-09).
+"""
+
+from urllib.parse import urlencode
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent.status.ports import DisplayWindow, WindowKind
+
+# 웹 서버가 화면 토큰을 받고 쿠키를 심어 화면으로 넘기는 주소(web의 common/server/screenAccess와 같습니다).
+SCREEN_SESSION_PATH = "/api/screen-session"
+# 웹 서버가 떴는지 물어보는 주소. 작업 실행기의 상태 점검과 같은 곳입니다.
+WEB_READY_PATH = "/api/health/live"
+
+# 창의 종류마다 웹 서버에 알리는 화면의 종류와 보기.
+_SCREEN_OF_KIND: dict[WindowKind, str] = {
+    WindowKind.SCREEN: "main",
+    WindowKind.OVERLAY: "overlay",
+    WindowKind.VEIL: "overlay",
+}
+_VIEW_OF_KIND: dict[WindowKind, str | None] = {
+    # 창 안에서는 뒤의 창이 비쳐 보이도록 바탕을 비웁니다.
+    WindowKind.SCREEN: "window",
+    WindowKind.OVERLAY: None,
+    # 주 모니터가 아닌 모니터에는 마크 없이 막만 덮습니다.
+    WindowKind.VEIL: "veil",
+}
+
+
+class WindowOrder(BaseModel):
+    """
+    떠 있어야 할 창 하나의 주문.
+
+    @param key: 창을 가리키는 이름
+    @param kind: 창의 종류. 입력을 받을지, 늘 위에 둘지가 여기서 정해집니다.
+    @param url: 창이 여는 주소. 화면 토큰이 실려 있어 글로 바꿀 때 감춥니다.
+    @param left: 왼쪽 끝의 가로 자리(실제 화소)
+    @param top: 위쪽 끝의 세로 자리(실제 화소)
+    @param width: 너비(실제 화소)
+    @param height: 높이(실제 화소)
+    @param is_visible: 지금 보여야 하는지
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: str = Field(min_length=1, max_length=40)
+    kind: WindowKind
+    url: str = Field(min_length=1, repr=False)
+    left: int
+    top: int
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    is_visible: bool
+
+
+class DisplayOrders(BaseModel):
+    """
+    표시 창 프로세스에 보내는 주문 한 줄.
+
+    @param windows: 떠 있어야 할 창 모두. 여기에 없는 창은 닫습니다.
+    @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 뺄지(UI-10, UI-12)
+    @param ready_url: 웹 서버가 떴는지 물어보는 주소. 창을 새로 만들기 전에 확인합니다. None이면 확인하지 않습니다.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    windows: tuple[WindowOrder, ...]
+    is_capture_excluded: bool = True
+    ready_url: str | None = None
+
+
+class DisplayAddresses:
+    """창의 종류마다 여는 주소를 만듭니다."""
+
+    def __init__(
+        self, *, web_base_url: str, main_token: str | None, overlay_token: str | None
+    ) -> None:
+        """
+        @param web_base_url: 웹 서버의 기준 주소
+        @param main_token: 프라이데이 화면의 화면 토큰. 화면 토큰을 쓰지 않으면 None
+        @param overlay_token: 상태 표시 화면의 화면 토큰. 화면 토큰을 쓰지 않으면 None
+        """
+        self._web_base_url = web_base_url.rstrip("/")
+        self._tokens: dict[str, str | None] = {"main": main_token, "overlay": overlay_token}
+
+    @property
+    def ready_url(self) -> str:
+        """웹 서버가 떴는지 물어보는 주소. 화면 토큰 없이 열립니다."""
+        return f"{self._web_base_url}{WEB_READY_PATH}"
+
+    def url_of(self, kind: WindowKind) -> str:
+        """
+        창이 여는 주소를 만듭니다. 웹 서버가 토큰을 확인하고 화면으로 넘깁니다.
+
+        @param kind: 창의 종류
+        @returns: 화면 토큰이 실린 주소. 로그에 남기지 않습니다.
+        """
+        screen = _SCREEN_OF_KIND[kind]
+        query = {"screen": screen}
+        view = _VIEW_OF_KIND[kind]
+        if view is not None:
+            query["view"] = view
+        token = self._tokens[screen]
+        if token is not None:
+            query["token"] = token
+        return f"{self._web_base_url}{SCREEN_SESSION_PATH}?{urlencode(query)}"
+
+    def order_of(self, window: DisplayWindow) -> WindowOrder:
+        """
+        떠 있어야 할 창을 주문으로 바꿉니다.
+
+        @param window: 떠 있어야 할 창
+        @returns: 여는 주소를 채운 주문
+        """
+        return WindowOrder(
+            key=window.key,
+            kind=window.kind,
+            url=self.url_of(window.kind),
+            left=window.rect.left,
+            top=window.rect.top,
+            width=window.rect.width,
+            height=window.rect.height,
+            is_visible=window.is_visible,
+        )

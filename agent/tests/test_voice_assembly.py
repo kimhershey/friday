@@ -22,6 +22,7 @@ from agent.wake.wake_phrase import DEFAULT_WAKE_FORMS
 from shared.config.settings import (
     AgentAudioSettings,
     AgentBackendLinkSettings,
+    AgentDisplaySettings,
     AgentPowerSettings,
     AgentScreenSettings,
     AgentStatusSettings,
@@ -32,6 +33,8 @@ from shared.config.settings import (
     BackendEndpointSettings,
     LoggingSettings,
     SchedulerAgentLinkSettings,
+    ScreenAccessSettings,
+    WebEndpointSettings,
 )
 from shared.domain.voice import ListeningState
 from shared.protocol.host_link import (
@@ -62,6 +65,9 @@ def _settings(*, is_audio_enabled: bool = True) -> AgentSettings:
         status=AgentStatusSettings(_env_file=None),
         scheduler_link=SchedulerAgentLinkSettings(token=_TOKEN, _env_file=None),
         alarm=AlarmSettings(_env_file=None),
+        display=AgentDisplaySettings(_env_file=None),
+        web_endpoint=WebEndpointSettings(_env_file=None),
+        screen_access=ScreenAccessSettings(_env_file=None),
     )
 
 

@@ -57,7 +57,13 @@ from agent.screen.screen_capture import ScreenCapture
 from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
-from agent.status.assembly import StatusDevices, build_status_devices, build_status_panel
+from agent.status.assembly import (
+    StatusDevices,
+    build_display_director,
+    build_status_devices,
+    build_status_panel,
+)
+from agent.status.display_director import DisplayDirector
 from agent.status.hotkey_control import HotkeyControl
 from agent.voice.assembly import Voice, build_voice
 from shared.config.settings import AgentStatusSettings, Locale
@@ -296,6 +302,7 @@ async def run(
     *,
     build: Callable[[AgentSettings, BackendLink], Voice | None] = build_voice,
     build_status: Callable[[AgentStatusSettings, Locale], StatusDevices] = build_status_devices,
+    build_display: Callable[[AgentSettings], DisplayDirector | None] = build_display_director,
 ) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -303,13 +310,17 @@ async def run(
     @param settings: 검증된 호스트 에이전트 설정
     @param build: 음성 대화를 조립하는 함수. 소리 장치를 쓸 수 없으면 None을 돌려주고,
         그때는 알람의 목록만 받고 소리는 내지 않습니다.
-    @param build_status: 트레이와 전역 단축키를 만드는 함수. 쓸 수 있는 것이 없으면 상태 패널을 띄우지 않습니다.
+    @param build_status: 트레이와 전역 단축키를 만드는 함수.
+    @param build_display: 프라이데이의 창을 띄우고 감추는 쪽을 만드는 함수. 트레이, 단축키, 창 가운데
+        쓸 수 있는 것이 하나도 없으면 상태 패널을 띄우지 않습니다.
     """
     link_settings = settings.backend_link
-    # 트레이나 단축키가 있으면 음성 상태와 화면 모드를 주고받겠다고 알립니다(HST-STAT).
+    # 트레이, 단축키, 표시 창이 있으면 음성 상태와 화면 모드를 주고받겠다고 알립니다(HST-STAT).
     status_devices = build_status(settings.status, settings.app.locale)
+    display = build_display(settings)
+    has_status_panel = status_devices.is_available or display is not None
     capabilities = [CAPABILITY_CONTROL]
-    if status_devices.is_available:
+    if has_status_panel:
         capabilities += [CAPABILITY_STATUS, CAPABILITY_DISPLAY]
     backend_link = BackendLink(
         connector=WebSocketConnector(),
@@ -353,8 +364,8 @@ async def run(
     )
     parts.append(scheduler_link.run)
 
-    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드, 종료를 다룹니다(HST-STAT).
-    if status_devices.is_available:
+    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드, 종료를 다루고 창을 띄웁니다(HST-STAT).
+    if has_status_panel:
         panel = build_status_panel(
             settings.status,
             link=backend_link,
@@ -362,6 +373,7 @@ async def run(
             voice=voice.session if voice is not None else None,
             input_exit=input_exit,
             request_quit=scheduler_link.request_quit,
+            display=display,
         )
         panel.register_handlers(backend_link.router)
         parts.append(panel.run)

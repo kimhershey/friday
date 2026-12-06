@@ -9,23 +9,47 @@ import threading
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from agent.control.input_exit import ACTOR_SCREEN_CONTROL, InputBusyError, InputExit
 from agent.control.ports import ControlError
 from agent.link.ports import LinkChannel
-from agent.status.assembly import StatusDevices, build_status_panel, hotkey_keys
+from agent.settings import AgentSettings
+from agent.status.assembly import (
+    StatusDevices,
+    build_display_director,
+    build_status_panel,
+    hotkey_keys,
+)
+from agent.status.display_director import DisplayDirector
 from agent.status.hotkey_control import HotkeyControl
 from agent.status.ports import HostCommand, Submit, TrayView
 from agent.status.status_board import StatusBoard, resolve_tray_state
 from agent.status.status_panel import RequestQuit, StatusPanel
+from agent.tests.display_fakes import FakeMonitors, FakeWindows
 from agent.tests.input_fakes import FakeInputDevice
 from agent.tests.voice_fakes import FakeLink, until
-from shared.config.settings import AgentStatusSettings
+from shared.config.settings import (
+    AgentAudioSettings,
+    AgentBackendLinkSettings,
+    AgentDisplaySettings,
+    AgentPowerSettings,
+    AgentScreenSettings,
+    AgentStatusSettings,
+    AgentVoiceSettings,
+    AgentWakeSettings,
+    AlarmSettings,
+    AppSettings,
+    BackendEndpointSettings,
+    LoggingSettings,
+    SchedulerAgentLinkSettings,
+    ScreenAccessSettings,
+    WebEndpointSettings,
+)
 from shared.domain.display import ScreenMode
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.envelope import Envelope
-from shared.protocol.host_control import ControlErrorCode, NoArguments
+from shared.protocol.host_control import ControlErrorCode, NoArguments, ScreenRect
 from shared.protocol.host_hotkeys import HotkeyAction, HotkeysSetArguments
 from shared.protocol.host_input import PointerButton
 from shared.protocol.host_link import (
@@ -119,6 +143,7 @@ def _panel(
     hotkeys: _Hotkeys | None = None,
     input_exit: InputExit | None = None,
     request_quit: RequestQuit | None = None,
+    display: DisplayDirector | None = None,
 ) -> StatusPanel:
     return build_status_panel(
         _SETTINGS,
@@ -127,6 +152,7 @@ def _panel(
         voice=voice,
         input_exit=input_exit,
         request_quit=request_quit,
+        display=display,
     )
 
 
@@ -487,3 +513,100 @@ async def test_a_key_that_is_not_a_combination_changes_nothing() -> None:
 
     assert refused.value.code is ControlErrorCode.INVALID_ARGUMENTS
     assert hotkeys.registered[HostCommand.CALL] == _SETTINGS.hotkey_call
+
+
+def _display(windows: FakeWindows) -> DisplayDirector:
+    monitors = FakeMonitors([ScreenRect(left=0, top=0, width=1920, height=1080)])
+    return DisplayDirector(
+        windows=windows,
+        monitors=monitors,
+        fullscreen=None,
+        over_fullscreen=False,
+        survey_seconds=60.0,
+        hide_delay_seconds=0.0,
+    )
+
+
+def _shown(windows: FakeWindows) -> dict[str, bool]:
+    return {window.key: window.is_visible for window in windows.shown[-1]}
+
+
+async def test_the_windows_follow_the_call_and_the_screen_mode() -> None:
+    link = FakeLink()
+    voice = _Voice()
+    windows = FakeWindows()
+    panel = _panel(link, voice=voice, display=_display(windows))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+
+    # 백엔드가 화면 모드를 알리기 전에는 프라이데이 화면을 띄우지 않습니다.
+    await until(lambda: len(windows.shown) > 0)
+    assert windows.is_started
+    assert _shown(windows) == {"screen": False, "overlay-0": False}
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+    await until(lambda: _shown(windows) == {"screen": True, "overlay-0": False})
+
+    # 최소화·음성 모드에서는 부른 동안에만 막과 마크를 띄웁니다.
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MINIMIZED))
+    await until(lambda: _shown(windows) == {"screen": False, "overlay-0": False})
+    voice.listening_state = ListeningState.LISTENING
+    await until(lambda: _shown(windows) == {"screen": False, "overlay-0": True})
+    voice.listening_state = ListeningState.STANDBY
+    await until(lambda: _shown(windows) == {"screen": False, "overlay-0": False})
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+    assert windows.is_closed
+
+
+async def test_broken_windows_do_not_stop_the_tray_or_the_emergency_stop() -> None:
+    link = FakeLink()
+    voice = _Voice()
+    tray = _Tray()
+    windows = FakeWindows()
+    windows.is_broken = True
+    panel = _panel(link, voice=voice, tray=tray, display=_display(windows))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(tray.views) > 0)
+
+    await panel.handle(HostCommand.TOGGLE_MUTE)
+    await panel.handle(HostCommand.EMERGENCY_STOP)
+
+    assert tray.views[-1].is_muted
+    assert voice.stops == 1
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
+def _agent_settings(display: AgentDisplaySettings) -> AgentSettings:
+    token = SecretStr("t" * 40)
+    return AgentSettings(
+        app=AppSettings(_env_file=None),
+        logging=LoggingSettings(_env_file=None),
+        backend_endpoint=BackendEndpointSettings(_env_file=None),
+        backend_link=AgentBackendLinkSettings(token=token, _env_file=None),
+        voice=AgentVoiceSettings(_env_file=None),
+        wake=AgentWakeSettings(_env_file=None),
+        audio=AgentAudioSettings(_env_file=None),
+        power=AgentPowerSettings(_env_file=None),
+        screen=AgentScreenSettings(_env_file=None),
+        status=_SETTINGS,
+        scheduler_link=SchedulerAgentLinkSettings(token=token, _env_file=None),
+        alarm=AlarmSettings(_env_file=None),
+        display=display,
+        web_endpoint=WebEndpointSettings(_env_file=None),
+        screen_access=ScreenAccessSettings(_env_file=None),
+    )
+
+
+def test_there_is_no_display_director_outside_windows() -> None:
+    settings = _agent_settings(AgentDisplaySettings(_env_file=None))
+
+    assert build_display_director(settings) is None
+
+
+def test_the_display_can_be_turned_off() -> None:
+    display = AgentDisplaySettings(_env_file=None, enabled=False, command=["python", "-c", "pass"])
+
+    assert build_display_director(_agent_settings(display)) is None

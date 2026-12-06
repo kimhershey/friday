@@ -42,11 +42,17 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudScreen.module.css";
 
+type HudScreenProps = {
+  /** 호스트 에이전트의 투명한 창 안에 그리는지. 켜면 문서의 바탕을 비워 뒤의 창이 막 너머로 비칩니다(UI-13). */
+  isWindowed?: boolean;
+};
+
 /**
  * 주 화면의 틀을 그립니다.
+ * @param {HudScreenProps} props - 투명한 창 안에 그리는지
  * @returns {ReactNode} 주 화면
  */
-export function HudScreen(): ReactNode {
+export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   const { strings } = useLocale();
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
   const approvals = useApprovals();
@@ -93,9 +99,10 @@ export function HudScreen(): ReactNode {
   const decideApproval = (approvalId: string, decision: ApprovalDecision): void => {
     void approvals.decide(approvalId, decision);
   };
+  const screenClass = isWindowed ? `${styles.screen} ${styles.windowed}` : styles.screen;
 
   return (
-    <main className={styles.screen}>
+    <main className={screenClass}>
       <div className={styles.stageLayer}>
         <VoiceStage mode={presence.screenMode} status={presence.status} levels={presence.levels} />
         <OperatingWindowMark target={operating.target} />

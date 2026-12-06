@@ -397,6 +397,27 @@ class AgentStatusSettings(FridaySettings):
         return self
 
 
+class AgentDisplaySettings(FridaySettings):
+    """호스트 에이전트가 띄우는 창(HST-STAT-04~06): 프라이데이 화면과 상태 표시 화면."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_DISPLAY_")
+
+    # 창을 띄울지. Windows에서만 뜹니다. 끄면 화면 토큰을 끄고 브라우저로 엽니다.
+    enabled: bool = True
+    # 화면을 독점하는 프로그램(게임, 발표) 위에도 막과 마크를 띄울지(UI-12). 기본은 띄우지 않습니다.
+    over_fullscreen: bool = False
+    # 막과 마크의 창을 화면 캡처와 녹화에서 뺄지(UI-10, UI-12).
+    capture_excluded: bool = True
+    # 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격(초). 모니터를 꽂거나 뽑으면 이 안에 맞춥니다(UI-11).
+    survey_seconds: Annotated[float, Field(gt=0, le=10)] = 1.0
+    # 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간(초). 상태 사이의 깜빡임을 막습니다.
+    hide_delay_seconds: Annotated[float, Field(ge=0, le=10)] = 0.5
+    # 죽은 표시 창 프로세스를 다시 띄우기까지 두는 시간(초).
+    restart_seconds: Annotated[float, Field(gt=0, le=600)] = 5.0
+    # 표시 창 프로세스의 실행 방법을 바꿀 때만 JSON 목록으로 적습니다. 비워 두면 기본 실행 방법을 씁니다.
+    command: list[str] | None = None
+
+
 class EngineLinkSettings(FridaySettings):
     """
     IF-06 백엔드·작업자 → 대화·시각 추론 서버(EU-08) 연결의 주소와 제한 시간.

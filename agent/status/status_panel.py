@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from agent.control.input_exit import InputExit
 from agent.link.ports import LinkChannel, LinkClosedError
+from agent.status.display_director import DisplayDirector
 from agent.status.ports import HostCommand, HotkeyRegistrar, Submit, TrayIcon, TrayView
 from agent.status.status_board import StatusBoard
 from shared.domain.display import ScreenMode
@@ -103,6 +104,7 @@ class StatusPanel:
         refresh_seconds: float,
         stop_block_seconds: float,
         request_quit: RequestQuit | None = None,
+        display: DisplayDirector | None = None,
     ) -> None:
         """
         @param link: 백엔드 연결
@@ -115,8 +117,10 @@ class StatusPanel:
         @param refresh_seconds: 듣기 상태와 연결이 바뀌었는지 살피는 간격
         @param stop_block_seconds: 긴급 정지 뒤 마우스와 키보드 입력을 받지 않는 시간
         @param request_quit: 프라이데이를 모두 끝내 달라고 작업 실행기에 청하는 함수. 없으면 "종료"를 받지 않습니다.
+        @param display: 프라이데이의 창을 띄우고 감추는 쪽. 이 운영체제에서 쓸 수 없으면 None
         """
         self._request_quit = request_quit
+        self._display = display
         self._link = link
         self._board = board
         self._voice = voice
@@ -327,13 +331,25 @@ class StatusPanel:
             # 끊긴 동안의 상태는 알 수 없습니다. 다시 붙으면 백엔드가 새로 알려 줍니다.
             self._board.set_reported(None)
         view = self._board.view(is_connected=is_connected, listening=listening)
+        self._update_display(view, listening)
         if view == self._shown:
             return
         self._shown = view
         if self._tray is not None:
             self._tray.show(view)
 
+    def _update_display(self, view: TrayView, listening: ListeningState | None) -> None:
+        """창을 지금의 상태에 맞춥니다. 창이 말썽이어도 음소거와 긴급 정지는 그대로 듣습니다(NF-11)."""
+        if self._display is None:
+            return
+        try:
+            self._display.update(view, listening, is_mode_known=self._board.is_mode_known)
+        except Exception:
+            logger.exception("프라이데이의 창을 맞추지 못했습니다")
+
     def _start_devices(self, submit: Submit) -> None:
+        if self._display is not None:
+            self._display.start()
         if self._tray is not None:
             self._tray.start(submit)
         if self._hotkeys is None:
@@ -351,6 +367,8 @@ class StatusPanel:
             self._hotkeys.close()
         if self._tray is not None:
             self._tray.close()
+        if self._display is not None:
+            self._display.close()
 
 
 def _other_mode(mode: ScreenMode) -> ScreenMode:

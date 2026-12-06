@@ -6,17 +6,22 @@
 
 import type { ReactNode } from "react";
 
+import { SCREEN_VIEW_PARAM, WINDOW_VIEW, hasView } from "@/common/lib/screenView";
 import { FirstRunGate } from "@/features/first-run/components/first-run-gate/FirstRunGate";
 import { HudScreen } from "@/features/hud/components/hud-screen/HudScreen";
 
 /**
- * 첫 설정 화면이나 주 화면을 그립니다.
- * @returns {ReactNode} 화면
+ * 첫 설정 화면이나 주 화면을 그립니다. 호스트 에이전트의 창이 열었으면(view=window) 주 화면의 바탕을 비웁니다.
+ * @param {PageProps<"/">} props - 주소에 적힌 값
+ * @returns {Promise<ReactNode>} 화면
  */
-export default function HomePage(): ReactNode {
+export default async function HomePage({ searchParams }: PageProps<"/">): Promise<ReactNode> {
+  const search = await searchParams;
+  const isWindowed = hasView(search[SCREEN_VIEW_PARAM], WINDOW_VIEW);
+
   return (
     <FirstRunGate>
-      <HudScreen />
+      <HudScreen isWindowed={isWindowed} />
     </FirstRunGate>
   );
 }

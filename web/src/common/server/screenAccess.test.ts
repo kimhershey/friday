@@ -13,6 +13,7 @@ import {
   isScreenRequestAllowed,
   matchesToken,
   readCookie,
+  screenPathOf,
   type ScreenRequest,
   type ScreenTokens,
 } from "@/common/server/screenAccess";
@@ -155,5 +156,19 @@ describe("isScreenKind", () => {
     expect(isScreenKind("overlay")).toBe(true);
     expect(isScreenKind("admin")).toBe(false);
     expect(isScreenKind(null)).toBe(false);
+  });
+});
+
+describe("screenPathOf", () => {
+  it("그 화면에 있는 보기만 주소에 싣습니다", () => {
+    expect(screenPathOf("main", "window")).toBe("/?view=window");
+    expect(screenPathOf("overlay", "veil")).toBe("/overlay?view=veil");
+  });
+
+  it("없는 보기나 다른 화면의 보기는 버립니다", () => {
+    expect(screenPathOf("main", null)).toBe("/");
+    expect(screenPathOf("main", "veil")).toBe("/");
+    expect(screenPathOf("overlay", "window")).toBe("/overlay");
+    expect(screenPathOf("overlay", "//example.com")).toBe("/overlay");
   });
 });

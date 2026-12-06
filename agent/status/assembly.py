@@ -1,17 +1,23 @@
 """
 @file assembly.py
-@description 상태 표시와 긴급 정지(HST-STAT) — 설정에 맞춰 트레이, 단축키, 상태 패널을 조립합니다.
+@description 상태 표시와 긴급 정지(HST-STAT) — 설정에 맞춰 트레이, 단축키, 표시 창, 상태 패널을 조립합니다.
 @module agent.status.assembly
 """
 
 from dataclasses import dataclass
 
 from agent.control.input_exit import InputExit
+from agent.screen.windows_screen_grabber import build_screen_grabber
+from agent.settings import AgentSettings
+from agent.status.display_director import DisplayDirector
+from agent.status.display_messages import DisplayAddresses
+from agent.status.display_process import build_display_windows
 from agent.status.ports import HostCommand, HotkeyRegistrar, TrayIcon
 from agent.status.pystray_tray import build_tray_icon
 from agent.status.status_board import StatusBoard
 from agent.status.status_panel import PanelLink, PanelVoice, RequestQuit, StatusPanel
 from agent.status.tray_labels import tray_labels
+from agent.status.windows_fullscreen import build_fullscreen_probe
 from agent.status.windows_hotkeys import build_hotkey_registrar
 from shared.config.settings import AgentStatusSettings, Locale
 from shared.domain.display import ScreenMode
@@ -53,6 +59,44 @@ def build_status_devices(settings: AgentStatusSettings, locale: Locale) -> Statu
     return StatusDevices(tray=tray, hotkeys=hotkeys)
 
 
+def build_display_director(settings: AgentSettings) -> DisplayDirector | None:
+    """
+    프라이데이의 창을 띄우고 감추는 쪽을 만듭니다(HST-STAT-04~06).
+
+    @param settings: 호스트 에이전트의 설정. 표시 창, 웹 서버의 주소, 화면 토큰을 읽습니다.
+    @returns: 창을 띄우는 쪽. Windows가 아니거나 설정에서 꺼 두었으면 None
+    """
+    display = settings.display
+    if not display.enabled:
+        return None
+    # 모니터의 구성은 화면을 찍는 쪽이 읽습니다. 읽을 수 없으면 창을 어디에 둘지 알 수 없습니다.
+    monitors = build_screen_grabber()
+    if monitors is None:
+        return None
+    main_token = settings.screen_access.main_token
+    overlay_token = settings.screen_access.overlay_token
+    windows = build_display_windows(
+        addresses=DisplayAddresses(
+            web_base_url=settings.web_endpoint.http_base_url,
+            main_token=main_token.get_secret_value() if main_token is not None else None,
+            overlay_token=overlay_token.get_secret_value() if overlay_token is not None else None,
+        ),
+        is_capture_excluded=display.capture_excluded,
+        restart_seconds=display.restart_seconds,
+        command=display.command,
+    )
+    if windows is None:
+        return None
+    return DisplayDirector(
+        windows=windows,
+        monitors=monitors,
+        fullscreen=build_fullscreen_probe(),
+        over_fullscreen=display.over_fullscreen,
+        survey_seconds=display.survey_seconds,
+        hide_delay_seconds=display.hide_delay_seconds,
+    )
+
+
 def hotkey_keys(settings: AgentStatusSettings) -> dict[HostCommand, str]:
     """
     설정에 적은 단축키를 일마다 모읍니다.
@@ -76,6 +120,7 @@ def build_status_panel(
     voice: PanelVoice | None,
     input_exit: InputExit | None,
     request_quit: RequestQuit | None = None,
+    display: DisplayDirector | None = None,
 ) -> StatusPanel:
     """
     상태 패널을 조립합니다.
@@ -86,6 +131,7 @@ def build_status_panel(
     @param voice: 음성 대화. 소리 장치 없이 돌면 None
     @param input_exit: 마우스와 키보드 입력의 출구
     @param request_quit: 프라이데이를 모두 끝내 달라고 작업 실행기에 청하는 함수(트레이의 "종료")
+    @param display: 프라이데이의 창을 띄우고 감추는 쪽. 쓸 수 없으면 None
     @returns: 상태 패널
     """
     return StatusPanel(
@@ -100,4 +146,5 @@ def build_status_panel(
         refresh_seconds=settings.refresh_seconds,
         stop_block_seconds=settings.stop_block_seconds,
         request_quit=request_quit,
+        display=display,
     )

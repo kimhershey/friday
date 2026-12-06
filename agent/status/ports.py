@@ -1,19 +1,20 @@
 """
 @file ports.py
-@description 상태 표시와 긴급 정지(HST-STAT)가 운영체제에 바라는 약속 — 트레이 아이콘과 전역 단축키입니다.
+@description 상태 표시와 긴급 정지(HST-STAT)가 운영체제에 바라는 약속 — 트레이 아이콘, 전역 단축키, 표시 창입니다.
 @module agent.status.ports
 
 트레이와 단축키는 운영체제의 스레드에서 돕니다. 사용자가 고른 일은 `submit`으로 넘기고,
 받는 쪽(상태 패널)이 이벤트 루프로 옮겨 처리합니다.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
 from shared.domain.display import ScreenMode
 from shared.domain.voice import VoiceState
+from shared.protocol.host_control import ScreenRect
 
 
 class HostCommand(StrEnum):
@@ -95,4 +96,68 @@ class HotkeyRegistrar(Protocol):
 
     def close(self) -> None:
         """등록한 단축키를 모두 놓습니다."""
+        ...
+
+
+class WindowKind(StrEnum):
+    """프라이데이가 띄우는 창의 종류(HST-STAT-04)."""
+
+    # 프라이데이 화면(EU-13): 판과 기능 창이 있고 입력을 받습니다. 최대화 모드에서 주 모니터에 띄웁니다.
+    SCREEN = "screen"
+    # 상태 표시 화면(EU-15): 막과 가운데 마크. 입력을 받지 않습니다. 주 모니터에 띄웁니다.
+    OVERLAY = "overlay"
+    # 상태 표시 화면에서 마크를 뺀 막. 주 모니터가 아닌 모니터를 덮습니다(UI-11).
+    VEIL = "veil"
+
+
+@dataclass(frozen=True)
+class DisplayWindow:
+    """
+    떠 있어야 할 창 하나.
+
+    @param key: 창을 가리키는 이름. 같은 이름의 창은 다시 만들지 않고 옮기거나 감춥니다.
+    @param kind: 창의 종류
+    @param rect: 창의 자리와 크기(실제 화소). 모니터 하나를 덮습니다.
+    @param is_visible: 지금 보여야 하는지. 감춘 창도 만들어 두어 띄울 때 바로 보이게 합니다.
+    """
+
+    key: str
+    kind: WindowKind
+    rect: ScreenRect
+    is_visible: bool
+
+
+class DisplayWindows(Protocol):
+    """프라이데이의 창을 만들고 띄우고 감추는 쪽(HST-STAT-04)."""
+
+    def start(self) -> None:
+        """창을 띄울 준비를 합니다."""
+        ...
+
+    def show(self, windows: Sequence[DisplayWindow]) -> None:
+        """
+        떠 있어야 할 창의 목록에 맞춥니다. 목록에 없는 창은 닫습니다.
+
+        @param windows: 떠 있어야 할 창 모두
+        """
+        ...
+
+    def close(self) -> None:
+        """창을 모두 닫습니다."""
+        ...
+
+
+class MonitorReader(Protocol):
+    """모니터의 구성을 읽는 쪽(HST-STAT-05)."""
+
+    def monitors(self) -> list[ScreenRect]:
+        """모니터마다 화면 전체의 자리를 내줍니다. 주 모니터가 먼저입니다."""
+        ...
+
+
+class FullscreenProbe(Protocol):
+    """화면을 독점하는 프로그램이 앞에 있는지 보는 쪽(HST-STAT-06)."""
+
+    def is_busy(self) -> bool:
+        """게임이나 발표처럼 화면 전체를 쓰는 프로그램이 앞에 있으면 True."""
         ...
