@@ -25,7 +25,9 @@ from backend.app.services.host_connection_service import HostConnection, HostCon
 from backend.app.services.pcm_gain import scale_pcm16
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_output_service import SpeechStyle
+from backend.app.services.voice_phrases import NOTICE_SENSITIVE_HIDDEN
 from backend.app.services.voice_session_service import VoiceSessionService
+from harness.parsing.sensitive_text import has_sensitive_value
 from harness.parsing.speech_text import speakable_text
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
@@ -140,6 +142,8 @@ class Speech:
         self._segments: list[_Segment] = []
         self._queue: asyncio.Queue[_Segment | None] = asyncio.Queue()
         self._is_closed = False
+        # 민감한 값을 읽지 않는다는 안내를 이 말하기에서 이미 했는지(VR-15).
+        self._has_told_sensitive = False
         self._has_failed = False
         # 호스트 에이전트가 소리 내기 시작했다고 알린 마지막 문장의 번호.
         self._last_started = -1
@@ -179,6 +183,7 @@ class Speech:
         문장 하나를 말할 차례에 넣습니다. 닫았거나 끝난 뒤에는 아무 일도 하지 않습니다.
 
         @param text: 말할 문장. 읽을 수 없는 부분(코드, 주소, 꾸밈 기호)은 빼고 소리 냅니다.
+            비밀번호 같은 민감한 값이 든 문장은 읽지 않고, 읽지 않는 까닭을 한 번 말합니다(VR-15).
         @param is_recorded: 대화 기록에 남길 글인지. 안내 문구는 False로 넣습니다.
         @param is_repeat: 앞서 한 답의 문장을 다시 말하는 것인지(VR-13). 기록에 이미 있으므로
             `is_recorded`는 False로 넣되, 끊기면 이어 말할 문장으로 칩니다.
@@ -188,12 +193,22 @@ class Speech:
         segment = _Segment(
             index=len(self._segments),
             text=text,
-            speakable=speakable_text(text),
+            speakable=self._speakable(text),
             is_recorded=is_recorded,
             is_resumable=is_recorded or is_repeat,
         )
         self._segments.append(segment)
         self._queue.put_nowait(segment)
+
+    def _speakable(self, text: str) -> str:
+        """문장에서 소리 내어 읽을 글을 정합니다. 민감한 값이 든 문장은 안내로 바꿉니다(VR-15)."""
+        if not has_sensitive_value(text):
+            return speakable_text(text)
+        # 안내는 말하기 하나에 한 번만 합니다. 그 뒤의 민감한 문장은 말없이 넘깁니다.
+        if self._has_told_sensitive:
+            return ""
+        self._has_told_sensitive = True
+        return NOTICE_SENSITIVE_HIDDEN
 
     def discard_unsent(self) -> None:
         """아직 음성으로 만들지 않은 문장을 버립니다. 모델이 답을 처음부터 다시 만들 때 부릅니다."""

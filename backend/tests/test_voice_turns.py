@@ -31,6 +31,7 @@ from backend.app.services.voice_phrases import (
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
     NOTICE_ON_SCREEN,
+    NOTICE_SENSITIVE_HIDDEN,
     NOTICE_STOPPED,
     notice_for_error,
 )
@@ -803,6 +804,36 @@ async def test_answer_with_nothing_to_read_is_announced(
     assert await _messages(client, conversation_id) == [
         ("user", "코드 보여 줘", "voice", False),
         ("assistant", code_answer, "model", False),
+    ]
+
+
+async def test_sensitive_values_are_shown_but_never_read_aloud(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    answer = "메모에 적혀 있어요. 와이파이 비밀번호는 hunter2!입니다. 인증번호는 482913입니다. 더 찾을까요?"
+    engines.scripts.append(text_script(answer))
+    recognizer.results.append(Transcript(text="와이파이 비밀번호 읽어 줘"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 값이 든 문장은 읽지 않고 읽지 않는 까닭을 한 번만 말합니다(VR-15). 다른 문장은 그대로 읽습니다.
+    assert synthesizer.texts == ["메모에 적혀 있어요.", NOTICE_SENSITIVE_HIDDEN, "더 찾을까요?"]
+    assert not any("hunter2" in text or "482913" in text for text in synthesizer.texts)
+    # 화면에는 답이 그대로 보입니다.
+    assert await _messages(client, conversation_id) == [
+        ("user", "와이파이 비밀번호 읽어 줘", "voice", False),
+        ("assistant", answer, "model", False),
     ]
 
 
