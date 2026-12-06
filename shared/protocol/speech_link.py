@@ -26,6 +26,9 @@ AUDIO_CONTENT_TYPE = "application/octet-stream"
 
 # 한 번에 음성으로 만드는 글의 최대 길이(글자).
 SYNTHESIS_TEXT_LIMIT = 2_000
+# 말하는 빠르기의 배수가 가질 수 있는 범위. 1이 음성 합성 서버에 설정한 보통 빠르기입니다.
+SPEECH_SPEED_MIN = 0.5
+SPEECH_SPEED_MAX = 2.0
 
 
 class _Message(BaseModel):
@@ -67,6 +70,8 @@ class SynthesizeRequest(_Message):
     음성 합성의 요청.
 
     @param text: 소리 낼 문장
+    @param speed: 말하는 빠르기의 배수(1이 보통). 사용자가 고른 빠르기입니다(VR-14).
     """
 
     text: Annotated[str, Field(min_length=1, max_length=SYNTHESIS_TEXT_LIMIT)]
+    speed: Annotated[float, Field(ge=SPEECH_SPEED_MIN, le=SPEECH_SPEED_MAX)] = 1.0

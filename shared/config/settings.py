@@ -630,6 +630,8 @@ class VoiceSettings(FridaySettings):
     approval_min_confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
     # 승인의 대답을 가려내지 못했을 때 다시 묻는 횟수. 넘으면 말없이 기다립니다.
     approval_reask_limit: Annotated[int, Field(ge=0, le=10)] = 2
+    # 조용한 시간에 말하는 음량에 곱하는 비율(VR-16). 1이면 낮추지 않습니다.
+    quiet_volume_ratio: Annotated[float, Field(gt=0, le=1)] = 0.5
 
 
 class ToolGatewaySettings(FridaySettings):

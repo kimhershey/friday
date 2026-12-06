@@ -710,6 +710,13 @@ export const ko = {
         no_audio: "호스트 에이전트가 소리 장치 없이 돌고 있습니다.",
       },
       order: "음성 명령은 먼저 말로 답한 뒤에 수행합니다. 이 순서는 끌 수 없습니다.",
+      speechSpeed: "말하는 속도",
+      speechVolume: "말하는 음량",
+      speedLevel: "{value}배",
+      volumeLevel: "{value}%",
+      normalLevel: "{level} (보통)",
+      speechStyleHint:
+        "\"천천히 말해 줘\", \"더 크게 말해 줘\"처럼 말로도 바꿉니다. 조용한 시간에는 고른 음량보다 작게 말합니다.",
     },
     hotkeys: {
       loading: "가져오는 중입니다.",
@@ -1001,7 +1008,7 @@ export const ko = {
         lookup: { name: "조회", raises: "없음" },
         memory: { name: "기억", raises: "없음" },
         feedback: { name: "답의 평가", raises: "없음" },
-        display: { name: "프라이데이 화면과 듣기", raises: "없음" },
+        display: { name: "프라이데이 화면과 음성", raises: "없음" },
         web: { name: "웹 검색", raises: "없음" },
         apps: { name: "프로그램과 창", raises: "강제 종료는 2" },
         files: {

@@ -4,6 +4,7 @@
 @module backend.tests.test_speech_engines
 """
 
+import json
 from collections.abc import AsyncIterator
 
 import httpx
@@ -89,7 +90,24 @@ async def test_synthesizer_sends_the_sentence_and_reads_the_audio() -> None:
     assert (speech.audio, speech.sample_rate) == (b"\x01\x00" * 4, 24000)
     assert seen[0].url.path == TTS_SYNTHESIZE_PATH
     assert seen[0].url.port == _SETTINGS.tts_port
-    assert seen[0].read() == '{"text":"안녕하세요."}'.encode()
+    assert json.loads(seen[0].read()) == {"text": "안녕하세요.", "speed": 1.0}
+
+
+@pytest.mark.parametrize(("asked", "sent"), [(0.85, 0.85), (1.5, 1.5), (0.1, 0.5), (9.0, 2.0)])
+async def test_synthesizer_sends_the_speed_within_the_range_the_server_takes(
+    asked: float, sent: float
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"\x01\x00" * 4, headers={SAMPLE_RATE_HEADER: "24000"})
+
+    synthesizer = HttpSpeechSynthesizer(_SETTINGS, transport=httpx.MockTransport(serve))
+    await synthesizer.synthesize("안녕하세요.", speed=asked)
+    await synthesizer.aclose()
+
+    assert json.loads(seen[0].read())["speed"] == sent
 
 
 @pytest.mark.parametrize(

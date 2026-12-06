@@ -62,7 +62,7 @@ def test_a_sentence_becomes_sound_in_the_reference_voice(
 ) -> None:
     engine.load()
 
-    result = engine.synthesize("안녕하세요")
+    result = engine.synthesize("안녕하세요", 1.0)
 
     # 모델이 낸 조각들을 이어 16비트 정수로 받습니다. 라이브러리가 표준 출력에 찍는 글은 섞이지 않습니다.
     assert result.sample_rate == FAKE_SAMPLE_RATE
@@ -80,8 +80,8 @@ def test_a_sentence_becomes_sound_in_the_reference_voice(
 def test_sentences_are_answered_one_after_another(engine: CosyVoiceEngine) -> None:
     engine.load()
 
-    first = engine.synthesize("네")
-    second = engine.synthesize("알겠습니다")
+    first = engine.synthesize("네", 1.0)
+    second = engine.synthesize("알겠습니다", 1.0)
 
     assert first.audio == expected_audio("네")
     assert second.audio == expected_audio("알겠습니다")
@@ -96,12 +96,25 @@ def test_half_precision_is_passed_to_the_model(fake: FakeCosyVoice) -> None:
     assert json.loads(fake.registered_path.read_text(encoding="utf-8"))["fp16"] is True
 
 
+def test_the_chosen_speed_multiplies_the_configured_speed(
+    engine: CosyVoiceEngine, fake: FakeCosyVoice
+) -> None:
+    engine.load()
+
+    engine.synthesize("네", 1.0)
+    engine.synthesize("천천히", 0.8)
+
+    # 설정한 보통 빠르기(1.1)에 사용자가 고른 빠르기를 곱해 모델에 넘깁니다(VR-14).
+    speeds = [float(line) for line in (fake.model_dir / "speeds.txt").read_text().split()]
+    assert speeds == pytest.approx([1.1, 0.88])
+
+
 def test_a_sentence_the_model_cannot_speak_fails_alone(engine: CosyVoiceEngine) -> None:
     engine.load()
 
     with pytest.raises(EngineRunError) as caught:
-        engine.synthesize(TEXT_THAT_FAILS)
-    after = engine.synthesize("네")
+        engine.synthesize(TEXT_THAT_FAILS, 1.0)
+    after = engine.synthesize("네", 1.0)
 
     # 까닭은 종류만 전합니다. 작업자는 그대로 살아 다음 문장을 다룹니다.
     assert "RuntimeError" in str(caught.value)
@@ -113,8 +126,8 @@ def test_a_worker_that_dies_is_started_again_for_the_next_sentence(engine: CosyV
     engine.load()
 
     with pytest.raises(EngineRunError):
-        engine.synthesize(TEXT_THAT_KILLS)
-    after = engine.synthesize("다시")
+        engine.synthesize(TEXT_THAT_KILLS, 1.0)
+    after = engine.synthesize("다시", 1.0)
 
     assert after.audio == expected_audio("다시")
 
@@ -125,8 +138,8 @@ def test_a_sentence_that_takes_too_long_is_given_up(fake: FakeCosyVoice) -> None
 
     try:
         with pytest.raises(EngineRunError):
-            engine.synthesize(TEXT_THAT_HANGS)
-        after = engine.synthesize("다시")
+            engine.synthesize(TEXT_THAT_HANGS, 1.0)
+        after = engine.synthesize("다시", 1.0)
     finally:
         engine.close()
 
@@ -181,7 +194,7 @@ def test_closing_ends_the_worker_and_can_be_repeated(fake: FakeCosyVoice) -> Non
     engine.close()
 
     # 내린 뒤에 온 문장은 작업자를 다시 띄워 다룹니다.
-    assert engine.synthesize("네").audio == expected_audio("네")
+    assert engine.synthesize("네", 1.0).audio == expected_audio("네")
     engine.close()
 
 

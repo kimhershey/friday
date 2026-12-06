@@ -26,6 +26,8 @@ _WAIT_SECONDS = 5.0
 SYNTHESIS_SAMPLE_RATE = 16_000
 # 시험용 합성기가 글자 하나마다 만드는 소리의 크기(바이트).
 BYTES_PER_CHARACTER = 320
+# 만든 소리의 표본 하나의 값. 음량을 바꾸면 이 값이 달라집니다.
+SAMPLE_VALUE = 1000
 
 
 class FakeAgentLink:
@@ -131,19 +133,24 @@ class FakeSynthesizer:
     def __init__(self) -> None:
         # 받은 글(시도한 것 모두).
         self.texts: list[str] = []
+        # 받은 말하는 속도(시도한 것 모두).
+        self.speeds: list[float] = []
         # 앞으로 실패할 횟수.
         self.failures_left = 0
         # 켜져 있어야 음성을 만듭니다. 꺼 두면 합성이 느린 상황을 흉내 냅니다.
         self.gate = asyncio.Event()
         self.gate.set()
 
-    async def synthesize(self, text: str) -> SynthesizedSpeech:
+    async def synthesize(self, text: str, *, speed: float = 1.0) -> SynthesizedSpeech:
         self.texts.append(text)
+        self.speeds.append(speed)
         await self.gate.wait()
         if self.failures_left > 0:
             self.failures_left -= 1
             raise SpeechEngineError("시험용 실패")
-        audio = bytes(len(text) * BYTES_PER_CHARACTER)
+        audio = SAMPLE_VALUE.to_bytes(2, "little", signed=True) * (
+            len(text) * BYTES_PER_CHARACTER // 2
+        )
         return SynthesizedSpeech(audio=audio, sample_rate=SYNTHESIS_SAMPLE_RATE)
 
     async def aclose(self) -> None:

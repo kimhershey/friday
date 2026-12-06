@@ -162,6 +162,7 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "set_screen_mode",
         "show_window",
         "set_listening",
+        "set_speech_style",
         "look_at_screen",
         "operate_screen",
     ]

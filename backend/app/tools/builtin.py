@@ -15,6 +15,7 @@ from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.screen_operation_service import ScreenOperationService
 from backend.app.services.screen_service import ScreenService
 from backend.app.services.system_overview_service import SystemOverviewService
+from backend.app.services.voice_output_service import VoiceOutputService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.tools.app_tools import (
@@ -55,6 +56,7 @@ from backend.app.tools.schedule_tools import (
 from backend.app.tools.screen_tools import LookAtScreenTool, OperateScreenTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
+from backend.app.tools.speech_tools import SetSpeechStyleTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
@@ -69,6 +71,7 @@ def create_builtin_tools(
     operations: WebOperationService,
     host: HostControlService,
     display: DisplayService,
+    voice_output: VoiceOutputService,
     overview: SystemOverviewService,
     schedules: ScheduleService,
     timezone: str,
@@ -82,6 +85,7 @@ def create_builtin_tools(
     @param operations: Chrome 창을 조작하는 서비스
     @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
     @param display: 프라이데이 화면의 모드와 기능 창을 맡는 서비스
+    @param voice_output: 말하는 속도와 음량의 서비스
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
@@ -127,6 +131,7 @@ def create_builtin_tools(
         SetScreenModeTool(display=display),
         ShowWindowTool(display=display),
         SetListeningTool(host=host),
+        SetSpeechStyleTool(voice_output=voice_output),
     ]
 
 

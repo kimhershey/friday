@@ -56,6 +56,7 @@ from backend.app.routers import (
     tools,
     training_samples,
     ui_settings,
+    voice_output,
     voice_session,
     voice_status,
 )
@@ -104,6 +105,7 @@ from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.unattended_turn_service import UnattendedTurnService
+from backend.app.services.voice_output_service import VoiceOutputService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
@@ -193,6 +195,8 @@ def create_app(
         await permission_settings_service.load()
         # 설정 창에서 정한 조용한 시간을 읽어 듭니다.
         await quiet_hours_service.load()
+        # 설정 창이나 말로 정한 말하는 속도와 음량을 읽어 듭니다.
+        await voice_output_service.load()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
         # 앞선 실행에서 수행하다 남은 명령 예약은 실패로 닫습니다. 반쯤 한 일을 되풀이하지 않습니다.
@@ -313,6 +317,16 @@ def create_app(
         session_factory=session_factory, timezone=settings.app.timezone
     )
     host_control_service = HostControlService(host=host_connection_service)
+    # 조용한 시간: 그 시간에는 알람만 울리고, 그 밖의 안내는 화면에만 알립니다(설정 창의 조용한 시간 탭).
+    quiet_hours_service = QuietHoursService(
+        session_factory=session_factory, timezone=settings.app.timezone
+    )
+    # 말하는 속도와 음량(VR-14). 조용한 시간에는 작게 말합니다(VR-16).
+    voice_output_service = VoiceOutputService(
+        session_factory=session_factory,
+        quiet=quiet_hours_service,
+        quiet_volume_ratio=settings.voice.quiet_volume_ratio,
+    )
     tool_registry = ToolRegistry(
         create_builtin_tools(
             memory=memory_service,
@@ -321,6 +335,7 @@ def create_app(
             operations=WebOperationService(browser=web_operator, guard=web_guard),
             host=host_control_service,
             display=display_service,
+            voice_output=voice_output_service,
             overview=system_overview_service,
             schedules=schedule_service,
             timezone=settings.app.timezone,
@@ -415,16 +430,13 @@ def create_app(
         stream=status_stream_service,
         synthesizer=speech_synthesizer,
         playback_margin_seconds=settings.voice.playback_margin_seconds,
+        style=voice_output_service.style,
     )
     # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
     alarm_service = AlarmService(
         session_factory=session_factory,
         settings=settings.alarm,
         call_name=settings.voice.call_name,
-    )
-    # 조용한 시간: 그 시간에는 알람만 울리고, 그 밖의 안내는 화면에만 알립니다(설정 창의 조용한 시간 탭).
-    quiet_hours_service = QuietHoursService(
-        session_factory=session_factory, timezone=settings.app.timezone
     )
     # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
     schedule_notice_service = ScheduleNoticeService(
@@ -555,6 +567,7 @@ def create_app(
     app.state.ui_settings_service = ui_settings_service
     app.state.permission_settings_service = permission_settings_service
     app.state.quiet_hours_service = quiet_hours_service
+    app.state.voice_output_service = voice_output_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
     app.state.setup_service = setup_service
@@ -601,4 +614,5 @@ def create_app(
     app.include_router(ui_settings.router)
     app.include_router(permission_settings.router)
     app.include_router(quiet_hours.router)
+    app.include_router(voice_output.router)
     return app

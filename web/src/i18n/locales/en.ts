@@ -713,6 +713,13 @@ export const en: LocaleStrings = {
       },
       order:
         "Voice commands are answered aloud first and then carried out. This order cannot be turned off.",
+      speechSpeed: "Speaking speed",
+      speechVolume: "Speaking volume",
+      speedLevel: "{value}×",
+      volumeLevel: "{value}%",
+      normalLevel: "{level} (normal)",
+      speechStyleHint:
+        'You can also say "speak more slowly" or "speak louder". During quiet hours Friday speaks more quietly than the chosen volume.',
     },
     hotkeys: {
       loading: "Loading.",
@@ -1005,7 +1012,7 @@ export const en: LocaleStrings = {
         lookup: { name: "Lookup", raises: "Never" },
         memory: { name: "Memory", raises: "Never" },
         feedback: { name: "Rating answers", raises: "Never" },
-        display: { name: "Friday screen and listening", raises: "None" },
+        display: { name: "Friday screen and voice", raises: "None" },
         web: { name: "Web search", raises: "Never" },
         apps: { name: "Programs and windows", raises: "Force close is 2" },
         files: {

@@ -1,6 +1,6 @@
 /**
  * @file VoiceTab.tsx
- * @description 설정 창의 음성 탭 — 쓸 마이크와 스피커를 고릅니다(시안 WSettings). 다른 줄은 그 기능을 만드는 단계에서 더합니다.
+ * @description 설정 창의 음성 탭 — 쓸 마이크와 스피커, 프라이데이가 말하는 속도와 음량을 고릅니다(시안 WSettings). 다른 줄은 그 기능을 만드는 단계에서 더합니다.
  * @module features/settings/components/voice-tab/VoiceTab
  */
 
@@ -18,11 +18,12 @@ import {
 } from "@/features/settings/components/setting-row/SettingRow";
 import { useLocale } from "@/i18n/useLocale";
 
+import { SpeechStyleRows } from "./SpeechStyleRows";
 import styles from "./VoiceTab.module.css";
 
 /**
  * 음성 탭을 그립니다.
- * @returns {ReactNode} 마이크 줄, 스피커 줄과 설명
+ * @returns {ReactNode} 마이크 줄, 스피커 줄, 말하는 속도와 음량의 줄, 설명
  */
 export function VoiceTab(): ReactNode {
   const { strings } = useLocale();
@@ -41,6 +42,7 @@ export function VoiceTab(): ReactNode {
       <div>
         {view.noticeCode === null && <p className={styles.hint}>{labels.loading}</p>}
         {notice}
+        <SpeechStyleRows />
       </div>
     );
   }
@@ -77,6 +79,7 @@ export function VoiceTab(): ReactNode {
           {labels.unavailable[devices.availability]}
         </p>
       )}
+      <SpeechStyleRows />
       <p className={styles.hint}>{labels.order}</p>
       {notice}
     </div>

@@ -22,7 +22,9 @@ from backend.app.ports.speech_engines import (
 )
 from backend.app.schemas.voice_status import EVENT_SPEECH_OUTPUT, SpeechOutputStatus
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
+from backend.app.services.pcm_gain import scale_pcm16
 from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.voice_output_service import SpeechStyle
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.parsing.speech_text import speakable_text
 from shared.domain.voice import (
@@ -363,6 +365,7 @@ class SpeechService:
         stream: StatusStreamService,
         synthesizer: SpeechSynthesizer,
         playback_margin_seconds: float,
+        style: Callable[[], SpeechStyle] = SpeechStyle,
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 재생 진행 메시지의 처리기를 여기에 등록합니다.
@@ -370,12 +373,14 @@ class SpeechService:
         @param stream: 음성을 만들지 못하고 있음을 화면으로 넘기는 상태 전달 서비스
         @param synthesizer: 음성 합성 어댑터
         @param playback_margin_seconds: 재생이 끝났다는 알림을, 보낸 음성의 길이보다 더 기다리는 시간
+        @param style: 지금 문장을 말할 속도와 크기를 주는 함수(VR-14). 넘기지 않으면 보통으로 말합니다.
         """
         self.host = host
         self.voice = voice
         self.playback_margin_seconds = playback_margin_seconds
         self._stream = stream
         self._synthesizer = synthesizer
+        self._style = style
         self._active: dict[str, Speech] = {}
         # 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 화면이 이 값으로 알림을 보입니다.
         self._output = SpeechOutputStatus()
@@ -450,9 +455,11 @@ class SpeechService:
         @param text: 소리 내어 읽을 글
         @returns: 만든 음성. 끝내 만들지 못했으면 None
         """
+        # 속도와 음량은 문장마다 다시 읽습니다. 바꾸면 다음 문장부터 따릅니다(VR-14).
+        style = self._style()
         for attempt in range(1, _SYNTHESIS_ATTEMPTS + 1):
             try:
-                synthesized = await self._synthesizer.synthesize(text)
+                synthesized = await self._synthesizer.synthesize(text, speed=style.speed)
             except SpeechEngineError as error:
                 logger.warning(
                     "음성을 만들지 못했습니다(%d번째 시도): %s",
@@ -461,7 +468,8 @@ class SpeechService:
                 )
                 continue
             self._report_output(is_failing=False)
-            return synthesized
+            scaled = scale_pcm16(synthesized.audio, style.gain)
+            return SynthesizedSpeech(audio=scaled, sample_rate=synthesized.sample_rate)
         self._report_output(is_failing=True)
         return None
 

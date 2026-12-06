@@ -23,9 +23,11 @@ class _Voice:
 
     def __init__(self) -> None:
         self.texts: list[str] = []
+        self.speeds: list[float] = []
 
-    def speak(self, text: str) -> bytes:
+    def speak(self, text: str, speed: float) -> bytes:
         self.texts.append(text)
+        self.speeds.append(speed)
         if text == "오류":
             raise RuntimeError("비밀스러운 내부 사정")
         return b"\x01\x00" * len(text)
@@ -99,6 +101,16 @@ def test_the_worker_says_ready_and_answers_each_sentence_with_its_sound() -> Non
         b"\x01\x00",
     )
     assert voice.texts == ["안녕", "네"]
+    # 빠르기를 적지 않은 요청은 보통 빠르기입니다.
+    assert voice.speeds == [1.0, 1.0]
+
+
+def test_the_worker_passes_the_speed_of_each_sentence_to_the_model() -> None:
+    voice = _Voice()
+
+    _run(voice, _request(op="synthesize", text="안녕", speed=0.8))
+
+    assert voice.speeds == [0.8]
 
 
 def test_a_sentence_that_fails_is_answered_without_its_details_and_the_worker_goes_on() -> None:
@@ -125,10 +137,12 @@ def test_requests_that_do_not_follow_the_rules_are_refused() -> None:
         b"[1, 2]\n",
         _request(op="synthesize"),
         _request(op="unknown", text="안녕"),
+        _request(op="synthesize", text="안녕", speed="빠르게"),
+        _request(op="synthesize", text="안녕", speed=0),
     )
     _read_reply(replies)
 
-    for _ in range(4):
+    for _ in range(6):
         assert _read_reply(replies) == ({"event": "error", "message": "bad_request"}, b"")
     assert voice.texts == []
 

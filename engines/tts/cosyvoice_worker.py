@@ -33,8 +33,13 @@ class Voice(Protocol):
 
     sample_rate: int
 
-    def speak(self, text: str) -> bytes:
-        """문장 하나를 16비트 정수, 한 채널의 PCM 소리로 바꿉니다."""
+    def speak(self, text: str, speed: float) -> bytes:
+        """
+        문장 하나를 16비트 정수, 한 채널의 PCM 소리로 바꿉니다.
+
+        @param text: 소리 낼 문장
+        @param speed: 말하는 빠르기의 배수(1이 설정한 보통 빠르기)
+        """
         ...
 
 
@@ -63,15 +68,15 @@ class CosyVoiceVoice:
     def __init__(self, model: Any, speed: float) -> None:
         """
         @param model: CosyVoice의 모델. 기준 음성이 `SPEAKER_ID`로 등록돼 있어야 합니다.
-        @param speed: 말하는 빠르기(1이 보통)
+        @param speed: 보통으로 삼는 말하는 빠르기(1이 모델의 빠르기)
         """
         self._model = model
         self._speed = speed
         self.sample_rate = int(model.sample_rate)
 
-    def speak(self, text: str) -> bytes:
+    def speak(self, text: str, speed: float) -> bytes:
         outputs = self._model.inference_zero_shot(
-            text, "", "", zero_shot_spk_id=SPEAKER_ID, stream=False, speed=self._speed
+            text, "", "", zero_shot_spk_id=SPEAKER_ID, stream=False, speed=self._speed * speed
         )
         return to_pcm16(output["tts_speech"] for output in outputs)
 
@@ -131,13 +136,17 @@ def serve(voice: Voice, requests: BinaryIO, replies: BinaryIO) -> None:
 
         if operation == "close":
             return
-        if operation != "synthesize" or not isinstance(request.get("text"), str):
+        # 빠르기를 적지 않은 요청은 보통 빠르기로 말합니다.
+        speed = request.get("speed", 1.0)
+        is_speed_valid = type(speed) in (int, float) and speed > 0
+        is_text_valid = isinstance(request.get("text"), str)
+        if operation != "synthesize" or not is_text_valid or not is_speed_valid:
             write_message(replies, {"event": "error", "message": "bad_request"})
             continue
 
         # 문장 하나에서 난 오류로 작업자가 죽지 않게 합니다. 자세한 까닭은 표준 오류에 남깁니다.
         try:
-            audio = voice.speak(request["text"])
+            audio = voice.speak(request["text"], float(speed))
         except Exception as error:
             traceback.print_exc(file=sys.stderr)
             write_message(replies, {"event": "error", "message": type(error).__name__})

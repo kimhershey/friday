@@ -26,7 +26,7 @@ def create_synthesize_router(service: SynthesisService) -> APIRouter:
 
     @router.post(TTS_SYNTHESIZE_PATH)
     async def synthesize(body: SynthesizeRequest) -> Response:
-        result = await service.synthesize(body.text)
+        result = await service.synthesize(body.text, body.speed)
         return Response(
             content=result.audio,
             media_type=AUDIO_CONTENT_TYPE,

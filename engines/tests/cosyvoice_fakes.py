@@ -46,6 +46,8 @@ class _Model:
     ):
         # 진짜 라이브러리처럼 표준 출력에 글을 찍습니다. 주고받는 말에 섞이면 안 됩니다.
         print("synthesis text", len(tts_text), zero_shot_spk_id, speed)
+        with open(os.path.join(self.model_dir, "speeds.txt"), "a", encoding="utf-8") as out:
+            print(speed, file=out)
         if tts_text == "죽어":
             os._exit(7)
         if tts_text == "느림":

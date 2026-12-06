@@ -18,16 +18,17 @@ class SynthesisService:
         """
         self._runner = runner
 
-    async def synthesize(self, text: str) -> Synthesis:
+    async def synthesize(self, text: str, speed: float) -> Synthesis:
         """
         문장 하나를 소리로 바꿉니다.
 
         @param text: 소리 낼 문장
+        @param speed: 말하는 빠르기의 배수(1이 설정한 보통 빠르기)
         @returns: 소리와 표본 주파수
         @raises EngineNotReadyError: 엔진이 준비되지 않았을 때
         @raises EngineRunError: 엔진이 처리하지 못했거나 준 소리가 규약과 다를 때
         """
-        result = await self._runner.run(lambda engine: engine.synthesize(text))
+        result = await self._runner.run(lambda engine: engine.synthesize(text, speed))
 
         # 틀린 소리를 내보내면 재생할 때 잡음이 납니다. 여기서 막습니다.
         is_audio_valid = bool(result.audio) and len(result.audio) % PCM_SAMPLE_BYTES == 0
