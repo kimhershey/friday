@@ -1,6 +1,6 @@
 """
 @file test_ui_settings.py
-@description 화면 설정(테마, 표시 언어, 움직임 줄이기) API를 실제 PostgreSQL에서 확인합니다.
+@description 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도) API를 실제 PostgreSQL에서 확인합니다.
 @module backend.tests.test_ui_settings
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
-from backend.app.schemas.ui_settings import EVENT_UI_SETTINGS, UiSettingsView
+from backend.app.schemas.ui_settings import EVENT_UI_SETTINGS, UiSettingsView, VeilView
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from shared.config.settings import Locale
@@ -27,6 +27,8 @@ pytestmark = pytest.mark.db
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/ui"
+# 고른 적이 없을 때의 막의 투명도(퍼센트).
+_VEIL = {"minimized": 80, "maximized": 86}
 
 
 async def _clear_ui_settings(db_engine: AsyncEngine) -> None:
@@ -61,19 +63,24 @@ async def test_defaults_are_the_dark_theme_and_the_configured_language(
     response = await client.get(_PATH)
 
     assert response.status_code == 200
-    assert response.json() == {"theme": "dark", "locale": "ko", "motion": "os"}
+    assert response.json() == {"theme": "dark", "locale": "ko", "motion": "os", "veil": _VEIL}
 
 
 async def test_only_the_given_items_change_and_they_are_kept(client: httpx.AsyncClient) -> None:
     changed = await client.put(_PATH, json={"theme": "light"})
 
     assert changed.status_code == 200
-    assert changed.json() == {"theme": "light", "locale": "ko", "motion": "os"}
+    assert changed.json() == {"theme": "light", "locale": "ko", "motion": "os", "veil": _VEIL}
 
     again = await client.put(_PATH, json={"locale": "en"})
 
-    assert again.json() == {"theme": "light", "locale": "en", "motion": "os"}
-    assert (await client.get(_PATH)).json() == {"theme": "light", "locale": "en", "motion": "os"}
+    assert again.json() == {"theme": "light", "locale": "en", "motion": "os", "veil": _VEIL}
+    assert (await client.get(_PATH)).json() == {
+        "theme": "light",
+        "locale": "en",
+        "motion": "os",
+        "veil": _VEIL,
+    }
 
 
 async def test_a_change_reaches_open_screens_and_ones_that_open_later(
@@ -95,7 +102,10 @@ async def test_a_change_reaches_open_screens_and_ones_that_open_later(
     await subscription.aclose()
 
     assert received[EVENT_UI_SETTINGS] == UiSettingsView(
-        theme=ThemeChoice.OS, locale=Locale.KO, motion=MotionChoice.OS
+        theme=ThemeChoice.OS,
+        locale=Locale.KO,
+        motion=MotionChoice.OS,
+        veil=VeilView(minimized=80, maximized=86),
     )
 
 
@@ -123,6 +133,13 @@ async def test_nothing_is_announced_before_the_first_change(app: FastAPI) -> Non
         {"theme": "light", "accent": "red"},
         {"theme": 3},
         {"motion": "slow"},
+        {"veil": {"minimized": 49}},
+        {"veil": {"maximized": 101}},
+        {"veil": {"minimized": "80"}},
+        {"veil": {"minimized": 80.5}},
+        {"veil": {"minimized": True}},
+        {"veil": {"side": 80}},
+        {"veil": 80},
     ],
 )
 async def test_unknown_values_and_items_are_rejected(
@@ -131,7 +148,12 @@ async def test_unknown_values_and_items_are_rejected(
     response = await client.put(_PATH, json=body)
 
     assert response.status_code == 422
-    assert (await client.get(_PATH)).json() == {"theme": "dark", "locale": "ko", "motion": "os"}
+    assert (await client.get(_PATH)).json() == {
+        "theme": "dark",
+        "locale": "ko",
+        "motion": "os",
+        "veil": _VEIL,
+    }
 
 
 async def test_a_stored_value_that_is_no_longer_known_falls_back_to_the_default(
@@ -142,7 +164,12 @@ async def test_a_stored_value_that_is_no_longer_known_falls_back_to_the_default(
         await repository.set("ui.theme", "sepia")
         await repository.set("ui.locale", 7)
 
-    assert (await client.get(_PATH)).json() == {"theme": "dark", "locale": "ko", "motion": "os"}
+    assert (await client.get(_PATH)).json() == {
+        "theme": "dark",
+        "locale": "ko",
+        "motion": "os",
+        "veil": _VEIL,
+    }
 
 
 async def test_the_web_service_token_is_required(app: FastAPI) -> None:
@@ -157,9 +184,65 @@ async def test_motion_can_be_reduced_or_kept_whatever_the_system_says(
 ) -> None:
     reduced = await client.put(_PATH, json={"motion": "reduced"})
 
-    assert reduced.json() == {"theme": "dark", "locale": "ko", "motion": "reduced"}
+    assert reduced.json() == {"theme": "dark", "locale": "ko", "motion": "reduced", "veil": _VEIL}
 
     full = await client.put(_PATH, json={"motion": "full"})
 
     assert full.json()["motion"] == "full"
     assert (await client.get(_PATH)).json()["motion"] == "full"
+
+
+async def test_the_veil_of_each_mode_changes_on_its_own_and_is_kept(
+    client: httpx.AsyncClient,
+) -> None:
+    changed = await client.put(_PATH, json={"veil": {"minimized": 65}})
+
+    assert changed.status_code == 200
+    assert changed.json()["veil"] == {"minimized": 65, "maximized": 86}
+
+    again = await client.put(_PATH, json={"veil": {"maximized": 100}})
+
+    assert again.json()["veil"] == {"minimized": 65, "maximized": 100}
+    assert (await client.get(_PATH)).json() == {
+        "theme": "dark",
+        "locale": "ko",
+        "motion": "os",
+        "veil": {"minimized": 65, "maximized": 100},
+    }
+
+
+async def test_the_veil_takes_both_ends_of_the_range(client: httpx.AsyncClient) -> None:
+    response = await client.put(_PATH, json={"veil": {"minimized": 50, "maximized": 100}})
+
+    assert response.json()["veil"] == {"minimized": 50, "maximized": 100}
+
+
+async def test_a_changed_veil_reaches_open_screens(app: FastAPI, client: httpx.AsyncClient) -> None:
+    stream: StatusStreamService = app.state.status_stream_service
+
+    await client.put(_PATH, json={"veil": {"minimized": 70}})
+
+    subscription = stream.subscribe(heartbeat_seconds=5.0)
+    received = {}
+    async for event in subscription:
+        if event is None:
+            break
+        received[event.name] = event.payload
+        if event.name == EVENT_UI_SETTINGS:
+            break
+    await subscription.aclose()
+
+    announced = received[EVENT_UI_SETTINGS]
+    assert isinstance(announced, UiSettingsView)
+    assert announced.veil == VeilView(minimized=70, maximized=86)
+
+
+async def test_a_stored_veil_out_of_range_falls_back_to_the_default(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        repository = SettingsRepository(session)
+        await repository.set("ui.veil_minimized", 20)
+        await repository.set("ui.veil_maximized", "clear")
+
+    assert (await client.get(_PATH)).json()["veil"] == _VEIL

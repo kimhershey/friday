@@ -856,6 +856,11 @@ export const ko = {
         os: "Windows 설정을 따름",
       },
       startMode: "시작할 때의 모드",
+      veils: {
+        minimized: "최소화·음성 모드의 막 투명도",
+        maximized: "최대화 모드의 막 투명도",
+      },
+      veilPercent: "{value}%",
       secondaryView: "보조 모니터에 띄울 것",
       secondaryViews: {
         panels: "작업과 활동 기록",

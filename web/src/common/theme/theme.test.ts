@@ -1,6 +1,6 @@
 /**
  * @file theme.test.ts
- * @description 고른 테마를 화면의 테마로 정하는 계산과 화면 설정을 읽고 거르는 것을 확인합니다.
+ * @description 고른 테마를 화면의 테마로 정하는 계산, 막의 투명도의 계산, 화면 설정을 읽고 거르는 것을 확인합니다.
  * @module common/theme/theme.test
  */
 
@@ -9,6 +9,13 @@ import { describe, expect, it } from "vitest";
 import { isMotionChoice, MOTION_CHOICES, resolveMotion } from "@/common/theme/motion";
 import { isThemeChoice, resolveTheme } from "@/common/theme/themes";
 import { parseUiSettings, sanitizeUiSettingsPatch } from "@/common/theme/uiSettings";
+import {
+  DEFAULT_VEIL,
+  isVeilPercent,
+  parseVeil,
+  sanitizeVeilPatch,
+  toVeilAlpha,
+} from "@/common/theme/veil";
 
 describe("resolveTheme", () => {
   it("어두운 주황과 밝은 파랑은 고른 대로 입힌다", () => {
@@ -32,8 +39,13 @@ describe("isThemeChoice", () => {
 });
 
 describe("parseUiSettings", () => {
-  it("테마, 표시 언어, 움직임 줄이기를 읽는다", () => {
-    const data = { theme: "light", locale: "en", motion: "reduced" };
+  it("테마, 표시 언어, 움직임 줄이기, 막의 투명도를 읽는다", () => {
+    const data = {
+      theme: "light",
+      locale: "en",
+      motion: "reduced",
+      veil: { minimized: 65, maximized: 100 },
+    };
 
     expect(parseUiSettings(data)).toEqual(data);
   });
@@ -43,10 +55,13 @@ describe("parseUiSettings", () => {
       null,
       "light",
       { theme: "light" },
-      { theme: "sepia", locale: "ko", motion: "os" },
-      { theme: "dark", locale: "jp", motion: "os" },
+      { theme: "sepia", locale: "ko", motion: "os", veil: DEFAULT_VEIL },
+      { theme: "dark", locale: "jp", motion: "os", veil: DEFAULT_VEIL },
       { theme: "dark", locale: "ko" },
       { theme: "dark", locale: "ko", motion: "slow" },
+      { theme: "dark", locale: "ko", motion: "os" },
+      { theme: "dark", locale: "ko", motion: "os", veil: { minimized: 80 } },
+      { theme: "dark", locale: "ko", motion: "os", veil: { minimized: 40, maximized: 86 } },
     ];
 
     for (const data of cases) {
@@ -63,6 +78,9 @@ describe("sanitizeUiSettingsPatch", () => {
       theme: "dark",
       locale: "en",
     });
+    expect(sanitizeUiSettingsPatch({ veil: { maximized: 90 } })).toEqual({
+      veil: { maximized: 90 },
+    });
   });
 
   it("모르는 항목이나 값이 하나라도 있으면 받지 않는다", () => {
@@ -70,6 +88,9 @@ describe("sanitizeUiSettingsPatch", () => {
     expect(sanitizeUiSettingsPatch({ locale: 3 })).toBeNull();
     expect(sanitizeUiSettingsPatch({ motion: "slow" })).toBeNull();
     expect(sanitizeUiSettingsPatch({ theme: "light", accent: "red" })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ veil: { minimized: 49 } })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ veil: {} })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ theme: "light", veil: 80 })).toBeNull();
   });
 
   it("바꿀 것이 없으면 받지 않는다", () => {
@@ -92,5 +113,43 @@ describe("resolveMotion", () => {
     expect(MOTION_CHOICES.every((choice) => isMotionChoice(choice))).toBe(true);
     expect(isMotionChoice("slow")).toBe(false);
     expect(isMotionChoice(undefined)).toBe(false);
+  });
+});
+
+describe("막의 투명도", () => {
+  it("50에서 100 사이의 정수만 받는다", () => {
+    expect(isVeilPercent(50)).toBe(true);
+    expect(isVeilPercent(100)).toBe(true);
+    expect(isVeilPercent(49)).toBe(false);
+    expect(isVeilPercent(101)).toBe(false);
+    expect(isVeilPercent(80.5)).toBe(false);
+    expect(isVeilPercent("80")).toBe(false);
+    expect(isVeilPercent(null)).toBe(false);
+  });
+
+  it("두 모드의 값이 모두 있어야 읽는다", () => {
+    expect(parseVeil({ minimized: 80, maximized: 86 })).toEqual(DEFAULT_VEIL);
+    expect(parseVeil({ minimized: 80 })).toBeNull();
+    expect(parseVeil({ minimized: 80, maximized: "86" })).toBeNull();
+    expect(parseVeil(null)).toBeNull();
+  });
+
+  it("바꿀 모드만 고르고, 모르는 모드나 범위 밖의 값은 받지 않는다", () => {
+    expect(sanitizeVeilPatch({ minimized: 70 })).toEqual({ minimized: 70 });
+    expect(sanitizeVeilPatch({ minimized: 70, maximized: 100 })).toEqual({
+      minimized: 70,
+      maximized: 100,
+    });
+    expect(sanitizeVeilPatch({ side: 70 })).toBeNull();
+    expect(sanitizeVeilPatch({ minimized: 120 })).toBeNull();
+    expect(sanitizeVeilPatch([70])).toBeNull();
+    expect(sanitizeVeilPatch({})).toBeNull();
+  });
+
+  it("투명도를 막의 진하기로 바꾼다. 처음 값은 토큰의 값과 같다", () => {
+    expect(toVeilAlpha(DEFAULT_VEIL.minimized)).toBe("0.20");
+    expect(toVeilAlpha(DEFAULT_VEIL.maximized)).toBe("0.14");
+    expect(toVeilAlpha(100)).toBe("0.00");
+    expect(toVeilAlpha(50)).toBe("0.50");
   });
 });

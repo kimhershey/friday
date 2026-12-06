@@ -27,7 +27,8 @@
   --frd-select: #14120f;
   --frd-on-accent: #1a1206;
   --frd-shadow-rgb: 0, 0, 0;
-  /* 막: 어느 테마에서나 검은색이다. 최대화 모드는 film, 최소화·음성 모드는 mark-film(투명도 80%). */
+  /* 막: 어느 테마에서나 검은색이다. 최대화 모드는 film, 최소화·음성 모드는 mark-film(투명도 80%).
+     진하기(alpha)는 처음 값이고, 설정에서 고른 투명도를 ThemeProvider가 <html>에 덮어 입힌다(UI-12). */
   --frd-film-rgb: 11, 11, 11;
   --frd-film-alpha: 0.14;
   --frd-mark-film-rgb: 0, 0, 0;

@@ -860,6 +860,11 @@ export const en: LocaleStrings = {
         os: "Follow Windows",
       },
       startMode: "Mode at start",
+      veils: {
+        minimized: "Veil transparency in minimized and voice mode",
+        maximized: "Veil transparency in maximized mode",
+      },
+      veilPercent: "{value}%",
       secondaryView: "On the second monitor",
       secondaryViews: {
         panels: "Jobs and activity log",

@@ -101,6 +101,7 @@ export function SettingsWindowBody({
             onChangeTheme={view.changeTheme}
             onChangeMotion={view.changeMotion}
             startup={startup}
+            veil={view.veil}
             secondary={secondary}
             windowPlaces={windowPlaces}
           />

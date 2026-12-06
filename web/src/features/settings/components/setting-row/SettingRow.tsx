@@ -1,6 +1,6 @@
 /**
  * @file SettingRow.tsx
- * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸, 켜고 끄는 칸, 시각을 적는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
+ * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸, 켜고 끄는 칸, 미는 칸, 시각을 적는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
  * @module features/settings/components/setting-row/SettingRow
  */
 
@@ -85,6 +85,58 @@ export function CheckRow({ label, isChecked, isDisabled, onChange }: CheckRowPro
         checked={isChecked}
         disabled={isDisabled}
         onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+type RangeRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 이름 옆에 보이는 지금의 값(예: 80%) */
+  valueText: string;
+  /** 지금의 값 */
+  value: number;
+  /** 고를 수 있는 가장 작은 값과 가장 큰 값 */
+  range: { min: number; max: number };
+  /** 미는 동안. 값이 바뀔 때마다 부릅니다. */
+  onPreview: (value: number) => void;
+  /** 손을 뗐을 때. 저장은 여기서 합니다. */
+  onCommit: (value: number) => void;
+};
+
+/**
+ * 미는 칸이 있는 설정 한 줄을 그립니다. 미는 동안에는 저장하지 않고, 손을 떼거나 칸을 떠날 때 알립니다.
+ * @param {RangeRowProps} props - 이름, 값, 범위, 미는 동안과 손을 뗐을 때의 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function RangeRow({
+  label,
+  valueText,
+  value,
+  range,
+  onPreview,
+  onCommit,
+}: RangeRowProps): ReactNode {
+  const commit = (input: HTMLInputElement): void => onCommit(Number(input.value));
+
+  return (
+    <label className={styles.row}>
+      <span className={styles.label}>
+        {label} <span className={styles.amount}>{valueText}</span>
+      </span>
+      <input
+        className={styles.range}
+        type="range"
+        min={range.min}
+        max={range.max}
+        step={1}
+        value={value}
+        aria-valuetext={valueText}
+        onChange={(event) => onPreview(Number(event.target.value))}
+        onPointerUp={(event) => commit(event.currentTarget)}
+        onKeyUp={(event) => commit(event.currentTarget)}
+        onBlur={(event) => commit(event.currentTarget)}
       />
     </label>
   );

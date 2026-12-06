@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 모드별 막의 투명도(UI-12), 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -10,10 +10,16 @@ import type { ReactNode } from "react";
 
 import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/theme/motion";
 import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
+import { VEIL_MODES, VEIL_TRANSPARENCY_MAX, VEIL_TRANSPARENCY_MIN } from "@/common/theme/veil";
 import type { StartupView } from "@/features/first-run/hooks/useStartup";
 import { pickLabel } from "@/common/lib/pickLabel";
 import type { WindowPlacesControl } from "@/features/hud/types/windowPositions";
-import { ActionRow, SelectRow } from "@/features/settings/components/setting-row/SettingRow";
+import {
+  ActionRow,
+  RangeRow,
+  SelectRow,
+} from "@/features/settings/components/setting-row/SettingRow";
+import type { VeilControl } from "@/features/settings/types/veil";
 import {
   SCREEN_MODES,
   SECONDARY_VIEWS,
@@ -36,6 +42,8 @@ type ScreenTabProps = {
   onChangeMotion: (motion: MotionChoice) => void;
   /** 시작할 때의 모드와 바꾸는 동작 */
   startup: StartupView;
+  /** 모드별 막의 투명도와 바꾸는 동작 */
+  veil: VeilControl;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작 */
   secondary: SecondaryViewControl;
   /** 옮긴 창을 처음 자리로 되돌리는 동작 */
@@ -45,7 +53,7 @@ type ScreenTabProps = {
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄, 옮긴 창의 자리 줄
+ * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 막의 투명도 두 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄, 옮긴 창의 자리 줄
  */
 export function ScreenTab({
   theme,
@@ -54,10 +62,11 @@ export function ScreenTab({
   onChangeTheme,
   onChangeMotion,
   startup,
+  veil,
   secondary,
   windowPlaces,
 }: ScreenTabProps): ReactNode {
-  const { strings } = useLocale();
+  const { strings, t } = useLocale();
   const labels = strings.settings.screen;
   const notices = strings.settings.quietHours.notices;
   const themeOptions = THEME_CHOICES.map((choice) => ({
@@ -78,6 +87,8 @@ export function ScreenTab({
     value: view,
     label: labels.secondaryViews[view],
   }));
+
+  const veilRange = { min: VEIL_TRANSPARENCY_MIN, max: VEIL_TRANSPARENCY_MAX };
 
   const changeTheme = (value: string): void => {
     if (isThemeChoice(value)) {
@@ -124,6 +135,17 @@ export function ScreenTab({
           onChange={changeStartMode}
         />
       )}
+      {VEIL_MODES.map((mode) => (
+        <RangeRow
+          key={mode}
+          label={labels.veils[mode]}
+          valueText={t("settings.screen.veilPercent", { value: veil.value[mode] })}
+          value={veil.value[mode]}
+          range={veilRange}
+          onPreview={(percent) => veil.preview(mode, percent)}
+          onCommit={(percent) => veil.commit(mode, percent)}
+        />
+      ))}
       {secondary.view !== null && (
         <SelectRow
           label={labels.secondaryView}

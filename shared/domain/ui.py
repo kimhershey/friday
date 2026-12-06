@@ -29,3 +29,11 @@ class MotionChoice(StrEnum):
     OS = "os"
     REDUCED = "reduced"
     FULL = "full"
+
+
+# 막의 투명도(퍼센트)로 고를 수 있는 범위(UI-12). 100이면 막이 보이지 않습니다.
+VEIL_TRANSPARENCY_MIN = 50
+VEIL_TRANSPARENCY_MAX = 100
+# 고른 적이 없을 때의 막의 투명도(UI-10, 시안 WSettings): 최소화·음성 모드와 최대화 모드.
+DEFAULT_MINIMIZED_VEIL = 80
+DEFAULT_MAXIMIZED_VEIL = 86
