@@ -112,6 +112,7 @@ from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.system_overview_service import SystemOverviewService
 from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
+from backend.app.services.typed_answer_voice_service import TypedAnswerVoiceService
 from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.unattended_turn_service import UnattendedTurnService
 from backend.app.services.unheard_report_service import UnheardReportService
@@ -468,6 +469,13 @@ def create_app(
         style=voice_output_service.style,
         notice_voices=notice_voice_service,
     )
+    # 화면에 글로 물은 답도, 설정을 켜 두었으면 소리 내어 읽습니다(VR-20).
+    typed_answer_voice_service = TypedAnswerVoiceService(
+        speech=speech_service,
+        voice=voice_session_service,
+        host=host_connection_service,
+        output=voice_output_service,
+    )
     # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
     alarm_service = AlarmService(
         session_factory=session_factory,
@@ -623,6 +631,7 @@ def create_app(
         },
     )
     app.state.speech_service = speech_service
+    app.state.typed_answer_voice_service = typed_answer_voice_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.permission_settings_service = permission_settings_service

@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 _PREFIX = "voice_output."
 _SPEED_KEY = "voice_output.speed"
 _VOLUME_KEY = "voice_output.volume"
+_READS_TYPED_KEY = "voice_output.reads_typed_answers"
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ class VoiceOutputService:
         self._quiet_volume_ratio = quiet_volume_ratio
         self._speed = DEFAULT_SPEED
         self._volume = DEFAULT_VOLUME
+        self._reads_typed_answers = False
 
     # ── 지금 말할 방식 ────────────────────────────────────────
 
@@ -87,11 +89,20 @@ class VoiceOutputService:
             gain *= self._quiet_volume_ratio
         return SpeechStyle(speed=self._speed, gain=gain)
 
+    @property
+    def reads_typed_answers(self) -> bool:
+        """화면에 글로 물은 질문의 답도 소리 내어 읽을지(VR-20)."""
+        return self._reads_typed_answers
+
     # ── 읽고 바꾸기 ───────────────────────────────────────────
 
     def view(self) -> VoiceOutputView:
         """들고 있는 설정을 답합니다."""
-        return VoiceOutputView(speed=self._speed, volume=self._volume)
+        return VoiceOutputView(
+            speed=self._speed,
+            volume=self._volume,
+            reads_typed_answers=self._reads_typed_answers,
+        )
 
     async def load(self) -> bool:
         """
@@ -126,9 +137,16 @@ class VoiceOutputService:
                 await repository.set(_SPEED_KEY, body.speed)
             if body.volume is not None:
                 await repository.set(_VOLUME_KEY, body.volume)
+            if body.reads_typed_answers is not None:
+                await repository.set(_READS_TYPED_KEY, body.reads_typed_answers)
 
         view = await self.get_settings()
-        logger.info("말하는 방식을 바꿨습니다 (speed=%s, volume=%s)", view.speed, view.volume)
+        logger.info(
+            "말하는 방식을 바꿨습니다 (speed=%s, volume=%s, reads_typed_answers=%s)",
+            view.speed,
+            view.volume,
+            view.reads_typed_answers,
+        )
         return view
 
     async def step(
@@ -156,3 +174,4 @@ class VoiceOutputService:
             stored = await SettingsRepository(session).get_by_prefix(_PREFIX)
         self._speed = _read_level(stored.get(_SPEED_KEY), SPEED_LEVELS, DEFAULT_SPEED)
         self._volume = _read_level(stored.get(_VOLUME_KEY), VOLUME_LEVELS, DEFAULT_VOLUME)
+        self._reads_typed_answers = stored.get(_READS_TYPED_KEY) is True

@@ -734,6 +734,8 @@ export const ko = {
       normalLevel: "{level} (보통)",
       speechStyleHint:
         "\"천천히 말해 줘\", \"더 크게 말해 줘\"처럼 말로도 바꿉니다. 조용한 시간에는 고른 음량보다 작게 말합니다.",
+      readsTypedAnswers: "글로 물은 답도 음성으로 듣기",
+      readsTypedAnswersHint: "켜면 화면에 글로 물은 질문의 답도 소리 내어 읽습니다. 듣거나 답하는 중에는 읽지 않고, 화면에서 답을 멈추면 읽기도 멈춥니다.",
       listening: {
         wakeSensitivity: "호출어 감도",
         sensitivityLevels: {

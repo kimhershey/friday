@@ -1,6 +1,6 @@
 /**
  * @file voiceOutput.ts
- * @description 설정 창의 음성 탭이 다루는, 프라이데이가 말하는 속도와 음량의 모양입니다. 백엔드(backend/app/schemas/voice_output.py)와 같습니다.
+ * @description 설정 창의 음성 탭이 다루는, 프라이데이가 말하는 속도와 음량, 글로 물은 답도 읽을지의 모양입니다. 백엔드(backend/app/schemas/voice_output.py)와 같습니다.
  * @module features/settings/types/voiceOutput
  */
 
@@ -18,6 +18,8 @@ export type VoiceOutput = {
   speed: number;
   /** 말하는 음량 */
   volume: number;
+  /** 화면에 글로 물은 질문의 답도 소리 내어 읽을지(VR-20) */
+  readsTypedAnswers: boolean;
 };
 
 /** 말하는 방식에서 바꿀 항목. 적은 것만 바뀝니다. */

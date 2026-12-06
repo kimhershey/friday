@@ -737,6 +737,8 @@ export const en: LocaleStrings = {
       normalLevel: "{level} (normal)",
       speechStyleHint:
         'You can also say "speak more slowly" or "speak louder". During quiet hours Friday speaks more quietly than the chosen volume.',
+      readsTypedAnswers: "Read typed answers aloud",
+      readsTypedAnswersHint: "When on, answers to questions typed on the screen are also read aloud. Nothing is read while Friday is listening or answering, and stopping the answer on the screen stops the reading.",
       listening: {
         wakeSensitivity: "Wake word sensitivity",
         sensitivityLevels: {

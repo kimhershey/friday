@@ -26,6 +26,7 @@ from backend.app.schemas.conversations import (
 )
 from backend.app.schemas.errors import ErrorResponse
 from backend.app.services.conversation_service import ConversationService
+from backend.app.services.typed_answer_voice_service import TypedAnswerVoiceService
 
 _ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     401: {"model": ErrorResponse},
@@ -47,7 +48,14 @@ def get_conversation_service(request: Request) -> ConversationService:
     return service
 
 
+def get_typed_answer_voice_service(request: Request) -> TypedAnswerVoiceService:
+    """앱에 실린, 글로 물은 답을 읽는 서비스를 꺼냅니다."""
+    service: TypedAnswerVoiceService = request.app.state.typed_answer_voice_service
+    return service
+
+
 ServiceDependency = Annotated[ConversationService, Depends(get_conversation_service)]
+ReaderDependency = Annotated[TypedAnswerVoiceService, Depends(get_typed_answer_voice_service)]
 
 
 async def _encode_events(events: AsyncGenerator[TurnStreamEvent]) -> AsyncIterator[bytes]:
@@ -100,16 +108,20 @@ async def delete_conversation(conversation_id: uuid.UUID, service: ServiceDepend
     responses={503: {"model": ErrorResponse}},
 )
 async def run_turn(
-    conversation_id: uuid.UUID, body: TurnRequestBody, service: ServiceDependency
+    conversation_id: uuid.UUID,
+    body: TurnRequestBody,
+    service: ServiceDependency,
+    reader: ReaderDependency,
 ) -> StreamingResponse:
     """
     사용자의 말을 받아 답을 사건 스트림으로 보냅니다.
 
     대화, 자리, 추론 서버에 문제가 있으면 스트림을 열기 전에 오류로 답합니다.
+    설정을 켜 두었으면 답을 소리 내어 읽기도 합니다(VR-20).
     """
     turn = await service.prepare_turn(conversation_id, body)
     return StreamingResponse(
-        _encode_events(service.run_turn(turn)),
+        _encode_events(reader.read_aloud(service.run_turn(turn))),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )

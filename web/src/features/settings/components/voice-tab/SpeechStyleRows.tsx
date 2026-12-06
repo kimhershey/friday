@@ -1,6 +1,6 @@
 /**
  * @file SpeechStyleRows.tsx
- * @description 설정 창의 음성 탭 — 프라이데이가 말하는 속도와 음량을 고르는 두 줄입니다(VR-14).
+ * @description 설정 창의 음성 탭 — 프라이데이가 말하는 속도와 음량을 고르는 두 줄(VR-14)과, 글로 물은 답도 읽을지를 켜는 줄(VR-20)입니다.
  * @module features/settings/components/voice-tab/SpeechStyleRows
  */
 
@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import {
+  CheckRow,
   SelectRow,
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
@@ -26,7 +27,7 @@ import styles from "./VoiceTab.module.css";
 
 /**
  * 말하는 속도와 음량의 줄을 그립니다. 고르면 바로 저장하고 다음 문장부터 따릅니다.
- * @returns {ReactNode} 속도 줄, 음량 줄과 설명. 값을 받기 전에는 오류 안내만 그립니다.
+ * @returns {ReactNode} 속도 줄, 음량 줄, 글로 물은 답도 읽을지의 줄과 설명. 값을 받기 전에는 오류 안내만 그립니다.
  */
 export function SpeechStyleRows(): ReactNode {
   const { strings, t } = useLocale();
@@ -77,6 +78,13 @@ export function SpeechStyleRows(): ReactNode {
         onChange={(value) => view.change({ volume: Number(value) })}
       />
       <p className={styles.hint}>{labels.speechStyleHint}</p>
+      <CheckRow
+        label={labels.readsTypedAnswers}
+        isChecked={settings.readsTypedAnswers}
+        isDisabled={false}
+        onChange={(isChecked) => view.change({ readsTypedAnswers: isChecked })}
+      />
+      <p className={styles.hint}>{labels.readsTypedAnswersHint}</p>
       {notice}
     </>
   );

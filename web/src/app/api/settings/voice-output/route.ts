@@ -1,6 +1,6 @@
 /**
  * @file route.ts
- * @description GET /api/settings/voice-output — 프라이데이가 말하는 속도와 음량을 알립니다. PUT — 속도나 음량을 바꿉니다. 설정 창의 음성 탭이 부릅니다.
+ * @description GET /api/settings/voice-output — 프라이데이가 말하는 속도와 음량, 글로 물은 답도 읽을지를 알립니다. PUT — 적은 항목만 바꿉니다. 설정 창의 음성 탭이 부릅니다.
  * @module app/api/settings/voice-output/route
  */
 

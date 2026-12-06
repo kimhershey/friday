@@ -1,6 +1,6 @@
 """
 @file voice_output.py
-@description schema — 프라이데이가 말하는 속도와 음량(VR-14)의 요청과 응답 모양, 고를 수 있는 단계입니다.
+@description schema — 프라이데이가 말하는 속도와 음량(VR-14), 글로 물은 답도 읽을지(VR-20)의 요청과 응답 모양, 고를 수 있는 단계입니다.
 @module backend.app.schemas.voice_output
 
 속도와 음량은 정해 둔 단계 가운데 하나입니다. 설정 창은 단계를 고르고, 말("천천히 말해 줘",
@@ -67,10 +67,12 @@ class VoiceOutputView(_Schema):
 
     @param speed: 말하는 속도(1이 보통)
     @param volume: 말하는 음량(1이 만든 소리 그대로)
+    @param reads_typed_answers: 화면에 글로 물은 질문의 답도 소리 내어 읽을지(VR-20). 처음에는 꺼져 있습니다.
     """
 
     speed: float
     volume: float
+    reads_typed_answers: bool = False
 
 
 class VoiceOutputBody(_Schema):
@@ -78,6 +80,7 @@ class VoiceOutputBody(_Schema):
 
     speed: float | None = None
     volume: float | None = None
+    reads_typed_answers: bool | None = None
 
     @field_validator("speed")
     @classmethod

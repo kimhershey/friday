@@ -1,6 +1,6 @@
 /**
  * @file voiceOutput.ts
- * @description 프라이데이가 말하는 속도와 음량의 설정을 읽고, 바꾸는 요청의 내용을 거릅니다.
+ * @description 프라이데이가 말하는 속도와 음량, 글로 물은 답도 읽을지의 설정을 읽고, 바꾸는 요청의 내용을 만들고 거릅니다.
  * @module features/settings/lib/voiceOutput
  */
 
@@ -8,6 +8,7 @@ import {
   SPEECH_SPEED_LEVELS,
   SPEECH_VOLUME_LEVELS,
   type VoiceOutput,
+  type VoiceOutputPatch,
 } from "@/features/settings/types/voiceOutput";
 
 /**
@@ -46,18 +47,41 @@ export function parseVoiceOutput(data: unknown): VoiceOutput | null {
   if (typeof data !== "object" || data === null) {
     return null;
   }
-  const { speed, volume } = data as Record<string, unknown>;
+  const record = data as Record<string, unknown>;
+  const { speed, volume } = record;
   if (!isSpeedLevel(speed) || !isVolumeLevel(volume)) {
     return null;
   }
-  return { speed, volume };
+  if (typeof record.reads_typed_answers !== "boolean") {
+    return null;
+  }
+  return { speed, volume, readsTypedAnswers: record.reads_typed_answers };
+}
+
+/**
+ * 화면에서 바꾼 항목을 백엔드가 받는 이름의 요청 내용으로 옮깁니다.
+ * @param {VoiceOutputPatch} patch - 바꿀 항목
+ * @returns {Record<string, unknown>} 요청의 내용
+ */
+export function toVoiceOutputBody(patch: VoiceOutputPatch): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (patch.speed !== undefined) {
+    body.speed = patch.speed;
+  }
+  if (patch.volume !== undefined) {
+    body.volume = patch.volume;
+  }
+  if (patch.readsTypedAnswers !== undefined) {
+    body.reads_typed_answers = patch.readsTypedAnswers;
+  }
+  return body;
 }
 
 /**
  * 한 항목의 값이 받을 수 있는 모양인지 확인합니다.
  * @param {string} name - 항목의 이름
  * @param {unknown} value - 항목의 값
- * @returns {boolean} 아는 항목이고 정해 둔 단계면 true
+ * @returns {boolean} 아는 항목이고 받을 수 있는 값이면 true
  */
 function isPatchItemValid(name: string, value: unknown): boolean {
   if (name === "speed") {
@@ -65,6 +89,9 @@ function isPatchItemValid(name: string, value: unknown): boolean {
   }
   if (name === "volume") {
     return isVolumeLevel(value);
+  }
+  if (name === "reads_typed_answers") {
+    return typeof value === "boolean";
   }
   return false;
 }

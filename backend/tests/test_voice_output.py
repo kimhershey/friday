@@ -53,6 +53,9 @@ _CONTEXT = ToolContext(
 )
 
 
+_DEFAULTS = {"speed": 1.0, "volume": 1.0, "reads_typed_answers": False}
+
+
 def _samples(audio: bytes) -> list[int]:
     """16비트 소리를 표본의 목록으로 읽습니다."""
     return [value for (value,) in struct.iter_unpack("<h", audio)]
@@ -171,7 +174,7 @@ def test_a_step_moves_one_level_and_stops_at_the_ends() -> None:
 async def test_it_speaks_normally_until_something_is_chosen(service: VoiceOutputService) -> None:
     assert await service.load() is True
 
-    assert service.view().model_dump() == {"speed": 1.0, "volume": 1.0}
+    assert service.view().model_dump() == _DEFAULTS
     assert service.style() == SpeechStyle(speed=1.0, gain=1.0)
 
 
@@ -274,14 +277,19 @@ async def test_each_sentence_is_made_with_the_speed_and_volume_of_that_moment(
 async def test_the_settings_are_read_and_changed_one_field_at_a_time(
     client: httpx.AsyncClient, app: FastAPI
 ) -> None:
-    assert (await client.get(_PATH)).json() == {"speed": 1.0, "volume": 1.0}
+    assert (await client.get(_PATH)).json() == _DEFAULTS
 
     changed = await client.put(_PATH, json={"speed": 1.15})
     assert changed.status_code == 200
-    assert changed.json() == {"speed": 1.15, "volume": 1.0}
+    assert changed.json() == {**_DEFAULTS, "speed": 1.15}
 
     changed = await client.put(_PATH, json={"volume": 0.4})
-    assert changed.json() == {"speed": 1.15, "volume": 0.4}
+    assert changed.json() == {**_DEFAULTS, "speed": 1.15, "volume": 0.4}
+
+    # 글로 물은 답도 읽을지는 처음에는 꺼져 있고, 켜도 다른 값은 그대로입니다(VR-20).
+    changed = await client.put(_PATH, json={"reads_typed_answers": True})
+    assert changed.json() == {"speed": 1.15, "volume": 0.4, "reads_typed_answers": True}
+    assert app.state.voice_output_service.reads_typed_answers is True
 
     # 바꾼 값은 곧바로 말하기가 읽는 값이 됩니다.
     style = app.state.voice_output_service.style()
@@ -290,7 +298,13 @@ async def test_the_settings_are_read_and_changed_one_field_at_a_time(
 
 @pytest.mark.parametrize(
     "body",
-    [{"speed": 1.1}, {"volume": 2.0}, {"speed": "fast"}, {"loudness": 1.0}],
+    [
+        {"speed": 1.1},
+        {"volume": 2.0},
+        {"speed": "fast"},
+        {"loudness": 1.0},
+        {"reads_typed_answers": "sometimes"},
+    ],
 )
 async def test_values_outside_the_levels_are_refused(
     client: httpx.AsyncClient, body: dict[str, object]
@@ -298,7 +312,7 @@ async def test_values_outside_the_levels_are_refused(
     response = await client.put(_PATH, json=body)
 
     assert response.status_code == 422
-    assert (await client.get(_PATH)).json() == {"speed": 1.0, "volume": 1.0}
+    assert (await client.get(_PATH)).json() == _DEFAULTS
 
 
 async def test_the_settings_need_the_web_token(app: FastAPI) -> None:
@@ -363,7 +377,7 @@ async def test_normal_puts_both_back(service: VoiceOutputService) -> None:
         "말하는 속도를 1배로 맞췄습니다. 말하는 음량을 100퍼센트로 맞췄습니다. "
         "지금부터 그렇게 말합니다."
     )
-    assert service.view().model_dump() == {"speed": 1.0, "volume": 1.0}
+    assert service.view().model_dump() == _DEFAULTS
 
 
 async def test_the_tool_needs_something_to_change(service: VoiceOutputService) -> None:
