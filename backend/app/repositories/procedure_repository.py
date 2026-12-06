@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.db.tables.jobs import ProcedureRow
 
+# 이름을 견주는 정렬 규칙: 글자 값의 차례(어느 PostgreSQL에나 있음)
+_NAME_ORDER_COLLATION = "C"
+
 
 class ProcedureRepository:
     """저장한 절차의 읽기와 쓰기."""
@@ -30,8 +33,13 @@ class ProcedureRepository:
         return (await self._session.execute(statement)).scalar_one_or_none()
 
     async def list_rows(self) -> Sequence[ProcedureRow]:
-        """절차를 이름의 차례로 내줍니다."""
-        statement = select(ProcedureRow).order_by(ProcedureRow.name, ProcedureRow.id)
+        """
+        절차를 이름의 차례로 내줍니다.
+
+        DB를 만든 지역 설정에 따라 한글과 빈칸의 차례가 달라지지 않도록 글자 값의 차례("C")로 견줍니다.
+        """
+        by_name = ProcedureRow.name.collate(_NAME_ORDER_COLLATION)
+        statement = select(ProcedureRow).order_by(by_name, ProcedureRow.id)
         return (await self._session.execute(statement)).scalars().all()
 
     async def count(self) -> int:
