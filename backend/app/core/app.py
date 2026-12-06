@@ -61,6 +61,7 @@ from backend.app.routers import (
     voice_output,
     voice_session,
     voice_status,
+    window_positions,
     yield_settings,
 )
 from backend.app.services import alarm_phrases, job_phrases, voice_phrases
@@ -122,6 +123,7 @@ from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
+from backend.app.services.window_position_service import WindowPositionService
 from backend.app.services.yield_settings_service import YieldSettingsService
 from backend.app.tools.builtin import create_builtin_tools, create_screen_tools
 from shared.config.settings import Environment
@@ -306,6 +308,7 @@ def create_app(
         stream=status_stream_service,
         default_locale=settings.app.locale,
     )
+    window_position_service = WindowPositionService(session_factory=session_factory)
     # 도구: 모델이 요청한 호출은 게이트웨이가 검증, 등급 판정, 승인, 실행, 기록의 순서로 처리합니다.
     approval_service = ApprovalService(
         session_factory=session_factory,
@@ -634,6 +637,7 @@ def create_app(
     app.state.typed_answer_voice_service = typed_answer_voice_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
+    app.state.window_position_service = window_position_service
     app.state.permission_settings_service = permission_settings_service
     app.state.quiet_hours_service = quiet_hours_service
     app.state.voice_output_service = voice_output_service
@@ -684,6 +688,7 @@ def create_app(
     app.include_router(voice_session.router)
     app.include_router(display.router)
     app.include_router(ui_settings.router)
+    app.include_router(window_positions.router)
     app.include_router(permission_settings.router)
     app.include_router(yield_settings.router)
     app.include_router(quiet_hours.router)

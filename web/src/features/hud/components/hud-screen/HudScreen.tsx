@@ -26,6 +26,7 @@ import type { ApprovalDecision } from "@/features/approval/types/approval";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
+import { useWindowPositions } from "@/features/hud/hooks/useWindowPositions";
 import { applyWindowCommand, parseWindowCommand } from "@/features/hud/lib/windowCommand";
 import { WINDOW_EVENT, type OpenWindow } from "@/features/hud/types/windows";
 import { SystemPanel } from "@/features/hud/components/system-panel/SystemPanel";
@@ -115,6 +116,8 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   const showsApprovalPanel = openWindow !== "approvals";
 
   // 보조 모니터에 띄울 것은 화면 모드와 같은 스트림으로 오고, 설정 창의 화면 탭에서 바꿉니다(UI-11).
+  // 떠 있는 창을 옮긴 자리. 창을 닫았다 열어도, 프라이데이를 다시 띄워도 남습니다(UI-17).
+  const windowPlaces = useWindowPositions();
   const secondary = useMemo<SecondaryViewControl>(
     () => ({ view: presence.secondaryView, change: presence.changeSecondaryView }),
     [presence.secondaryView, presence.changeSecondaryView],
@@ -170,6 +173,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
           onChangeWindow={setOpenWindow}
           approvals={approvals}
           secondary={secondary}
+          windowPlaces={windowPlaces}
           onMinimize={minimize}
         />
       </div>

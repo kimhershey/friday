@@ -1,0 +1,160 @@
+"""
+@file test_window_positions.py
+@description 떠 있는 창을 옮긴 자리를 기억하고 처음 자리로 되돌리는 API의 테스트입니다(UI-17).
+@module backend.tests.test_window_positions
+"""
+
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from backend.app.core.app import create_app
+from backend.app.services.window_position_service import WINDOW_POSITIONS_KEY
+from backend.tests.conftest import WEB_TOKEN, build_test_settings
+from shared.db.engine import create_session_factory, session_scope
+from shared.db.repositories.settings_repository import SettingsRepository
+from shared.domain.display import FLOATING_WINDOW_NAMES, FeatureWindow
+from shared.protocol.service_token import build_authorization_value
+
+pytestmark = pytest.mark.db
+
+_HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
+_PATH = "/settings/window-positions"
+
+
+async def _forget(db_engine: AsyncEngine) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).delete(WINDOW_POSITIONS_KEY)
+
+
+@pytest.fixture(autouse=True)
+async def _no_remembered_positions(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    """테스트마다 옮긴 창이 없는 상태에서 시작하고, 끝나면 지웁니다."""
+    await _forget(db_engine)
+    yield
+    await _forget(db_engine)
+
+
+@pytest.fixture
+def app(db_engine: AsyncEngine) -> FastAPI:
+    return create_app(build_test_settings(), engine=db_engine)
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as http:
+        yield http
+
+
+def test_every_feature_window_and_the_menu_can_be_remembered() -> None:
+    assert {window.value for window in FeatureWindow} | {"menu"} == FLOATING_WINDOW_NAMES
+
+
+async def test_nothing_is_remembered_at_first(client: httpx.AsyncClient) -> None:
+    response = await client.get(_PATH)
+
+    assert response.status_code == 200
+    assert response.json() == {"positions": {}}
+
+
+async def test_each_window_keeps_its_own_place(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_PATH}/settings", json={"x": 120, "y": 64})
+    moved = await client.put(f"{_PATH}/menu", json={"x": 0, "y": 300})
+    again = await client.put(f"{_PATH}/settings", json={"x": 480, "y": 16})
+
+    assert moved.json() == {
+        "positions": {"settings": {"x": 120, "y": 64}, "menu": {"x": 0, "y": 300}}
+    }
+    # 같은 창을 다시 옮기면 그 창의 자리만 바뀝니다.
+    expected = {"settings": {"x": 480, "y": 16}, "menu": {"x": 0, "y": 300}}
+    assert again.json() == {"positions": expected}
+    assert (await client.get(_PATH)).json() == {"positions": expected}
+
+
+async def test_places_survive_a_restart(client: httpx.AsyncClient, db_engine: AsyncEngine) -> None:
+    await client.put(f"{_PATH}/training_data", json={"x": 40, "y": 80})
+
+    # 백엔드를 새로 띄워도 DB에 적어 둔 자리를 읽습니다.
+    restarted = create_app(build_test_settings(), engine=db_engine)
+    transport = httpx.ASGITransport(app=restarted)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as http:
+        response = await http.get(_PATH)
+
+    assert response.json() == {"positions": {"training_data": {"x": 40, "y": 80}}}
+
+
+async def test_reset_forgets_every_place(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_PATH}/models", json={"x": 10, "y": 20})
+    await client.put(f"{_PATH}/menu", json={"x": 30, "y": 40})
+
+    reset = await client.delete(_PATH)
+
+    assert reset.status_code == 200
+    assert reset.json() == {"positions": {}}
+    assert (await client.get(_PATH)).json() == {"positions": {}}
+    # 지울 것이 없어도 실패하지 않습니다.
+    assert (await client.delete(_PATH)).status_code == 200
+
+
+async def test_an_unknown_window_is_refused(client: httpx.AsyncClient) -> None:
+    response = await client.put(f"{_PATH}/calculator", json={"x": 1, "y": 2})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "unknown_window"
+    assert (await client.get(_PATH)).json() == {"positions": {}}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"x": -1, "y": 0},
+        {"x": 0, "y": 20_001},
+        {"x": 1.5, "y": 0},
+        {"x": "12", "y": 0},
+        {"x": True, "y": 0},
+        {"x": 1},
+        {"x": 1, "y": 2, "z": 3},
+    ],
+)
+async def test_a_place_of_the_wrong_shape_is_refused(
+    client: httpx.AsyncClient, body: dict[str, object]
+) -> None:
+    response = await client.put(f"{_PATH}/menu", json=body)
+
+    assert response.status_code == 422
+    assert (await client.get(_PATH)).json() == {"positions": {}}
+
+
+async def test_broken_stored_places_are_ignored(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    stored = {
+        "menu": {"x": 5, "y": 6},
+        "calculator": {"x": 1, "y": 2},
+        "models": {"x": "left", "y": 2},
+        "tools": "top",
+    }
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(WINDOW_POSITIONS_KEY, stored)
+
+    assert (await client.get(_PATH)).json() == {"positions": {"menu": {"x": 5, "y": 6}}}
+
+    # 고쳐 적을 때 읽지 못한 것은 버립니다.
+    moved = await client.put(f"{_PATH}/tools", json={"x": 7, "y": 8})
+    assert moved.json() == {"positions": {"menu": {"x": 5, "y": 6}, "tools": {"x": 7, "y": 8}}}
+
+
+async def test_window_positions_need_the_web_token(app: FastAPI) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as http:
+        assert (await http.get(_PATH)).status_code == 401
+        assert (await http.put(f"{_PATH}/menu", json={"x": 1, "y": 2})).status_code == 401
+        assert (await http.delete(_PATH)).status_code == 401

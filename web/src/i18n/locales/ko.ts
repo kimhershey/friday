@@ -868,6 +868,9 @@ export const ko = {
         reduced: "켬",
         full: "끔",
       },
+      windowPlaces: "옮긴 창의 자리",
+      windowPlacesHint: "메뉴와 기능 창은 제목 줄을 끌어 옮기고, 옮긴 자리를 기억합니다.",
+      resetWindowPlaces: "처음 자리로",
     },
     permissions: {
       loading: "가져오는 중입니다.",

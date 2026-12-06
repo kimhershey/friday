@@ -14,6 +14,7 @@ import { ApprovalsWindowBody } from "@/features/approval/components/approvals-wi
 import type { ApprovalsView } from "@/features/approval/hooks/useApprovals";
 import { DataWindowBody } from "@/features/feedback/components/data-window/DataWindowBody";
 import { MenuWindow } from "@/features/hud/components/menu-window/MenuWindow";
+import type { WindowPlaces } from "@/features/hud/hooks/useWindowPositions";
 import type { OpenWindow } from "@/features/hud/types/windows";
 import { JobsWindowBody } from "@/features/jobs/components/jobs-window/JobsWindowBody";
 import { MemoryWindowBody } from "@/features/memory/components/memory-window/MemoryWindowBody";
@@ -38,13 +39,15 @@ type HudWindowsProps = {
   approvals: ApprovalsView;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 설정 창에 넘깁니다. */
   secondary: SecondaryViewControl;
+  /** 창마다 기억해 둔 자리와, 처음 자리로 되돌리는 동작(UI-17) */
+  windowPlaces: WindowPlaces;
   /** 최소화 단추를 눌렀을 때. 화면을 최소화·음성 모드로 바꿉니다. */
   onMinimize: () => void;
 };
 
 /**
  * 메뉴 단추, 최소화 단추와 열린 창을 그립니다.
- * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 보조 모니터에 띄울 것, 최소화 단추의 동작
+ * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 보조 모니터에 띄울 것, 창의 자리, 최소화 단추의 동작
  * @returns {ReactNode} 단추 줄과 떠 있는 창
  */
 export function HudWindows({
@@ -52,6 +55,7 @@ export function HudWindows({
   onChangeWindow,
   approvals,
   secondary,
+  windowPlaces,
   onMinimize,
 }: HudWindowsProps): ReactNode {
   const { strings } = useLocale();
@@ -90,6 +94,7 @@ export function HudWindows({
 
       {openWindow === "menu" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("menu")}
           titleId={MENU_TITLE_ID}
           title={labels.menu.title}
           labels={windowLabels}
@@ -102,6 +107,7 @@ export function HudWindows({
 
       {openWindow === "models" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("models")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.models.name}
           labels={windowLabels}
@@ -114,6 +120,7 @@ export function HudWindows({
 
       {openWindow === "memory" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("memory")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.memory.name}
           labels={windowLabels}
@@ -126,6 +133,7 @@ export function HudWindows({
 
       {openWindow === "approvals" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("approvals")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.approvals.name}
           labels={windowLabels}
@@ -142,6 +150,7 @@ export function HudWindows({
 
       {openWindow === "jobs" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("jobs")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.jobs.name}
           labels={windowLabels}
@@ -154,6 +163,7 @@ export function HudWindows({
 
       {openWindow === "activity" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("activity")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.activity.name}
           labels={windowLabels}
@@ -166,6 +176,7 @@ export function HudWindows({
 
       {openWindow === "tools" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("tools")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.tools.name}
           labels={windowLabels}
@@ -178,6 +189,7 @@ export function HudWindows({
 
       {openWindow === "schedules" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("schedules")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.schedules.name}
           labels={windowLabels}
@@ -190,6 +202,7 @@ export function HudWindows({
 
       {openWindow === "trainingData" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("trainingData")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.trainingData.name}
           labels={windowLabels}
@@ -202,13 +215,18 @@ export function HudWindows({
 
       {openWindow === "settings" && (
         <FloatingWindow
+          placement={windowPlaces.placementOf("settings")}
           titleId={FEATURE_TITLE_ID}
           title={labels.menu.items.settings.name}
           labels={windowLabels}
           onOpenMenu={openMenu}
           onClose={close}
         >
-          <SettingsWindowBody onOpenApprovals={openApprovals} secondary={secondary} />
+          <SettingsWindowBody
+            onOpenApprovals={openApprovals}
+            secondary={secondary}
+            windowPlaces={windowPlaces.control}
+          />
         </FloatingWindow>
       )}
     </>

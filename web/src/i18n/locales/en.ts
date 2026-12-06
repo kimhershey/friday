@@ -872,6 +872,9 @@ export const en: LocaleStrings = {
         reduced: "On",
         full: "Off",
       },
+      windowPlaces: "Moved windows",
+      windowPlacesHint: "Drag the menu and feature windows by the title bar. Each one remembers where you left it.",
+      resetWindowPlaces: "Back to the first place",
     },
     permissions: {
       loading: "Loading.",

@@ -47,3 +47,15 @@ class FeatureWindow(StrEnum):
     SCHEDULES = "schedules"
     TRAINING_DATA = "training_data"
     SETTINGS = "settings"
+
+
+# 메뉴 창의 이름. 기능 창은 아니지만 떠 있는 창이라 자리를 기억합니다.
+MENU_WINDOW_NAME = "menu"
+
+# 주 화면 위에 떠서 끌어 옮길 수 있는 창의 이름: 메뉴와 기능 창들(UI-17).
+FLOATING_WINDOW_NAMES: frozenset[str] = frozenset(
+    {MENU_WINDOW_NAME, *(window.value for window in FeatureWindow)}
+)
+
+# 창의 자리로 받는 값의 한도(CSS 화소). 화면 밖의 값은 화면이 띄울 때 안으로 맞춥니다.
+WINDOW_POSITION_MAX = 20_000

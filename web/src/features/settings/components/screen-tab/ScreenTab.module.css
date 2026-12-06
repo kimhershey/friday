@@ -1,0 +1,6 @@
+/* 설정 창의 화면 탭: 줄 아래에 놓는 오류 안내. */
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}

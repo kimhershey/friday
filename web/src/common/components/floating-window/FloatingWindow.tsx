@@ -11,7 +11,7 @@
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
 
-import { useWindowDrag } from "@/common/hooks/useWindowDrag";
+import { useWindowDrag, type WindowDragOptions } from "@/common/hooks/useWindowDrag";
 
 import styles from "./FloatingWindow.module.css";
 
@@ -33,6 +33,8 @@ type FloatingWindowProps = {
   isAutoHeight?: boolean;
   /** 메뉴로 돌아갑니다. 없으면 메뉴 단추를 그리지 않습니다. */
   onOpenMenu?: () => void;
+  /** 기억해 둔 자리와, 옮긴 자리를 기억하는 동작(UI-17). 없으면 늘 처음 자리에 뜹니다. */
+  placement?: WindowDragOptions;
   onClose: () => void;
   children: ReactNode;
 };
@@ -56,7 +58,7 @@ function GripIcon(): ReactNode {
 
 /**
  * 떠 있는 창을 그립니다.
- * @param {FloatingWindowProps} props - 제목, 단추의 글, 닫기와 메뉴 처리기, 내용
+ * @param {FloatingWindowProps} props - 제목, 단추의 글, 닫기와 메뉴 처리기, 기억해 둔 자리, 내용
  * @returns {ReactNode} 떠 있는 창
  */
 export function FloatingWindow({
@@ -65,11 +67,12 @@ export function FloatingWindow({
   labels,
   isAutoHeight = false,
   onOpenMenu,
+  placement: saved,
   onClose,
   children,
 }: FloatingWindowProps): ReactNode {
   const windowRef = useRef<HTMLElement>(null);
-  const { position, titleBarHandlers, onHandleKeyDown } = useWindowDrag(windowRef);
+  const { position, titleBarHandlers, onHandleKeyDown } = useWindowDrag(windowRef, saved);
 
   // 끌어 옮긴 뒤에는 그 자리를 쓰고, 그 전에는 스타일의 처음 자리(오른쪽)를 씁니다.
   const placement: CSSProperties | undefined =

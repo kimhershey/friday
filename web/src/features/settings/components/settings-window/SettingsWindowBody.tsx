@@ -21,6 +21,7 @@ import { ScreenTab } from "@/features/settings/components/screen-tab/ScreenTab";
 import { SystemTab } from "@/features/settings/components/system-tab/SystemTab";
 import { VoiceTab } from "@/features/settings/components/voice-tab/VoiceTab";
 import { useUiSettings } from "@/features/settings/hooks/useUiSettings";
+import type { WindowPlacesControl } from "@/features/hud/types/windowPositions";
 import type { SecondaryViewControl } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -44,16 +45,19 @@ type SettingsWindowBodyProps = {
   onOpenApprovals: () => void;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 화면 탭에 넘깁니다. */
   secondary: SecondaryViewControl;
+  /** 옮긴 창을 처음 자리로 되돌리는 동작. 화면 탭에 넘깁니다. */
+  windowPlaces: WindowPlacesControl;
 };
 
 /**
  * 설정 창의 내용을 그립니다.
- * @param {SettingsWindowBodyProps} props - 승인과 권한 창을 여는 함수, 보조 모니터에 띄울 것
+ * @param {SettingsWindowBodyProps} props - 승인과 권한 창을 여는 함수, 보조 모니터에 띄울 것, 창의 자리를 되돌리는 동작
  * @returns {ReactNode} 탭과 고른 탭의 내용
  */
 export function SettingsWindowBody({
   onOpenApprovals,
   secondary,
+  windowPlaces,
 }: SettingsWindowBodyProps): ReactNode {
   const { strings } = useLocale();
   const view = useUiSettings();
@@ -98,6 +102,7 @@ export function SettingsWindowBody({
             onChangeMotion={view.changeMotion}
             startup={startup}
             secondary={secondary}
+            windowPlaces={windowPlaces}
           />
         )}
         {activeTab === "voice" && <VoiceTab />}

@@ -133,6 +133,44 @@ export function TimeRow({ label, value, onChange }: TimeRowProps): ReactNode {
   );
 }
 
+type ActionRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 이름 아래에 작게 적는 설명 */
+  hint?: string;
+  /** 단추의 글 */
+  action: string;
+  /** 누르지 못하게 막을지 */
+  isDisabled: boolean;
+  /** 단추를 눌렀을 때 */
+  onAction: () => void;
+};
+
+/**
+ * 누르는 단추가 있는 설정 한 줄을 그립니다.
+ * @param {ActionRowProps} props - 이름, 설명, 단추의 글, 누르는 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function ActionRow({
+  label,
+  hint,
+  action,
+  isDisabled,
+  onAction,
+}: ActionRowProps): ReactNode {
+  return (
+    <div className={styles.row}>
+      <span className={styles.label}>
+        {label}
+        {hint !== undefined && <span className={styles.hint}>{hint}</span>}
+      </span>
+      <button type="button" className={styles.action} disabled={isDisabled} onClick={onAction}>
+        {action}
+      </button>
+    </div>
+  );
+}
+
 type InfoRowProps = {
   /** 줄의 이름 */
   label: string;

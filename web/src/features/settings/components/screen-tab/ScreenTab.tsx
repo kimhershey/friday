@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고릅니다(시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고르고, 옮긴 창을 처음 자리로 되돌립니다(UI-17, 시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -11,13 +11,17 @@ import type { ReactNode } from "react";
 import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/theme/motion";
 import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
 import type { StartupView } from "@/features/first-run/hooks/useStartup";
-import { SelectRow } from "@/features/settings/components/setting-row/SettingRow";
+import { pickLabel } from "@/common/lib/pickLabel";
+import type { WindowPlacesControl } from "@/features/hud/types/windowPositions";
+import { ActionRow, SelectRow } from "@/features/settings/components/setting-row/SettingRow";
 import {
   SCREEN_MODES,
   SECONDARY_VIEWS,
   type SecondaryViewControl,
 } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
+
+import styles from "./ScreenTab.module.css";
 
 type ScreenTabProps = {
   /** 지금 고른 테마 */
@@ -34,12 +38,14 @@ type ScreenTabProps = {
   startup: StartupView;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작 */
   secondary: SecondaryViewControl;
+  /** 옮긴 창을 처음 자리로 되돌리는 동작 */
+  windowPlaces: WindowPlacesControl;
 };
 
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄
+ * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄, 옮긴 창의 자리 줄
  */
 export function ScreenTab({
   theme,
@@ -49,9 +55,11 @@ export function ScreenTab({
   onChangeMotion,
   startup,
   secondary,
+  windowPlaces,
 }: ScreenTabProps): ReactNode {
   const { strings } = useLocale();
   const labels = strings.settings.screen;
+  const notices = strings.settings.quietHours.notices;
   const themeOptions = THEME_CHOICES.map((choice) => ({
     value: choice,
     label: labels.themes[choice],
@@ -132,6 +140,18 @@ export function ScreenTab({
         isDisabled={isSaving}
         onChange={changeMotion}
       />
+      <ActionRow
+        label={labels.windowPlaces}
+        hint={labels.windowPlacesHint}
+        action={labels.resetWindowPlaces}
+        isDisabled={!windowPlaces.hasMoved || windowPlaces.isResetting}
+        onAction={windowPlaces.reset}
+      />
+      {windowPlaces.noticeCode !== null && (
+        <p className={styles.problem} role="alert">
+          {pickLabel(notices, windowPlaces.noticeCode, notices.fallback)}
+        </p>
+      )}
     </>
   );
 }
