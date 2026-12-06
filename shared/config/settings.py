@@ -632,6 +632,8 @@ class VoiceSettings(FridaySettings):
     approval_reask_limit: Annotated[int, Field(ge=0, le=10)] = 2
     # 조용한 시간에 말하는 음량에 곱하는 비율(VR-16). 1이면 낮추지 않습니다.
     quiet_volume_ratio: Annotated[float, Field(gt=0, le=1)] = 0.5
+    # 안내 음성을 미리 만들 때, 음성 합성 서버에 닿지 못하면 다시 해 보는 간격(초).
+    notice_prepare_retry_seconds: Annotated[float, Field(gt=0)] = 60.0
 
 
 class ToolGatewaySettings(FridaySettings):

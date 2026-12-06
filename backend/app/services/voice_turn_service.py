@@ -38,6 +38,7 @@ from backend.app.services.answer_replay import AnswerReplay
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService, SpokenInput
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
+from backend.app.services.operating_mode_reader import OperatingModeReader
 from backend.app.services.speech_service import (
     ResumeSentence,
     Speech,
@@ -49,6 +50,7 @@ from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
     NOTICE_ANSWER_UNCLEAR,
     NOTICE_ANSWER_UNCLEAR_STRICT,
+    NOTICE_MINIMAL_MODE,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
     NOTICE_NOTHING_TO_REPEAT,
@@ -70,6 +72,7 @@ from backend.app.services.voice_phrases import (
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.messages import SourceRef, StopReport
 from shared.config.settings import VoiceSettings
+from shared.domain.operating_mode import OperatingMode
 from shared.domain.tools import DecisionChannel, PermissionGrade
 from shared.domain.voice import PCM_SAMPLE_BYTES, UtteranceOutcome, VoiceActivity
 from shared.protocol.envelope import Envelope
@@ -304,6 +307,7 @@ class VoiceTurnService:
         settings: VoiceSettings,
         approvals: ApprovalService | None = None,
         alarms: AlarmService | None = None,
+        operating_mode: OperatingModeReader | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
@@ -316,6 +320,8 @@ class VoiceTurnService:
         @param settings: 음성 대화의 한도(환경변수에서 읽은 값)
         @param approvals: 승인 서비스. 넘기면 승인을 묻는 말에 음성으로 한 대답을 받습니다.
         @param alarms: 알람 서비스. 넘기면 울리는 알람에 한 대답("일어났어", "5분만 더")을 받습니다.
+        @param operating_mode: 지금의 GPU 운영 모드를 읽는 함수. 넘기면 최소 모드에서 말을 알아듣지
+            못하거나 답하지 못할 때 그 까닭을 말합니다(VR-02).
         @param now: 지금 시각(UTC)을 주는 함수. 대답을 기다릴 남은 시간을 셉니다.
         """
         self._host = host
@@ -327,6 +333,7 @@ class VoiceTurnService:
         self._settings = settings
         self._approvals = approvals
         self._alarms = alarms
+        self._operating_mode = operating_mode
         self._now = now
         # 말로 전한 가장 최근의 답. "다시 말해 줘"와 "계속해"가 씁니다(VR-13).
         self._replay = AnswerReplay(conversations=conversations)
@@ -505,7 +512,9 @@ class VoiceTurnService:
         except SpeechEngineError as error:
             logger.warning("말을 글로 바꾸지 못했습니다: %s", error)
             await self._reply(utterance, UtteranceOutcome.ACCEPTED)
-            await self._say_notice(utterance, NOTICE_NOT_HEARD)
+            # 최소 모드에서는 음성 인식 서버가 내려가 있습니다. 못 들은 까닭을 모드로 말합니다(VR-02).
+            notice = NOTICE_MINIMAL_MODE if await self._is_minimal_mode() else NOTICE_NOT_HEARD
+            await self._say_notice(utterance, notice)
             return
 
         # 2) 잡음이나 빈 인식은 입력으로 세지 않습니다(VR-01).
@@ -582,7 +591,8 @@ class VoiceTurnService:
             )
         except ApiError as error:
             logger.info("음성 턴을 시작하지 못했습니다: %s", error.code)
-            await self._say_notice(utterance, notice_for_error(error.code))
+            notice = notice_for_error(error.code, is_minimal_mode=await self._is_minimal_mode())
+            await self._say_notice(utterance, notice)
             return
 
         delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
@@ -734,6 +744,12 @@ class VoiceTurnService:
         question.reasks += 1
         notice = NOTICE_ANSWER_UNCLEAR_STRICT if question.is_strict else NOTICE_ANSWER_UNCLEAR
         question.speech = self._say_aside(question, notice)
+
+    async def _is_minimal_mode(self) -> bool:
+        """지금이 대화 모델과 음성 서버를 내려 둔 최소 모드인지 봅니다."""
+        if self._operating_mode is None:
+            return False
+        return await self._operating_mode() is OperatingMode.MINIMAL
 
     async def _say_notice(self, utterance: _Utterance, text: str) -> None:
         """답 대신 안내 문구를 말합니다. 대화 기록에는 남기지 않습니다."""

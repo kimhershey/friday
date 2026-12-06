@@ -58,6 +58,31 @@ _NOTICES_BY_ERROR_CODE = {
     "conversation_busy": "앞선 답을 아직 쓰고 있어요. 끝난 뒤에 다시 말씀해 주세요.",
 }
 
+# 최소 모드라 말을 알아듣거나 답할 수 없을 때(VR-02). 음성 서버가 내려가 있어 미리 만든 소리로 나갑니다.
+NOTICE_MINIMAL_MODE = (
+    "지금은 최소 모드라 말을 알아듣거나 답할 수 없어요. 운영 모드를 바꾼 뒤에 다시 불러 주세요."
+)
+
+# 미리 소리로 만들어 두는 안내(VR-02). 음성 합성 서버를 쓸 수 없을 때에도 이 말들은 소리로 나갑니다.
+FIXED_NOTICES: tuple[str, ...] = (
+    NOTICE_MINIMAL_MODE,
+    NOTICE_NOT_HEARD,
+    NOTICE_NO_ANSWER,
+    *_NOTICES_BY_ERROR_CODE.values(),
+    NOTICE_ON_SCREEN,
+    NOTICE_SENSITIVE_HIDDEN,
+    NOTICE_STOPPED,
+    NOTICE_NOTHING_TO_REPEAT,
+    NOTICE_WILL_CHECK,
+    NOTICE_WILL_DO,
+    NOTICE_PROCEEDING,
+    NOTICE_ANSWER_UNCLEAR,
+    NOTICE_ANSWER_UNCLEAR_STRICT,
+)
+
+# 대화 모델을 쓸 수 없다는 오류 코드. 최소 모드에서는 까닭을 모드로 말합니다.
+_MODEL_MISSING_CODES = frozenset({"slot_empty", "engine_loading", "engine_unavailable"})
+
 # 멈춤 명령으로 보는 말(VR-21). 빈칸과 문장 부호를 뺀 글로 견줍니다.
 _STOP_COMMANDS = frozenset(
     {
@@ -125,13 +150,16 @@ _CONTINUE_COMMANDS = frozenset(
 _NOT_LETTERS = re.compile(r"[^0-9A-Za-z가-힣]+")
 
 
-def notice_for_error(code: str) -> str:
+def notice_for_error(code: str, *, is_minimal_mode: bool = False) -> str:
     """
     턴을 시작하지 못한 까닭에 맞는 안내 문구를 고릅니다.
 
     @param code: API 오류 코드
+    @param is_minimal_mode: 지금이 최소 모드인지. 모델이 없는 까닭을 모드로 말합니다(VR-02).
     @returns: 소리 내어 말할 문구
     """
+    if is_minimal_mode and code in _MODEL_MISSING_CODES:
+        return NOTICE_MINIMAL_MODE
     return _NOTICES_BY_ERROR_CODE.get(code, NOTICE_NO_ANSWER)
 
 

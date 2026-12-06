@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
+from typing import Protocol
 
 from backend.app.ports.speech_engines import (
     SpeechEngineError,
@@ -369,6 +370,22 @@ class Speech:
             self.end(SpeechEndReason.DISCONNECTED)
 
 
+class NoticeVoices(Protocol):
+    """미리 만들어 둔 안내 음성을 찾는 약속(VR-02)."""
+
+    async def find(self, text: str) -> SynthesizedSpeech | None:
+        """
+        @param text: 소리 내어 읽을 글
+        @returns: 미리 만든 소리. 없으면 None
+        """
+        ...
+
+
+def _scaled(speech: SynthesizedSpeech, gain: float) -> SynthesizedSpeech:
+    """소리의 크기를 지금의 음량으로 맞춥니다."""
+    return SynthesizedSpeech(audio=scale_pcm16(speech.audio, gain), sample_rate=speech.sample_rate)
+
+
 class SpeechService:
     """말하기 서비스. 호스트 에이전트가 하나뿐이므로 소리는 한 곳으로만 나갑니다."""
 
@@ -381,6 +398,7 @@ class SpeechService:
         synthesizer: SpeechSynthesizer,
         playback_margin_seconds: float,
         style: Callable[[], SpeechStyle] = SpeechStyle,
+        notice_voices: NoticeVoices | None = None,
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 재생 진행 메시지의 처리기를 여기에 등록합니다.
@@ -389,6 +407,7 @@ class SpeechService:
         @param synthesizer: 음성 합성 어댑터
         @param playback_margin_seconds: 재생이 끝났다는 알림을, 보낸 음성의 길이보다 더 기다리는 시간
         @param style: 지금 문장을 말할 속도와 크기를 주는 함수(VR-14). 넘기지 않으면 보통으로 말합니다.
+        @param notice_voices: 미리 만들어 둔 안내 음성(VR-02). 음성을 만들지 못할 때 여기서 찾습니다.
         """
         self.host = host
         self.voice = voice
@@ -396,6 +415,7 @@ class SpeechService:
         self._stream = stream
         self._synthesizer = synthesizer
         self._style = style
+        self._notice_voices = notice_voices
         self._active: dict[str, Speech] = {}
         # 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 화면이 이 값으로 알림을 보입니다.
         self._output = SpeechOutputStatus()
@@ -483,8 +503,13 @@ class SpeechService:
                 )
                 continue
             self._report_output(is_failing=False)
-            scaled = scale_pcm16(synthesized.audio, style.gain)
-            return SynthesizedSpeech(audio=scaled, sample_rate=synthesized.sample_rate)
+            return _scaled(synthesized, style.gain)
+
+        # 정해 둔 안내라면 미리 만들어 둔 소리로 말합니다(VR-02). 음량만 지금 값으로 맞춥니다.
+        if self._notice_voices is not None:
+            prepared = await self._notice_voices.find(text)
+            if prepared is not None:
+                return _scaled(prepared, style.gain)
         self._report_output(is_failing=True)
         return None
 

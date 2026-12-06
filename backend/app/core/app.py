@@ -60,6 +60,7 @@ from backend.app.routers import (
     voice_session,
     voice_status,
 )
+from backend.app.services import alarm_phrases, voice_phrases
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
@@ -84,7 +85,9 @@ from backend.app.services.memory_service import MemoryService
 from backend.app.services.model_eval_service import ModelEvalService
 from backend.app.services.model_service import ModelService
 from backend.app.services.model_upload_service import ModelUploadService
+from backend.app.services.notice_voice_service import NoticeVoiceService
 from backend.app.services.operating_mark_service import OperatingMarkService
+from backend.app.services.operating_mode_reader import build_operating_mode_reader
 from backend.app.services.permission_settings_service import PermissionSettingsService
 from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.quiet_hours_service import QuietHoursService
@@ -197,6 +200,7 @@ def create_app(
         await quiet_hours_service.load()
         # 설정 창이나 말로 정한 말하는 속도와 음량을 읽어 듭니다.
         await voice_output_service.load()
+        notice_voice_service.start()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
         # 앞선 실행에서 수행하다 남은 명령 예약은 실패로 닫습니다. 반쯤 한 일을 되풀이하지 않습니다.
@@ -211,6 +215,7 @@ def create_app(
         if boot_mode is not None:
             await display_service.set_mode(boot_mode)
         yield
+        await notice_voice_service.aclose()
         await input_record_service.aclose()
         await audio_device_service.aclose()
         await hotkey_settings_service.aclose()
@@ -424,6 +429,13 @@ def create_app(
         timezone=settings.app.timezone,
     )
     # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
+    # 정해 둔 안내는 미리 소리로 만들어 둡니다. 음성 합성 서버를 쓸 수 없을 때 이 소리로 말합니다(VR-02).
+    notice_voice_service = NoticeVoiceService(
+        storage=data_storage,
+        synthesizer=speech_synthesizer,
+        texts=(*voice_phrases.FIXED_NOTICES, *alarm_phrases.FIXED_NOTICES),
+        retry_seconds=settings.voice.notice_prepare_retry_seconds,
+    )
     speech_service = SpeechService(
         host=host_connection_service,
         voice=voice_session_service,
@@ -431,6 +443,7 @@ def create_app(
         synthesizer=speech_synthesizer,
         playback_margin_seconds=settings.voice.playback_margin_seconds,
         style=voice_output_service.style,
+        notice_voices=notice_voice_service,
     )
     # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
     alarm_service = AlarmService(
@@ -473,6 +486,7 @@ def create_app(
         settings=settings.voice,
         approvals=approval_service,
         alarms=alarm_service,
+        operating_mode=build_operating_mode_reader(session_factory),
     )
 
     model_service = ModelService(session_factory=session_factory, storage=data_storage)
@@ -563,6 +577,8 @@ def create_app(
     app.state.status_stream_service = status_stream_service
     app.state.voice_session_service = voice_session_service
     app.state.voice_turn_service = voice_turn_service
+    app.state.notice_voice_service = notice_voice_service
+    app.state.speech_service = speech_service
     app.state.display_service = display_service
     app.state.ui_settings_service = ui_settings_service
     app.state.permission_settings_service = permission_settings_service

@@ -9,6 +9,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -26,8 +27,10 @@ from backend.app.schemas.voice_status import (
     VoiceTurnView,
 )
 from backend.app.services.alarm_phrases import NOTICE_DISMISSED
+from backend.app.services.notice_voice_service import NoticeVoiceService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
+    NOTICE_MINIMAL_MODE,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
     NOTICE_ON_SCREEN,
@@ -50,7 +53,10 @@ from harness.engines.scripted import text_script
 from shared.config.settings import VoiceSettings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.schedules import ScheduleRunRow
+from shared.db.tables.settings import SettingRow
+from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
@@ -83,6 +89,7 @@ from shared.protocol.host_link import (
     pack_audio,
 )
 from shared.protocol.service_token import build_authorization_value
+from shared.storage.local_file_storage import LocalFileStorage
 
 pytestmark = pytest.mark.db
 
@@ -115,6 +122,7 @@ def app(
     engines: ScriptedEngines,
     recognizer: FakeRecognizer,
     synthesizer: FakeSynthesizer,
+    tmp_path: Path,
 ) -> FastAPI:
     voice = VoiceSettings(
         max_utterance_seconds=_MAX_UTTERANCE_SECONDS,
@@ -127,6 +135,8 @@ def app(
         chat_engines=engines,
         recognizer=recognizer,
         synthesizer=synthesizer,
+        # 미리 만든 안내 음성이 다른 시험으로 새지 않게, 시험마다 빈 저장소를 씁니다.
+        storage=LocalFileStorage(tmp_path),
     )
 
 
@@ -835,6 +845,40 @@ async def test_sensitive_values_are_shown_but_never_read_aloud(
         ("user", "와이파이 비밀번호 읽어 줘", "voice", False),
         ("assistant", answer, "model", False),
     ]
+
+
+async def test_minimal_mode_is_told_with_a_prepared_voice(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    # 안내 음성을 미리 만들어 둔 뒤, 최소 모드가 되어 음성 인식 서버와 음성 합성 서버가 내려갑니다.
+    notices: NoticeVoiceService = app.state.notice_voice_service
+    assert await notices.prepare() is True
+    synthesizer.texts.clear()
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(OPERATING_MODE_SETTING_KEY, "minimal")
+    recognizer.results.append(SpeechEngineError("음성 인식 서버가 답하지 않습니다"))
+    synthesizer.failures_left = 99
+
+    try:
+        await _say(agent, "u1")
+        await _accepted(agent, "u1")
+        pieces = await _play_to_the_end(agent)
+        await app.state.voice_turn_service.drain()
+    finally:
+        async with session_scope(create_session_factory(db_engine)) as session:
+            await session.execute(
+                delete(SettingRow).where(SettingRow.key == OPERATING_MODE_SETTING_KEY)
+            )
+
+    # 못 들은 까닭을 모드로 말하고, 합성이 안 되어도 미리 만든 소리가 나갑니다(VR-02).
+    assert set(synthesizer.texts) == {NOTICE_MINIMAL_MODE}
+    audio = b"".join(piece.audio for piece in pieces)
+    assert len(audio) == len(NOTICE_MINIMAL_MODE) * BYTES_PER_CHARACTER
+    assert app.state.speech_service.output == SpeechOutputStatus(is_failing=False)
 
 
 async def test_failed_turn_is_announced(
