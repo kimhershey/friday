@@ -1,12 +1,15 @@
 """
 @file sound_fakes.py
-@description 마이크와 스피커 어댑터의 테스트가 쓰는 가짜 소리 흐름입니다.
+@description 마이크와 스피커 어댑터의 테스트가 쓰는 가짜 소리 흐름과, 가짜 프로그램 음량입니다.
 @module agent.tests.sound_fakes
 
 실제 장치의 스레드가 하는 일(토막을 넘겨주기, 낼 소리를 가져가기)을 테스트가 손으로 합니다.
 """
 
-from agent.audio.ports import AudioDeviceError
+from collections.abc import Mapping
+
+from agent.audio.ports import AudioDeviceError, ProgramSound
+from agent.audio.sound_ducking import DuckedVolume
 from agent.audio.sound_streams import (
     CaptureCallback,
     RenderCallback,
@@ -119,3 +122,42 @@ class FakeEchoEngine:
             raise RuntimeError("시험용 오류")
         self.captured.append(frame)
         return frame
+
+
+class FakeProgramVolumes:
+    """다른 프로그램들의 음량을 흉내 냅니다(VR-17). 이름마다 음량을 주면 모두 소리를 내는 것으로 둡니다."""
+
+    def __init__(self, **programs: float) -> None:
+        self.levels: dict[str, float] = dict(programs)
+        self.playing: set[str] = set(programs)
+        self.writes: list[dict[str, float]] = []
+        self.is_broken = False
+
+    def read(self) -> list[ProgramSound]:
+        if self.is_broken:
+            raise OSError("읽지 못함")
+        return [
+            ProgramSound(key=key, volume=level, is_playing=key in self.playing)
+            for key, level in self.levels.items()
+        ]
+
+    def write(self, volumes: Mapping[str, float]) -> None:
+        if self.is_broken:
+            raise OSError("바꾸지 못함")
+        self.writes.append(dict(volumes))
+        for key, level in volumes.items():
+            if key in self.levels:
+                self.levels[key] = level
+
+
+class FakeDuckingMemory:
+    """낮춰 둔 음량을 적어 두는 곳을 흉내 냅니다."""
+
+    def __init__(self, **saved: DuckedVolume) -> None:
+        self.saved: dict[str, DuckedVolume] = dict(saved)
+
+    def load(self) -> dict[str, DuckedVolume]:
+        return dict(self.saved)
+
+    def save(self, volumes: Mapping[str, DuckedVolume]) -> None:
+        self.saved = dict(volumes)

@@ -5,14 +5,17 @@
 """
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
 from pydantic import BaseModel
 
+from agent.audio.sound_ducking import DuckedVolume, SoundDucker
 from agent.audio.wake_tone import Tone
 from agent.link.ports import LinkChannel
+from agent.tests.sound_fakes import FakeDuckingMemory, FakeProgramVolumes
 from agent.tests.voice_fakes import (
     FRAME_SECONDS,
     SAMPLE_RATE,
@@ -685,3 +688,68 @@ async def test_emergency_stop_works_without_the_backend(voice: _Voice) -> None:
     await voice.session.emergency_stop()
 
     assert voice.speaker.stop_count == 1
+
+
+async def test_other_programs_are_quieter_while_friday_speaks() -> None:
+    volumes = FakeProgramVolumes(music=0.8)
+    memory = FakeDuckingMemory()
+    link = FakeLink()
+    speaker = FakeSpeaker()
+    session = VoiceSession(
+        link,
+        FakeMicrophone(),
+        speaker,
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        ducker=SoundDucker(volumes, memory, ratio=0.25, restore_delay_seconds=0.01),
+    )
+    router: MessageRouter[LinkChannel] = MessageRouter()
+    session.register_handlers(router)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+    voice = _Voice(
+        session, link, FakeMicrophone(), speaker, FakeWakeWord(), FakeSpeechDetector(), router
+    )
+
+    # 1) 말하는 동안 음악의 음량을 낮추고(VR-17), 말이 끝나면 되돌립니다.
+    speaker.hold()
+    await voice.deliver_speech("s1", b"one")
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.2))
+    speaker.release()
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.8))
+
+    # 2) 말하는 도중에 에이전트가 내려가도 낮춘 음량을 남기지 않습니다.
+    speaker.hold()
+    await voice.deliver_speech("s2", b"two")
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.2))
+    speaker.release()
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert volumes.levels["music"] == pytest.approx(0.8)
+    assert memory.saved == {}
+
+
+async def test_a_volume_left_lowered_last_time_is_restored_at_start() -> None:
+    volumes = FakeProgramVolumes(music=0.2)
+    memory = FakeDuckingMemory(music=DuckedVolume(original=0.8, lowered=0.2, at=time.time()))
+    session = VoiceSession(
+        FakeLink(),
+        FakeMicrophone(),
+        FakeSpeaker(),
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        ducker=SoundDucker(volumes, memory, ratio=0.25, restore_delay_seconds=0.01),
+    )
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.8))
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert memory.saved == {}

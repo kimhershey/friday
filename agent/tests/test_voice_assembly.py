@@ -14,9 +14,14 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from agent.settings import AgentSettings
-from agent.tests.sound_fakes import FakeStreams
+from agent.tests.sound_fakes import FakeProgramVolumes, FakeStreams
 from agent.tests.voice_fakes import FakeLink, until
-from agent.voice.assembly import Voice, build_voice, build_wake_probe_rules
+from agent.voice.assembly import (
+    Voice,
+    build_sound_ducker,
+    build_voice,
+    build_wake_probe_rules,
+)
 from agent.wake.silero_speech_detector import VAD_SAMPLE_RATE, WINDOW_SAMPLES
 from agent.wake.wake_phrase import DEFAULT_WAKE_FORMS
 from shared.config.settings import (
@@ -216,3 +221,32 @@ async def test_other_speech_never_leaves_the_pc() -> None:
 
     # 호출어로 시작하지 않은 말은 백엔드로 보내지 않습니다(NF-07).
     assert link.kinds() == [KIND_VOICE_LISTENING]
+
+
+def test_the_ducker_is_built_only_when_other_volumes_can_be_handled(tmp_path: Path) -> None:
+    audio = AgentAudioSettings(ducking_state_path=tmp_path / "ducked.json", _env_file=None)
+    turned_off = AgentAudioSettings(ducking_enabled=False, _env_file=None)
+    volumes = FakeProgramVolumes(music=0.8)
+
+    # Windows가 아니면 음량을 다루는 구현이 없어 낮추지 않습니다(VR-17). 설정으로 꺼도 같습니다.
+    assert build_sound_ducker(audio, lambda: None) is None
+    assert build_sound_ducker(turned_off, lambda: volumes) is None
+    assert build_sound_ducker(audio, lambda: volumes) is not None
+
+
+async def test_the_built_ducker_writes_its_record_where_the_settings_say(tmp_path: Path) -> None:
+    state_path = tmp_path / "state" / "ducked.json"
+    audio = AgentAudioSettings(
+        ducking_state_path=state_path, ducking_ratio=0.5, ducking_restore_seconds=0, _env_file=None
+    )
+    volumes = FakeProgramVolumes(music=0.8)
+    ducker = build_sound_ducker(audio, lambda: volumes)
+    assert ducker is not None
+
+    ducker.speech_started()
+    await until(lambda: volumes.levels["music"] == 0.4)
+    assert state_path.exists()
+
+    await ducker.aclose()
+    assert volumes.levels["music"] == 0.8
+    assert not state_path.exists()

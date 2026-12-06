@@ -6,6 +6,7 @@
 음성은 문장 단위로 오고, 긴 문장은 여러 조각으로 나뉘어 옵니다. 문장을 내기 시작할 때마다
 알려서 백엔드가 실제로 말한 데까지를 알게 합니다(VR-19). 멈추라고 하면 남은 소리를 버리고
 바로 조용히 합니다(VO-05). 백엔드가 음성을 만들지 못해 그친 말하기는 안내음으로 끝냅니다(VR-18).
+소리를 내기 시작한 때와 그친 때를 알려, 그동안 다른 프로그램의 소리를 낮출 수 있게 합니다(VR-17).
 """
 
 import asyncio
@@ -51,6 +52,18 @@ class PlaybackListener(Protocol):
         ...
 
 
+class SpeakingWatcher(Protocol):
+    """프라이데이의 소리가 나는 동안을 알고 싶은 쪽(VR-17). 부른 자리를 붙잡지 않아야 합니다."""
+
+    def speech_started(self) -> None:
+        """조용하다가 소리를 내기 시작했습니다."""
+        ...
+
+    def speech_ended(self) -> None:
+        """내던 소리가 끝났거나 멈췄습니다."""
+        ...
+
+
 @dataclass(frozen=True)
 class _Audio:
     """재생을 기다리는 소리 조각."""
@@ -78,15 +91,18 @@ class SpeechPlayer:
         listener: PlaybackListener,
         *,
         failure_tone: Tone | None = None,
+        watcher: SpeakingWatcher | None = None,
     ) -> None:
         """
         @param speaker: 스피커 출력
         @param listener: 재생의 진행을 받는 쪽
         @param failure_tone: 백엔드가 음성을 만들지 못했을 때 내는 안내음(VR-18). 없으면 내지 않습니다.
+        @param watcher: 소리가 나는 동안을 알고 싶은 쪽(VR-17). 없으면 알리지 않습니다.
         """
         self._speaker = speaker
         self._listener = listener
         self._failure_tone = failure_tone
+        self._watcher = watcher
         self._queue: deque[_Audio | _End] = deque()
         self._has_items = asyncio.Event()
         self._stopped: deque[str] = deque(maxlen=_STOPPED_MEMORY)
@@ -174,7 +190,7 @@ class SpeechPlayer:
 
         # 3) 내고 있던 것이면 스피커를 바로 조용히 합니다.
         if is_current_stopped:
-            self._current_id = None
+            self._hold(None)
             self._current_segment = None
             await self._speaker.stop()
         return targets
@@ -182,7 +198,7 @@ class SpeechPlayer:
     async def _play(self, item: _Audio) -> None:
         # 1) 말하기와 문장의 시작을 알립니다.
         if item.speech_id != self._current_id:
-            self._current_id = item.speech_id
+            self._hold(item.speech_id)
             self._current_segment = None
             await self._listener.playback_began(item.speech_id)
         if item.segment != self._current_segment and self._is_live(item.speech_id):
@@ -213,7 +229,7 @@ class SpeechPlayer:
             return
 
         # 3) 끝났음을 알립니다.
-        self._current_id = None
+        self._hold(None)
         self._current_segment = None
         is_completed = had_audio and not item.has_failed
         await self._listener.playback_finished(item.speech_id, is_completed=is_completed)
@@ -229,7 +245,7 @@ class SpeechPlayer:
         if tone is None:
             return True
         # 안내음을 내는 동안에도 멈추라는 말을 들을 수 있게, 이 말하기를 내고 있는 것으로 둡니다.
-        self._current_id = speech_id
+        self._hold(speech_id)
         await self._speaker.play(tone.audio, tone.sample_rate)
         if not self._is_live(speech_id):
             return False
@@ -246,9 +262,25 @@ class SpeechPlayer:
         self._queue = deque(item for item in self._queue if item.speech_id != speech_id)
         self._stopped.append(speech_id)
         if self._current_id == speech_id:
-            self._current_id = None
+            self._hold(None)
             self._current_segment = None
         await self._listener.playback_finished(speech_id, is_completed=False)
+
+    def _hold(self, speech_id: str | None) -> None:
+        """
+        내고 있는 말하기를 바꿉니다. 조용하다가 소리를 내기 시작했거나 소리가 그쳤으면 알립니다.
+
+        @param speech_id: 이제 내는 말하기의 식별 값. 내는 것이 없으면 None
+        """
+        was_speaking = self._current_id is not None
+        is_speaking = speech_id is not None
+        self._current_id = speech_id
+        if self._watcher is None or was_speaking == is_speaking:
+            return
+        if is_speaking:
+            self._watcher.speech_started()
+        else:
+            self._watcher.speech_ended()
 
     def _is_live(self, speech_id: str) -> bool:
         """내고 있는 말하기가 그대로인지(도중에 멈추지 않았는지)."""

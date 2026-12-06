@@ -352,3 +352,92 @@ async def test_a_broken_speaker_ends_the_speech_and_the_next_one_still_plays(
     assert finished == [("finished", "s1", False), ("finished", "s2", True)]
     # 내지 못한 말하기의 남은 소리는 버렸습니다.
     assert speaker.played == [(_PIECE, SAMPLE_RATE)]
+
+
+class _Watcher:
+    """소리가 나는 동안을 받아 적습니다."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def speech_started(self) -> None:
+        self.events.append("started")
+
+    def speech_ended(self) -> None:
+        self.events.append("ended")
+
+
+@pytest.fixture
+def watcher() -> _Watcher:
+    return _Watcher()
+
+
+@pytest.fixture
+async def watched_player(
+    speaker: FakeSpeaker, listener: _Listener, watcher: _Watcher, tone: Tone
+) -> AsyncIterator[SpeechPlayer]:
+    speech_player = SpeechPlayer(speaker, listener, failure_tone=tone, watcher=watcher)
+    task = asyncio.create_task(speech_player.run())
+    yield speech_player
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_the_watcher_hears_when_sound_starts_and_ends(
+    watched_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener, watcher: _Watcher
+) -> None:
+    speaker.hold()
+    watched_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_audio("s1", 1, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s1", has_failed=False)
+    await until(lambda: watcher.events == ["started"])
+
+    # 문장이 이어져도 시작은 한 번만 알리고, 다 낸 뒤에 끝을 알립니다(VR-17).
+    speaker.release()
+    await until(lambda: listener.has_finished("s1"))
+    assert watcher.events == ["started", "ended"]
+
+    # 다음 말하기에서 다시 알립니다.
+    watched_player.add_audio("s2", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s2", has_failed=False)
+    await until(lambda: listener.has_finished("s2"))
+    assert watcher.events == ["started", "ended", "started", "ended"]
+
+
+async def test_the_watcher_hears_the_end_when_speech_is_stopped(
+    watched_player: SpeechPlayer, speaker: FakeSpeaker, watcher: _Watcher
+) -> None:
+    speaker.hold()
+    watched_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s1", has_failed=False)
+    await until(lambda: watcher.events == ["started"])
+
+    assert await watched_player.stop("s1")
+
+    assert watcher.events == ["started", "ended"]
+    speaker.release()
+
+
+async def test_the_watcher_is_not_told_about_speech_that_made_no_sound(
+    speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    watcher = _Watcher()
+    silent_player = SpeechPlayer(speaker, listener, watcher=watcher)
+    task = asyncio.create_task(silent_player.run())
+
+    silent_player.add_end("s1", has_failed=False)
+    await until(lambda: listener.has_finished("s1"))
+    assert not await silent_player.stop("s1")
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert watcher.events == []
+
+
+async def test_the_watcher_hears_the_failure_tone_as_sound(
+    watched_player: SpeechPlayer, listener: _Listener, watcher: _Watcher
+) -> None:
+    watched_player.add_end("s1", has_failed=True)
+    await until(lambda: listener.has_finished("s1"))
+
+    assert watcher.events == ["started", "ended"]
