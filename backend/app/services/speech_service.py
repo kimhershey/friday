@@ -61,16 +61,32 @@ type SpeechCallback = Callable[[], None]
 
 
 @dataclass(frozen=True)
+class ResumeSentence:
+    """
+    끊긴 말하기에서, 이어 말할 때 다시 소리 낼 문장 하나(VR-13).
+
+    @param text: 문장의 글
+    @param is_heard_before: 앞서 소리 내기 시작한 문장인지. 끊긴 문장은 처음부터 다시 말하되
+        기록에는 이미 들어 있으므로 다시 남기지 않습니다.
+    """
+
+    text: str
+    is_heard_before: bool
+
+
+@dataclass(frozen=True)
 class SpeechOutcome:
     """
     말하기 하나의 결과.
 
     @param reason: 끝난 까닭
     @param spoken_text: 실제로 소리 낸 데까지의 글(기록에 남길 것만)
+    @param resume: 끝까지 전하지 못했을 때, 끊긴 문장부터 남은 문장. 다 전했으면 비어 있습니다.
     """
 
     reason: SpeechEndReason
     spoken_text: str
+    resume: tuple[ResumeSentence, ...] = ()
 
     @property
     def is_delivered(self) -> bool:
@@ -87,6 +103,7 @@ class _Segment:
     @param text: 원래 글(기록에 남기는 글)
     @param speakable: 소리 내어 읽을 글. 읽을 것이 없으면 빈 글
     @param is_recorded: 대화 기록에 남길 글인지. 안내 문구는 남기지 않습니다.
+    @param is_resumable: 끊기면 이어 말할 문장인지. 답의 문장은 이어 말하고 안내 문구는 버립니다.
     @param is_discarded: 보내기 전에 버렸는지
     """
 
@@ -94,6 +111,7 @@ class _Segment:
     text: str
     speakable: str
     is_recorded: bool
+    is_resumable: bool
     is_discarded: bool = False
 
 
@@ -141,18 +159,27 @@ class Speech:
         return self._outcome is not None
 
     @property
+    def resume(self) -> tuple[ResumeSentence, ...]:
+        """끝까지 전하지 못하고 끝난 말하기의, 끊긴 문장부터 남은 문장. 그 밖에는 비어 있습니다."""
+        if self._outcome is None:
+            return ()
+        return self._outcome.resume
+
+    @property
     def spoken_text(self) -> str:
         """지금까지 실제로 소리 낸 데까지의 글."""
         if self._outcome is not None:
             return self._outcome.spoken_text
         return self._text_until(self._last_started)
 
-    def say(self, text: str, *, is_recorded: bool = True) -> None:
+    def say(self, text: str, *, is_recorded: bool = True, is_repeat: bool = False) -> None:
         """
         문장 하나를 말할 차례에 넣습니다. 닫았거나 끝난 뒤에는 아무 일도 하지 않습니다.
 
         @param text: 말할 문장. 읽을 수 없는 부분(코드, 주소, 꾸밈 기호)은 빼고 소리 냅니다.
         @param is_recorded: 대화 기록에 남길 글인지. 안내 문구는 False로 넣습니다.
+        @param is_repeat: 앞서 한 답의 문장을 다시 말하는 것인지(VR-13). 기록에 이미 있으므로
+            `is_recorded`는 False로 넣되, 끊기면 이어 말할 문장으로 칩니다.
         """
         if self._is_closed:
             return
@@ -161,6 +188,7 @@ class Speech:
             text=text,
             speakable=speakable_text(text),
             is_recorded=is_recorded,
+            is_resumable=is_recorded or is_repeat,
         )
         self._segments.append(segment)
         self._queue.put_nowait(segment)
@@ -215,8 +243,13 @@ class Speech:
         if reason is SpeechEndReason.COMPLETED and self._has_failed:
             reason = SpeechEndReason.FAILED
 
-        last_spoken = len(self._segments) if reason in _DELIVERED_REASONS else self._last_started
-        self._outcome = SpeechOutcome(reason=reason, spoken_text=self._text_until(last_spoken))
+        is_delivered = reason in _DELIVERED_REASONS
+        last_spoken = len(self._segments) if is_delivered else self._last_started
+        self._outcome = SpeechOutcome(
+            reason=reason,
+            spoken_text=self._text_until(last_spoken),
+            resume=() if is_delivered else self._resume_from(self._last_started),
+        )
         self._is_closed = True
         self._speaking.close()
         self._service.forget(self)
@@ -234,6 +267,21 @@ class Speech:
             segment.text
             for segment in self._segments
             if segment.is_recorded and not segment.is_discarded and segment.index <= last_index
+        )
+
+    def _resume_from(self, last_started: int) -> tuple[ResumeSentence, ...]:
+        """
+        끊긴 문장부터 남은 문장을 모읍니다. 소리가 나기 전에 그쳤으면 처음부터입니다.
+
+        @param last_started: 소리 내기 시작한 마지막 문장의 번호. 없으면 -1
+        """
+        return tuple(
+            ResumeSentence(
+                text=segment.text,
+                is_heard_before=not segment.is_recorded or segment.index <= last_started,
+            )
+            for segment in self._segments
+            if segment.is_resumable and not segment.is_discarded and segment.index >= last_started
         )
 
     async def _run(self) -> None:

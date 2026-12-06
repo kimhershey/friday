@@ -7,6 +7,9 @@
 알아들은 글로 대화 서비스의 턴을 돌려 문장이 나오는 대로 말하기 서비스에 넘깁니다.
 말하는 중이나 생각하는 중에 새 말이 시작되면 하던 답을 그만둡니다(VO-05).
 
+"다시 말해 줘"에는 직전 답을 그대로 다시 들려주고, "계속해"에는 끊긴 답을 끊긴 곳부터 이어
+말합니다(VR-13). 무엇을 말할지는 `answer_replay.py`가 정합니다.
+
 도구를 쓰는 음성 명령은 먼저 말로 답하고 그 말을 다 들려준 뒤에 수행합니다(VR-21). 2·3등급은
 대상과 동작을 말로 묻고, 그다음에 온 말을 승인의 대답으로 받습니다(VR-08). 대답을 기다리는
 동안의 새 말은 하던 턴을 멈추지 않습니다.
@@ -31,10 +34,16 @@ from backend.app.schemas.conversations import (
 )
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnPhase, VoiceTurnView
 from backend.app.services.alarm_service import AlarmService
+from backend.app.services.answer_replay import AnswerReplay
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService, SpokenInput
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
-from backend.app.services.speech_service import Speech, SpeechService
+from backend.app.services.speech_service import (
+    ResumeSentence,
+    Speech,
+    SpeechOutcome,
+    SpeechService,
+)
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
@@ -42,11 +51,14 @@ from backend.app.services.voice_phrases import (
     NOTICE_ANSWER_UNCLEAR_STRICT,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
+    NOTICE_NOTHING_TO_REPEAT,
     NOTICE_ON_SCREEN,
     NOTICE_PROCEEDING,
     NOTICE_WILL_CHECK,
     NOTICE_WILL_DO,
+    AnswerCommand,
     ApprovalAnswer,
+    answer_command,
     approval_question,
     classify_approval_answer,
     is_stop_command,
@@ -109,6 +121,25 @@ class _SpokenAnswer:
     def say(self, text: str, *, is_recorded: bool = True) -> None:
         """문장 하나를 말할 차례에 넣습니다."""
         self._speech.say(text, is_recorded=is_recorded)
+
+    async def say_again(self, sentences: Sequence[ResumeSentence]) -> SpeechOutcome:
+        """
+        앞서 한 답의 문장을 다시 말하고, 재생이 끝날 때까지 기다립니다(VR-13).
+
+        @param sentences: 말할 문장. 앞서 들려준 문장은 기록에 다시 남기지 않습니다.
+        @returns: 말하기의 결과. 끊겼으면 어디서 끊겼는지가 들어 있습니다.
+        """
+        # 만들 답이 없으므로, 끼어들어도 이 일을 취소하지 않고 재생이 그치기만 기다립니다.
+        self.is_generation_done = True
+        for sentence in sentences:
+            is_new = not sentence.is_heard_before
+            self._speech.say(sentence.text, is_recorded=is_new, is_repeat=not is_new)
+        self._speech.close()
+        return await self._speech.wait()
+
+    def resume(self) -> tuple[ResumeSentence, ...]:
+        """끝까지 전하지 못했을 때, 끊긴 문장부터 남은 문장. 그 밖에는 비어 있습니다."""
+        return self._speech.resume
 
     def discard_unsent(self) -> None:
         """아직 음성으로 만들지 않은 문장을 버립니다."""
@@ -297,6 +328,8 @@ class VoiceTurnService:
         self._approvals = approvals
         self._alarms = alarms
         self._now = now
+        # 말로 전한 가장 최근의 답. "다시 말해 줘"와 "계속해"가 씁니다(VR-13).
+        self._replay = AnswerReplay(conversations=conversations)
         self._current: _Utterance | None = None
         # 턴이 돌고 있는 말. 승인의 대답을 받는 동안에는 `_current`와 다릅니다.
         self._answering: _Utterance | None = None
@@ -499,7 +532,43 @@ class VoiceTurnService:
         # 5) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
         if previous is not None and not previous.done():
             await asyncio.wait([previous])
+
+        # 6) "다시 말해 줘"와 "계속해"는 앞서 한 답을 다시 들려줍니다(VR-13). 이어 말할 것이 없는
+        #    "계속해"는 보통의 말처럼 모델에 넘깁니다.
+        command = answer_command(text, call_name=self._settings.call_name)
+        if command is not None and await self._say_again(utterance, command):
+            return
         await self._answer(utterance, text, transcript.confidence)
+
+    async def _say_again(self, utterance: _Utterance, command: AnswerCommand) -> bool:
+        """
+        앞서 한 답을 다시 들려주거나 끊긴 곳부터 이어 말합니다.
+
+        @param utterance: 명령으로 알아들은 말
+        @param command: 다시 듣기인지 이어 듣기인지
+        @returns: 여기서 다뤘으면 True. 모델에 넘겨야 하면 False
+        """
+        sentences = await self._replay.plan(command)
+        if sentences is None:
+            return False
+        if not sentences:
+            await self._say_notice(utterance, NOTICE_NOTHING_TO_REPEAT)
+            return True
+
+        # 다시 말한 데까지를 적고, 끊긴 답을 더 들려줬으면 화면이 고친 기록을 다시 읽게 알립니다.
+        delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
+        utterance.delivery = delivery
+        outcome = await delivery.say_again(sentences)
+        restored = await self._replay.settle(outcome)
+        if restored is not None:
+            self._publish(
+                restored.conversation_id,
+                restored.turn_index,
+                VoiceTurnPhase.DONE,
+                restored.question,
+                restored.text,
+            )
+        return True
 
     async def _answer(self, utterance: _Utterance, text: str, confidence: float | None) -> None:
         """알아들은 말로 턴을 돌리고, 답의 문장이 나오는 대로 말합니다."""
@@ -553,6 +622,15 @@ class VoiceTurnService:
             delivery.close()
             if self._answering is utterance:
                 self._answering = None
+            # 답을 다 만든 뒤에 끊겼을 때만 남은 문장을 압니다. 그때만 "계속해"로 이어 말합니다.
+            self._replay.remember(
+                conversation_id=conversation_id,
+                turn_index=turn.turn_index,
+                question=text,
+                text="".join(answer_parts),
+                heard_text=delivery.delivered_text(),
+                resume=delivery.resume() if delivery.is_generation_done else (),
+            )
             self._publish(
                 conversation_id, turn.turn_index, VoiceTurnPhase.DONE, text, "".join(answer_parts)
             )

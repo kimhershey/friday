@@ -205,6 +205,19 @@ def _with_sources(
     return (*messages[:-1], answer.model_copy(update={"meta": meta}))
 
 
+@dataclass(frozen=True)
+class LastAnswer:
+    """
+    대화에서 가장 나중에 한 답.
+
+    @param turn_index: 답이 속한 턴의 번호
+    @param text: 기록된 답의 글
+    """
+
+    turn_index: int
+    text: str
+
+
 def _view(stored: StoredMessage) -> MessageView | None:
     """저장된 메시지를 화면용으로 바꿉니다. 화면에 보이지 않는 메시지는 None입니다."""
     message = stored.message
@@ -349,6 +362,49 @@ class ConversationService:
             if rows:
                 return rows[0].id
             return (await repository.create()).id
+
+    async def last_answer(self, conversation_id: uuid.UUID) -> LastAnswer | None:
+        """
+        대화에서 가장 나중에 한 답을 읽습니다. "다시 말해 줘"에 들려줄 답입니다(VR-13).
+
+        @param conversation_id: 대화 번호
+        @returns: 마지막 답. 아직 답이 없으면 None
+        """
+        async with session_scope(self._session_factory) as session:
+            row = await ConversationRepository(session).last_answer(conversation_id)
+        if row is None:
+            return None
+        return LastAnswer(turn_index=row.turn_index, text=row.plain_text)
+
+    async def restore_cut_answer(
+        self, conversation_id: uuid.UUID, turn_index: int, text: str, *, is_complete: bool
+    ) -> bool:
+        """
+        끊긴 답을 이어 말한 뒤, 기록된 답을 실제로 들려준 데까지로 고쳐 적습니다(VR-13, VR-19).
+
+        @param conversation_id: 대화 번호
+        @param turn_index: 끊긴 답의 턴 번호
+        @param text: 지금까지 들려준 답의 글
+        @param is_complete: 답을 끝까지 들려줬는지. 그러면 끊겼다는 표시를 지웁니다.
+        @returns: 고쳐 적었으면 True. 그 턴에 끊긴 답이 없으면(대화가 지워졌거나 답이 바뀜) False
+        """
+        async with session_scope(self._session_factory) as session:
+            repository = ConversationRepository(session)
+            row = await repository.turn_answer(conversation_id, turn_index)
+            if row is None:
+                return False
+            answer = Message.model_validate(row.content)
+            if not answer.meta.was_interrupted:
+                return False
+            meta = answer.meta.model_copy(
+                update={
+                    "was_interrupted": not is_complete,
+                    "spoken_chars": None if is_complete else len(text),
+                }
+            )
+            restored = answer.model_copy(update={"parts": (TextPart(text=text),), "meta": meta})
+            await repository.rewrite_message(row, restored)
+        return True
 
     async def prepare_turn(
         self,

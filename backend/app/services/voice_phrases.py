@@ -1,6 +1,6 @@
 """
 @file voice_phrases.py
-@description service 계층(SVC-VOICE) — 답 대신 말하는 안내 문구, 멈춤 명령을 가려내는 규칙, 승인을 말로 묻는 문구와 대답을 가려내는 규칙입니다.
+@description service 계층(SVC-VOICE) — 답 대신 말하는 안내 문구, 멈춤 명령과 답을 다시 듣는 명령을 가려내는 규칙, 승인을 말로 묻는 문구와 대답을 가려내는 규칙입니다.
 @module backend.app.services.voice_phrases
 
 음성 입력에는 언제나 음성으로 답합니다(VR-01). 오류가 나면 내부 오류 문구 대신
@@ -27,6 +27,8 @@ NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠�
 NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
 # 멈춤 명령을 따랐을 때.
 NOTICE_STOPPED = "네, 멈췄어요."
+# "다시 말해 줘"라고 했는데 들려줄 답이 아직 없을 때(VR-13).
+NOTICE_NOTHING_TO_REPEAT = "아직 다시 들려드릴 답이 없어요."
 # 멈춘 턴이 도구로 어디까지 했는지 알리는 말(AG-03). 일의 이름 뒤에 조사와 함께 붙입니다.
 _STOPPED_DONE = "이미 마쳤어요."
 _STOPPED_FAILED = "실패했어요."
@@ -69,6 +71,51 @@ _STOP_COMMANDS = frozenset(
         "취소해",
         "취소해줘",
         "스톱",
+    }
+)
+# 직전 답을 그대로 다시 들려 달라는 말(VR-13). 빈칸과 문장 부호를 뺀 글로 견줍니다.
+_REPEAT_COMMANDS = frozenset(
+    {
+        "다시말해",
+        "다시말해줘",
+        "다시말해줄래",
+        "다시말해봐",
+        "다시말해주세요",
+        "다시말씀해주세요",
+        "다시한번말해",
+        "다시한번말해줘",
+        "다시한번말해주세요",
+        "한번더말해",
+        "한번더말해줘",
+        "한번더말해주세요",
+        "다시들려줘",
+        "다시들려주세요",
+        "다시읽어줘",
+        "방금뭐라고했어",
+        "뭐라고했어",
+        "뭐라고",
+    }
+)
+# 끊긴 답을 끊긴 곳부터 이어 말하라는 말(VR-13).
+_CONTINUE_COMMANDS = frozenset(
+    {
+        "계속",
+        "계속해",
+        "계속해줘",
+        "계속해봐",
+        "계속해요",
+        "계속해주세요",
+        "계속말해",
+        "계속말해줘",
+        "계속말해주세요",
+        "이어서말해",
+        "이어서말해줘",
+        "이어서말해주세요",
+        "이어서해",
+        "이어서해줘",
+        "마저말해",
+        "마저말해줘",
+        "마저말해주세요",
     }
 )
 _NOT_LETTERS = re.compile(r"[^0-9A-Za-z가-힣]+")
@@ -137,11 +184,42 @@ def is_stop_command(text: str, *, call_name: str) -> bool:
     @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
     @returns: 멈춤 명령이면 True
     """
+    return _command_letters(text, call_name=call_name) in _STOP_COMMANDS
+
+
+class AnswerCommand(StrEnum):
+    """앞서 한 답을 다시 듣거나 이어 듣는 명령(VR-13)."""
+
+    # 직전 답을 그대로 다시 들려줍니다.
+    REPEAT = "repeat"
+    # 끊긴 답을 끊긴 곳부터 이어 말합니다.
+    CONTINUE = "continue"
+
+
+def answer_command(text: str, *, call_name: str) -> AnswerCommand | None:
+    """
+    알아들은 말이 앞서 한 답을 다시 듣거나 이어 듣는 명령인지 봅니다. "다시 말해 줘",
+    "프라이데이, 계속해" 같은 짧은 말만 명령으로 봅니다. "더 자세히", "짧게"는 모델이 다룹니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
+    @returns: 명령의 종류. 명령이 아니면 None
+    """
+    letters = _command_letters(text, call_name=call_name)
+    if letters in _REPEAT_COMMANDS:
+        return AnswerCommand.REPEAT
+    if letters in _CONTINUE_COMMANDS:
+        return AnswerCommand.CONTINUE
+    return None
+
+
+def _command_letters(text: str, *, call_name: str) -> str:
+    """명령과 견줄 글을 만듭니다: 빈칸과 문장 부호를 빼고, 앞에 붙은 부르는 이름을 뗍니다."""
     letters = _NOT_LETTERS.sub("", text)
     name = _NOT_LETTERS.sub("", call_name)
     if name and letters.startswith(name):
         letters = letters[len(name) :]
-    return letters in _STOP_COMMANDS
+    return letters
 
 
 class ApprovalAnswer(StrEnum):
