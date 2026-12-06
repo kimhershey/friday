@@ -23,7 +23,7 @@ export function SpeechTroubleCard(): ReactNode {
   const labels = strings.notice.speechTrouble;
 
   return (
-    <section className={styles.card} aria-label={labels.label}>
+    <section className={styles.card} aria-label={labels.label} data-solid>
       <div className={styles.header}>
         <span className={styles.label}>{labels.label}</span>
         <span className={`${styles.status} ${styles.failed}`}>{labels.status}</span>

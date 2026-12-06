@@ -19,7 +19,12 @@ from agent.status.display_messages import DisplayOrders, WindowOrder
 from agent.status.pywebview_windows import build_window_host
 from agent.status.web_ready import is_web_ready
 from agent.status.window_backend import WindowBackend
-from shared.config.settings import AgentScreenSettings, LoggingSettings, ScreenAccessSettings
+from shared.config.settings import (
+    AgentDisplaySettings,
+    AgentScreenSettings,
+    LoggingSettings,
+    ScreenAccessSettings,
+)
 from shared.logging.redaction import register_secret
 from shared.logging.setup import configure_logging
 
@@ -175,7 +180,10 @@ def main() -> int:
 
     # 창의 제목은 화면을 찍을 때 프라이데이의 창을 알아보는 제목과 같아야 합니다(HST-SCR-01).
     own_titles = AgentScreenSettings().own_window_titles
-    host = build_window_host(own_titles[0] if own_titles else _DEFAULT_TITLE)
+    host = build_window_host(
+        own_titles[0] if own_titles else _DEFAULT_TITLE,
+        passes_clicks=AgentDisplaySettings().click_through_enabled,
+    )
     if host is None:
         logger.error("이 운영체제에서는 표시 창을 띄울 수 없습니다")
         return 2

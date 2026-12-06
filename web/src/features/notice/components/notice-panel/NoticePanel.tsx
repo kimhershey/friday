@@ -55,7 +55,7 @@ export function NoticePanel({ notices }: NoticePanelProps): ReactNode {
         />
       ))}
       {noticeCode !== null && (
-        <p className={styles.notice} role="alert">
+        <p className={styles.notice} role="alert" data-solid>
           {pickLabel(labels.notices, noticeCode, labels.notices.fallback)}
         </p>
       )}

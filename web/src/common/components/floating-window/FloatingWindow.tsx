@@ -77,7 +77,13 @@ export function FloatingWindow({
   const className = isAutoHeight ? `${styles.window} ${styles.autoHeight}` : styles.window;
 
   return (
-    <section ref={windowRef} className={className} style={placement} aria-labelledby={titleId}>
+    <section
+      ref={windowRef}
+      className={className}
+      style={placement}
+      aria-labelledby={titleId}
+      data-solid
+    >
       <div className={styles.titleBar} {...titleBarHandlers}>
         <button
           type="button"

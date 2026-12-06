@@ -81,7 +81,7 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
   };
 
   return (
-    <main className={styles.screen}>
+    <main className={styles.screen} data-solid>
       <div className={styles.film} aria-hidden="true" />
       <span className={`${styles.corner} ${styles.cornerTopLeft}`} aria-hidden="true" />
       <span className={`${styles.corner} ${styles.cornerTopRight}`} aria-hidden="true" />

@@ -40,7 +40,7 @@ export function ResultCard({ item, isBusy, onClose }: ResultCardProps): ReactNod
   });
 
   return (
-    <section className={styles.card} aria-label={labels.label}>
+    <section className={styles.card} aria-label={labels.label} data-solid>
       <div className={styles.header}>
         <span className={styles.label}>{labels.label}</span>
         <span className={statusClass}>{statusText}</span>

@@ -413,6 +413,9 @@ class AgentDisplaySettings(FridaySettings):
     over_fullscreen: bool = False
     # 막과 마크의 창을 화면 캡처와 녹화에서 뺄지(UI-10, UI-12).
     capture_excluded: bool = True
+    # 프라이데이 화면에서 판 밖의 클릭을 아래 창으로 넘길지(UI-15). 켜면 그 창을 늘 위에 둡니다.
+    # 끄면 창 전체가 입력을 받고, 다른 창이 앞에 올 수 있습니다.
+    click_through_enabled: bool = True
     # 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격(초). 모니터를 꽂거나 뽑으면 이 안에 맞춥니다(UI-11).
     survey_seconds: Annotated[float, Field(gt=0, le=10)] = 1.0
     # 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간(초). 상태 사이의 깜빡임을 막습니다.

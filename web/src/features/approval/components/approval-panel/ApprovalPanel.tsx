@@ -93,7 +93,7 @@ export function ApprovalPanel({
   const approveClass = isIrreversible ? `${styles.button} ${styles.danger}` : `${styles.button} ${styles.primary}`;
 
   return (
-    <section className={panelClass} aria-label={labels.panelLabel} aria-live="polite">
+    <section className={panelClass} aria-label={labels.panelLabel} aria-live="polite" data-solid>
       <div className={styles.header}>
         <span className={styles.tag}>{gradeTag}</span>
         <span className={styles.remaining} role="timer" aria-live="off">
