@@ -238,7 +238,8 @@ class ScheduleCommandService:
         # 호스트 에이전트는 받아들인 뒤 잠깐 틈을 두고 수행합니다. 그 사이에 곧 한다고 말합니다.
         # 종료인데 PC를 깨워야 하는 예약이 있으면 최대 절전으로 바꾸고, 그 까닭도 말합니다(PW-02).
         plan = await self._power_off.plan(action)
-        self._notices.announce(power_due_notice(job.title, plan.reason))
+        # 그때만 뜻이 있는 안내입니다. 듣지 못해도 나중에 다시 알리지 않습니다.
+        self._notices.announce(power_due_notice(job.title, plan.reason), is_kept=False)
         try:
             outcome = await self._power_off.run(plan, timeout_seconds=_POWER_SECONDS)
         except HostControlError as error:

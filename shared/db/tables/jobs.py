@@ -41,6 +41,7 @@ class JobRow(Base):
     @param progress: 진행 정도(0~1)
     @param cancel_requested: 취소 요청이 들어왔는지. 처리기가 단계 사이에 확인합니다.
     @param heartbeat_at: 처리기가 마지막으로 살아 있다고 알린 시각
+    @param reported_at: 끝난 것을 사용자에게 알릴지 살핀 시각. 백엔드가 끝난 작업을 말로 알릴 때 적습니다(AG-06).
     """
 
     __tablename__ = "jobs"
@@ -63,6 +64,7 @@ class JobRow(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class JobEventRow(Base):

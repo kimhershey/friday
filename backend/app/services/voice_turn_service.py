@@ -308,6 +308,8 @@ class VoiceTurnService:
         approvals: ApprovalService | None = None,
         alarms: AlarmService | None = None,
         operating_mode: OperatingModeReader | None = None,
+        on_heard: Callable[[], None] | None = None,
+        on_stopped: Callable[[], None] | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
@@ -322,6 +324,10 @@ class VoiceTurnService:
         @param alarms: 알람 서비스. 넘기면 울리는 알람에 한 대답("일어났어", "5분만 더")을 받습니다.
         @param operating_mode: 지금의 GPU 운영 모드를 읽는 함수. 넘기면 최소 모드에서 말을 알아듣지
             못하거나 답하지 못할 때 그 까닭을 말합니다(VR-02).
+        @param on_heard: 사용자가 말을 걸 때마다(멈춤 명령은 빼고) 부르는 함수. 듣지 못한 보고를 그 대답
+            뒤에 다시 알리는 데 씁니다(VR-12).
+        @param on_stopped: 사용자가 멈추라고 말할 때마다 부르는 함수. 그 말에 끊긴 보고를 다시 알리지
+            않는 데 씁니다.
         @param now: 지금 시각(UTC)을 주는 함수. 대답을 기다릴 남은 시간을 셉니다.
         """
         self._host = host
@@ -334,6 +340,8 @@ class VoiceTurnService:
         self._approvals = approvals
         self._alarms = alarms
         self._operating_mode = operating_mode
+        self._on_heard = on_heard
+        self._on_stopped = on_stopped
         self._now = now
         # 말로 전한 가장 최근의 답. "다시 말해 줘"와 "계속해"가 씁니다(VR-13).
         self._replay = AnswerReplay(conversations=conversations)
@@ -523,6 +531,7 @@ class VoiceTurnService:
             await self._reply(utterance, UtteranceOutcome.IGNORED)
             return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
+        self._note_heard(text)
 
         # 3) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
         #    "그만"도 알람이 울리는 동안에는 알람을 끄라는 말이므로 멈춤 명령보다 먼저 봅니다.
@@ -548,6 +557,18 @@ class VoiceTurnService:
         if command is not None and await self._say_again(utterance, command):
             return
         await self._answer(utterance, text, transcript.confidence)
+
+    def _note_heard(self, text: str) -> None:
+        """
+        사용자가 말을 걸었다고 알립니다. 듣지 못한 보고가 있으면 이 대답이 끝난 뒤에 다시 알립니다(VR-12).
+        멈추라는 말이면, 그 말에 끊긴 보고를 다시 알리지 않게 따로 알립니다.
+
+        @param text: 알아들은 말
+        """
+        is_stop = is_stop_command(text, call_name=self._settings.call_name)
+        listener = self._on_stopped if is_stop else self._on_heard
+        if listener is not None:
+            listener()
 
     async def _say_again(self, utterance: _Utterance, command: AnswerCommand) -> bool:
         """

@@ -63,7 +63,7 @@ from backend.app.routers import (
     voice_status,
     yield_settings,
 )
-from backend.app.services import alarm_phrases, voice_phrases
+from backend.app.services import alarm_phrases, job_phrases, voice_phrases
 from backend.app.services.activity_service import ActivityService
 from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
@@ -82,6 +82,7 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.host_status_service import HostStatusService
 from backend.app.services.hotkey_settings_service import HotkeySettingsService
 from backend.app.services.input_record_service import InputRecordService
+from backend.app.services.job_report_service import JobReportService
 from backend.app.services.job_service import JobService
 from backend.app.services.listening_settings_service import ListeningSettingsService
 from backend.app.services.mcp_connection_service import McpConnectionService
@@ -113,6 +114,7 @@ from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.unattended_turn_service import UnattendedTurnService
+from backend.app.services.unheard_report_service import UnheardReportService
 from backend.app.services.voice_output_service import VoiceOutputService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
@@ -450,7 +452,11 @@ def create_app(
     notice_voice_service = NoticeVoiceService(
         storage=data_storage,
         synthesizer=speech_synthesizer,
-        texts=(*voice_phrases.FIXED_NOTICES, *alarm_phrases.FIXED_NOTICES),
+        texts=(
+            *voice_phrases.FIXED_NOTICES,
+            *alarm_phrases.FIXED_NOTICES,
+            *job_phrases.FIXED_NOTICES,
+        ),
         retry_seconds=settings.voice.notice_prepare_retry_seconds,
     )
     speech_service = SpeechService(
@@ -468,7 +474,9 @@ def create_app(
         settings=settings.alarm,
         call_name=settings.voice.call_name,
     )
-    # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약을 말로 알립니다(SC-03, SC-06).
+    # 울리는 알람과 알림을 화면에 알리고, 알림과 놓친 예약, 끝난 작업을 말로 알립니다(SC-03, SC-06, AG-06).
+    # 듣지 못한 보고는 적어 두었다가 다음 대화에서 다시 알립니다(VR-12).
+    job_report_service = JobReportService(session_factory=session_factory)
     schedule_notice_service = ScheduleNoticeService(
         session_factory=session_factory,
         speech=speech_service,
@@ -478,6 +486,8 @@ def create_app(
         alarms=alarm_service,
         quiet=quiet_hours_service,
         settings=settings.alarm,
+        unheard=UnheardReportService(session_factory=session_factory),
+        reports=(job_report_service.collect,),
     )
     # 명령 예약: 시각이 되면 사람 없이 수행하고, 결과를 기록하고 말로 알립니다(SC-04).
     unattended_turn_service = UnattendedTurnService(
@@ -504,6 +514,8 @@ def create_app(
         approvals=approval_service,
         alarms=alarm_service,
         operating_mode=build_operating_mode_reader(session_factory),
+        on_heard=schedule_notice_service.conversation_started,
+        on_stopped=schedule_notice_service.speech_stopped,
     )
 
     model_service = ModelService(session_factory=session_factory, storage=data_storage)

@@ -17,6 +17,9 @@ from typing import Any
 from shared.storage.keys import StorageKey
 
 SCHEDULE_SETTING_KEY = "backup.schedule"
+# 사용자가 직접 시킨 백업 작업에 붙이는 표시. 주기에 따라 스스로 도는 백업에는 붙이지 않습니다.
+# 끝났을 때 말로 알릴지를 가릅니다(AG-06).
+REQUESTED_BY_USER_PAYLOAD_KEY = "requested_by_user"
 BACKUP_KIND = "backups"
 # 백업에 넣는 Data Storage의 종류. 사용자가 만든 것만 넣습니다.
 BACKED_UP_STORAGE_KINDS: tuple[str, ...] = ("samples", "exports", "traces")

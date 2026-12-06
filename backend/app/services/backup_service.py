@@ -18,6 +18,7 @@ from shared.db.repositories.jobs_repository import JobsRepository
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.backup import (
     BACKUP_KIND,
+    REQUESTED_BY_USER_PAYLOAD_KEY,
     SCHEDULE_SETTING_KEY,
     backup_created_at,
     parse_schedule,
@@ -101,7 +102,7 @@ class BackupService:
             jobs = JobsRepository(session)
             if await jobs.list_unfinished(JobKind.BACKUP):
                 raise ApiError(409, "backup_in_progress", "만드는 중인 백업이 있습니다")
-            await jobs.create(JobKind.BACKUP, {})
+            await jobs.create(JobKind.BACKUP, {REQUESTED_BY_USER_PAYLOAD_KEY: True})
         return await self.overview()
 
     async def _list_files(self) -> list[BackupFileView]:

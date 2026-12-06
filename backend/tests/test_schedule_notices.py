@@ -25,6 +25,7 @@ from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.tests.chat_fakes import ScriptedEngines
 from backend.tests.conftest import build_test_settings
+from backend.tests.report_fakes import forget_reports
 from backend.tests.voice_fakes import FakeAgentLink, FakeRecognizer, FakeSynthesizer
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
@@ -82,11 +83,13 @@ def app(
 @pytest.fixture
 async def session_factory(db_engine: AsyncEngine) -> AsyncIterator[SessionFactory]:
     factory = create_session_factory(db_engine)
+    await forget_reports(factory)
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
     yield factory
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
+    await forget_reports(factory)
 
 
 @pytest.fixture

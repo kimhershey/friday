@@ -37,6 +37,7 @@ from backend.app.services.schedule_notice_phrases import (
 from backend.app.services.tool_grading import UNATTENDED_TOOL_REASON
 from backend.tests.chat_fakes import AnswerHold, ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
+from backend.tests.report_fakes import forget_reports
 from backend.tests.tool_fakes import tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink, FakeSynthesizer
 from harness.engines.scripted import text_script
@@ -132,11 +133,13 @@ def app(
 @pytest.fixture
 async def session_factory(db_engine: AsyncEngine) -> AsyncIterator[SessionFactory]:
     factory = create_session_factory(db_engine)
+    await forget_reports(factory)
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
     yield factory
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
+    await forget_reports(factory)
 
 
 @pytest.fixture
