@@ -136,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         admin_user=arguments.pg_admin_user if is_install else _DEFAULT_ADMIN_USER,
         reset_db_password=arguments.reset_db_password if is_install else False,
         ask_admin_password=_ask_admin_password,
+        say=_say,
     )
     steps = build_steps(options, runner=SubprocessRunner(), admin=PostgresAdmin())
 
