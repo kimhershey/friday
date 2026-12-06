@@ -49,6 +49,17 @@ def _detector(model: _Model) -> SileroSpeechDetector:
     return SileroSpeechDetector(model, sample_rate=VAD_SAMPLE_RATE, threshold=0.5)
 
 
+def test_the_threshold_can_be_changed_while_running() -> None:
+    model = _Model()
+    detector = _detector(model)
+    assert detector.is_speech(_pcm(8000, WINDOW_SAMPLES)) is True
+
+    # 문턱을 가짜 모델이 내는 확률(0.9)보다 높이면 같은 소리를 말소리로 보지 않습니다(호출어 감도).
+    detector.set_threshold(0.95)
+
+    assert detector.is_speech(_pcm(8000, WINDOW_SAMPLES)) is False
+
+
 def test_frames_are_gathered_into_whole_windows() -> None:
     model = _Model()
     detector = _detector(model)

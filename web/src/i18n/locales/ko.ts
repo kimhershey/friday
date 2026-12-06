@@ -717,6 +717,30 @@ export const ko = {
       normalLevel: "{level} (보통)",
       speechStyleHint:
         "\"천천히 말해 줘\", \"더 크게 말해 줘\"처럼 말로도 바꿉니다. 조용한 시간에는 고른 음량보다 작게 말합니다.",
+      listening: {
+        wakeSensitivity: "호출어 감도",
+        sensitivityLevels: {
+          low: "낮음",
+          normal: "보통",
+          high: "높음",
+        },
+        followUp: "대답한 뒤 이어서 듣는 시간",
+        seconds: "{seconds}초",
+        followUpOff: "이어서 듣지 않음",
+        unknown: "확인 안 됨",
+        hint: "감도를 높이면 작은 목소리로 불러도 듣지만 주변 소리에도 더 자주 반응합니다. 이어서 듣는 시간 동안에는 \"프라이데이\"라고 부르지 않고 바로 말해도 듣습니다.",
+        notices: {
+          request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+          backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+          backend_rejected: "백엔드가 요청을 받지 않았습니다. 서비스 토큰 설정을 확인해 주세요.",
+          invalid_request: "요청의 모양이 올바르지 않습니다.",
+          validation_failed: "고른 값이 올바르지 않습니다.",
+          host_offline: "호스트 에이전트가 붙지 않아 바꾸지 못했습니다.",
+          listening_unsupported: "호스트 에이전트가 소리 장치 없이 돌고 있어 바꾸지 못했습니다.",
+          listening_change_failed: "호스트 에이전트가 값을 바꾸지 못했습니다.",
+          fallback: "듣기 설정을 바꾸지 못했습니다.",
+        },
+      },
     },
     hotkeys: {
       loading: "가져오는 중입니다.",

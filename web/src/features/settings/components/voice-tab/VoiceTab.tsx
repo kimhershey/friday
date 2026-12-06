@@ -18,12 +18,13 @@ import {
 } from "@/features/settings/components/setting-row/SettingRow";
 import { useLocale } from "@/i18n/useLocale";
 
+import { ListeningRows } from "./ListeningRows";
 import { SpeechStyleRows } from "./SpeechStyleRows";
 import styles from "./VoiceTab.module.css";
 
 /**
  * 음성 탭을 그립니다.
- * @returns {ReactNode} 마이크 줄, 스피커 줄, 말하는 속도와 음량의 줄, 설명
+ * @returns {ReactNode} 마이크 줄, 스피커 줄, 호출어 감도와 이어서 듣는 시간의 줄, 말하는 속도와 음량의 줄, 설명
  */
 export function VoiceTab(): ReactNode {
   const { strings } = useLocale();
@@ -42,6 +43,7 @@ export function VoiceTab(): ReactNode {
       <div>
         {view.noticeCode === null && <p className={styles.hint}>{labels.loading}</p>}
         {notice}
+        <ListeningRows />
         <SpeechStyleRows />
       </div>
     );
@@ -79,6 +81,7 @@ export function VoiceTab(): ReactNode {
           {labels.unavailable[devices.availability]}
         </p>
       )}
+      <ListeningRows />
       <SpeechStyleRows />
       <p className={styles.hint}>{labels.order}</p>
       {notice}

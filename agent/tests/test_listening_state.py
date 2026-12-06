@@ -244,6 +244,29 @@ def test_follow_up_can_be_turned_off() -> None:
     assert machine.state is ListeningState.STANDBY
 
 
+def test_follow_up_time_can_be_changed_while_running() -> None:
+    machine = _machine()
+
+    # 설정 창에서 바꾼 시간은 다음 대답부터 따릅니다.
+    machine.set_follow_up_seconds(12.0)
+    machine.playback_began()
+
+    assert machine.follow_up_seconds == 12.0
+    assert machine.playback_ended(is_completed=True) == [
+        ReportState(ListeningState.FOLLOW_UP, 12.0)
+    ]
+
+
+def test_follow_up_can_be_turned_off_while_running() -> None:
+    machine = _machine()
+
+    machine.set_follow_up_seconds(0.0)
+    machine.playback_began()
+
+    assert machine.playback_ended(is_completed=True) == []
+    assert machine.state is ListeningState.STANDBY
+
+
 def test_playback_can_ask_for_its_own_follow_up_time() -> None:
     machine = _machine(replace(_RULES, follow_up_seconds=0.0))
     machine.playback_began()

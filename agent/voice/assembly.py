@@ -22,6 +22,7 @@ from agent.audio.stream_speaker import StreamSpeaker
 from agent.audio.wake_tone import build_wake_tone
 from agent.audio.webrtc_echo_engine import build_echo_engine
 from agent.settings import AgentSettings
+from agent.voice.listening_settings_control import ListeningSettingsControl
 from agent.voice.voice_session import VoiceLink, VoiceSession, build_listening_rules
 from agent.wake.silero_speech_detector import (
     VAD_SAMPLE_RATE,
@@ -55,6 +56,7 @@ class Voice:
     @param alarm_speaker: 알람음을 내는 스피커. 음성과 겹쳐도 되게 따로 둡니다.
     @param test_speaker: 시험 소리를 내는 스피커
     @param device_control: 소리 장치의 상태를 알리고 장치를 바꾸는 처리기(첫 설정 화면이 씁니다)
+    @param listening_settings: 호출어 감도와 이어서 듣는 시간을 알리고 바꾸는 처리기(설정 창이 씁니다)
     """
 
     session: VoiceSession
@@ -64,6 +66,7 @@ class Voice:
     alarm_speaker: StreamSpeaker
     test_speaker: StreamSpeaker
     device_control: AudioDeviceControl
+    listening_settings: ListeningSettingsControl
 
     def close(self) -> None:
         """장치와 인식 스레드를 놓아줍니다."""
@@ -226,4 +229,9 @@ def build_voice(
         alarm_speaker=alarm_speaker,
         test_speaker=test_speaker,
         device_control=device_control,
+        listening_settings=ListeningSettingsControl(
+            session=session,
+            detectors=[speech_detector, wake_speech_detector],
+            base_threshold=settings.wake.vad_threshold,
+        ),
     )

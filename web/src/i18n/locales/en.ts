@@ -720,6 +720,31 @@ export const en: LocaleStrings = {
       normalLevel: "{level} (normal)",
       speechStyleHint:
         'You can also say "speak more slowly" or "speak louder". During quiet hours Friday speaks more quietly than the chosen volume.',
+      listening: {
+        wakeSensitivity: "Wake word sensitivity",
+        sensitivityLevels: {
+          low: "Low",
+          normal: "Normal",
+          high: "High",
+        },
+        followUp: "Keep listening after an answer",
+        seconds: "{seconds} seconds",
+        followUpOff: "Do not keep listening",
+        unknown: "Unknown",
+        hint: 'A higher sensitivity hears a quiet call but also reacts to background sound more often. While Friday keeps listening you can speak right away without saying "Friday".',
+        notices: {
+          request_failed: "Could not reach the web server. Please try again shortly.",
+          backend_unreachable: "Could not reach the backend. Check that the backend is running.",
+          backend_rejected: "The backend refused the request. Check the service token setting.",
+          invalid_request: "The request is not in the right shape.",
+          validation_failed: "The chosen value is not valid.",
+          host_offline: "The host agent is not connected, so nothing was changed.",
+          listening_unsupported:
+            "The host agent is running without sound devices, so nothing was changed.",
+          listening_change_failed: "The host agent could not change the value.",
+          fallback: "Could not change the listening settings.",
+        },
+      },
     },
     hotkeys: {
       loading: "Loading.",

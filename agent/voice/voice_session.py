@@ -192,6 +192,19 @@ class VoiceSession:
             if error is not None:
                 raise error
 
+    @property
+    def follow_up_seconds(self) -> float:
+        """대답한 뒤 호출어 없이 이어서 듣는 시간(초)."""
+        return self._machine.follow_up_seconds
+
+    def set_follow_up_seconds(self, seconds: float) -> None:
+        """
+        이어서 듣는 시간을 바꿉니다(설정 창, UI-06). 다음 대답부터 따릅니다.
+
+        @param seconds: 새 시간(초). 0이면 이어서 듣지 않습니다.
+        """
+        self._machine.set_follow_up_seconds(seconds)
+
     async def set_muted(self, is_muted: bool) -> None:
         """
         음소거를 켜거나 끕니다(VO-08). 켜져 있는 동안은 마이크의 소리를 감지기에 넘기지 않습니다.

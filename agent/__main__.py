@@ -132,6 +132,11 @@ from shared.protocol.host_hotkeys import (
 )
 from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
 from shared.protocol.host_link import CAPABILITY_DISPLAY, CAPABILITY_STATUS
+from shared.protocol.host_listening import (
+    COMMAND_LISTENING_SET,
+    COMMAND_LISTENING_STATUS,
+    ListeningSetArguments,
+)
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
 from shared.protocol.host_startup import (
     COMMAND_STARTUP_SET,
@@ -301,6 +306,10 @@ def _register_audio_commands(executor: CommandExecutor, voice: Voice) -> None:
     # 말이나 글로 시킨 음소거(VO-08). 트레이와 단축키의 음소거와 같은 일을 합니다.
     listening = ListeningControl(voice.session)
     executor.register(COMMAND_VOICE_SET_MUTED, VoiceMuteArguments, listening.set_muted)
+    # 설정 창에서 호출어 감도와 이어서 듣는 시간을 보고 바꾸는 명령(UI-06).
+    settings_control = voice.listening_settings
+    executor.register(COMMAND_LISTENING_STATUS, NoArguments, settings_control.status)
+    executor.register(COMMAND_LISTENING_SET, ListeningSetArguments, settings_control.change)
 
 
 async def run(

@@ -17,7 +17,7 @@
 import uuid
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agent.wake.ports import WakeHit
 from agent.wake.speech_gate import GateChange, SpeechGate
@@ -154,6 +154,19 @@ class ListeningMachine:
     def is_capturing(self) -> bool:
         """말을 넘기는 중인지. 이때만 마이크의 소리 크기를 잽니다."""
         return self._state is ListeningState.LISTENING
+
+    @property
+    def follow_up_seconds(self) -> float:
+        """대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다."""
+        return self._rules.follow_up_seconds
+
+    def set_follow_up_seconds(self, seconds: float) -> None:
+        """
+        이어서 듣는 시간을 바꿉니다(UI-06). 다음 대답부터 따르고, 지금 하고 있는 후속 대기는 그대로 둡니다.
+
+        @param seconds: 새 시간(초). 0이면 이어서 듣지 않습니다.
+        """
+        self._rules = replace(self._rules, follow_up_seconds=max(seconds, 0.0))
 
     def report(self) -> ReportState:
         """

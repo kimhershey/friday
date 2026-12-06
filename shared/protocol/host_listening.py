@@ -1,0 +1,48 @@
+"""
+@file host_listening.py
+@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 듣기 설정(호출어 감도, 이어서 듣는 시간)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-06).
+@module shared.protocol.host_listening
+
+명령을 주고받는 틀(요청, 결과, 그만두기)은 `shared.protocol.host_control`의 것을 그대로 씁니다.
+바꾼 값은 호스트 에이전트를 다시 띄우지 않고 다음 소리부터 따릅니다.
+"""
+
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from shared.domain.listening import FOLLOW_UP_MAX_SECONDS, WakeSensitivity
+
+# 명령 이름.
+COMMAND_LISTENING_STATUS = "listening.status"
+COMMAND_LISTENING_SET = "listening.set"
+
+FollowUpSeconds = Annotated[float, Field(ge=0, le=FOLLOW_UP_MAX_SECONDS)]
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ListeningStatusData(_Message):
+    """
+    듣기 설정의 지금 상태.
+
+    @param wake_sensitivity: 호출어 감도
+    @param follow_up_seconds: 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다.
+    """
+
+    wake_sensitivity: WakeSensitivity
+    follow_up_seconds: FollowUpSeconds
+
+
+class ListeningSetArguments(_Message):
+    """
+    바꿀 듣기 설정. 적지 않은 항목은 그대로 둡니다.
+
+    @param wake_sensitivity: 호출어 감도
+    @param follow_up_seconds: 대답한 뒤 이어서 듣는 시간(초)
+    """
+
+    wake_sensitivity: WakeSensitivity | None = None
+    follow_up_seconds: FollowUpSeconds | None = None
