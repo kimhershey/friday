@@ -817,6 +817,12 @@ export const en: LocaleStrings = {
         os: "Follow Windows",
       },
       startMode: "Mode at start",
+      secondaryView: "On the second monitor",
+      secondaryViews: {
+        panels: "Jobs and activity log",
+        mark_only: "Only the mark on the window in use",
+        none: "Nothing",
+      },
       motion: "Reduce motion",
       motions: {
         os: "Follow Windows",

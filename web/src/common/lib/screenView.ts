@@ -12,6 +12,9 @@ export const SCREEN_VIEW_PARAM = "view";
 /** 프라이데이 화면을 투명한 창 안에 그리는 보기. 문서의 바탕을 비워 뒤의 창이 막 너머로 비칩니다. */
 export const WINDOW_VIEW = "window";
 
+/** 보조 모니터에 고른 판과 조작 중인 창의 표시만 그리는 보기(UI-11). 프라이데이 화면의 주소에 씁니다. */
+export const SIDE_VIEW = "side";
+
 /** 상태 표시 화면에서 마크 없이 막만 그리는 보기. 주 모니터가 아닌 모니터에 씁니다. */
 export const VEIL_VIEW = "veil";
 

@@ -1,0 +1,43 @@
+/* 보조 모니터의 화면: 바탕을 비우고, 작업 판은 왼쪽 위에, 활동 기록 판은 오른쪽 위에 놓는다(주 화면과 같은 여백: 옆 24px, 위 84px). */
+
+.screen {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  /* 조작 중인 창의 표시를 판 아래에 깔 수 있도록 쌓는 순서를 이 화면 안에서만 따진다. */
+  isolation: isolate;
+}
+
+/* 호스트 에이전트의 투명한 창 안에서만 열리므로, 뒤의 창이 그대로 비치게 문서의 바탕을 비운다. */
+:global(body):has(.screen) {
+  background: transparent;
+}
+
+.jobsSlot,
+.activitySlot {
+  position: absolute;
+  top: 84px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(50% - 36px);
+  max-height: calc(100vh - 108px);
+}
+
+.jobsSlot {
+  left: 24px;
+  width: 480px;
+}
+
+.activitySlot {
+  right: 24px;
+  width: 576px;
+}
+
+/* 판의 내용이 길면 판 안에서 굴린다. */
+.body {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
+}

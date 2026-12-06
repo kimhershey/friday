@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import {
   openVoiceStatusStream,
   requestScreenMode,
+  requestSecondaryView,
   requestVoiceStop,
   type StatusEventHandlers,
 } from "@/features/voice-status/services/voiceStatusClient";
@@ -18,6 +19,7 @@ import {
   UNAVAILABLE_STATUS,
   type LevelReading,
   type ScreenMode,
+  type SecondaryView,
   type VoiceStatus,
   type VoiceTurn,
 } from "@/features/voice-status/types/voiceStatus";
@@ -36,6 +38,10 @@ export type VoicePresence = {
   voiceTurn: VoiceTurn | null;
   /** 화면 모드를 바꿉니다. 바로 이 화면에 반영하고 백엔드에 알립니다. */
   changeScreenMode: (mode: ScreenMode) => void;
+  /** 보조 모니터에 띄울 것(UI-11). 아직 듣지 못했으면 null */
+  secondaryView: SecondaryView | null;
+  /** 보조 모니터에 띄울 것을 바꿉니다. */
+  changeSecondaryView: (view: SecondaryView) => void;
   /** 프라이데이의 말하기와 답 만들기를 멈춥니다(정지 단추). */
   stopVoice: () => void;
 };
@@ -69,6 +75,7 @@ export type StatusStreamTaps = {
 export function useVoiceStatus(taps?: StatusStreamTaps): VoicePresence {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [screenMode, setScreenMode] = useState<ScreenMode>(INITIAL_SCREEN_MODE);
+  const [secondaryView, setSecondaryView] = useState<SecondaryView | null>(null);
   const [voiceTurn, setVoiceTurn] = useState<VoiceTurn | null>(null);
   const levels = useRef<LevelReading | null>(null);
   // 스트림을 다시 열지 않고도 최신 함수를 부르도록 ref에 둡니다.
@@ -90,6 +97,7 @@ export function useVoiceStatus(taps?: StatusStreamTaps): VoicePresence {
       extraEvents,
       onVoice: setStatus,
       onScreenMode: setScreenMode,
+      onSecondaryView: setSecondaryView,
       onLevel: (sample) => {
         levels.current = { sample, receivedAtMs: performance.now() };
       },
@@ -110,10 +118,25 @@ export function useVoiceStatus(taps?: StatusStreamTaps): VoicePresence {
     void requestScreenMode(mode);
   }, []);
 
+  const changeSecondaryView = useCallback((view: SecondaryView): void => {
+    // 고르면 바로 바뀌어 보이게 합니다. 저장된 값은 상태 스트림으로 다시 옵니다.
+    setSecondaryView(view);
+    void requestSecondaryView(view);
+  }, []);
+
   const stopVoice = useCallback((): void => {
     // 멈춘 결과는 상태 스트림으로 옵니다(상태와, 끝난 턴).
     void requestVoiceStop();
   }, []);
 
-  return { status, screenMode, levels, voiceTurn, changeScreenMode, stopVoice };
+  return {
+    status,
+    screenMode,
+    levels,
+    voiceTurn,
+    changeScreenMode,
+    secondaryView,
+    changeSecondaryView,
+    stopVoice,
+  };
 }

@@ -15,6 +15,8 @@ import {
   type LevelSample,
   type LevelSource,
   type ScreenMode,
+  SECONDARY_VIEWS,
+  type SecondaryView,
   type VoiceState,
   type VoiceStatus,
   type VoiceStatusSnapshot,
@@ -88,6 +90,19 @@ export function parseScreenMode(data: unknown): ScreenMode | null {
   }
   const mode: unknown = data.mode;
   return isOneOf<ScreenMode>(SCREEN_MODES, mode) ? mode : null;
+}
+
+/**
+ * 보조 모니터에 띄울 것을 읽습니다.
+ * @param {unknown} data - 화면 표시 상태의 JSON
+ * @returns {SecondaryView | null} 읽은 값. 모양이 다르면 null
+ */
+export function parseSecondaryView(data: unknown): SecondaryView | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const view: unknown = data.secondary_view;
+  return isOneOf<SecondaryView>(SECONDARY_VIEWS, view) ? view : null;
 }
 
 /**

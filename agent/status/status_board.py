@@ -5,7 +5,7 @@
 """
 
 from agent.status.ports import TrayView
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState, resolve_voice_state
 
 
@@ -52,6 +52,8 @@ class StatusBoard:
         self._reported: VoiceState | None = None
         self._mode = initial_mode
         self._is_mode_known = False
+        # 백엔드가 알리기 전에는 보조 모니터에 아무것도 띄우지 않습니다.
+        self._secondary = SecondaryView.NONE
 
     @property
     def mode(self) -> ScreenMode:
@@ -62,6 +64,15 @@ class StatusBoard:
     def is_mode_known(self) -> bool:
         """화면 모드를 한 번이라도 들었는지. 백엔드가 알리거나 사용자가 바꾸기 전에는 처음의 값일 뿐입니다."""
         return self._is_mode_known
+
+    @property
+    def secondary(self) -> SecondaryView:
+        """보조 모니터에 띄울 것(UI-11)."""
+        return self._secondary
+
+    def set_secondary(self, secondary: SecondaryView) -> None:
+        """백엔드가 알린 보조 모니터에 띄울 것을 적습니다."""
+        self._secondary = secondary
 
     def set_reported(self, state: VoiceState | None) -> None:
         """

@@ -17,7 +17,7 @@ from typing import Annotated
 
 from pydantic import Base64Bytes, BaseModel, ConfigDict, Field
 
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
     LEVEL_BAND_COUNT,
@@ -176,9 +176,11 @@ class DisplayMode(_Message):
     백엔드가 모드를 바꾸라고 할 때(`display.set_mode`) 함께 씁니다.
 
     @param mode: 화면 모드
+    @param secondary: 보조 모니터에 띄울 것(UI-11). 백엔드가 알릴 때만 싣고, 호스트 에이전트가 모드를 알릴 때는 비웁니다.
     """
 
     mode: ScreenMode
+    secondary: SecondaryView | None = None
 
 
 class UtteranceStart(_Message):

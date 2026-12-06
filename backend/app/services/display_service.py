@@ -1,14 +1,18 @@
 """
 @file display_service.py
-@description service 계층(SVC-HOST) — 프라이데이 화면의 모드(최소화·음성, 최대화)와 말로 여는 기능 창을 맡습니다(UI-13, UI-17).
+@description service 계층(SVC-HOST) — 프라이데이 화면의 모드(최소화·음성, 최대화), 보조 모니터에 띄울 것, 말로 여는 기능 창을 맡습니다(UI-11, UI-13, UI-17).
 @module backend.app.services.display_service
 
 표시 창은 호스트 에이전트가 띄우고 숨깁니다. 화면의 최소화 단추는 여기로 오고, 트레이 아이콘이나
 단축키로 바꾼 모드는 호스트 에이전트가 알려 옵니다. 어느 쪽에서 바뀌어도 상태 전달 서비스로 화면에 알립니다.
 말이나 글로 시킨 모드 바꾸기와 기능 창 열기는 도구(tools/display_tools.py)가 여기로 옵니다.
+보조 모니터에 띄울 것은 설정 창에서 고르고 settings 테이블에 둡니다. 화면 모드와 함께 호스트 에이전트에 알립니다.
 """
 
 import logging
+from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.schemas.voice_status import (
     EVENT_DISPLAY,
@@ -18,7 +22,9 @@ from backend.app.schemas.voice_status import (
 )
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
 from backend.app.services.status_stream_service import StatusStreamService
-from shared.domain.display import FeatureWindow, ScreenMode
+from shared.db.engine import SessionFactory, session_scope
+from shared.db.repositories.settings_repository import SettingsRepository
+from shared.domain.display import DEFAULT_SECONDARY_VIEW, FeatureWindow, ScreenMode, SecondaryView
 from shared.protocol.envelope import Envelope
 from shared.protocol.host_link import (
     CAPABILITY_DISPLAY,
@@ -28,6 +34,16 @@ from shared.protocol.host_link import (
 )
 
 logger = logging.getLogger(__name__)
+
+_SECONDARY_VIEW_KEY = "display.secondary_view"
+
+
+def _read_secondary_view(stored: Any) -> SecondaryView:
+    """저장된 값을 보조 모니터에 띄울 것으로 읽습니다. 없거나 모르는 값이면 기본값입니다."""
+    try:
+        return SecondaryView(stored)
+    except ValueError:
+        return DEFAULT_SECONDARY_VIEW
 
 
 class DisplayService:
@@ -39,14 +55,17 @@ class DisplayService:
         host: HostConnectionService,
         stream: StatusStreamService,
         initial_mode: ScreenMode,
+        session_factory: SessionFactory | None = None,
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 화면 모드 메시지의 처리기를 여기에 등록합니다.
         @param stream: 모드를 화면으로 넘기는 상태 전달 서비스
         @param initial_mode: 호스트 에이전트가 모드를 알리기 전의 화면 모드
+        @param session_factory: DB 세션을 만드는 공장. 없으면 보조 모니터에 띄울 것을 저장하지 않습니다.
         """
         self._host = host
         self._stream = stream
+        self._session_factory = session_factory
         self._status = DisplayStatus(mode=initial_mode)
 
         host.router.register(KIND_DISPLAY_MODE, DisplayMode, self._on_mode_reported)
@@ -57,6 +76,30 @@ class DisplayService:
         """지금의 화면 표시 상태."""
         return self._status
 
+    @property
+    def host_message(self) -> DisplayMode:
+        """호스트 에이전트에 알릴 지금의 화면 모드와 보조 모니터에 띄울 것."""
+        return DisplayMode(mode=self._status.mode, secondary=self._status.secondary_view)
+
+    async def load(self) -> bool:
+        """
+        저장해 둔 보조 모니터에 띄울 것을 읽어 듭니다. 백엔드가 뜰 때 한 번 부릅니다.
+
+        DB에 닿지 못해도 백엔드는 뜹니다. 그때는 기본값으로 돕니다.
+
+        @returns: 읽었으면 True
+        """
+        if self._session_factory is None:
+            return False
+        try:
+            async with session_scope(self._session_factory) as session:
+                stored = await SettingsRepository(session).get(_SECONDARY_VIEW_KEY)
+        except (SQLAlchemyError, OSError):
+            logger.warning("보조 모니터에 띄울 것: 저장된 값을 읽지 못해 기본값으로 돕니다")
+            return False
+        self._apply_secondary(_read_secondary_view(stored))
+        return True
+
     async def set_mode(self, mode: ScreenMode) -> DisplayStatus:
         """
         화면 모드를 바꿉니다. 표시 창을 다루는 호스트 에이전트가 붙어 있으면 창도 바꾸게 합니다.
@@ -65,10 +108,22 @@ class DisplayService:
         @returns: 바꾼 뒤의 상태
         """
         self._apply(mode)
-        if self._host.has_capability(CAPABILITY_DISPLAY):
-            was_sent = await self._host.send(KIND_DISPLAY_SET_MODE, DisplayMode(mode=mode))
-            if not was_sent:
-                logger.warning("화면 모드를 호스트 에이전트에 알리지 못했습니다")
+        await self._tell_host()
+        return self._status
+
+    async def set_secondary_view(self, view: SecondaryView) -> DisplayStatus:
+        """
+        보조 모니터에 띄울 것을 바꿔 저장하고, 화면과 호스트 에이전트에 알립니다(UI-11, UI-12).
+
+        @param view: 보조 모니터에 띄울 것
+        @returns: 바꾼 뒤의 상태
+        """
+        if self._session_factory is not None:
+            async with session_scope(self._session_factory) as session:
+                await SettingsRepository(session).set(_SECONDARY_VIEW_KEY, view.value)
+        self._apply_secondary(view)
+        await self._tell_host()
+        logger.info("보조 모니터에 띄울 것을 바꿨습니다 (view=%s)", view)
         return self._status
 
     async def show_window(self, window: FeatureWindow) -> None:
@@ -87,8 +142,22 @@ class DisplayService:
     def _apply(self, mode: ScreenMode) -> None:
         if mode is self._status.mode:
             return
-        self._status = DisplayStatus(mode=mode)
+        self._status = self._status.model_copy(update={"mode": mode})
         self._stream.publish(EVENT_DISPLAY, self._status, keep=True)
+
+    def _apply_secondary(self, view: SecondaryView) -> None:
+        if view is self._status.secondary_view:
+            return
+        self._status = self._status.model_copy(update={"secondary_view": view})
+        self._stream.publish(EVENT_DISPLAY, self._status, keep=True)
+
+    async def _tell_host(self) -> None:
+        """표시 창을 다루는 호스트 에이전트가 붙어 있으면 지금의 모드와 보조 모니터에 띄울 것을 알립니다."""
+        if not self._host.has_capability(CAPABILITY_DISPLAY):
+            return
+        was_sent = await self._host.send(KIND_DISPLAY_SET_MODE, self.host_message)
+        if not was_sent:
+            logger.warning("화면 모드를 호스트 에이전트에 알리지 못했습니다")
 
     async def _on_mode_reported(
         self, payload: DisplayMode, _envelope: Envelope, _connection: HostConnection

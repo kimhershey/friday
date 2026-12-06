@@ -21,6 +21,7 @@ import { ModelsWindowBody } from "@/features/models/components/models-window/Mod
 import { SchedulesWindowBody } from "@/features/schedule/components/schedules-window/SchedulesWindowBody";
 import { SettingsWindowBody } from "@/features/settings/components/settings-window/SettingsWindowBody";
 import { ToolsWindowBody } from "@/features/tools/components/tools-window/ToolsWindowBody";
+import type { SecondaryViewControl } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudWindows.module.css";
@@ -35,19 +36,22 @@ type HudWindowsProps = {
   onChangeWindow: (next: OpenWindow) => void;
   /** 기다리는 승인 요청과 그것에 답하는 동작. 승인과 권한 창에 넘깁니다. */
   approvals: ApprovalsView;
+  /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 설정 창에 넘깁니다. */
+  secondary: SecondaryViewControl;
   /** 최소화 단추를 눌렀을 때. 화면을 최소화·음성 모드로 바꿉니다. */
   onMinimize: () => void;
 };
 
 /**
  * 메뉴 단추, 최소화 단추와 열린 창을 그립니다.
- * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 최소화 단추의 동작
+ * @param {HudWindowsProps} props - 열린 창과 그것을 바꾸는 함수, 기다리는 승인 요청, 보조 모니터에 띄울 것, 최소화 단추의 동작
  * @returns {ReactNode} 단추 줄과 떠 있는 창
  */
 export function HudWindows({
   openWindow,
   onChangeWindow,
   approvals,
+  secondary,
   onMinimize,
 }: HudWindowsProps): ReactNode {
   const { strings } = useLocale();
@@ -204,7 +208,7 @@ export function HudWindows({
           onOpenMenu={openMenu}
           onClose={close}
         >
-          <SettingsWindowBody onOpenApprovals={openApprovals} />
+          <SettingsWindowBody onOpenApprovals={openApprovals} secondary={secondary} />
         </FloatingWindow>
       )}
     </>

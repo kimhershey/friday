@@ -205,6 +205,8 @@ def create_app(
         await quiet_hours_service.load()
         # 설정 창이나 말로 정한 말하는 속도와 음량을 읽어 듭니다.
         await voice_output_service.load()
+        # 설정 창에서 고른 보조 모니터에 띄울 것을 읽어 듭니다.
+        await display_service.load()
         notice_voice_service.start()
         # 검토를 마친 MCP 도구를 도구 등록부에 올립니다. 서버는 처음 부를 때 띄웁니다.
         await mcp_server_service.load()
@@ -261,6 +263,7 @@ def create_app(
     )
 
     # 저장소와 서비스를 만들어 앱에 싣습니다. router는 여기서 꺼내 씁니다.
+    session_factory = create_session_factory(database_engine)
     host_connection_service = HostConnectionService(
         heartbeat_seconds=settings.agent_link.heartbeat_seconds,
     )
@@ -275,6 +278,7 @@ def create_app(
         host=host_connection_service,
         stream=status_stream_service,
         initial_mode=ScreenMode.MAXIMIZED,
+        session_factory=session_factory,
     )
     # 호스트 에이전트의 트레이가 화면과 같은 상태를 보이도록 음성 상태와 화면 모드를 알립니다.
     host_status_service = HostStatusService(
@@ -285,7 +289,6 @@ def create_app(
         host_connection_service=host_connection_service,
         connectivity_service=connectivity_service,
     )
-    session_factory = create_session_factory(database_engine)
     memory_service = MemoryService(session_factory=session_factory)
     feedback_service = FeedbackService(
         session_factory=session_factory,

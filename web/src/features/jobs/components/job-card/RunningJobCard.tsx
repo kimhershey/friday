@@ -29,8 +29,8 @@ type RunningJobCardProps = {
   now: Date;
   /** 취소 단추를 눌렀을 때 */
   onCancel: (jobId: string) => void;
-  /** 그 작업을 만든 기능 창을 엽니다. */
-  onOpenRelated: (window: JobRelatedWindow) => void;
+  /** 그 작업을 만든 기능 창을 엽니다. 없으면 여는 단추를 두지 않습니다. */
+  onOpenRelated?: (window: JobRelatedWindow) => void;
 };
 
 /**
@@ -90,13 +90,15 @@ export function RunningJobCard({
       />
       <p className={styles.step}>{stepLine}</p>
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.button}
-          onClick={() => onOpenRelated(relatedWindow)}
-        >
-          {labels.related[relatedWindow]}
-        </button>
+        {onOpenRelated !== undefined && (
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => onOpenRelated(relatedWindow)}
+          >
+            {labels.related[relatedWindow]}
+          </button>
+        )}
         <button
           type="button"
           className={styles.dangerButton}

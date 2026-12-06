@@ -319,6 +319,9 @@ class StatusPanel:
     ) -> None:
         # 화면의 단추로 바꾼 모드입니다. 백엔드는 이미 알고 있으므로 다시 알리지 않습니다.
         self._board.set_mode(payload.mode)
+        # 보조 모니터에 띄울 것도 함께 옵니다(UI-11).
+        if payload.secondary is not None:
+            self._board.set_secondary(payload.secondary)
         self._refresh()
 
     # ── 트레이와 단축키 ─────────────────────────────────────────
@@ -343,7 +346,12 @@ class StatusPanel:
         if self._display is None:
             return
         try:
-            self._display.update(view, listening, is_mode_known=self._board.is_mode_known)
+            self._display.update(
+                view,
+                listening,
+                is_mode_known=self._board.is_mode_known,
+                secondary=self._board.secondary,
+            )
         except Exception:
             logger.exception("프라이데이의 창을 맞추지 못했습니다")
 

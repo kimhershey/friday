@@ -46,7 +46,7 @@ from shared.config.settings import (
     ScreenAccessSettings,
     WebEndpointSettings,
 )
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.envelope import Envelope
 from shared.protocol.host_control import ControlErrorCode, NoArguments, ScreenRect
@@ -515,8 +515,12 @@ async def test_a_key_that_is_not_a_combination_changes_nothing() -> None:
     assert hotkeys.registered[HostCommand.CALL] == _SETTINGS.hotkey_call
 
 
-def _display(windows: FakeWindows) -> DisplayDirector:
-    monitors = FakeMonitors([ScreenRect(left=0, top=0, width=1920, height=1080)])
+def _display(windows: FakeWindows, *, monitor_count: int = 1) -> DisplayDirector:
+    rects = [
+        ScreenRect(left=1920 * index, top=0, width=1920, height=1080)
+        for index in range(monitor_count)
+    ]
+    monitors = FakeMonitors(rects)
     return DisplayDirector(
         windows=windows,
         monitors=monitors,
@@ -557,6 +561,35 @@ async def test_the_windows_follow_the_call_and_the_screen_mode() -> None:
     stop_event.set()
     await asyncio.wait_for(task, timeout=2.0)
     assert windows.is_closed
+
+
+async def test_the_side_screen_follows_what_the_backend_chose_for_the_second_monitor() -> None:
+    link = FakeLink()
+    windows = FakeWindows()
+    panel = _panel(link, voice=_Voice(), display=_display(windows, monitor_count=2))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+
+    # 백엔드가 알리기 전에는 보조 모니터의 화면이 없습니다.
+    assert "side" not in _shown(windows)
+
+    # 화면 모드와 함께 보조 모니터에 띄울 것이 옵니다(UI-11).
+    chosen = DisplayMode(mode=ScreenMode.MAXIMIZED, secondary=SecondaryView.PANELS)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, chosen)
+    await until(lambda: _shown(windows).get("side") is True)
+
+    # 띄울 것을 싣지 않은 알림은 앞서 고른 것을 그대로 둡니다.
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MINIMIZED))
+    await until(lambda: _shown(windows).get("side") is False)
+
+    # 띄우지 않기로 하면 창을 없앱니다.
+    none = DisplayMode(mode=ScreenMode.MAXIMIZED, secondary=SecondaryView.NONE)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, none)
+    await until(lambda: "side" not in _shown(windows) and _shown(windows)["screen"] is True)
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
 
 
 async def test_broken_windows_do_not_stop_the_tray_or_the_emergency_stop() -> None:

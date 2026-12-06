@@ -6,6 +6,8 @@
 - 프라이데이 화면은 주 모니터를 덮고, 최대화 모드에서만 보입니다(UI-13).
 - 상태 표시 화면은 모니터마다 하나씩이고, 호출된 동안에만 보입니다. 마크는 주 모니터에만 있고
   나머지 모니터에는 막만 덮습니다(UI-10, UI-11). 최대화 모드의 주 모니터는 프라이데이 화면이 막과 마크를 그립니다.
+- 보조 모니터의 화면은 주 모니터 다음의 모니터 하나를 덮고, 최대화 모드에서만 보입니다. 보조 모니터에 띄울 것을
+  골랐고 모니터가 둘 이상일 때만 둡니다(UI-11).
 - 화면을 독점하는 프로그램이 앞에 있으면, 최소화·음성 모드에서는 막과 마크를 띄우지 않습니다.
 창은 감췄을 때도 목록에 둡니다. 미리 만들어 두어야 호출됐을 때 바로 보입니다.
 """
@@ -14,11 +16,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from agent.status.ports import DisplayWindow, WindowKind
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
 SCREEN_WINDOW_KEY = "screen"
+SIDE_WINDOW_KEY = "side"
+# 보조 모니터의 화면을 띄우는 모니터의 순서. 주 모니터(0) 다음입니다.
+_SIDE_MONITOR_INDEX = 1
 
 # 호출 전이라 막과 마크를 띄우지 않는 상태. 화면(웹)이 막을 그리지 않는 상태와 같습니다.
 _QUIET_STATES = frozenset({VoiceState.IDLE, VoiceState.MUTED, VoiceState.UNAVAILABLE})
@@ -33,12 +38,14 @@ class DisplayInputs:
     @param is_called: 호출된 동안인지(듣는 중, 생각하는 중, 말하는 중, 수행 중, 승인 대기)
     @param monitors: 모니터마다의 자리. 주 모니터가 먼저입니다.
     @param is_fullscreen_busy: 화면을 독점하는 프로그램이 앞에 있는지
+    @param secondary: 보조 모니터에 띄울 것(UI-11)
     """
 
     mode: ScreenMode
     is_called: bool
     monitors: tuple[ScreenRect, ...]
     is_fullscreen_busy: bool = False
+    secondary: SecondaryView = SecondaryView.NONE
 
 
 def is_called(state: VoiceState, listening: ListeningState | None) -> bool:
@@ -91,7 +98,19 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
         )
     ]
 
-    # 2) 상태 표시 화면: 모니터마다 하나. 최대화 모드의 주 모니터는 프라이데이 화면이 대신 그립니다.
+    # 2) 보조 모니터의 화면: 띄울 것을 골랐고 모니터가 더 있으면, 주 모니터 다음의 모니터에 둡니다.
+    has_side_monitor = len(inputs.monitors) > _SIDE_MONITOR_INDEX
+    if inputs.secondary is not SecondaryView.NONE and has_side_monitor:
+        windows.append(
+            DisplayWindow(
+                key=SIDE_WINDOW_KEY,
+                kind=WindowKind.SIDE,
+                rect=inputs.monitors[_SIDE_MONITOR_INDEX],
+                is_visible=is_maximized,
+            )
+        )
+
+    # 3) 상태 표시 화면: 모니터마다 하나. 최대화 모드의 주 모니터는 프라이데이 화면이 대신 그립니다.
     for index, monitor in enumerate(inputs.monitors):
         is_primary = index == 0
         windows.append(

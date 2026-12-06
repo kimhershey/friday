@@ -12,7 +12,12 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from shared.domain.display import FeatureWindow, ScreenMode
+from shared.domain.display import (
+    DEFAULT_SECONDARY_VIEW,
+    FeatureWindow,
+    ScreenMode,
+    SecondaryView,
+)
 from shared.domain.voice import LevelSource, VoiceState
 
 # 상태 스트림의 사건 이름.
@@ -100,9 +105,11 @@ class DisplayStatus(_Schema):
     화면 표시의 상태.
 
     @param mode: 화면 모드
+    @param secondary_view: 보조 모니터에 띄울 것(UI-11)
     """
 
     mode: ScreenMode
+    secondary_view: SecondaryView = DEFAULT_SECONDARY_VIEW
 
 
 class WindowCommand(_Schema):
@@ -149,6 +156,16 @@ class ScreenModeBody(_Schema):
     """
 
     mode: ScreenMode
+
+
+class SecondaryViewBody(_Schema):
+    """
+    보조 모니터에 띄울 것을 바꾸는 요청(UI-11, UI-12).
+
+    @param view: 보조 모니터에 띄울 것
+    """
+
+    view: SecondaryView
 
 
 class VoiceTurnPhase(StrEnum):

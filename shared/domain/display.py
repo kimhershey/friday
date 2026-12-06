@@ -1,6 +1,6 @@
 """
 @file display.py
-@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13)와 주 화면 위에 여는 기능 창(UI-17)입니다.
+@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13), 보조 모니터에 띄울 것(UI-11), 주 화면 위에 여는 기능 창(UI-17)입니다.
 @module shared.domain.display
 """
 
@@ -14,6 +14,21 @@ class ScreenMode(StrEnum):
     MINIMIZED = "minimized"
     # 최대화 모드: 주 화면(판과 기능 창)을 띄웁니다.
     MAXIMIZED = "maximized"
+
+
+class SecondaryView(StrEnum):
+    """보조 모니터에 띄울 것(UI-11, UI-12). 최대화 모드에서 주 모니터 다음의 모니터에 띄웁니다."""
+
+    # 작업과 활동 기록의 판, 그리고 조작 중인 창의 표시.
+    PANELS = "panels"
+    # 조작 중인 창의 표시만.
+    MARK_ONLY = "mark_only"
+    # 띄우지 않습니다.
+    NONE = "none"
+
+
+# 고른 적이 없을 때 보조 모니터에 띄울 것(시안 WSettings의 처음 값).
+DEFAULT_SECONDARY_VIEW = SecondaryView.PANELS
 
 
 class FeatureWindow(StrEnum):

@@ -20,7 +20,6 @@ from shared.protocol.host_link import (
     CAPABILITY_STATUS,
     KIND_DISPLAY_SET_MODE,
     KIND_VOICE_STATE,
-    DisplayMode,
     VoiceStateNotice,
 )
 
@@ -105,5 +104,4 @@ class HostStatusService:
     async def _send_mode(self) -> None:
         if not self._host.has_capability(CAPABILITY_DISPLAY):
             return
-        mode = self._display.status.mode
-        await self._host.send(KIND_DISPLAY_SET_MODE, DisplayMode(mode=mode))
+        await self._host.send(KIND_DISPLAY_SET_MODE, self._display.host_message)

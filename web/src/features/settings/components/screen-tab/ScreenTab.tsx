@@ -1,6 +1,6 @@
 /**
  * @file ScreenTab.tsx
- * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 움직임 줄이기를 고릅니다(시안 WSettings).
+ * @description 설정 창의 화면 탭 — 테마(UI-20), 시작할 때의 모드, 보조 모니터에 띄울 것(UI-11), 움직임 줄이기를 고릅니다(시안 WSettings).
  * @module features/settings/components/screen-tab/ScreenTab
  */
 
@@ -12,7 +12,11 @@ import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/them
 import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
 import type { StartupView } from "@/features/first-run/hooks/useStartup";
 import { SelectRow } from "@/features/settings/components/setting-row/SettingRow";
-import { SCREEN_MODES } from "@/features/voice-status/types/voiceStatus";
+import {
+  SCREEN_MODES,
+  SECONDARY_VIEWS,
+  type SecondaryViewControl,
+} from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
 type ScreenTabProps = {
@@ -28,12 +32,14 @@ type ScreenTabProps = {
   onChangeMotion: (motion: MotionChoice) => void;
   /** 시작할 때의 모드와 바꾸는 동작 */
   startup: StartupView;
+  /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작 */
+  secondary: SecondaryViewControl;
 };
 
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 움직임 줄이기 줄
+ * @returns {ReactNode} 테마 줄, 시작할 때의 모드 줄, 보조 모니터에 띄울 것 줄, 움직임 줄이기 줄
  */
 export function ScreenTab({
   theme,
@@ -42,6 +48,7 @@ export function ScreenTab({
   onChangeTheme,
   onChangeMotion,
   startup,
+  secondary,
 }: ScreenTabProps): ReactNode {
   const { strings } = useLocale();
   const labels = strings.settings.screen;
@@ -59,6 +66,10 @@ export function ScreenTab({
     label: strings.firstRun.startup.modes[mode],
   }));
   const startMode = startup.status?.startMode ?? null;
+  const secondaryOptions = SECONDARY_VIEWS.map((view) => ({
+    value: view,
+    label: labels.secondaryViews[view],
+  }));
 
   const changeTheme = (value: string): void => {
     if (isThemeChoice(value)) {
@@ -79,6 +90,14 @@ export function ScreenTab({
     }
   };
 
+  /** 보조 모니터에 띄울 것을 바꿉니다. 고르는 칸에는 아는 값만 있습니다. */
+  const changeSecondaryView = (value: string): void => {
+    const view = SECONDARY_VIEWS.find((candidate) => candidate === value);
+    if (view !== undefined) {
+      secondary.change(view);
+    }
+  };
+
   return (
     <>
       <SelectRow
@@ -95,6 +114,15 @@ export function ScreenTab({
           options={modeOptions}
           isDisabled={startup.isSaving}
           onChange={changeStartMode}
+        />
+      )}
+      {secondary.view !== null && (
+        <SelectRow
+          label={labels.secondaryView}
+          value={secondary.view}
+          options={secondaryOptions}
+          isDisabled={false}
+          onChange={changeSecondaryView}
         />
       )}
       <SelectRow

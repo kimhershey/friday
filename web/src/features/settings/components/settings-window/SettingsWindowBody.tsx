@@ -21,6 +21,7 @@ import { ScreenTab } from "@/features/settings/components/screen-tab/ScreenTab";
 import { SystemTab } from "@/features/settings/components/system-tab/SystemTab";
 import { VoiceTab } from "@/features/settings/components/voice-tab/VoiceTab";
 import { useUiSettings } from "@/features/settings/hooks/useUiSettings";
+import type { SecondaryViewControl } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./SettingsWindowBody.module.css";
@@ -41,14 +42,19 @@ type TabId = (typeof TABS)[number];
 type SettingsWindowBodyProps = {
   /** 승인과 권한 창을 엽니다. */
   onOpenApprovals: () => void;
+  /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 화면 탭에 넘깁니다. */
+  secondary: SecondaryViewControl;
 };
 
 /**
  * 설정 창의 내용을 그립니다.
- * @param {SettingsWindowBodyProps} props - 승인과 권한 창을 여는 함수
+ * @param {SettingsWindowBodyProps} props - 승인과 권한 창을 여는 함수, 보조 모니터에 띄울 것
  * @returns {ReactNode} 탭과 고른 탭의 내용
  */
-export function SettingsWindowBody({ onOpenApprovals }: SettingsWindowBodyProps): ReactNode {
+export function SettingsWindowBody({
+  onOpenApprovals,
+  secondary,
+}: SettingsWindowBodyProps): ReactNode {
   const { strings } = useLocale();
   const view = useUiSettings();
   // 시작할 때의 모드(화면 탭)와 자동 시작(운영 모드 탭)이 같은 상태를 쓰므로 창이 한 번만 읽습니다.
@@ -91,6 +97,7 @@ export function SettingsWindowBody({ onOpenApprovals }: SettingsWindowBodyProps)
             onChangeTheme={view.changeTheme}
             onChangeMotion={view.changeMotion}
             startup={startup}
+            secondary={secondary}
           />
         )}
         {activeTab === "voice" && <VoiceTab />}

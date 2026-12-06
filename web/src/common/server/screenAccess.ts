@@ -11,7 +11,7 @@
  * 토큰을 정하지 않았으면(개발할 때) 확인하지 않습니다. 여기는 계산만 하고 환경변수와 요청은 읽지 않습니다.
  */
 
-import { SCREEN_VIEW_PARAM, VEIL_VIEW, WINDOW_VIEW } from "@/common/lib/screenView";
+import { SCREEN_VIEW_PARAM, SIDE_VIEW, VEIL_VIEW, WINDOW_VIEW } from "@/common/lib/screenView";
 
 /** 화면의 종류. main은 프라이데이 화면(EU-13), overlay는 상태 표시 화면(EU-15)입니다. */
 export type ScreenKind = "main" | "overlay";
@@ -31,9 +31,9 @@ export const SCREEN_PATHS: Readonly<Record<ScreenKind, string>> = {
 };
 
 /** 화면마다 창이 고를 수 있는 보기. 그 밖의 값은 화면의 주소에 싣지 않습니다. */
-export const SCREEN_VIEWS: Readonly<Record<ScreenKind, string>> = {
-  main: WINDOW_VIEW,
-  overlay: VEIL_VIEW,
+export const SCREEN_VIEWS: Readonly<Record<ScreenKind, readonly string[]>> = {
+  main: [WINDOW_VIEW, SIDE_VIEW],
+  overlay: [VEIL_VIEW],
 };
 
 /** 토큰을 내고 쿠키를 받는 주소 */
@@ -179,7 +179,7 @@ export function isScreenKind(value: string | null): value is ScreenKind {
  * @returns {string} 화면의 경로. 보기가 맞으면 뒤에 붙습니다.
  */
 export function screenPathOf(screen: ScreenKind, view: string | null): string {
-  if (view !== SCREEN_VIEWS[screen]) {
+  if (view === null || !SCREEN_VIEWS[screen].includes(view)) {
     return SCREEN_PATHS[screen];
   }
   return `${SCREEN_PATHS[screen]}?${SCREEN_VIEW_PARAM}=${view}`;

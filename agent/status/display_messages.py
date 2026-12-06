@@ -23,6 +23,8 @@ _SCREEN_OF_KIND: dict[WindowKind, str] = {
     WindowKind.SCREEN: "main",
     WindowKind.OVERLAY: "overlay",
     WindowKind.VEIL: "overlay",
+    # 보조 모니터의 화면은 프라이데이 화면과 같은 것을 읽고 다루므로 같은 화면 토큰을 씁니다.
+    WindowKind.SIDE: "main",
 }
 _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     # 창 안에서는 뒤의 창이 비쳐 보이도록 바탕을 비웁니다.
@@ -30,6 +32,8 @@ _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     WindowKind.OVERLAY: None,
     # 주 모니터가 아닌 모니터에는 마크 없이 막만 덮습니다.
     WindowKind.VEIL: "veil",
+    # 고른 판과 조작 중인 창의 표시만 그립니다.
+    WindowKind.SIDE: "side",
 }
 
 

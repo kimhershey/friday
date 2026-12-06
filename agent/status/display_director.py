@@ -19,7 +19,7 @@ from agent.status.ports import (
     MonitorReader,
     TrayView,
 )
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState
 from shared.protocol.host_control import ScreenRect
 
@@ -36,6 +36,7 @@ class DisplayDirector:
         monitors: MonitorReader,
         fullscreen: FullscreenProbe | None,
         over_fullscreen: bool,
+        shows_side: bool = True,
         survey_seconds: float,
         hide_delay_seconds: float,
         clock: Callable[[], float] = time.monotonic,
@@ -45,6 +46,7 @@ class DisplayDirector:
         @param monitors: 모니터의 구성을 읽는 쪽
         @param fullscreen: 화면을 독점하는 프로그램이 앞에 있는지 보는 쪽. 볼 수 없으면 None
         @param over_fullscreen: 화면을 독점하는 프로그램 위에도 막과 마크를 띄울지
+        @param shows_side: 보조 모니터의 화면을 띄울 수 있는지. 판 밖의 클릭을 넘기지 못하면 띄우지 않습니다.
         @param survey_seconds: 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격
         @param hide_delay_seconds: 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간. 상태 사이의 깜빡임을 막습니다.
         @param clock: 흐른 시간을 재는 시계
@@ -53,6 +55,7 @@ class DisplayDirector:
         self._monitor_reader = monitors
         self._fullscreen = fullscreen
         self._over_fullscreen = over_fullscreen
+        self._shows_side = shows_side
         self._survey_seconds = survey_seconds
         self._hide_delay_seconds = hide_delay_seconds
         self._clock = clock
@@ -72,6 +75,7 @@ class DisplayDirector:
         listening: ListeningState | None,
         *,
         is_mode_known: bool = True,
+        secondary: SecondaryView = SecondaryView.NONE,
     ) -> None:
         """
         지금의 상태에 맞는 창을 정해, 바뀌었으면 알립니다.
@@ -79,6 +83,7 @@ class DisplayDirector:
         @param view: 트레이에 보이는 상태와 화면 모드
         @param listening: 호스트 에이전트의 듣기 상태. 음성 대화 없이 돌면 None
         @param is_mode_known: 화면 모드를 한 번이라도 들었는지. 듣기 전에는 프라이데이 화면을 띄우지 않습니다.
+        @param secondary: 보조 모니터에 띄울 것(UI-11)
         """
         now = self._clock()
         # 1) 간격이 됐으면 모니터와 화면을 독점하는 프로그램을 다시 살핍니다.
@@ -99,6 +104,7 @@ class DisplayDirector:
             is_called=is_called_now or is_lingering,
             monitors=self._monitors,
             is_fullscreen_busy=self._is_fullscreen_busy,
+            secondary=secondary if self._shows_side else SecondaryView.NONE,
         )
         plan = plan_windows(inputs, over_fullscreen=self._over_fullscreen)
 

@@ -27,8 +27,8 @@ const CLOCK_MS = 1000;
 type JobsTab = "running" | "finished";
 
 type JobsWindowBodyProps = {
-  /** 작업을 만든 기능 창(모델, 학습 데이터, 설정)을 엽니다. */
-  onOpenRelated: (window: JobRelatedWindow) => void;
+  /** 작업을 만든 기능 창(모델, 학습 데이터, 설정)을 엽니다. 기능 창을 열 수 없는 곳(보조 모니터의 판)에서는 비웁니다. */
+  onOpenRelated?: (window: JobRelatedWindow) => void;
 };
 
 /**

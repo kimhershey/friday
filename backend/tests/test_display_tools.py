@@ -181,7 +181,10 @@ async def test_opening_the_screen_tells_the_screen_and_the_agent(
     # 화면에는 남겨 두는 값으로, 창을 띄우는 호스트 에이전트에는 메시지로 알립니다(UI-13).
     assert screen.events == [(EVENT_DISPLAY, DisplayStatus(mode=ScreenMode.MAXIMIZED), True)]
     request = await agent.receive()
-    assert (request.kind, request.payload) == (KIND_DISPLAY_SET_MODE, {"mode": "maximized"})
+    assert (request.kind, request.payload) == (
+        KIND_DISPLAY_SET_MODE,
+        {"mode": "maximized", "secondary": "panels"},
+    )
     assert output.text == "프라이데이 화면을 열었습니다."
     assert not output.is_error
 

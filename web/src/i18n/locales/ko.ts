@@ -813,6 +813,12 @@ export const ko = {
         os: "Windows 설정을 따름",
       },
       startMode: "시작할 때의 모드",
+      secondaryView: "보조 모니터에 띄울 것",
+      secondaryViews: {
+        panels: "작업과 활동 기록",
+        mark_only: "조작 중인 창의 표시만",
+        none: "띄우지 않음",
+      },
       motion: "움직임 줄이기",
       motions: {
         os: "Windows 설정을 따름",

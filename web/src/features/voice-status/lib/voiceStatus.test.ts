@@ -26,6 +26,7 @@ import {
 import {
   parseLevelSample,
   parseScreenMode,
+  parseSecondaryView,
   parseVoiceStatus,
   parseVoiceStatusSnapshot,
   parseVoiceTurn,
@@ -85,6 +86,17 @@ describe("받은 값 읽기", () => {
     expect(parseVoiceStatus("idle")).toBeNull();
     expect(parseScreenMode({ mode: "sideways" })).toBeNull();
     expect(parseVoiceStatusSnapshot({ voice: { state: "idle" } })).toBeNull();
+  });
+
+  it("보조 모니터에 띄울 것을 읽고, 모르는 값은 버린다", () => {
+    expect(parseSecondaryView({ mode: "maximized", secondary_view: "panels" })).toBe("panels");
+    expect(parseSecondaryView({ mode: "maximized", secondary_view: "mark_only" })).toBe(
+      "mark_only",
+    );
+    expect(parseSecondaryView({ mode: "maximized", secondary_view: "none" })).toBe("none");
+    expect(parseSecondaryView({ mode: "maximized" })).toBeNull();
+    expect(parseSecondaryView({ secondary_view: "everything" })).toBeNull();
+    expect(parseSecondaryView("panels")).toBeNull();
   });
 
   it("지금의 상태와 화면 모드를 함께 읽는다", () => {

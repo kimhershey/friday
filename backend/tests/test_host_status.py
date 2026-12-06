@@ -77,7 +77,10 @@ async def test_a_new_agent_is_told_the_mode_and_the_voice_state(services: _Servi
     link, serving = await _connect(services, (CAPABILITY_STATUS, CAPABILITY_DISPLAY))
 
     # 붙으면 지금의 화면 모드와 음성 상태를 알려 줍니다.
-    assert await link.expect(KIND_DISPLAY_SET_MODE) == {"mode": "minimized"}
+    assert await link.expect(KIND_DISPLAY_SET_MODE) == {
+        "mode": "minimized",
+        "secondary": "panels",
+    }
     assert await link.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
 
     # 듣기 상태를 알리면 화면에 보이는 상태가 그대로 돌아옵니다.
@@ -129,7 +132,10 @@ async def test_an_agent_without_a_tray_is_not_told(services: _Services) -> None:
 
 async def test_an_agent_that_comes_back_is_told_again(services: _Services) -> None:
     link, serving = await _connect(services, (CAPABILITY_STATUS, CAPABILITY_DISPLAY))
-    assert await link.expect(KIND_DISPLAY_SET_MODE) == {"mode": "minimized"}
+    assert await link.expect(KIND_DISPLAY_SET_MODE) == {
+        "mode": "minimized",
+        "secondary": "panels",
+    }
     assert await link.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
     await _disconnect(link, serving)
 
@@ -137,6 +143,9 @@ async def test_an_agent_that_comes_back_is_told_again(services: _Services) -> No
     await services.display.set_mode(ScreenMode.MAXIMIZED)
 
     again, serving = await _connect(services, (CAPABILITY_STATUS, CAPABILITY_DISPLAY))
-    assert await again.expect(KIND_DISPLAY_SET_MODE) == {"mode": "maximized"}
+    assert await again.expect(KIND_DISPLAY_SET_MODE) == {
+        "mode": "maximized",
+        "secondary": "panels",
+    }
     assert await again.expect(KIND_VOICE_STATE) == {"state": VoiceState.UNAVAILABLE.value}
     await _disconnect(again, serving)

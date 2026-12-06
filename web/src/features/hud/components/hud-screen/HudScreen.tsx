@@ -44,6 +44,7 @@ import {
   useVoiceStatus,
   type StatusStreamTaps,
 } from "@/features/voice-status/hooks/useVoiceStatus";
+import type { SecondaryViewControl } from "@/features/voice-status/types/voiceStatus";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudScreen.module.css";
@@ -113,6 +114,11 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   // 승인과 권한 창이 같은 요청을 카드로 보이므로, 그 창이 열려 있으면 승인 판은 겹쳐 띄우지 않습니다.
   const showsApprovalPanel = openWindow !== "approvals";
 
+  // 보조 모니터에 띄울 것은 화면 모드와 같은 스트림으로 오고, 설정 창의 화면 탭에서 바꿉니다(UI-11).
+  const secondary = useMemo<SecondaryViewControl>(
+    () => ({ view: presence.secondaryView, change: presence.changeSecondaryView }),
+    [presence.secondaryView, presence.changeSecondaryView],
+  );
   const minimize = (): void => presence.changeScreenMode("minimized");
   const maximize = (): void => presence.changeScreenMode("maximized");
   const decideApproval = (approvalId: string, decision: ApprovalDecision): void => {
@@ -163,6 +169,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
           openWindow={openWindow}
           onChangeWindow={setOpenWindow}
           approvals={approvals}
+          secondary={secondary}
           onMinimize={minimize}
         />
       </div>

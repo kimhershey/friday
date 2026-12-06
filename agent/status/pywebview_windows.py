@@ -130,8 +130,8 @@ if sys.platform == "win32":
         )
 
     def _takes_input(kind: WindowKind) -> bool:
-        """입력을 받는 창인지. 프라이데이 화면만 받습니다."""
-        return kind is WindowKind.SCREEN
+        """입력을 받는 창인지. 프라이데이 화면과 보조 모니터의 화면이 받습니다."""
+        return kind in (WindowKind.SCREEN, WindowKind.SIDE)
 
     def _pass_input_through(handle: int) -> None:
         """창이 클릭과 키 입력을 아래 창으로 넘기고, 포커스를 가져가지 않고, 작업 표시줄에 나오지 않게 합니다."""
@@ -195,7 +195,7 @@ if sys.platform == "win32":
             self._gates = GateBoard()
 
         def _is_gated(self, kind: WindowKind) -> bool:
-            """판 밖의 클릭을 아래 창으로 넘기는 창인지. 프라이데이 화면만, 그 기능을 켰을 때입니다."""
+            """판 밖의 클릭을 아래 창으로 넘기는 창인지. 입력을 받는 창이고, 그 기능을 켰을 때입니다."""
             return self._passes_clicks and _takes_input(kind)
 
         def _stays_on_top(self, kind: WindowKind) -> bool:

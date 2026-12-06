@@ -17,7 +17,7 @@ from agent.status.ports import DisplayWindow, TrayView, WindowKind
 from agent.status.pywebview_windows import build_window_host
 from agent.status.windows_fullscreen import build_fullscreen_probe, is_busy_state
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -38,8 +38,15 @@ def _plan(
     monitors: tuple[ScreenRect, ...] = (_PRIMARY, _SECOND),
     busy: bool = False,
     over_fullscreen: bool = False,
+    secondary: SecondaryView = SecondaryView.NONE,
 ) -> tuple[DisplayWindow, ...]:
-    inputs = DisplayInputs(mode=mode, is_called=called, monitors=monitors, is_fullscreen_busy=busy)
+    inputs = DisplayInputs(
+        mode=mode,
+        is_called=called,
+        monitors=monitors,
+        is_fullscreen_busy=busy,
+        secondary=secondary,
+    )
     return plan_windows(inputs, over_fullscreen=over_fullscreen)
 
 
@@ -87,6 +94,37 @@ def test_a_fullscreen_program_holds_the_mark_back_only_in_minimized_mode() -> No
     assert _visible(opened) == {"screen": True, "overlay-0": False, "overlay-1": True}
 
 
+@pytest.mark.parametrize("secondary", [SecondaryView.PANELS, SecondaryView.MARK_ONLY])
+def test_the_side_screen_covers_the_second_monitor_in_maximized_mode(
+    secondary: SecondaryView,
+) -> None:
+    third = ScreenRect(left=-1920, top=0, width=1920, height=1080)
+    monitors = (_PRIMARY, _SECOND, third)
+
+    maximized = _plan(ScreenMode.MAXIMIZED, called=False, monitors=monitors, secondary=secondary)
+    minimized = _plan(ScreenMode.MINIMIZED, called=True, monitors=monitors, secondary=secondary)
+
+    # 주 모니터 다음의 모니터 하나에만 두고, 최대화 모드에서만 보입니다(UI-11).
+    side = next(window for window in maximized if window.key == "side")
+    assert (side.kind, side.rect, side.is_visible) == (WindowKind.SIDE, _SECOND, True)
+    assert _visible(minimized)["side"] is False
+    # 막은 앞서와 같이 모니터마다 있습니다.
+    assert [window.key for window in maximized if window.kind is WindowKind.VEIL] == [
+        "overlay-1",
+        "overlay-2",
+    ]
+
+
+def test_there_is_no_side_screen_when_none_is_chosen_or_there_is_one_monitor() -> None:
+    chosen_none = _plan(ScreenMode.MAXIMIZED, called=False, secondary=SecondaryView.NONE)
+    one_monitor = _plan(
+        ScreenMode.MAXIMIZED, called=False, monitors=(_PRIMARY,), secondary=SecondaryView.PANELS
+    )
+
+    assert "side" not in _visible(chosen_none)
+    assert "side" not in _visible(one_monitor)
+
+
 def test_no_windows_without_monitors() -> None:
     assert _plan(ScreenMode.MAXIMIZED, called=True, monitors=()) == ()
 
@@ -125,12 +163,14 @@ def _director(
     clock: FakeClock,
     *,
     fullscreen: FakeFullscreen | None = None,
+    shows_side: bool = True,
 ) -> DisplayDirector:
     return DisplayDirector(
         windows=windows,
         monitors=monitors,
         fullscreen=fullscreen,
         over_fullscreen=False,
+        shows_side=shows_side,
         survey_seconds=1.0,
         hide_delay_seconds=0.5,
         clock=clock,
@@ -245,6 +285,35 @@ def test_the_screen_stays_hidden_until_the_screen_mode_is_known() -> None:
     assert _visible(windows.shown[-1])["screen"]
 
 
+def test_the_side_screen_follows_the_chosen_secondary_view() -> None:
+    windows = FakeWindows()
+    clock = FakeClock()
+    director = _director(windows, FakeMonitors([_PRIMARY, _SECOND]), clock)
+    view = _view(VoiceState.IDLE, ScreenMode.MAXIMIZED)
+
+    # 백엔드가 알리기 전에는 보조 모니터에 아무것도 띄우지 않습니다.
+    director.update(view, None)
+    assert "side" not in _visible(windows.shown[-1])
+
+    director.update(view, None, secondary=SecondaryView.PANELS)
+    assert _visible(windows.shown[-1])["side"] is True
+
+    # 띄우지 않기로 바꾸면 창을 닫게 목록에서 뺍니다.
+    director.update(view, None, secondary=SecondaryView.NONE)
+    assert "side" not in _visible(windows.shown[-1])
+
+
+def test_the_side_screen_is_left_out_when_clicks_cannot_pass_through() -> None:
+    windows = FakeWindows()
+    director = _director(windows, FakeMonitors([_PRIMARY, _SECOND]), FakeClock(), shows_side=False)
+
+    director.update(
+        _view(VoiceState.IDLE, ScreenMode.MAXIMIZED), None, secondary=SecondaryView.PANELS
+    )
+
+    assert "side" not in _visible(windows.shown[-1])
+
+
 def test_closing_the_director_closes_the_windows() -> None:
     windows = FakeWindows()
     director = _director(windows, FakeMonitors([_PRIMARY]), FakeClock())
@@ -271,6 +340,8 @@ def test_each_kind_of_window_opens_its_own_screen_with_its_own_token() -> None:
         addresses.url_of(WindowKind.VEIL)
         == f"{base}?screen=overlay&view=veil&token={_OVERLAY_TOKEN}"
     )
+    # 보조 모니터의 화면은 프라이데이 화면의 토큰으로 엽니다.
+    assert addresses.url_of(WindowKind.SIDE) == f"{base}?screen=main&view=side&token={_MAIN_TOKEN}"
 
 
 def test_the_ready_address_carries_no_token() -> None:

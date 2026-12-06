@@ -38,8 +38,8 @@ type FinishedJobRowProps = {
   now: Date;
   /** 진행 기록과 그것을 여닫는 동작 */
   record: JobRowRecord;
-  /** 그 작업을 만든 기능 창을 엽니다. */
-  onOpenRelated: (window: JobRelatedWindow) => void;
+  /** 그 작업을 만든 기능 창을 엽니다. 없으면 여는 단추를 두지 않습니다. */
+  onOpenRelated?: (window: JobRelatedWindow) => void;
 };
 
 const STATUS_CLASS_BY_STATUS: Readonly<Record<string, string>> = {
@@ -99,13 +99,15 @@ export function FinishedJobRow({
         >
           {record.isOpen ? labels.record.hide : labels.record.show}
         </button>
-        <button
-          type="button"
-          className={styles.linkButton}
-          onClick={() => onOpenRelated(relatedWindow)}
-        >
-          {labels.related[relatedWindow]}
-        </button>
+        {onOpenRelated !== undefined && (
+          <button
+            type="button"
+            className={styles.linkButton}
+            onClick={() => onOpenRelated(relatedWindow)}
+          >
+            {labels.related[relatedWindow]}
+          </button>
+        )}
       </div>
       {record.isOpen && (
         <div id={recordId}>

@@ -108,6 +108,8 @@ class WindowKind(StrEnum):
     OVERLAY = "overlay"
     # 상태 표시 화면에서 마크를 뺀 막. 주 모니터가 아닌 모니터를 덮습니다(UI-11).
     VEIL = "veil"
+    # 보조 모니터의 화면: 고른 판과 조작 중인 창의 표시. 판에서만 입력을 받습니다. 최대화 모드에서 띄웁니다(UI-11).
+    SIDE = "side"
 
 
 @dataclass(frozen=True)
