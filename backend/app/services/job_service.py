@@ -84,6 +84,37 @@ def _to_event_view(row: JobEventRow) -> JobEventView:
     )
 
 
+class UnfinishedJobReader:
+    """
+    기다리거나 수행 중인 작업의 종류를 읽는 서비스.
+
+    PC를 끄기 전에 프라이데이가 하던 작업을 알리는 데 씁니다(PW-06). 작업의 주인을 몰라도 되므로
+    작업 서비스보다 먼저 만들 수 있습니다.
+    """
+
+    def __init__(self, *, session_factory: SessionFactory) -> None:
+        """
+        @param session_factory: DB 세션을 만드는 공장
+        """
+        self._session_factory = session_factory
+
+    async def kinds(self) -> list[JobKind]:
+        """
+        끝나지 않은 작업의 종류를 등록한 순서대로 내줍니다. 스스로 자주 도는 자동 점수 작업은 뺍니다.
+
+        @returns: 작업마다 하나씩의 종류
+        """
+        statement = (
+            select(JobRow.kind)
+            .where(JobRow.status.in_(_UNFINISHED), JobRow.kind.in_(_KNOWN_KINDS))
+            .order_by(JobRow.created_at, JobRow.id)
+        )
+        async with session_scope(self._session_factory) as session:
+            values = (await session.execute(statement)).scalars().all()
+        kinds = [JobKind(value) for value in values]
+        return [kind for kind in kinds if kind is not JobKind.AUTO_SCORE]
+
+
 class JobOwner(Protocol):
     """작업의 주인 — 자기 기록(모델, 묶음, 평가)을 고치면서 작업을 취소하는 서비스."""
 

@@ -4,18 +4,22 @@
 @module backend.app.tools.power_tools
 
 - 화면 잠금은 1등급, 그 밖의 동작은 2등급입니다(승인을 받은 뒤에 함).
-- 종료와 재시작은 승인을 묻기 전에 열려 있는 프로그램을 알아보고, 그 이름을 승인 내용에 적습니다(PW-06).
+- 종료와 재시작은 승인을 묻기 전에 열려 있는 프로그램과 프라이데이가 하던 작업을 알아보고, 승인 내용에 적습니다(PW-06).
 - PC를 깨워야 하는 예약이 남아 있으면 종료를 최대 절전으로 바꿔서 하고, 그 까닭을 승인 내용과 결과에 적습니다(PW-02).
 - 때(`when`)를 적으면 바로 하지 않고 전원 예약으로 맞춰 둡니다("30분 뒤에 꺼 줘"). 승인은 맞출 때 받고,
   그 시각에는 다시 묻지 않습니다. 그 전에는 예약 지우기로 취소합니다.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.core.errors import ApiError
 from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.job_phrases import job_title
 from backend.app.services.power_off_service import PowerOffService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.tools.base import (
@@ -27,6 +31,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
+from shared.domain.jobs import JobKind
 from shared.domain.schedule_phrases import parse_time_phrase, say_schedule_time
 from shared.domain.schedules import ScheduleTime
 from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
@@ -37,6 +42,8 @@ from shared.protocol.host_control import (
     PowerAction,
     RunningApp,
 )
+
+logger = logging.getLogger(__name__)
 
 # 호스트 에이전트에 주는 시간(초).
 _SECONDS = 20.0
@@ -74,6 +81,7 @@ _OPEN_APPS = (
 _APPS_UNKNOWN = (
     "열려 있는 프로그램을 확인하지 못했습니다. 저장하지 않은 작업이 없는지 확인해 주세요."
 )
+_RUNNING_JOBS = " 프라이데이가 하던 작업 {count}개({names})도 도중에 멈춥니다."
 _AFTER_ACCEPTED = (
     " 프로그램을 강제로 닫지 않으므로, 저장할지 묻는 프로그램이 있으면 거기서 멈출 수 있습니다. "
     "이 뒤에는 다른 도구를 쓰지 말고 사용자에게 짧게 알리세요."
@@ -130,6 +138,23 @@ def _delay_text(seconds: float) -> str:
     return "곧" if whole <= 0 else f"{whole}초 뒤에"
 
 
+class UnfinishedJobs(Protocol):
+    """끝나지 않은 작업의 종류를 내주는 약속."""
+
+    async def kinds(self) -> list[JobKind]: ...
+
+
+def _running_jobs_text(kinds: list[JobKind]) -> str:
+    """프라이데이가 하던 작업을 승인 내용의 한 문장으로 옮깁니다. 없으면 빈 글."""
+    if not kinds:
+        return ""
+    names = ", ".join(job_title(kind) for kind in kinds[:_NAMED_APPS])
+    rest = len(kinds) - _NAMED_APPS
+    if rest > 0:
+        names += f" 외 {rest}개"
+    return _RUNNING_JOBS.format(count=len(kinds), names=names)
+
+
 class ControlPowerTool(Tool):
     """화면 잠금, 절전, 최대 절전, 종료, 재시작을 하는 도구. 때를 적으면 그 시각으로 예약합니다."""
 
@@ -138,15 +163,18 @@ class ControlPowerTool(Tool):
         *,
         host: HostControlService,
         schedules: ScheduleService,
+        jobs: UnfinishedJobs | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
         @param host: 호스트 에이전트에 명령을 보내는 서비스
         @param schedules: 예약 서비스. 미뤄 둔 전원 동작을 전원 예약으로 맞춥니다.
+        @param jobs: 끝나지 않은 작업을 읽는 서비스. 없으면 작업은 알리지 않습니다.
         @param now: 지금 시각(UTC)을 주는 함수. 승인 내용에 적을 때를 읽을 때 씁니다.
         """
         self._host = host
         self._schedules = schedules
+        self._jobs = jobs
         self._power_off = PowerOffService(host=host, schedules=schedules)
         self._now = now
         self._spec = ToolSpec(
@@ -214,6 +242,18 @@ class ControlPowerTool(Tool):
             return _APPS_UNKNOWN
         return _open_apps_text(running.apps)
 
+    async def _running_jobs_impact(self) -> str:
+        """프라이데이가 하던 작업을 알아보고 승인 내용에 붙일 문장으로 돌려줍니다(PW-06)."""
+        if self._jobs is None:
+            return ""
+        try:
+            kinds = await self._jobs.kinds()
+        except (SQLAlchemyError, OSError) as error:
+            # 작업을 읽지 못해도 전원 동작의 승인은 그대로 묻습니다.
+            logger.warning("끝나지 않은 작업을 읽지 못했습니다: %s", type(error).__name__)
+            return ""
+        return _running_jobs_text(kinds)
+
     def _when_of(self, arguments: dict[str, Any], now: datetime) -> ScheduleTime | None:
         """
         인자에서 나중에 할 때를 읽습니다.
@@ -230,7 +270,7 @@ class ControlPowerTool(Tool):
         return spec
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
-        """무엇을 하는지와, 종료·재시작이면 열려 있는 프로그램을 적습니다. 예약이면 그 때를 적습니다."""
+        """무엇을 하는지와, 종료·재시작이면 열려 있는 프로그램과 하던 작업을 적습니다. 예약이면 그 때를 적습니다."""
         action = _action_of(arguments)
         if action is None:
             return ActionSummary(title=self._spec.title, target=str(arguments.get("action", "")))
@@ -254,7 +294,8 @@ class ControlPowerTool(Tool):
             return ActionSummary(title=title, impact=replaced_impact)
 
         if action in _SHUTDOWN_ACTIONS:
-            return ActionSummary(title=title, impact=await self._open_apps_impact())
+            impact = await self._open_apps_impact() + await self._running_jobs_impact()
+            return ActionSummary(title=title, impact=impact)
         if action is PowerAction.LOCK:
             return ActionSummary(title=title)
         return ActionSummary(title=title, impact=_SUSPEND_IMPACT)

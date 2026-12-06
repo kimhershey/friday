@@ -88,7 +88,7 @@ from backend.app.services.host_status_service import HostStatusService
 from backend.app.services.hotkey_settings_service import HotkeySettingsService
 from backend.app.services.input_record_service import InputRecordService
 from backend.app.services.job_report_service import JobReportService
-from backend.app.services.job_service import JobService
+from backend.app.services.job_service import JobService, UnfinishedJobReader
 from backend.app.services.listening_settings_service import ListeningSettingsService
 from backend.app.services.mcp_connection_service import McpConnectionService
 from backend.app.services.mcp_server_service import McpServerService
@@ -378,6 +378,7 @@ def create_app(
             overview=system_overview_service,
             schedules=schedule_service,
             procedures=procedure_service,
+            jobs=UnfinishedJobReader(session_factory=session_factory),
             timezone=settings.app.timezone,
         )
     )

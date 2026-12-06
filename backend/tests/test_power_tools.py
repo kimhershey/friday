@@ -26,6 +26,7 @@ from backend.tests.voice_fakes import FakeAgentLink
 from shared.db.engine import SessionFactory, create_engine, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
 from shared.db.tables.schedules import ScheduleRow
+from shared.domain.jobs import JobKind
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
@@ -186,6 +187,71 @@ async def test_many_open_programs_are_counted_and_long_titles_are_cut(
         "열려 있는 프로그램 5개(2026년 4분기 사업 계획과 예산 검토 회의 자료…, 뉴스 - Chrome, "
         "Code.exe 외 2개)가 닫힙니다."
     )
+
+
+class _FakeJobs:
+    """끝나지 않은 작업을 정해 둔 대로 내주는 가짜. 오류를 주면 읽다가 실패합니다."""
+
+    def __init__(self, kinds: list[JobKind], error: Exception | None = None) -> None:
+        self._kinds = kinds
+        self._error = error
+
+    async def kinds(self) -> list[JobKind]:
+        if self._error is not None:
+            raise self._error
+        return list(self._kinds)
+
+
+def _tool_with_jobs(host: HostConnectionService, jobs: _FakeJobs) -> ControlPowerTool:
+    unused = create_session_factory(create_engine(build_test_settings().database))
+    schedules = ScheduleService(session_factory=unused, timezone="Asia/Seoul")
+    return ControlPowerTool(host=HostControlService(host=host), schedules=schedules, jobs=jobs)
+
+
+async def test_shutdown_also_names_the_jobs_friday_is_doing(
+    host: HostConnectionService, agent: FakeAgentLink
+) -> None:
+    kinds = [JobKind.MODEL_IMPORT, JobKind.BACKUP]
+    tool = _tool_with_jobs(host, _FakeJobs(kinds))
+
+    _, summary = await _summarized(tool, "shutdown", agent, [])
+
+    assert summary.impact == (
+        "열려 있는 프로그램은 없습니다. 프라이데이가 하던 작업 2개(모델 가져오기, 백업)도 도중에 멈춥니다."
+    )
+
+
+async def test_many_jobs_are_counted_and_only_the_first_few_are_named(
+    host: HostConnectionService, agent: FakeAgentLink
+) -> None:
+    kinds = [JobKind.MODEL_IMPORT, JobKind.MODEL_EVAL, JobKind.DATASET_EXPORT, JobKind.BACKUP]
+    tool = _tool_with_jobs(host, _FakeJobs(kinds))
+
+    _, summary = await _summarized(tool, "restart", agent, [])
+
+    assert summary.impact is not None
+    assert summary.impact.endswith(
+        "프라이데이가 하던 작업 4개(모델 가져오기, 모델 평가, 학습 데이터 묶음 만들기 외 1개)도 도중에 멈춥니다."
+    )
+
+
+async def test_jobs_that_cannot_be_read_do_not_stop_the_approval(
+    host: HostConnectionService, agent: FakeAgentLink
+) -> None:
+    tool = _tool_with_jobs(host, _FakeJobs([], error=OSError("DB에 닿지 못함")))
+
+    _, summary = await _summarized(tool, "shutdown", agent, [])
+
+    assert summary.impact == "열려 있는 프로그램은 없습니다."
+
+
+async def test_sleep_does_not_look_at_the_jobs(host: HostConnectionService) -> None:
+    # 절전에서는 하던 작업이 그대로 남으므로 작업을 읽지 않습니다.
+    tool = _tool_with_jobs(host, _FakeJobs([], error=AssertionError("읽으면 안 됩니다")))
+
+    summary = await tool.summarize({"action": "sleep"})
+
+    assert summary.impact == "깨울 때까지 프라이데이도 멈춥니다. 하던 작업은 그대로 남습니다."
 
 
 async def test_no_open_programs_is_said_plainly(

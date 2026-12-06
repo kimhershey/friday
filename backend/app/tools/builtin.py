@@ -49,7 +49,7 @@ from backend.app.tools.file_tools import (
     OpenPathTool,
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
-from backend.app.tools.power_tools import ControlPowerTool
+from backend.app.tools.power_tools import ControlPowerTool, UnfinishedJobs
 from backend.app.tools.procedure_tools import (
     DeleteProcedureTool,
     GetProceduresTool,
@@ -84,6 +84,7 @@ def create_builtin_tools(
     overview: SystemOverviewService,
     schedules: ScheduleService,
     procedures: ProcedureService,
+    jobs: UnfinishedJobs | None = None,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -99,6 +100,7 @@ def create_builtin_tools(
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
     @param procedures: 저장한 절차의 서비스
+    @param jobs: 끝나지 않은 작업을 읽는 서비스. PC를 끄기 전에 하던 작업을 알립니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -130,7 +132,7 @@ def create_builtin_tools(
         ControlMediaTool(host=host),
         GetSystemSettingsTool(host=host),
         ChangeSystemSettingTool(host=host),
-        ControlPowerTool(host=host, schedules=schedules),
+        ControlPowerTool(host=host, schedules=schedules, jobs=jobs),
         TypeTextTool(host=host),
         ReadClipboardTool(host=host),
         WriteClipboardTool(host=host),

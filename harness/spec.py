@@ -33,7 +33,7 @@ class ContextBudget(_SpecPart):
     @param answer: 답변 여유
     """
 
-    system: int = Field(default=1500, gt=0)
+    system: int = Field(default=1600, gt=0)
     tools: int = Field(default=4000, ge=0)
     memory_summary: int = Field(default=1000, ge=0)
     conversation_summary: int = Field(default=2000, ge=0)

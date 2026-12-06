@@ -21,6 +21,12 @@ from harness.messages import SourceRef, StopReport
 
 # 말을 글로 바꾸지 못했을 때.
 NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
+# 두 번 다시 물어도 알아듣지 못했을 때는 화면에 글로 적어 달라고 합니다(VR-09).
+NOTICE_NOT_HEARD_USE_SCREEN = (
+    "죄송해요, 여러 번 알아듣지 못했어요. 화면의 대화 판에 글로 적어 주세요."
+)
+# 알아듣지 못해 다시 묻는 횟수. 이만큼 물은 뒤에도 못 들으면 화면 입력을 안내합니다.
+MAX_NOT_HEARD_REASKS = 2
 # 답을 만들지 못했을 때.
 NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠시 뒤에 다시 말씀해 주세요."
 # 답에 소리 내어 읽을 것이 없을 때(코드나 표뿐인 답, VR-05).
@@ -69,6 +75,7 @@ NOTICE_MINIMAL_MODE = "지금은 다른 프로그램에 GPU를 양보하고 있�
 FIXED_NOTICES: tuple[str, ...] = (
     NOTICE_MINIMAL_MODE,
     NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
     NOTICE_NO_ANSWER,
     *_NOTICES_BY_ERROR_CODE.values(),
     NOTICE_ON_SCREEN,

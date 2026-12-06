@@ -15,6 +15,7 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
+from backend.app.services.job_service import UnfinishedJobReader
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.dataset_export_repository import DatasetExportRepository
@@ -77,6 +78,27 @@ async def _start(factory: SessionFactory, kind: JobKind) -> uuid.UUID:
         job = await JobsRepository(session).claim_next([kind])
         assert job is not None
         return job.id
+
+
+# ── 끝나지 않은 작업 읽기 ────────────────────────────────
+
+
+async def test_the_reader_gives_unfinished_jobs_in_order_without_auto_scoring(
+    factory: SessionFactory,
+) -> None:
+    finished = await _queue(factory, JobKind.BACKUP)
+    await _start(factory, JobKind.BACKUP)
+    async with session_scope(factory) as session:
+        await JobsRepository(session).finish(finished, JobStatus.SUCCEEDED)
+    await _queue(factory, JobKind.MODEL_IMPORT)
+    await _start(factory, JobKind.MODEL_IMPORT)
+    await _queue(factory, JobKind.AUTO_SCORE)
+    await _queue(factory, JobKind.DATASET_EXPORT)
+
+    kinds = await UnfinishedJobReader(session_factory=factory).kinds()
+
+    # 끝난 백업과, 스스로 자주 도는 자동 점수 작업은 알리지 않습니다.
+    assert kinds == [JobKind.MODEL_IMPORT, JobKind.DATASET_EXPORT]
 
 
 # ── 목록 ─────────────────────────────────────────────────

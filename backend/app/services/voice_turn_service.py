@@ -48,12 +48,14 @@ from backend.app.services.speech_service import (
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
+    MAX_NOT_HEARD_REASKS,
     NOTICE_ANSWER_UNCLEAR,
     NOTICE_ANSWER_UNCLEAR_STRICT,
     NOTICE_MINIMAL_MODE,
     NOTICE_MORE_ON_SCREEN,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
     NOTICE_NOTHING_TO_REPEAT,
     NOTICE_ON_SCREEN,
     NOTICE_PROCEEDING,
@@ -369,6 +371,8 @@ class VoiceTurnService:
         self._alarms = alarms
         self._operating_mode = operating_mode
         self._on_heard = on_heard
+        # 잇달아 알아듣지 못한 횟수. 알아들으면 0으로 돌아갑니다(VR-09).
+        self._not_heard_count = 0
         self._on_stopped = on_stopped
         self._on_content_to_see = on_content_to_see
         self._now = now
@@ -550,7 +554,9 @@ class VoiceTurnService:
             logger.warning("말을 글로 바꾸지 못했습니다: %s", error)
             await self._reply(utterance, UtteranceOutcome.ACCEPTED)
             # 최소 모드에서는 음성 인식 서버가 내려가 있습니다. 못 들은 까닭을 모드로 말합니다(VR-02).
-            notice = NOTICE_MINIMAL_MODE if await self._is_minimal_mode() else NOTICE_NOT_HEARD
+            notice = (
+                NOTICE_MINIMAL_MODE if await self._is_minimal_mode() else self._not_heard_notice()
+            )
             await self._say_notice(utterance, notice)
             return
 
@@ -560,6 +566,7 @@ class VoiceTurnService:
             await self._reply(utterance, UtteranceOutcome.IGNORED)
             return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
+        self._not_heard_count = 0
         self._note_heard(text)
 
         # 3) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
@@ -586,6 +593,17 @@ class VoiceTurnService:
         if command is not None and await self._say_again(utterance, command):
             return
         await self._answer(utterance, text, transcript.confidence)
+
+    def _not_heard_notice(self) -> str:
+        """
+        알아듣지 못했을 때 할 말을 고릅니다. 두 번 다시 물어도 못 들었으면 화면에 글로 적어 달라고 합니다(VR-09).
+
+        @returns: 다시 말해 달라는 말이거나, 화면 입력을 안내하는 말
+        """
+        self._not_heard_count += 1
+        if self._not_heard_count > MAX_NOT_HEARD_REASKS:
+            return NOTICE_NOT_HEARD_USE_SCREEN
+        return NOTICE_NOT_HEARD
 
     def _note_heard(self, text: str) -> None:
         """

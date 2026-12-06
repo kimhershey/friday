@@ -36,8 +36,26 @@ _FAILED_BY_KIND: dict[JobKind, str] = {
     JobKind.MODEL_EVAL: NOTICE_EVAL_FAILED,
     JobKind.BACKUP: NOTICE_BACKUP_FAILED,
 }
+# 승인 내용처럼 사용자에게 보이는 글에 쓰는 작업의 이름.
+_TITLE_BY_KIND: dict[JobKind, str] = {
+    JobKind.MODEL_IMPORT: "모델 가져오기",
+    JobKind.DATASET_EXPORT: "학습 데이터 묶음 만들기",
+    JobKind.MODEL_EVAL: "모델 평가",
+    JobKind.AUTO_SCORE: "자동 점수 매기기",
+    JobKind.BACKUP: "백업",
+}
 # 미리 소리로 만들어 두는 안내(VR-02).
 FIXED_NOTICES: tuple[str, ...] = (*_DONE_BY_KIND.values(), *_FAILED_BY_KIND.values())
+
+
+def job_title(kind: JobKind) -> str:
+    """
+    작업의 종류를 사용자에게 보이는 이름으로 옮깁니다.
+
+    @param kind: 작업의 종류
+    @returns: 이름. 이름을 정해 두지 않은 종류면 종류의 값 그대로
+    """
+    return _TITLE_BY_KIND.get(kind, kind.value)
 
 
 def finished_notice(kind: JobKind, status: JobStatus, payload: Mapping[str, object]) -> str | None:

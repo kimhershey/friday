@@ -35,6 +35,7 @@ from backend.app.services.voice_phrases import (
     NOTICE_MORE_ON_SCREEN,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
     NOTICE_ON_SCREEN,
     NOTICE_SENSITIVE_HIDDEN,
     NOTICE_STOPPED,
@@ -790,6 +791,40 @@ async def test_problems_are_spoken_instead_of_silence(
     # 오류의 속 내용 대신 정해 둔 안내를 말하고(VR-11), 대화에는 남기지 않습니다.
     assert synthesizer.texts == [NOTICE_NOT_HEARD, notice_for_error("slot_empty")]
     assert await _messages(client, conversation_id) == []
+
+
+async def test_after_two_failed_reasks_the_screen_is_suggested(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await _new_conversation(client)
+    await clear_slot(db_engine)
+
+    async def _hear(utterance_id: str, result: Transcript | SpeechEngineError) -> None:
+        recognizer.results.append(result)
+        await _say(agent, utterance_id)
+        await _accepted(agent, utterance_id)
+        await _play_to_the_end(agent)
+        await app.state.voice_turn_service.drain()
+
+    # 세 번 잇달아 알아듣지 못하면, 두 번 다시 물은 뒤에는 화면에 글로 적어 달라고 합니다(VR-09).
+    for number in range(3):
+        await _hear(f"u{number}", SpeechEngineError("시험용 실패"))
+    # 한 번 알아들으면 처음부터 다시 셉니다.
+    await _hear("u3", Transcript(text="안녕"))
+    await _hear("u4", SpeechEngineError("시험용 실패"))
+
+    assert synthesizer.texts == [
+        NOTICE_NOT_HEARD,
+        NOTICE_NOT_HEARD,
+        NOTICE_NOT_HEARD_USE_SCREEN,
+        notice_for_error("slot_empty"),
+        NOTICE_NOT_HEARD,
+    ]
 
 
 async def test_answer_with_nothing_to_read_is_announced(
