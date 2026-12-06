@@ -89,7 +89,7 @@ from harness.messages import (
 )
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.tables.conversations import ConversationRow
-from shared.domain.operating_mode import OPERATING_MODE_LABELS
+from shared.domain.operating_mode import OPERATING_MODE_LABELS, OperatingMode
 from shared.domain.voice import VoiceActivity
 
 logger = logging.getLogger(__name__)
@@ -442,6 +442,13 @@ class ConversationService:
         try:
             runtime = await self._slot_runtime.get(CHAT_SLOT)
         except SlotEmptyError as error:
+            # 다른 프로그램에 GPU를 양보하느라 모델이 없는 것은 까닭을 따로 알립니다(NF-03).
+            if self._slot_runtime.operating_mode is not OperatingMode.NORMAL:
+                raise ApiError(
+                    status.HTTP_409_CONFLICT,
+                    "gpu_yielded",
+                    "다른 프로그램에 GPU를 양보하고 있어 쓸 수 있는 대화 모델이 없습니다",
+                ) from error
             raise ApiError(status.HTTP_409_CONFLICT, "slot_empty", str(error)) from error
         engine_state = await self._slot_runtime.engine_state(runtime)
         if engine_state is EngineState.LOADING:

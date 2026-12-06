@@ -804,6 +804,10 @@ class GpuSettings(FridaySettings):
     tts_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
     # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
     monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
+    # 작업 실행기가 양보할 프로그램이 켜져 있는지 살피는 간격(초). 0이면 살피지 않고 운영 모드도 바꾸지 않습니다.
+    yield_watch_seconds: Annotated[float, Field(ge=0, le=60)] = 3.0
+    # 양보할 프로그램이 끝난 뒤 일반 모드로 돌아오기까지 기다리는 시간(초).
+    yield_return_seconds: Annotated[float, Field(ge=0, le=600)] = 20.0
 
     def budget_for(self, mode: OperatingMode, *, reserved_mb: int = 0) -> int:
         """

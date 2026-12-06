@@ -53,15 +53,15 @@ NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대�
 # 턴을 시작하지 못한 까닭(API 오류 코드)마다의 안내.
 _NOTICES_BY_ERROR_CODE = {
     "slot_empty": "대화 모델이 아직 정해지지 않았어요. 모델 창에서 모델을 골라 주세요.",
+    "gpu_yielded": "지금은 다른 프로그램에 GPU를 양보하고 있어서 답할 수 없어요. 그 프로그램을 끝내면 다시 답할게요.",
     "engine_loading": "모델을 올리는 중이에요. 잠시 뒤에 다시 말씀해 주세요.",
     "engine_unavailable": "지금은 대화 모델을 쓸 수 없어요. 잠시 뒤에 다시 말씀해 주세요.",
     "conversation_busy": "앞선 답을 아직 쓰고 있어요. 끝난 뒤에 다시 말씀해 주세요.",
 }
 
 # 최소 모드라 말을 알아듣거나 답할 수 없을 때(VR-02). 음성 서버가 내려가 있어 미리 만든 소리로 나갑니다.
-NOTICE_MINIMAL_MODE = (
-    "지금은 최소 모드라 말을 알아듣거나 답할 수 없어요. 운영 모드를 바꾼 뒤에 다시 불러 주세요."
-)
+# 최소 모드는 양보할 프로그램이 켜져 있는 동안에만 들어갑니다(NF-03).
+NOTICE_MINIMAL_MODE = "지금은 다른 프로그램에 GPU를 양보하고 있어서 말을 알아듣거나 답할 수 없어요. 그 프로그램을 끝낸 뒤에 다시 불러 주세요."
 
 # 미리 소리로 만들어 두는 안내(VR-02). 음성 합성 서버를 쓸 수 없을 때에도 이 말들은 소리로 나갑니다.
 FIXED_NOTICES: tuple[str, ...] = (
@@ -81,7 +81,9 @@ FIXED_NOTICES: tuple[str, ...] = (
 )
 
 # 대화 모델을 쓸 수 없다는 오류 코드. 최소 모드에서는 까닭을 모드로 말합니다.
-_MODEL_MISSING_CODES = frozenset({"slot_empty", "engine_loading", "engine_unavailable"})
+_MODEL_MISSING_CODES = frozenset(
+    {"slot_empty", "gpu_yielded", "engine_loading", "engine_unavailable"}
+)
 
 # 멈춤 명령으로 보는 말(VR-21). 빈칸과 문장 부호를 뺀 글로 견줍니다.
 _STOP_COMMANDS = frozenset(

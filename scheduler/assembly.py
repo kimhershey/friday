@@ -19,7 +19,9 @@ from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
 from scheduler.gpu.mode import build_mode_reader
 from scheduler.gpu.monitor import GpuMemoryMonitor
+from scheduler.gpu.program_probe import PsutilProgramProbe
 from scheduler.gpu.speech_servers import SpeechServerManager, build_speech_servers
+from scheduler.gpu.yield_watch import YieldWatcher
 from scheduler.jobs.auto_score.handler import JUDGE_SLOT, AutoScoreHandler
 from scheduler.jobs.auto_score.planner import AutoScorePlanner
 from scheduler.jobs.backup.handler import BackupHandler
@@ -64,6 +66,7 @@ class SchedulerParts:
     @param gpu_manager: GPU 관리자(SCH-GPU)
     @param speech_servers: 음성 인식 서버와 음성 합성 서버를 올리고 내리는 관리자(SCH-GPU)
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
+    @param yield_watcher: 양보할 프로그램을 살펴 운영 모드를 바꾸는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param auto_score_planner: 쉬는 시간에 자동 점수 작업을 넣는 일(SCH-JOBS, TR-10)
     @param backup_planner: 때가 되면 백업 작업을 넣는 일(SCH-JOBS, NF-19)
@@ -79,6 +82,7 @@ class SchedulerParts:
     gpu_manager: InferenceServerManager
     speech_servers: SpeechServerManager
     gpu_monitor: GpuMemoryMonitor
+    yield_watcher: YieldWatcher
     job_runner: JobRunner
     auto_score_planner: AutoScorePlanner
     backup_planner: BackupPlanner
@@ -101,6 +105,7 @@ class SchedulerParts:
                 ("GPU 관리자", self.gpu_manager.run),
                 ("음성 서버 관리자", self.speech_servers.run),
                 ("GPU 메모리 감시", self.gpu_monitor.run),
+                ("양보할 프로그램 살피기", self.yield_watcher.run),
                 ("작업 큐", self.job_runner.run),
                 ("자동 점수 살피기", self.auto_score_planner.run),
                 ("자동 백업 살피기", self.backup_planner.run),
@@ -224,6 +229,15 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         interval_seconds=settings.gpu.monitor_seconds,
     )
 
+    # 양보할 프로그램이 켜져 있는 동안 운영 모드를 바꿉니다. 바뀌면 서버를 바로 맞춥니다(NF-03).
+    yield_watcher = YieldWatcher(
+        probe=PsutilProgramProbe(),
+        session_factory=session_factory,
+        interval_seconds=settings.gpu.yield_watch_seconds,
+        return_seconds=settings.gpu.yield_return_seconds,
+        listeners=(speech_servers.reconcile, gpu_manager.reconcile),
+    )
+
     # 3) 작업 큐: 등록된 긴 작업을 집어 처리합니다. 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가, 자동 점수, 백업입니다.
     model_import = ModelImportHandler(
         session_factory=session_factory,
@@ -312,6 +326,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         gpu_manager=gpu_manager,
         speech_servers=speech_servers,
         gpu_monitor=gpu_monitor,
+        yield_watcher=yield_watcher,
         job_runner=job_runner,
         auto_score_planner=auto_score_planner,
         backup_planner=backup_planner,

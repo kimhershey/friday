@@ -3,8 +3,8 @@
 @description GPU 관리자(SCH-GPU) — 지금의 운영 모드를 settings 테이블에서 읽습니다.
 @module scheduler.gpu.mode
 
-운영 모드는 백엔드가 고치고 작업 실행기는 읽기만 합니다. 추론 서버 관리자와 음성 서버 관리자가
-같은 방법으로 읽도록 여기에 둡니다.
+운영 모드는 양보할 프로그램을 살피는 감시기(`yield_watch`)가 고칩니다. 추론 서버 관리자와
+음성 서버 관리자가 같은 방법으로 읽도록 여기에 둡니다.
 """
 
 from collections.abc import Awaitable, Callable

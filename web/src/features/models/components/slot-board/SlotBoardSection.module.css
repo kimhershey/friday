@@ -157,3 +157,27 @@
   outline: 2px solid var(--frd-accent);
   outline-offset: 2px;
 }
+
+/* 자리를 배정할 운영 모드를 고르는 줄. */
+
+.modeLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.modeLabel {
+  flex: none;
+}
+
+.modeLine .select {
+  width: 200px;
+}
+
+.modeNote {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}

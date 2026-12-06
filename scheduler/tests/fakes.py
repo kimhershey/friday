@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from scheduler.gpu.ports import GpuMemory, GpuProbe
+from scheduler.gpu.ports import GpuMemory, GpuProbe, RunningProgramProbe
 from scheduler.settings import SchedulerSettings
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
 from scheduler.watch.registry import ExecutionUnitSpec
@@ -221,3 +221,15 @@ class RecordingUnitNotifier:
 
     async def notify_unit(self, unit_name: str, failure_count: int) -> None:
         self.notified.append((unit_name, failure_count))
+
+
+class FakeProgramProbe(RunningProgramProbe):
+    """테스트가 정해 준 프로그램이 켜져 있다고 답하는 가짜 탐침."""
+
+    def __init__(self, names: set[str] | None = None) -> None:
+        self.names: set[str] | None = names if names is not None else set()
+
+    async def list_names(self) -> frozenset[str] | None:
+        if self.names is None:
+            return None
+        return frozenset(self.names)

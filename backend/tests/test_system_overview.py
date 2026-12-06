@@ -25,6 +25,7 @@ from shared.db.tables.models import ModelRow
 from shared.domain.gpu_status import GPU_MEMORY_SETTING_KEY, GpuMemoryStatus
 from shared.domain.models import ModelFormat, ModelKind, ModelStatus, OriginKind
 from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY, OperatingMode
+from shared.domain.yield_policy import YIELDING_TO_SETTING_KEY
 from shared.protocol.service_token import build_authorization_value
 
 _NOON = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -43,6 +44,7 @@ async def session_factory(db_engine: AsyncEngine) -> AsyncIterator[SessionFactor
             settings = SettingsRepository(session)
             await settings.delete(GPU_MEMORY_SETTING_KEY)
             await settings.delete(OPERATING_MODE_SETTING_KEY)
+            await settings.delete(YIELDING_TO_SETTING_KEY)
             if mode is not None:
                 await settings.set(OPERATING_MODE_SETTING_KEY, mode)
             await ModelsRepository(session).assign_slot(_MODE, MAIN_MODEL_SLOT, None, budget={})
@@ -94,6 +96,21 @@ async def test_overview_reads_mode_gpu_memory_and_main_model(
     assert overview.operating_mode is OperatingMode.YIELD
     assert overview.gpu_memory == GpuMemoryView(used_mb=22630, total_mb=32768)
     assert overview.main_model == name
+
+
+async def test_overview_names_the_program_it_is_yielding_to(
+    session_factory: SessionFactory,
+) -> None:
+    async with session_scope(session_factory) as session:
+        await SettingsRepository(session).set(YIELDING_TO_SETTING_KEY, "game.exe")
+
+    assert (await _service(session_factory).read()).yielding_to == "game.exe"
+
+    # 일반 모드로 돌아왔으면 남아 있는 이름은 보이지 않습니다.
+    async with session_scope(session_factory) as session:
+        await SettingsRepository(session).set(OPERATING_MODE_SETTING_KEY, "normal")
+
+    assert (await _service(session_factory).read()).yielding_to is None
 
 
 async def test_overview_admits_what_it_does_not_know(session_factory: SessionFactory) -> None:
@@ -153,6 +170,7 @@ async def test_overview_api_answers_the_web_server_only(
     assert answered.status_code == 200
     assert answered.json() == {
         "operating_mode": "yield",
+        "yielding_to": None,
         "gpu_memory": {"used_mb": 1024, "total_mb": 8192},
         "main_model": None,
     }

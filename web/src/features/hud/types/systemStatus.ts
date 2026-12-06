@@ -43,6 +43,8 @@ export type MainModel = { state: "assigned"; name: string } | { state: "empty" }
 export type SystemOverview = {
   /** GPU 운영 모드 */
   operatingMode: OperatingModeState;
+  /** GPU를 양보하고 있는 프로그램의 실행 파일 이름. 양보하고 있지 않거나 알 수 없으면 null */
+  yieldingTo: string | null;
   /** GPU 메모리. 재지 못했거나 알 수 없으면 null */
   gpuMemory: GpuMemory | null;
   /** 대화 자리의 모델 */

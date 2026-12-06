@@ -20,6 +20,7 @@ const PERCENT = 100;
 /** 백엔드에 닿지 못했거나 답이 이상할 때의 값. 아는 것이 없습니다. */
 export const UNKNOWN_OVERVIEW: SystemOverview = {
   operatingMode: "unknown",
+  yieldingTo: null,
   gpuMemory: null,
   mainModel: { state: "unknown" },
 };
@@ -43,6 +44,15 @@ export type GpuGauge = {
  */
 function readOperatingMode(value: unknown): OperatingModeState {
   return OPERATING_MODES.find((mode) => mode === value) ?? "unknown";
+}
+
+/**
+ * 값을 양보하고 있는 프로그램의 이름으로 읽습니다.
+ * @param {unknown} value - 읽을 값
+ * @returns {string | null} 프로그램의 이름. 글이 아니거나 비었으면 null
+ */
+function readProgramName(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
 }
 
 /**
@@ -90,7 +100,12 @@ export function buildSystemOverview(result: BackendResult): SystemOverview {
     mainModel = { state: "empty" };
   }
 
-  return { operatingMode: readOperatingMode(data.operating_mode), gpuMemory, mainModel };
+  return {
+    operatingMode: readOperatingMode(data.operating_mode),
+    yieldingTo: readProgramName(data.yielding_to),
+    gpuMemory,
+    mainModel,
+  };
 }
 
 /**
@@ -110,7 +125,12 @@ export function parseSystemOverview(data: Record<string, unknown>): SystemOvervi
     mainModel = { state: "empty" };
   }
 
-  return { operatingMode: readOperatingMode(data.operatingMode), gpuMemory, mainModel };
+  return {
+    operatingMode: readOperatingMode(data.operatingMode),
+    yieldingTo: readProgramName(data.yieldingTo),
+    gpuMemory,
+    mainModel,
+  };
 }
 
 /**

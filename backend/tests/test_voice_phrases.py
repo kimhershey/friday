@@ -7,6 +7,8 @@
 import pytest
 
 from backend.app.services.voice_phrases import (
+    FIXED_NOTICES,
+    NOTICE_MINIMAL_MODE,
     NOTICE_NO_ANSWER,
     AnswerCommand,
     ApprovalAnswer,
@@ -87,6 +89,15 @@ def test_short_continue_phrases_ask_to_resume(text: str) -> None:
 )
 def test_other_sentences_are_not_answer_commands(text: str) -> None:
     assert answer_command(text, call_name=_NAME) is None
+
+
+def test_yielding_the_gpu_is_explained_in_its_own_words() -> None:
+    yielded = notice_for_error("gpu_yielded")
+
+    assert "양보" in yielded
+    assert yielded in FIXED_NOTICES
+    # 최소 모드에서는 말을 알아듣지도 못하므로 그 안내로 말합니다.
+    assert notice_for_error("gpu_yielded", is_minimal_mode=True) == NOTICE_MINIMAL_MODE
 
 
 def test_unknown_error_codes_get_the_general_notice() -> None:

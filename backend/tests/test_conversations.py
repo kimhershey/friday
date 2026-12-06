@@ -29,7 +29,9 @@ from harness.engines.errors import EngineUnavailableError
 from harness.engines.scripted import text_script
 from harness.loop.trace import TurnOutcome
 from shared.db.engine import create_session_factory, session_scope
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.conversations import ConversationRow
+from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY, OperatingMode
 from shared.domain.voice import VoiceState
 from shared.protocol.service_token import build_authorization_value
 
@@ -204,6 +206,43 @@ async def test_turn_is_refused_before_streaming_when_not_ready(
     assert (empty_slot.status_code, empty_slot.json()["error"]["code"]) == (409, "slot_empty")
     assert (loading.status_code, loading.json()["error"]["code"]) == (503, "engine_loading")
     assert (down.status_code, down.json()["error"]["code"]) == (503, "engine_unavailable")
+
+
+async def _set_operating_mode(db_engine: AsyncEngine, mode: OperatingMode | None) -> None:
+    """작업 실행기가 하듯 운영 모드를 적습니다. None이면 지웁니다."""
+    async with session_scope(create_session_factory(db_engine)) as session:
+        settings = SettingsRepository(session)
+        if mode is None:
+            await settings.delete(OPERATING_MODE_SETTING_KEY)
+        else:
+            await settings.set(OPERATING_MODE_SETTING_KEY, mode.value)
+
+
+async def test_turn_follows_the_operating_mode_the_scheduler_set(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    conversation_id = await _new_conversation(client)
+    path = f"/conversations/{conversation_id}/turns"
+    await clear_slot(db_engine, mode=OperatingMode.YIELD)
+    await _set_operating_mode(db_engine, OperatingMode.YIELD)
+    try:
+        # 양보 모드의 자리가 비어 있으면, 일반 모드에 모델이 있어도 양보하는 중이라고 알립니다(NF-03).
+        yielded = await client.post(path, json={"text": "안녕"})
+
+        # 양보 모드의 자리에 작은 모델을 꽂으면 그 모델이 답합니다.
+        small_model_id = await assign_model(db_engine, mode=OperatingMode.YIELD)
+        engines.scripts.extend([text_script("네, 안녕하세요.")])
+        answered = await client.post(path, json={"text": "안녕"})
+    finally:
+        await clear_slot(db_engine, mode=OperatingMode.YIELD)
+        await _set_operating_mode(db_engine, None)
+
+    assert (yielded.status_code, yielded.json()["error"]["code"]) == (409, "gpu_yielded")
+    assert answered.status_code == 200
+    assert _parse_events(answered.text)[-1]["type"] == "turn.completed"
+    assert engines.created[-1][2] == str(small_model_id)
+    # 모델에 알리는 상황 정보에도 지금의 모드가 적힙니다.
+    assert "양보" in engines.engines[-1].requests[-1].messages[-1].text
 
 
 async def test_engine_failure_during_turn_keeps_the_users_words(

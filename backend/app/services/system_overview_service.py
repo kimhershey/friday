@@ -16,7 +16,12 @@ from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.gpu_status import GPU_MEMORY_SETTING_KEY, parse_gpu_memory_status
-from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY, parse_operating_mode
+from shared.domain.operating_mode import (
+    OPERATING_MODE_SETTING_KEY,
+    OperatingMode,
+    parse_operating_mode,
+)
+from shared.domain.yield_policy import YIELDING_TO_SETTING_KEY
 
 # 시스템 판의 "모델" 줄에 보일 자리.
 MAIN_MODEL_SLOT = "chat_main"
@@ -24,6 +29,13 @@ MAIN_MODEL_SLOT = "chat_main"
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _yielding_program(mode: OperatingMode, stored: object) -> str | None:
+    """양보하고 있는 프로그램의 이름을 고릅니다. 일반 모드이거나 적힌 것이 글이 아니면 없는 것으로 봅니다."""
+    if mode is OperatingMode.NORMAL or not isinstance(stored, str):
+        return None
+    return stored
 
 
 class SystemOverviewService:
@@ -56,6 +68,7 @@ class SystemOverviewService:
             settings = SettingsRepository(session)
             # 1) 운영 모드. 적힌 것이 없으면 일반 모드입니다.
             mode = parse_operating_mode(await settings.get(OPERATING_MODE_SETTING_KEY))
+            yielding_to = await settings.get(YIELDING_TO_SETTING_KEY)
             # 2) 작업 실행기가 마지막으로 잰 GPU 메모리.
             gpu_value = await settings.get(GPU_MEMORY_SETTING_KEY)
             # 3) 그 모드에서 대화 자리에 꽂힌 모델.
@@ -64,6 +77,7 @@ class SystemOverviewService:
 
         return SystemOverviewResponse(
             operating_mode=mode,
+            yielding_to=_yielding_program(mode, yielding_to),
             gpu_memory=self._fresh_gpu_memory(gpu_value),
             main_model=main_model,
         )

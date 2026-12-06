@@ -61,6 +61,7 @@ from backend.app.routers import (
     voice_output,
     voice_session,
     voice_status,
+    yield_settings,
 )
 from backend.app.services import alarm_phrases, voice_phrases
 from backend.app.services.activity_service import ActivityService
@@ -118,6 +119,7 @@ from backend.app.services.voice_turn_service import VoiceTurnService
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
+from backend.app.services.yield_settings_service import YieldSettingsService
 from backend.app.tools.builtin import create_builtin_tools, create_screen_tools
 from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
@@ -331,6 +333,10 @@ def create_app(
         session_factory=session_factory, timezone=settings.app.timezone
     )
     host_control_service = HostControlService(host=host_connection_service)
+    # GPU를 양보하는 방식과 양보할 프로그램(설정 창의 운영 모드 탭). 운영 모드는 작업 실행기가 바꿉니다(NF-03).
+    yield_settings_service = YieldSettingsService(
+        session_factory=session_factory, control=host_control_service
+    )
     # 조용한 시간: 그 시간에는 알람만 울리고, 그 밖의 안내는 화면에만 알립니다(설정 창의 조용한 시간 탭).
     quiet_hours_service = QuietHoursService(
         session_factory=session_factory, timezone=settings.app.timezone
@@ -612,6 +618,7 @@ def create_app(
     app.state.voice_output_service = voice_output_service
     app.state.health_service = health_service
     app.state.system_overview_service = system_overview_service
+    app.state.yield_settings_service = yield_settings_service
     app.state.setup_service = setup_service
     app.state.audio_device_service = audio_device_service
     app.state.startup_service = startup_service
@@ -657,6 +664,7 @@ def create_app(
     app.include_router(display.router)
     app.include_router(ui_settings.router)
     app.include_router(permission_settings.router)
+    app.include_router(yield_settings.router)
     app.include_router(quiet_hours.router)
     app.include_router(voice_output.router)
     app.include_router(jobs.router)

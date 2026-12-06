@@ -34,3 +34,15 @@ class GpuProbe(Protocol):
         @returns 지금 상태. 잴 수 없으면(도구가 없거나 GPU가 없음) None
         """
         ...
+
+
+class RunningProgramProbe(Protocol):
+    """켜져 있는 프로그램을 알아내는 약속. GPU를 양보할 프로그램이 켜져 있는지 볼 때 씁니다(NF-03)."""
+
+    async def list_names(self) -> frozenset[str] | None:
+        """
+        켜져 있는 프로그램의 실행 파일 이름을 모읍니다. 프라이데이가 띄운 프로세스는 빼고 내줍니다.
+
+        @returns 실행 파일의 이름들. 알아낼 수 없으면 None
+        """
+        ...

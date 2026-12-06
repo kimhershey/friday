@@ -4,7 +4,8 @@
 @module backend.app.services.slot_runtime_service
 
 자리에 꽂힌 모델과 프로필을 DB에서 읽어, 그에 맞는 실행 명세와 지시문으로 턴 실행기를 조립합니다.
-자리 배정이 바뀌면 다음 요청에서 새로 조립합니다(EX-05).
+자리 배정이 바뀌면 다음 요청에서 새로 조립합니다(EX-05). 자리 배정은 GPU 운영 모드마다 따로 있으므로,
+작업 실행기가 운영 모드를 바꾸면 다음 요청부터 그 모드의 모델을 씁니다(NF-03).
 """
 
 import time
@@ -28,8 +29,13 @@ from harness.prompts.loader import build_system_prompt, load_piece
 from harness.spec import RunSpec
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.models import ModelStatus
-from shared.domain.operating_mode import OperatingMode
+from shared.domain.operating_mode import (
+    OPERATING_MODE_SETTING_KEY,
+    OperatingMode,
+    parse_operating_mode,
+)
 
 # 요약과 사실 추출 지시문 조각의 이름. 버전은 실행 명세가 정합니다.
 _SUMMARY_PIECE = "conversation_summary"
@@ -108,7 +114,7 @@ class SlotRuntimeService:
         self._tools = tools if tools is not None else NullToolProvider()
         self._clock = clock
         self._cache: dict[str, tuple[tuple[uuid.UUID, str | None], SlotRuntime]] = {}
-        # GPU 운영 모드의 전환은 이후 단계에서 작업 실행기가 알려 줍니다. 그 전에는 일반 모드입니다.
+        # 마지막으로 읽은 GPU 운영 모드. 작업 실행기가 고치므로 자리를 내줄 때마다 다시 읽습니다.
         self.operating_mode = OperatingMode.NORMAL
 
     def _build(
@@ -186,7 +192,11 @@ class SlotRuntimeService:
         @raises SlotEmptyError 자리에 쓸 수 있는 모델이 없을 때
         """
         async with session_scope(self._session_factory) as session:
-            assignment = await ModelsRepository(session).get_slot(self.operating_mode, slot)
+            # 지금의 운영 모드에서 이 자리에 꽂힌 모델을 읽습니다.
+            stored_mode = await SettingsRepository(session).get(OPERATING_MODE_SETTING_KEY)
+            mode = parse_operating_mode(stored_mode)
+            assignment = await ModelsRepository(session).get_slot(mode, slot)
+        self.operating_mode = mode
 
         model = assignment.model
         if model is None or model.status != ModelStatus.AVAILABLE.value:

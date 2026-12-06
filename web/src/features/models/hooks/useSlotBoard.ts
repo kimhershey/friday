@@ -73,7 +73,7 @@ export function useSlotBoard(mode: OperatingMode): SlotBoardView {
   // 늦게 온 확인 답이 나중에 고른 조합을 덮지 않게, 마지막 요청의 번호를 기억합니다.
   const checkSequenceRef = useRef(0);
 
-  // 처음 열릴 때 저장된 배정을 가져옵니다.
+  // 처음 열릴 때와 운영 모드를 바꿀 때 저장된 배정을 가져옵니다.
   useEffect(() => {
     const abortController = new AbortController();
 
@@ -89,6 +89,8 @@ export function useSlotBoard(mode: OperatingMode): SlotBoardView {
       setSavedBoard(result.value);
       setBoard(result.value);
       setAssignments(assignmentsOf(result.value));
+      // 앞서 보던 모드의 안내는 지웁니다.
+      setNotice(null);
     };
 
     void load();
