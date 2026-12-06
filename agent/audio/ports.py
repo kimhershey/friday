@@ -51,3 +51,28 @@ class Speaker(Protocol):
     async def stop(self) -> None:
         """아직 나지 않은 소리를 버리고 바로 조용히 합니다. 기다리던 `play`와 `flush`는 곧 돌아옵니다."""
         ...
+
+
+class EchoEngine(Protocol):
+    """
+    반향 제거 엔진(HST-AUD-03). 16kHz, 10ms(160표본), 16비트 한 채널의 토막만 받습니다.
+
+    스피커 쪽과 마이크 쪽의 토막을 같은 빠르기로 받아, 마이크 소리에 섞인 스피커의 소리를 지웁니다.
+    """
+
+    def render(self, frame: bytes) -> None:
+        """
+        스피커로 나가는 소리 한 토막을 알립니다.
+
+        @param frame: 10ms의 PCM
+        """
+        ...
+
+    def capture(self, frame: bytes) -> bytes:
+        """
+        마이크의 소리 한 토막에서 스피커의 소리를 지웁니다.
+
+        @param frame: 10ms의 PCM
+        @returns: 같은 길이의 PCM
+        """
+        ...

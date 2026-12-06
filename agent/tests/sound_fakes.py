@@ -99,3 +99,23 @@ class FakeStreams:
         self.opened_output_devices.append(self.output_device)
         self.outputs.append(stream)
         return stream
+
+
+class FakeEchoEngine:
+    """받은 토막을 기억하는 가짜 반향 제거 엔진. 마이크의 소리는 그대로 돌려줍니다."""
+
+    def __init__(self) -> None:
+        self.rendered: list[bytes] = []
+        self.captured: list[bytes] = []
+        self.is_broken = False
+
+    def render(self, frame: bytes) -> None:
+        if self.is_broken:
+            raise RuntimeError("시험용 오류")
+        self.rendered.append(frame)
+
+    def capture(self, frame: bytes) -> bytes:
+        if self.is_broken:
+            raise RuntimeError("시험용 오류")
+        self.captured.append(frame)
+        return frame

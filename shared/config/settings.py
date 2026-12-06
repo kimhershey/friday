@@ -259,8 +259,9 @@ class AgentVoiceSettings(FridaySettings):
     # 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
     pre_roll_seconds: Annotated[float, Field(ge=0, le=5)] = 0.5
     # 프라이데이가 말하는 중에 호출어가 아닌 말소리로도 끼어들 수 있는지(VO-05).
-    # 반향 제거(HST-AUD-03)가 아직 없어, 스피커로 들으면 프라이데이가 제 목소리를 말소리로 듣고 스스로 끊깁니다.
-    # 그래서 기본은 끄고, 말하는 중에는 호출어("프라이데이")로 끼어듭니다. 헤드셋을 쓰면 켜도 됩니다.
+    # 반향 제거(HST-AUD-03)가 덜 지운 제 목소리를 말소리로 들으면 프라이데이가 스스로 끊깁니다.
+    # 그래서 기본은 끄고, 말하는 중에는 호출어("프라이데이")로 끼어듭니다. 이 PC의 스피커와 마이크에서
+    # 반향이 잘 지워지는 것을 확인했거나 헤드셋을 쓰면 켜도 됩니다.
     barge_in_on_speech: bool = False
     # 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간.
     device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
@@ -317,7 +318,7 @@ class AgentWakeSettings(FridaySettings):
 
 
 class AgentAudioSettings(FridaySettings):
-    """호스트 에이전트의 소리 장치(HST-AUD-01, HST-AUD-02)."""
+    """호스트 에이전트의 소리 장치(HST-AUD-01~03)."""
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_AUDIO_")
 
@@ -326,6 +327,8 @@ class AgentAudioSettings(FridaySettings):
     # 장치의 이름(일부만 적어도 됨). 비우면 Windows의 기본 장치를 씁니다.
     input_device: str = ""
     output_device: str = ""
+    # 마이크의 소리에서 스피커로 낸 프라이데이의 소리를 지울지(HST-AUD-03). 헤드셋만 쓰면 꺼도 됩니다.
+    echo_cancellation: bool = True
 
 
 class AgentPowerSettings(FridaySettings):

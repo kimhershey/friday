@@ -8,13 +8,18 @@
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from agent.audio.device_control import AudioDeviceControl
+from agent.audio.echo_path import EchoPath
+from agent.audio.echo_streams import EchoCancellingStreams
+from agent.audio.ports import EchoEngine
 from agent.audio.sound_streams import PortAudioStreams, SoundSystem, has_sound_library
 from agent.audio.stream_microphone import StreamMicrophone
 from agent.audio.stream_speaker import StreamSpeaker
 from agent.audio.wake_tone import build_wake_tone
+from agent.audio.webrtc_echo_engine import build_echo_engine
 from agent.settings import AgentSettings
 from agent.voice.voice_session import VoiceLink, VoiceSession, build_listening_rules
 from agent.wake.silero_speech_detector import (
@@ -106,12 +111,35 @@ def build_phrase_recognizer(wake: AgentWakeSettings) -> WhisperPhraseRecognizer:
     return WhisperPhraseRecognizer(options)
 
 
+def with_echo_cancellation(
+    streams: SoundSystem,
+    *,
+    is_enabled: bool,
+    build_engine: Callable[[], EchoEngine | None] = build_echo_engine,
+) -> SoundSystem:
+    """
+    소리 흐름에 반향 제거를 끼웁니다(HST-AUD-03).
+
+    @param streams: 소리 흐름을 열고 장치를 고르는 구현
+    @param is_enabled: 반향 제거를 쓸지
+    @param build_engine: 반향 제거 엔진을 만드는 함수
+    @returns: 반향을 지우는 소리 흐름. 끄기로 했거나 엔진을 쓸 수 없으면 받은 그대로
+    """
+    if not is_enabled:
+        return streams
+    engine = build_engine()
+    if engine is None:
+        return streams
+    return EchoCancellingStreams(streams, EchoPath(engine))
+
+
 def build_voice(
     settings: AgentSettings,
     link: VoiceLink,
     *,
     streams: SoundSystem | None = None,
     recognizer: PhraseRecognizer | None = None,
+    build_engine: Callable[[], EchoEngine | None] = build_echo_engine,
 ) -> Voice | None:
     """
     설정대로 음성 대화를 조립합니다.
@@ -120,6 +148,7 @@ def build_voice(
     @param link: 백엔드 연결
     @param streams: 소리 흐름을 열고 장치를 고르는 구현. 비우면 이 PC의 소리 장치를 씁니다.
     @param recognizer: 호출어를 가리는 인식기. 비우면 설정의 모델로 만듭니다.
+    @param build_engine: 반향 제거 엔진을 만드는 함수. None을 내주면 반향 제거 없이 돕니다.
     @returns: 조립한 음성 대화. 소리 장치를 쓰지 않기로 했거나 쓸 수 없으면 None
     """
     # 1) 소리 장치를 쓸 수 있는지 봅니다.
@@ -133,6 +162,10 @@ def build_voice(
         streams = PortAudioStreams(
             input_device=settings.audio.input_device, output_device=settings.audio.output_device
         )
+
+    streams = with_echo_cancellation(
+        streams, is_enabled=settings.audio.echo_cancellation, build_engine=build_engine
+    )
 
     # 2) 말소리 감지 모델을 읽습니다. 음성 대화와 호출어 감지기가 하나씩 따로 씁니다.
     try:

@@ -104,6 +104,11 @@ async def _hear(voice: Voice, streams: FakeStreams, frames: list[bytes]) -> None
         await asyncio.sleep(0.002)
 
 
+def _peak(audio: bytes) -> float:
+    """소리에서 가장 큰 표본의 크기."""
+    return max(abs(value) for value in memoryview(audio).cast("h"))
+
+
 def _sent_audio(link: FakeLink) -> bytes:
     return b"".join(
         payload.audio
@@ -131,7 +136,10 @@ async def test_a_command_said_with_the_wake_word_is_sent_from_its_start() -> Non
     streams = FakeStreams()
     link = FakeLink()
     recognizer = _Recognizer("프라이데이, 불 켜 줘")
-    voice = build_voice(_settings(), link, streams=streams, recognizer=recognizer)
+    # 넘긴 소리를 그대로 견주려고 반향 제거는 끕니다. 켠 채로는 아래의 시험이 봅니다.
+    voice = build_voice(
+        _settings(), link, streams=streams, recognizer=recognizer, build_engine=lambda: None
+    )
     assert voice is not None
     frames = _frames(lead_seconds=0.5, tail_seconds=2.0)
     stop_event = asyncio.Event()
@@ -164,6 +172,33 @@ async def test_a_command_said_with_the_wake_word_is_sent_from_its_start() -> Non
     whole_frames = len(speech) // _FRAME_BYTES * _FRAME_BYTES
     assert speech[:whole_frames] in sent or speech[_FRAME_BYTES:whole_frames] in sent
     assert streams.inputs[0].is_closed
+
+
+async def test_the_command_still_gets_through_with_echo_cancellation() -> None:
+    streams = FakeStreams()
+    link = FakeLink()
+    recognizer = _Recognizer("프라이데이, 불 켜 줘")
+    # 반향 제거 엔진까지 실제 것입니다. 스피커는 조용합니다.
+    voice = build_voice(_settings(), link, streams=streams, recognizer=recognizer)
+    assert voice is not None
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(voice.session.run(stop_event))
+
+    await _hear(voice, streams, _frames(lead_seconds=0.5, tail_seconds=2.0))
+    await until(lambda: KIND_UTTERANCE_END in link.kinds())
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+    voice.close()
+
+    # 반향 제거를 지난 소리로도 말소리를 알아채 첫머리를 인식하고, 말 하나를 넘깁니다.
+    assert len(recognizer.heard_seconds) == 1
+    assert link.kinds().count(KIND_UTTERANCE_START) == 1
+    with wave.open(str(_CALL_WAV)) as wav:
+        speech = wav.readframes(wav.getnframes())
+    sent = _sent_audio(link)
+    assert len(sent) >= len(speech)
+    # 넘긴 소리의 크기는 원래 말소리와 비슷합니다(지워지지 않음).
+    assert 0.7 < _peak(sent) / _peak(speech) < 1.3
 
 
 async def test_other_speech_never_leaves_the_pc() -> None:
