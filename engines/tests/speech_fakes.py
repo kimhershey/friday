@@ -79,11 +79,14 @@ class FakeSynthesisEngine(_FakeEngine):
     def __init__(self) -> None:
         super().__init__()
         self.texts: list[str] = []
+        # 받은 말하는 빠르기(문장마다).
+        self.speeds: list[float] = []
         # 넣어 두면 이 결과를 그대로 돌려줍니다(규약과 다른 소리를 흉내 낼 때).
         self.forced_result: Synthesis | None = None
 
-    def synthesize(self, text: str) -> Synthesis:
+    def synthesize(self, text: str, speed: float) -> Synthesis:
         self.texts.append(text)
+        self.speeds.append(speed)
         self._work()
         if self.forced_result is not None:
             return self.forced_result

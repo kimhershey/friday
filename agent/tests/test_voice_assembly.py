@@ -14,16 +14,23 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from agent.settings import AgentSettings
-from agent.tests.sound_fakes import FakeStreams
+from agent.tests.sound_fakes import FakeProgramVolumes, FakeStreams
 from agent.tests.voice_fakes import FakeLink, until
-from agent.voice.assembly import Voice, build_voice, build_wake_probe_rules
+from agent.voice.assembly import (
+    Voice,
+    build_sound_ducker,
+    build_voice,
+    build_wake_probe_rules,
+)
 from agent.wake.silero_speech_detector import VAD_SAMPLE_RATE, WINDOW_SAMPLES
 from agent.wake.wake_phrase import DEFAULT_WAKE_FORMS
 from shared.config.settings import (
     AgentAudioSettings,
     AgentBackendLinkSettings,
+    AgentDisplaySettings,
     AgentPowerSettings,
     AgentScreenSettings,
+    AgentStatusSettings,
     AgentVoiceSettings,
     AgentWakeSettings,
     AlarmSettings,
@@ -31,6 +38,8 @@ from shared.config.settings import (
     BackendEndpointSettings,
     LoggingSettings,
     SchedulerAgentLinkSettings,
+    ScreenAccessSettings,
+    WebEndpointSettings,
 )
 from shared.domain.voice import ListeningState
 from shared.protocol.host_link import (
@@ -58,8 +67,12 @@ def _settings(*, is_audio_enabled: bool = True) -> AgentSettings:
         audio=AgentAudioSettings(enabled=is_audio_enabled, _env_file=None),
         power=AgentPowerSettings(_env_file=None),
         screen=AgentScreenSettings(_env_file=None),
+        status=AgentStatusSettings(_env_file=None),
         scheduler_link=SchedulerAgentLinkSettings(token=_TOKEN, _env_file=None),
         alarm=AlarmSettings(_env_file=None),
+        display=AgentDisplaySettings(_env_file=None),
+        web_endpoint=WebEndpointSettings(_env_file=None),
+        screen_access=ScreenAccessSettings(_env_file=None),
     )
 
 
@@ -96,6 +109,11 @@ async def _hear(voice: Voice, streams: FakeStreams, frames: list[bytes]) -> None
         await asyncio.sleep(0.002)
 
 
+def _peak(audio: bytes) -> float:
+    """소리에서 가장 큰 표본의 크기."""
+    return max(abs(value) for value in memoryview(audio).cast("h"))
+
+
 def _sent_audio(link: FakeLink) -> bytes:
     return b"".join(
         payload.audio
@@ -123,7 +141,10 @@ async def test_a_command_said_with_the_wake_word_is_sent_from_its_start() -> Non
     streams = FakeStreams()
     link = FakeLink()
     recognizer = _Recognizer("프라이데이, 불 켜 줘")
-    voice = build_voice(_settings(), link, streams=streams, recognizer=recognizer)
+    # 넘긴 소리를 그대로 견주려고 반향 제거는 끕니다. 켠 채로는 아래의 시험이 봅니다.
+    voice = build_voice(
+        _settings(), link, streams=streams, recognizer=recognizer, build_engine=lambda: None
+    )
     assert voice is not None
     frames = _frames(lead_seconds=0.5, tail_seconds=2.0)
     stop_event = asyncio.Event()
@@ -158,6 +179,33 @@ async def test_a_command_said_with_the_wake_word_is_sent_from_its_start() -> Non
     assert streams.inputs[0].is_closed
 
 
+async def test_the_command_still_gets_through_with_echo_cancellation() -> None:
+    streams = FakeStreams()
+    link = FakeLink()
+    recognizer = _Recognizer("프라이데이, 불 켜 줘")
+    # 반향 제거 엔진까지 실제 것입니다. 스피커는 조용합니다.
+    voice = build_voice(_settings(), link, streams=streams, recognizer=recognizer)
+    assert voice is not None
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(voice.session.run(stop_event))
+
+    await _hear(voice, streams, _frames(lead_seconds=0.5, tail_seconds=2.0))
+    await until(lambda: KIND_UTTERANCE_END in link.kinds())
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+    voice.close()
+
+    # 반향 제거를 지난 소리로도 말소리를 알아채 첫머리를 인식하고, 말 하나를 넘깁니다.
+    assert len(recognizer.heard_seconds) == 1
+    assert link.kinds().count(KIND_UTTERANCE_START) == 1
+    with wave.open(str(_CALL_WAV)) as wav:
+        speech = wav.readframes(wav.getnframes())
+    sent = _sent_audio(link)
+    assert len(sent) >= len(speech)
+    # 넘긴 소리의 크기는 원래 말소리와 비슷합니다(지워지지 않음).
+    assert 0.7 < _peak(sent) / _peak(speech) < 1.3
+
+
 async def test_other_speech_never_leaves_the_pc() -> None:
     streams = FakeStreams()
     link = FakeLink()
@@ -173,3 +221,36 @@ async def test_other_speech_never_leaves_the_pc() -> None:
 
     # 호출어로 시작하지 않은 말은 백엔드로 보내지 않습니다(NF-07).
     assert link.kinds() == [KIND_VOICE_LISTENING]
+
+
+def test_the_ducker_is_built_only_when_other_volumes_can_be_handled(tmp_path: Path) -> None:
+    audio = AgentAudioSettings(ducking_state_path=tmp_path / "ducked.json", _env_file=None)
+    turned_off = AgentAudioSettings(ducking_enabled=False, _env_file=None)
+    volumes = FakeProgramVolumes(music=0.8)
+
+    # Windows가 아니면 음량을 다루는 구현이 없어 낮추지 않습니다(VR-17).
+    assert build_sound_ducker(audio, lambda: None) is None
+
+    # 설정으로 껐으면 꺼 둔 채로 만듭니다. 설정 창에서 켤 수 있습니다.
+    built_off = build_sound_ducker(turned_off, lambda: volumes)
+    built_on = build_sound_ducker(audio, lambda: volumes)
+    assert built_off is not None and built_off.is_enabled is False
+    assert built_on is not None and built_on.is_enabled is True
+
+
+async def test_the_built_ducker_writes_its_record_where_the_settings_say(tmp_path: Path) -> None:
+    state_path = tmp_path / "state" / "ducked.json"
+    audio = AgentAudioSettings(
+        ducking_state_path=state_path, ducking_ratio=0.5, ducking_restore_seconds=0, _env_file=None
+    )
+    volumes = FakeProgramVolumes(music=0.8)
+    ducker = build_sound_ducker(audio, lambda: volumes)
+    assert ducker is not None
+
+    ducker.speech_started()
+    await until(lambda: volumes.levels["music"] == 0.4)
+    assert state_path.exists()
+
+    await ducker.aclose()
+    assert volumes.levels["music"] == 0.8
+    assert not state_path.exists()

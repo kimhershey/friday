@@ -29,6 +29,7 @@ from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import AGENT_TOKEN, WEB_TOKEN, build_test_settings
+from backend.tests.report_fakes import forget_reports
 from harness.engines.scripted import text_script
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
@@ -55,6 +56,7 @@ def app(db_engine: AsyncEngine, engines: ScriptedEngines) -> FastAPI:
 @pytest.fixture
 async def session_factory(app: FastAPI, db_engine: AsyncEngine) -> AsyncIterator[SessionFactory]:
     factory = create_session_factory(db_engine)
+    await forget_reports(factory)
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
     yield factory
@@ -63,6 +65,7 @@ async def session_factory(app: FastAPI, db_engine: AsyncEngine) -> AsyncIterator
     await app.state.conversation_service.drain()
     async with session_scope(factory) as session:
         await session.execute(delete(ScheduleRunRow))
+    await forget_reports(factory)
 
 
 @pytest.fixture

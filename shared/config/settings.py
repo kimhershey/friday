@@ -11,14 +11,16 @@
 import ipaddress
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.domain.display import MarkMonitor
+from shared.domain.hotkey import parse_key_combo
 from shared.domain.operating_mode import OperatingMode
 
 # 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
@@ -26,6 +28,11 @@ MIN_SERVICE_TOKEN_LENGTH = 32
 
 ServiceToken = Annotated[SecretStr, Field(min_length=MIN_SERVICE_TOKEN_LENGTH)]
 PortNumber = Annotated[int, Field(ge=1, le=65535)]
+
+# 화면 토큰을 주고받는 환경변수. 작업 실행기가 이 이름으로 자식 프로세스에 줍니다.
+SCREEN_ACCESS_ENV_PREFIX = "FRIDAY_SCREEN_ACCESS_"
+SCREEN_MAIN_TOKEN_VARIABLE = f"{SCREEN_ACCESS_ENV_PREFIX}MAIN_TOKEN"
+SCREEN_OVERLAY_TOKEN_VARIABLE = f"{SCREEN_ACCESS_ENV_PREFIX}OVERLAY_TOKEN"
 
 
 class Environment(StrEnum):
@@ -219,6 +226,22 @@ class AgentBackendLinkSettings(FridaySettings):
     reconnect_max_seconds: Annotated[float, Field(gt=0)] = 15.0
 
 
+class ScreenAccessSettings(FridaySettings):
+    """
+    화면 토큰(NF-08, IF-01, IF-14). 프라이데이가 띄운 창만 화면과 API를 쓰게 합니다.
+
+    작업 실행기가 뜰 때마다 새로 만들어 웹 서버와 호스트 에이전트의 환경변수로 줍니다. `.env`에 적지 않습니다.
+    값이 없으면 웹 서버는 화면 토큰을 확인하지 않습니다(개발할 때).
+    """
+
+    model_config = SettingsConfigDict(env_prefix=SCREEN_ACCESS_ENV_PREFIX)
+
+    # 프라이데이 화면(EU-13)의 토큰. 화면과 모든 API를 씁니다.
+    main_token: ServiceToken | None = None
+    # 상태 표시 화면(EU-15)의 토큰. 막과 마크의 화면과 상태 스트림만 읽습니다.
+    overlay_token: ServiceToken | None = None
+
+
 class AgentVoiceSettings(FridaySettings):
     """호스트 에이전트가 듣기 상태를 정할 때 쓰는 시간 값(HST-WAKE). 단위는 초입니다."""
 
@@ -237,8 +260,9 @@ class AgentVoiceSettings(FridaySettings):
     # 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
     pre_roll_seconds: Annotated[float, Field(ge=0, le=5)] = 0.5
     # 프라이데이가 말하는 중에 호출어가 아닌 말소리로도 끼어들 수 있는지(VO-05).
-    # 반향 제거(HST-AUD-03)가 아직 없어, 스피커로 들으면 프라이데이가 제 목소리를 말소리로 듣고 스스로 끊깁니다.
-    # 그래서 기본은 끄고, 말하는 중에는 호출어("프라이데이")로 끼어듭니다. 헤드셋을 쓰면 켜도 됩니다.
+    # 반향 제거(HST-AUD-03)가 덜 지운 제 목소리를 말소리로 들으면 프라이데이가 스스로 끊깁니다.
+    # 그래서 기본은 끄고, 말하는 중에는 호출어("프라이데이")로 끼어듭니다. 이 PC의 스피커와 마이크에서
+    # 반향이 잘 지워지는 것을 확인했거나 헤드셋을 쓰면 켜도 됩니다.
     barge_in_on_speech: bool = False
     # 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간.
     device_retry_seconds: Annotated[float, Field(gt=0, le=600)] = 2.0
@@ -295,7 +319,7 @@ class AgentWakeSettings(FridaySettings):
 
 
 class AgentAudioSettings(FridaySettings):
-    """호스트 에이전트의 소리 장치(HST-AUD-01, HST-AUD-02)."""
+    """호스트 에이전트의 소리 장치(HST-AUD-01~04)."""
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_AUDIO_")
 
@@ -304,6 +328,19 @@ class AgentAudioSettings(FridaySettings):
     # 장치의 이름(일부만 적어도 됨). 비우면 Windows의 기본 장치를 씁니다.
     input_device: str = ""
     output_device: str = ""
+    # 마이크의 소리에서 스피커로 낸 프라이데이의 소리를 지울지(HST-AUD-03). 헤드셋만 쓰면 꺼도 됩니다.
+    echo_cancellation: bool = True
+    # 음성을 만들지 못했을 때 말 대신 내는 안내음의 크기(VR-18). 0이면 내지 않습니다.
+    failure_tone_volume: Annotated[float, Field(ge=0, le=1)] = 0.3
+    # 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮출지(VR-17). Windows에서만 됩니다.
+    # 처음 값이고, 설정 창의 음성 탭에서 바꾸면 그 값을 따릅니다.
+    ducking_enabled: bool = True
+    # 낮춘 동안의 음량. 원래 음량에 곱하는 값이라 0.3이면 30퍼센트로 낮춥니다.
+    ducking_ratio: Annotated[float, Field(ge=0, lt=1)] = 0.3
+    # 말이 끝난 뒤 음량을 되돌리기까지 두는 틈(초). 말이 곧 이어질 때 음량이 오르내리지 않게 합니다.
+    ducking_restore_seconds: Annotated[float, Field(ge=0, le=0.9)] = 0.5
+    # 낮춰 둔 음량을 적어 두는 파일. 낮춘 채로 꺼졌을 때 다음에 되돌리는 데 씁니다.
+    ducking_state_path: Path = Path("var/agent/ducked-volumes.json")
 
 
 class AgentPowerSettings(FridaySettings):
@@ -324,6 +361,82 @@ class AgentScreenSettings(FridaySettings):
     # 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 빼고, "지금 쓰는 창"을 고를 때도 건너뜁니다(PRE-09).
     # 제목이 이 글과 같거나, 이 글 뒤에 " - 프로그램 이름"이 붙은 창을 프라이데이의 창으로 봅니다.
     own_window_titles: tuple[str, ...] = ("FRIDAY",)
+
+
+class AgentStatusSettings(FridaySettings):
+    """호스트 에이전트의 트레이와 전역 단축키(HST-STAT-01~03)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_STATUS_")
+
+    # 트레이 아이콘을 띄울지. Windows에서만 뜹니다.
+    tray_enabled: bool = True
+    # 전역 단축키를 들을지. Windows에서만 듣습니다.
+    hotkeys_enabled: bool = True
+    # 일마다의 단축키("ctrl+alt+m" 꼴). 비우면 그 일에는 단축키를 두지 않습니다.
+    hotkey_call: str = "ctrl+alt+f"
+    hotkey_mute: str = "ctrl+alt+m"
+    hotkey_stop: str = "ctrl+alt+backspace"
+    hotkey_screen_mode: str = "ctrl+alt+h"
+    # 듣기 상태와 연결이 바뀌었는지 살펴 트레이를 고치는 간격(초).
+    refresh_seconds: Annotated[float, Field(gt=0, le=5)] = 0.2
+    # 긴급 정지 뒤 프라이데이의 마우스와 키보드 입력을 받지 않는 시간(초). 하던 화면 조작이 그칩니다.
+    stop_block_seconds: Annotated[float, Field(ge=0, le=600)] = 5.0
+
+    @field_validator("hotkey_call", "hotkey_mute", "hotkey_stop", "hotkey_screen_mode")
+    @classmethod
+    def _check_key_combo(cls, value: str) -> str:
+        # 뜨기 전에 잘못 적은 키를 알립니다. 빈 글은 단축키를 두지 않는다는 뜻입니다.
+        text = value.strip()
+        if text == "":
+            return ""
+        return parse_key_combo(text).to_text()
+
+    @model_validator(mode="after")
+    def _check_stop_key_and_duplicates(self) -> Self:
+        # 긴급 정지는 비워 둘 수 없습니다(UI-19). 모델이 멈춰 있어도 듣는 유일한 길입니다(NF-11).
+        if self.hotkey_stop == "":
+            raise ValueError("긴급 정지 단축키(hotkey_stop)는 비워 둘 수 없습니다")
+        # 같은 키를 두 가지 일에 쓰면 뒤의 것이 등록되지 않습니다.
+        keys = [
+            key
+            for key in (
+                self.hotkey_call,
+                self.hotkey_mute,
+                self.hotkey_stop,
+                self.hotkey_screen_mode,
+            )
+            if key != ""
+        ]
+        if len(set(keys)) != len(keys):
+            raise ValueError("같은 단축키를 두 가지 일에 쓸 수 없습니다")
+        return self
+
+
+class AgentDisplaySettings(FridaySettings):
+    """호스트 에이전트가 띄우는 창(HST-STAT-04~06): 프라이데이 화면과 상태 표시 화면."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_AGENT_DISPLAY_")
+
+    # 창을 띄울지. Windows에서만 뜹니다. 끄면 화면 토큰을 끄고 브라우저로 엽니다.
+    enabled: bool = True
+    # 화면을 독점하는 프로그램(게임, 발표) 위에도 막과 마크를 띄울지(UI-12). 기본은 띄우지 않습니다.
+    over_fullscreen: bool = False
+    # 막과 마크의 창을 화면 캡처와 녹화에서 뺄지(UI-10, UI-12).
+    capture_excluded: bool = True
+    # 마크와 프라이데이 화면을 띄울 모니터(UI-12): primary(주 모니터), second(모니터 2).
+    # 위의 둘과 이 값은 처음 값이고, 설정 창의 화면 탭에서 바꾸면 그 값을 따릅니다.
+    mark_monitor: MarkMonitor = MarkMonitor.PRIMARY
+    # 프라이데이 화면에서 판 밖의 클릭을 아래 창으로 넘길지(UI-15). 켜면 그 창을 늘 위에 둡니다.
+    # 끄면 창 전체가 입력을 받고, 다른 창이 앞에 올 수 있습니다.
+    click_through_enabled: bool = True
+    # 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격(초). 모니터를 꽂거나 뽑으면 이 안에 맞춥니다(UI-11).
+    survey_seconds: Annotated[float, Field(gt=0, le=10)] = 1.0
+    # 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간(초). 상태 사이의 깜빡임을 막습니다.
+    hide_delay_seconds: Annotated[float, Field(ge=0, le=10)] = 0.5
+    # 죽은 표시 창 프로세스를 다시 띄우기까지 두는 시간(초).
+    restart_seconds: Annotated[float, Field(gt=0, le=600)] = 5.0
+    # 표시 창 프로세스의 실행 방법을 바꿀 때만 JSON 목록으로 적습니다. 비워 두면 기본 실행 방법을 씁니다.
+    command: list[str] | None = None
 
 
 class EngineLinkSettings(FridaySettings):
@@ -394,6 +507,130 @@ class SpeechLinkSettings(FridaySettings):
         return f"http://{self.host}:{self.tts_port}"
 
 
+class SttEngineSettings(FridaySettings):
+    """음성 인식 서버(EU-06)가 모델을 올리고 돌리는 방법."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_STT_")
+
+    # Whisper 모델의 이름(large-v3-turbo 등)이나 모델이 든 폴더.
+    model: Annotated[str, Field(min_length=1)] = "large-v3-turbo"
+    # 내려받은 모델을 두는 폴더(저장소 루트 기준).
+    model_cache_dir: Path = Path("var/stt-model")
+    # 돌릴 장치(auto, cuda, cpu)와 셈의 정밀도(default, float16, int8 등).
+    # auto는 GPU를 쓸 수 있으면 GPU로, 아니면 CPU로 돌립니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+    device: Annotated[str, Field(min_length=1)] = "auto"
+    compute_type: Annotated[str, Field(min_length=1)] = "default"
+    # 받아 적는 말의 언어 부호. 비우면 모델이 알아냅니다.
+    language: Annotated[str, Field(max_length=8)] = "ko"
+    # 후보를 몇 개 살피며 받아 적을지. 클수록 느리고 조금 더 정확합니다.
+    beam_size: Annotated[int, Field(ge=1, le=10)] = 5
+    # 모델에 미리 알려 주는 낱말. 부르는 이름을 늘 같은 글로 받아 적게 합니다. 비우면 알려 주지 않습니다.
+    hotwords: Annotated[str, Field(max_length=200)] = "프라이데이"
+
+    @property
+    def resolved_model_cache_dir(self) -> Path:
+        """저장소 루트 기준으로 푼, 내려받은 모델을 두는 폴더."""
+        return resolve_project_path(self.model_cache_dir)
+
+    @property
+    def may_use_gpu(self) -> bool:
+        """GPU로 돌 수 있는 설정인지. 장치를 cpu로 못 박았을 때만 아닙니다."""
+        return self.device.strip().lower() != "cpu"
+
+
+class TtsEngineSettings(FridaySettings):
+    """
+    음성 합성 서버(EU-07)가 CosyVoice 2를 돌리는 방법.
+
+    CosyVoice는 자기 Python 환경(3.10)에서만 돌아, 그 Python과 받아 둔 저장소의 위치를 받습니다.
+    둘 중 하나라도 비어 있으면 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+
+    @param cosyvoice_python: CosyVoice를 깐 Python의 실행 파일
+    @param cosyvoice_repo_dir: 받아 둔 CosyVoice 저장소의 폴더
+    @param model_dir: 받아 둔 모델(CosyVoice2-0.5B)의 폴더(저장소 루트 기준)
+    @param reference_audio_key: 목소리의 기준이 되는 녹음의 저장 키(Data Storage)
+    @param reference_text_key: 그 녹음에서 말한 글이 든 파일의 저장 키
+    @param speed: 말하는 빠르기(1이 보통)
+    @param fp16: 반정밀도로 돌릴지. GPU 메모리를 덜 쓰지만 소리가 달라질 수 있습니다.
+    @param start_timeout_seconds: 모델을 올릴 때까지 기다리는 시간
+    @param request_timeout_seconds: 문장 하나를 기다리는 시간
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_TTS_")
+
+    cosyvoice_python: Path | None = None
+    cosyvoice_repo_dir: Path | None = None
+    model_dir: Path = Path("var/tts-model/CosyVoice2-0.5B")
+    reference_audio_key: Annotated[str, Field(min_length=1)] = "speech/reference/voice.wav"
+    reference_text_key: Annotated[str, Field(min_length=1)] = "speech/reference/voice.txt"
+    speed: Annotated[float, Field(ge=0.5, le=2.0)] = 1.0
+    fp16: bool = False
+    start_timeout_seconds: Annotated[float, Field(gt=0)] = 600.0
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 30.0
+
+    @field_validator("cosyvoice_python", "cosyvoice_repo_dir", mode="before")
+    @classmethod
+    def _empty_path_is_none(cls, value: object) -> object:
+        # 비워 둔 환경변수가 현재 디렉터리로 읽히지 않게 합니다.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def is_configured(self) -> bool:
+        """CosyVoice의 Python과 저장소의 위치가 모두 적혀 있는지."""
+        return self.cosyvoice_python is not None and self.cosyvoice_repo_dir is not None
+
+    @property
+    def resolved_model_dir(self) -> Path:
+        """저장소 루트 기준으로 푼 모델 폴더."""
+        return resolve_project_path(self.model_dir)
+
+
+class SpeechServerSettings(FridaySettings):
+    """
+    작업 실행기가 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 띄우고 지켜보는 방법.
+
+    @param stt_enabled: 음성 인식 서버를 작업 실행기가 띄울지. 끄면 띄우지 않습니다.
+    @param tts_enabled: 음성 합성 서버를 작업 실행기가 띄울지. 켜 두어도 CosyVoice가 설정되지 않았으면 띄우지 않습니다.
+    @param load_timeout_seconds: 띄운 뒤 준비될 때까지 기다리는 시간. 처음에는 모델을 내려받으므로 넉넉히 둡니다.
+    @param reconcile_seconds: 운영 모드와 서버의 상태를 살피는 간격
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_SPEECH_SERVERS_")
+
+    stt_enabled: bool = True
+    tts_enabled: bool = True
+    load_timeout_seconds: Annotated[float, Field(gt=0)] = 1800.0
+    reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+
+
+def speech_gpu_reserve_mb(
+    gpu: "GpuSettings",
+    servers: SpeechServerSettings,
+    stt: SttEngineSettings,
+    tts: TtsEngineSettings,
+) -> int:
+    """
+    음성 서버의 몫으로 GPU 메모리 예산에서 떼어 둘 크기를 셉니다.
+
+    작업 실행기가 GPU로 띄우는 서버의 몫만 셉니다. 백엔드(저장 전의 확인)와 작업 실행기(올리기 전의 확인)가
+    같은 값을 쓰도록 셈은 여기에만 둡니다.
+
+    @param gpu: 서버마다의 몫이 적힌 GPU 설정
+    @param servers: 서버를 띄울지의 설정
+    @param stt: 음성 인식 서버의 설정
+    @param tts: 음성 합성 서버의 설정
+    @returns: 떼어 둘 메모리(MB)
+    """
+    reserved = 0
+    if servers.stt_enabled and stt.may_use_gpu:
+        reserved += gpu.stt_reserved_mb
+    if servers.tts_enabled and tts.is_configured:
+        reserved += gpu.tts_reserved_mb
+    return reserved
+
+
 class VoiceSettings(FridaySettings):
     """음성 대화의 한도(SVC-VOICE)."""
 
@@ -409,6 +646,10 @@ class VoiceSettings(FridaySettings):
     approval_min_confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
     # 승인의 대답을 가려내지 못했을 때 다시 묻는 횟수. 넘으면 말없이 기다립니다.
     approval_reask_limit: Annotated[int, Field(ge=0, le=10)] = 2
+    # 조용한 시간에 말하는 음량에 곱하는 비율(VR-16). 1이면 낮추지 않습니다.
+    quiet_volume_ratio: Annotated[float, Field(gt=0, le=1)] = 0.5
+    # 안내 음성을 미리 만들 때, 음성 합성 서버에 닿지 못하면 다시 해 보는 간격(초).
+    notice_prepare_retry_seconds: Annotated[float, Field(gt=0)] = 60.0
 
 
 class ToolGatewaySettings(FridaySettings):
@@ -456,6 +697,26 @@ class ScreenSettings(FridaySettings):
     # 화면 조작으로 다루지 않는 프로그램(실행 파일의 이름, .exe는 빼고 적음).
     # 브라우저는 제출, 보내기, 결제에 등급을 따로 매기는 웹 도구로만 다룹니다.
     blocked_apps: tuple[str, ...] = ("chrome", "msedge", "firefox", "whale", "brave", "opera")
+
+
+class DocumentSettings(FridaySettings):
+    """그림 파일과 PDF 읽기의 한도(SVC-BLT-08, VI-03)."""
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_DOCUMENT_")
+
+    # 호스트 에이전트가 파일의 한 쪽을 꺼내는 데 주는 시간(초).
+    render_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 30.0
+    # 모델 프로필이 그림의 크기를 정하지 않았을 때, 한 쪽을 그리는 긴 변의 화소 수.
+    default_long_side: Annotated[int, Field(ge=256, le=4096)] = 1600
+    # 한 번에 읽는 쪽수. 더 있으면 이어서 읽을 쪽을 알려 줍니다.
+    pages_per_call: Annotated[int, Field(ge=1, le=20)] = 4
+    # PDF의 한 쪽에 든 글이 이 글자 수(빈칸 빼고) 이상이면 그 글을 그대로 쓰고,
+    # 모자라면 스캔한 쪽으로 보고 그림을 모델에 보여 읽습니다.
+    text_layer_min_characters: Annotated[int, Field(ge=1, le=10_000)] = 40
+    # 한 번에 모델에 돌려주는 글의 최대 글자 수. 넘으면 자르고 이어서 읽을 쪽을 알려 줍니다.
+    max_characters: Annotated[int, Field(ge=1000, le=100_000)] = 12_000
+    # 한 번 전체에 주는 시간(초). 절반이 지나면 새 쪽을 시작하지 않고 읽은 데까지 돌려줍니다.
+    timeout_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
 
 
 class FeedbackSettings(FridaySettings):
@@ -570,22 +831,35 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+    # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)가 GPU에서 쓰는 메모리(MB). 재지 않은 어림이므로 PC에서 재 보고 고칩니다.
+    # GPU로 띄우는 서버의 몫만 자리의 예산에서 뗍니다(`speech_gpu_reserve_mb`).
+    stt_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
+    tts_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
     # 작업 실행기가 GPU 메모리를 재는 간격(초). 0이면 재지 않고, 시스템 판은 모른다고 보입니다.
     monitor_seconds: Annotated[float, Field(ge=0, le=300)] = 5.0
+    # 작업 실행기가 양보할 프로그램이 켜져 있는지 살피는 간격(초). 0이면 살피지 않고 운영 모드도 바꾸지 않습니다.
+    yield_watch_seconds: Annotated[float, Field(ge=0, le=60)] = 3.0
+    # 양보할 프로그램이 끝난 뒤 일반 모드로 돌아오기까지 기다리는 시간(초).
+    yield_return_seconds: Annotated[float, Field(ge=0, le=600)] = 20.0
 
-    def budget_for(self, mode: OperatingMode) -> int:
+    def budget_for(self, mode: OperatingMode, *, reserved_mb: int = 0) -> int:
         """
-        운영 모드의 예산을 내줍니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
+        운영 모드에서 자리의 모델이 쓸 수 있는 예산을 내줍니다.
+
+        모드의 예산에서 음성 서버의 몫을 뺀 값입니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
 
         @param mode: GPU 운영 모드
-        @returns 예산(MB). 전체 크기를 넘지 않습니다.
+        @param reserved_mb: 음성 서버의 몫으로 떼어 둘 메모리(`speech_gpu_reserve_mb`의 값)
+        @returns 예산(MB). 전체 크기를 넘지 않고 0보다 작지 않습니다.
         """
+        if mode is OperatingMode.MINIMAL:
+            return 0
         budgets = {
             OperatingMode.NORMAL: self.budget_normal_mb,
             OperatingMode.YIELD: self.budget_yield_mb,
-            OperatingMode.MINIMAL: 0,
         }
-        return min(budgets[mode], self.total_memory_mb)
+        mode_budget = min(budgets[mode], self.total_memory_mb)
+        return max(mode_budget - reserved_mb, 0)
 
     @property
     def status_max_age_seconds(self) -> float:
@@ -803,3 +1077,10 @@ class WatchSettings(FridaySettings):
     web_command: list[str] | None = None
     backend_command: list[str] | None = None
     agent_command: list[str] | None = None
+    # 뜰 때마다 화면 토큰을 만들어 웹 서버와 호스트 에이전트에 줄지(NF-08). 끄면 이 PC의 어느 브라우저로도
+    # 화면이 열립니다. 개발할 때와 표시 창을 쓸 수 없을 때만 끕니다.
+    screen_tokens_enabled: bool = True
+    # 구성 요소가 거듭 멈추면 운영체제의 알림 창으로 알릴지(PW-07). 끄면 로그에만 남깁니다.
+    failure_dialog_enabled: bool = True
+    # 같은 구성 요소의 알림 창을 다시 띄우기까지 두는 간격(초). 계속 멈추는 동안 창이 몇 분마다 뜨지 않게 합니다.
+    failure_dialog_repeat_seconds: Annotated[float, Field(ge=0)] = 3600.0

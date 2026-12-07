@@ -5,6 +5,7 @@
 
 문장이 오는 대로 차례로 음성을 만들어 보내므로, 답 전체가 완성되기 전에 첫 문장이 재생됩니다(VO-04).
 호스트 에이전트가 알려 주는 재생 진행으로 실제로 소리 낸 데까지를 기억합니다(VR-19).
+음성을 끝내 만들지 못하면 호스트 에이전트가 안내음을 내게 하고, 화면에도 그 사실을 알립니다(VR-18).
 """
 
 import asyncio
@@ -13,14 +14,21 @@ import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
+from typing import Protocol
 
 from backend.app.ports.speech_engines import (
     SpeechEngineError,
     SpeechSynthesizer,
     SynthesizedSpeech,
 )
+from backend.app.schemas.voice_status import EVENT_SPEECH_OUTPUT, SpeechOutputStatus
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
+from backend.app.services.pcm_gain import scale_pcm16
+from backend.app.services.status_stream_service import StatusStreamService
+from backend.app.services.voice_output_service import SpeechStyle
+from backend.app.services.voice_phrases import NOTICE_SENSITIVE_HIDDEN
 from backend.app.services.voice_session_service import VoiceSessionService
+from harness.parsing.sensitive_text import has_sensitive_value
 from harness.parsing.speech_text import speakable_text
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
@@ -58,16 +66,32 @@ type SpeechCallback = Callable[[], None]
 
 
 @dataclass(frozen=True)
+class ResumeSentence:
+    """
+    끊긴 말하기에서, 이어 말할 때 다시 소리 낼 문장 하나(VR-13).
+
+    @param text: 문장의 글
+    @param is_heard_before: 앞서 소리 내기 시작한 문장인지. 끊긴 문장은 처음부터 다시 말하되
+        기록에는 이미 들어 있으므로 다시 남기지 않습니다.
+    """
+
+    text: str
+    is_heard_before: bool
+
+
+@dataclass(frozen=True)
 class SpeechOutcome:
     """
     말하기 하나의 결과.
 
     @param reason: 끝난 까닭
     @param spoken_text: 실제로 소리 낸 데까지의 글(기록에 남길 것만)
+    @param resume: 끝까지 전하지 못했을 때, 끊긴 문장부터 남은 문장. 다 전했으면 비어 있습니다.
     """
 
     reason: SpeechEndReason
     spoken_text: str
+    resume: tuple[ResumeSentence, ...] = ()
 
     @property
     def is_delivered(self) -> bool:
@@ -84,6 +108,7 @@ class _Segment:
     @param text: 원래 글(기록에 남기는 글)
     @param speakable: 소리 내어 읽을 글. 읽을 것이 없으면 빈 글
     @param is_recorded: 대화 기록에 남길 글인지. 안내 문구는 남기지 않습니다.
+    @param is_resumable: 끊기면 이어 말할 문장인지. 답의 문장은 이어 말하고 안내 문구는 버립니다.
     @param is_discarded: 보내기 전에 버렸는지
     """
 
@@ -91,6 +116,7 @@ class _Segment:
     text: str
     speakable: str
     is_recorded: bool
+    is_resumable: bool
     is_discarded: bool = False
 
 
@@ -117,6 +143,8 @@ class Speech:
         self._segments: list[_Segment] = []
         self._queue: asyncio.Queue[_Segment | None] = asyncio.Queue()
         self._is_closed = False
+        # 민감한 값을 읽지 않는다는 안내를 이 말하기에서 이미 했는지(VR-15).
+        self._has_told_sensitive = False
         self._has_failed = False
         # 호스트 에이전트가 소리 내기 시작했다고 알린 마지막 문장의 번호.
         self._last_started = -1
@@ -133,9 +161,21 @@ class Speech:
         return any(segment.speakable and not segment.is_discarded for segment in self._segments)
 
     @property
+    def has_hidden_text(self) -> bool:
+        """민감한 값이 들어 있어 읽지 않고 안내로 바꾼 문장이 있는지(VR-15)."""
+        return self._has_told_sensitive
+
+    @property
     def is_ended(self) -> bool:
         """말하기가 끝났는지(다 들려줬거나 도중에 그쳤는지)."""
         return self._outcome is not None
+
+    @property
+    def resume(self) -> tuple[ResumeSentence, ...]:
+        """끝까지 전하지 못하고 끝난 말하기의, 끊긴 문장부터 남은 문장. 그 밖에는 비어 있습니다."""
+        if self._outcome is None:
+            return ()
+        return self._outcome.resume
 
     @property
     def spoken_text(self) -> str:
@@ -144,23 +184,37 @@ class Speech:
             return self._outcome.spoken_text
         return self._text_until(self._last_started)
 
-    def say(self, text: str, *, is_recorded: bool = True) -> None:
+    def say(self, text: str, *, is_recorded: bool = True, is_repeat: bool = False) -> None:
         """
         문장 하나를 말할 차례에 넣습니다. 닫았거나 끝난 뒤에는 아무 일도 하지 않습니다.
 
         @param text: 말할 문장. 읽을 수 없는 부분(코드, 주소, 꾸밈 기호)은 빼고 소리 냅니다.
+            비밀번호 같은 민감한 값이 든 문장은 읽지 않고, 읽지 않는 까닭을 한 번 말합니다(VR-15).
         @param is_recorded: 대화 기록에 남길 글인지. 안내 문구는 False로 넣습니다.
+        @param is_repeat: 앞서 한 답의 문장을 다시 말하는 것인지(VR-13). 기록에 이미 있으므로
+            `is_recorded`는 False로 넣되, 끊기면 이어 말할 문장으로 칩니다.
         """
         if self._is_closed:
             return
         segment = _Segment(
             index=len(self._segments),
             text=text,
-            speakable=speakable_text(text),
+            speakable=self._speakable(text),
             is_recorded=is_recorded,
+            is_resumable=is_recorded or is_repeat,
         )
         self._segments.append(segment)
         self._queue.put_nowait(segment)
+
+    def _speakable(self, text: str) -> str:
+        """문장에서 소리 내어 읽을 글을 정합니다. 민감한 값이 든 문장은 안내로 바꿉니다(VR-15)."""
+        if not has_sensitive_value(text):
+            return speakable_text(text)
+        # 안내는 말하기 하나에 한 번만 합니다. 그 뒤의 민감한 문장은 말없이 넘깁니다.
+        if self._has_told_sensitive:
+            return ""
+        self._has_told_sensitive = True
+        return NOTICE_SENSITIVE_HIDDEN
 
     def discard_unsent(self) -> None:
         """아직 음성으로 만들지 않은 문장을 버립니다. 모델이 답을 처음부터 다시 만들 때 부릅니다."""
@@ -212,8 +266,13 @@ class Speech:
         if reason is SpeechEndReason.COMPLETED and self._has_failed:
             reason = SpeechEndReason.FAILED
 
-        last_spoken = len(self._segments) if reason in _DELIVERED_REASONS else self._last_started
-        self._outcome = SpeechOutcome(reason=reason, spoken_text=self._text_until(last_spoken))
+        is_delivered = reason in _DELIVERED_REASONS
+        last_spoken = len(self._segments) if is_delivered else self._last_started
+        self._outcome = SpeechOutcome(
+            reason=reason,
+            spoken_text=self._text_until(last_spoken),
+            resume=() if is_delivered else self._resume_from(self._last_started),
+        )
         self._is_closed = True
         self._speaking.close()
         self._service.forget(self)
@@ -231,6 +290,21 @@ class Speech:
             segment.text
             for segment in self._segments
             if segment.is_recorded and not segment.is_discarded and segment.index <= last_index
+        )
+
+    def _resume_from(self, last_started: int) -> tuple[ResumeSentence, ...]:
+        """
+        끊긴 문장부터 남은 문장을 모읍니다. 소리가 나기 전에 그쳤으면 처음부터입니다.
+
+        @param last_started: 소리 내기 시작한 마지막 문장의 번호. 없으면 -1
+        """
+        return tuple(
+            ResumeSentence(
+                text=segment.text,
+                is_heard_before=not segment.is_recorded or segment.index <= last_started,
+            )
+            for segment in self._segments
+            if segment.is_resumable and not segment.is_discarded and segment.index >= last_started
         )
 
     async def _run(self) -> None:
@@ -301,6 +375,22 @@ class Speech:
             self.end(SpeechEndReason.DISCONNECTED)
 
 
+class NoticeVoices(Protocol):
+    """미리 만들어 둔 안내 음성을 찾는 약속(VR-02)."""
+
+    async def find(self, text: str) -> SynthesizedSpeech | None:
+        """
+        @param text: 소리 내어 읽을 글
+        @returns: 미리 만든 소리. 없으면 None
+        """
+        ...
+
+
+def _scaled(speech: SynthesizedSpeech, gain: float) -> SynthesizedSpeech:
+    """소리의 크기를 지금의 음량으로 맞춥니다."""
+    return SynthesizedSpeech(audio=scale_pcm16(speech.audio, gain), sample_rate=speech.sample_rate)
+
+
 class SpeechService:
     """말하기 서비스. 호스트 에이전트가 하나뿐이므로 소리는 한 곳으로만 나갑니다."""
 
@@ -309,26 +399,43 @@ class SpeechService:
         *,
         host: HostConnectionService,
         voice: VoiceSessionService,
+        stream: StatusStreamService,
         synthesizer: SpeechSynthesizer,
         playback_margin_seconds: float,
+        style: Callable[[], SpeechStyle] = SpeechStyle,
+        notice_voices: NoticeVoices | None = None,
     ) -> None:
         """
         @param host: 호스트 에이전트 연결. 재생 진행 메시지의 처리기를 여기에 등록합니다.
         @param voice: 말하는 중임을 화면에 알리는 음성 세션 서비스
+        @param stream: 음성을 만들지 못하고 있음을 화면으로 넘기는 상태 전달 서비스
         @param synthesizer: 음성 합성 어댑터
         @param playback_margin_seconds: 재생이 끝났다는 알림을, 보낸 음성의 길이보다 더 기다리는 시간
+        @param style: 지금 문장을 말할 속도와 크기를 주는 함수(VR-14). 넘기지 않으면 보통으로 말합니다.
+        @param notice_voices: 미리 만들어 둔 안내 음성(VR-02). 음성을 만들지 못할 때 여기서 찾습니다.
         """
         self.host = host
         self.voice = voice
         self.playback_margin_seconds = playback_margin_seconds
+        self._stream = stream
         self._synthesizer = synthesizer
+        self._style = style
+        self._notice_voices = notice_voices
         self._active: dict[str, Speech] = {}
+        # 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 화면이 이 값으로 알림을 보입니다.
+        self._output = SpeechOutputStatus()
+        self._stream.publish(EVENT_SPEECH_OUTPUT, self._output, keep=True)
 
         host.router.register(
             KIND_SPEECH_SEGMENT_STARTED, SpeechSegmentStarted, self._on_segment_started
         )
         host.router.register(KIND_SPEECH_FINISHED, SpeechFinished, self._on_finished)
         host.add_connection_listener(self._on_connection_changed)
+
+    @property
+    def output(self) -> SpeechOutputStatus:
+        """음성으로 답하는 일의 지금 상태."""
+        return self._output
 
     def begin(
         self,
@@ -388,16 +495,35 @@ class SpeechService:
         @param text: 소리 내어 읽을 글
         @returns: 만든 음성. 끝내 만들지 못했으면 None
         """
+        # 속도와 음량은 문장마다 다시 읽습니다. 바꾸면 다음 문장부터 따릅니다(VR-14).
+        style = self._style()
         for attempt in range(1, _SYNTHESIS_ATTEMPTS + 1):
             try:
-                return await self._synthesizer.synthesize(text)
+                synthesized = await self._synthesizer.synthesize(text, speed=style.speed)
             except SpeechEngineError as error:
                 logger.warning(
                     "음성을 만들지 못했습니다(%d번째 시도): %s",
                     attempt,
                     error,
                 )
+                continue
+            self._report_output(is_failing=False)
+            return _scaled(synthesized, style.gain)
+
+        # 정해 둔 안내라면 미리 만들어 둔 소리로 말합니다(VR-02). 음량만 지금 값으로 맞춥니다.
+        if self._notice_voices is not None:
+            prepared = await self._notice_voices.find(text)
+            if prepared is not None:
+                return _scaled(prepared, style.gain)
+        self._report_output(is_failing=True)
         return None
+
+    def _report_output(self, *, is_failing: bool) -> None:
+        """음성을 만들 수 있는지가 바뀌었으면 화면에 알립니다(VR-18)."""
+        if is_failing == self._output.is_failing:
+            return
+        self._output = SpeechOutputStatus(is_failing=is_failing)
+        self._stream.publish(EVENT_SPEECH_OUTPUT, self._output, keep=True)
 
     def _on_connection_changed(self, _is_connected: bool) -> None:
         # 재생하던 호스트 에이전트가 사라졌으므로, 하던 말하기는 여기까지입니다.

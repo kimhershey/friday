@@ -1,0 +1,43 @@
+/**
+ * @file windowPositionsServer.ts
+ * @description 웹 서버 쪽에서 백엔드에 떠 있는 창을 옮긴 자리를 묻고, 기억시키고, 지우게 합니다(UI-17).
+ * @module features/hud/services/windowPositionsServer
+ */
+
+import "server-only";
+
+import type { WindowPosition } from "@/common/hooks/useWindowDrag";
+import { requestBackendJson } from "@/common/server/backendClient";
+import type { BackendResult } from "@/common/types/backend";
+
+const WINDOW_POSITIONS_PATH = "/settings/window-positions";
+
+/**
+ * 기억해 둔 창의 자리를 묻습니다.
+ * @returns {Promise<BackendResult>} 창마다의 자리
+ */
+export function fetchWindowPositions(): Promise<BackendResult> {
+  return requestBackendJson("GET", WINDOW_POSITIONS_PATH);
+}
+
+/**
+ * 창 하나를 옮긴 자리를 기억시킵니다.
+ * @param {string} windowName - 확인된 창의 이름(백엔드의 이름)
+ * @param {WindowPosition} position - 확인된 자리
+ * @returns {Promise<BackendResult>} 바꾼 뒤의 자리들
+ */
+export function saveWindowPosition(
+  windowName: string,
+  position: WindowPosition,
+): Promise<BackendResult> {
+  const path = `${WINDOW_POSITIONS_PATH}/${encodeURIComponent(windowName)}`;
+  return requestBackendJson("PUT", path, { body: position });
+}
+
+/**
+ * 기억해 둔 자리를 모두 지웁니다.
+ * @returns {Promise<BackendResult>} 빈 자리들
+ */
+export function clearWindowPositions(): Promise<BackendResult> {
+  return requestBackendJson("DELETE", WINDOW_POSITIONS_PATH);
+}

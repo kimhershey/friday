@@ -51,10 +51,29 @@ async def test_sentence_comes_back_as_audio_with_its_sample_rate(
     assert response.headers[SAMPLE_RATE_HEADER] == str(SAMPLE_RATE)
     assert len(response.content) == len(_SENTENCE) * BYTES_PER_CHARACTER
     assert engine.texts == [_SENTENCE]
+    # 빠르기를 적지 않으면 보통 빠르기로 말합니다.
+    assert engine.speeds == [1.0]
+
+
+async def test_the_speed_in_the_request_reaches_the_engine(
+    client: httpx.AsyncClient, engine: FakeSynthesisEngine
+) -> None:
+    response = await client.post(TTS_SYNTHESIZE_PATH, json={"text": _SENTENCE, "speed": 0.8})
+
+    assert response.status_code == 200
+    assert engine.speeds == [0.8]
 
 
 @pytest.mark.parametrize(
-    "body", [{}, {"text": ""}, {"text": "가" * (SYNTHESIS_TEXT_LIMIT + 1)}, {"text": "네", "x": 1}]
+    "body",
+    [
+        {},
+        {"text": ""},
+        {"text": "가" * (SYNTHESIS_TEXT_LIMIT + 1)},
+        {"text": "네", "x": 1},
+        {"text": "네", "speed": 0.1},
+        {"text": "네", "speed": 5},
+    ],
 )
 async def test_text_must_follow_the_protocol(
     client: httpx.AsyncClient, engine: FakeSynthesisEngine, body: dict[str, object]

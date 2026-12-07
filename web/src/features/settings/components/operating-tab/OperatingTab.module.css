@@ -1,0 +1,115 @@
+/* 설정 창의 운영 모드 탭: 설명과 오류 안내. */
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}
+
+/* 양보할 프로그램의 목록과 더하는 칸. */
+
+.programs {
+  padding: 10px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+.programs .hint {
+  margin-top: 4px;
+}
+
+.programsTitle {
+  margin: 0;
+}
+
+.programList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.program {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.35);
+}
+
+.program + .program {
+  margin-top: 4px;
+}
+
+.programName {
+  min-width: 0;
+  font-family: var(--frd-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.addForm {
+  margin-top: 10px;
+}
+
+.addLabel {
+  display: block;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.addLine {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  font-family: var(--frd-font-mono);
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.input:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+/* 방식의 설명: 줄 바로 아래에 붙입니다. */
+
+.methodHint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}

@@ -1,0 +1,129 @@
+/* 작업 창의 "저장된 절차" 탭: 절차의 줄, 펼친 단계, 안내(시안 WJobs). */
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.12);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.heading {
+  min-width: 0;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--frd-text);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions,
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.confirm {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ask {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--frd-text);
+}
+
+.linkButton {
+  min-height: 32px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--frd-accent);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button,
+.dangerButton {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  white-space: nowrap;
+  background: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.button {
+  color: var(--frd-text);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+}
+
+.dangerButton {
+  color: var(--frd-danger);
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.linkButton:disabled,
+.button:disabled,
+.dangerButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.linkButton:focus-visible,
+.button:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.steps {
+  margin: 6px 0 0;
+  padding: 8px 10px 8px 28px;
+  font-size: 12px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.35);
+}
+
+.step {
+  padding: 2px 0;
+  color: var(--frd-text);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  margin: 0;
+  color: var(--frd-muted);
+}
+
+.note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}

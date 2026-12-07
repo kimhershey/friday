@@ -19,8 +19,13 @@ from websockets.http11 import Request, Response
 
 from scheduler.timing.ports import AlarmBell
 from shared.config.settings import SchedulerAgentLinkSettings
-from shared.protocol.alarm_link import KIND_ALARM_RINGING, AlarmRinging, RingingAlarm
-from shared.protocol.envelope import Envelope
+from shared.protocol.alarm_link import (
+    KIND_ALARM_RINGING,
+    KIND_SCHEDULER_QUIT,
+    AlarmRinging,
+    RingingAlarm,
+)
+from shared.protocol.envelope import Envelope, ProtocolError
 from shared.protocol.service_token import extract_bearer_token, verify_service_token
 
 logger = logging.getLogger(__name__)
@@ -39,6 +44,8 @@ class AgentLinkServer(AlarmBell):
         self._alarms: tuple[RingingAlarm, ...] = ()
         self._port: int | None = None
         self._listening = asyncio.Event()
+        # 끝내 달라는 청이 오면 켤 신호. 도는 동안에만 들고 있습니다.
+        self._stop_event: asyncio.Event | None = None
 
     @property
     def port(self) -> int:
@@ -74,14 +81,29 @@ class AgentLinkServer(AlarmBell):
         logger.info("호스트 에이전트가 붙었습니다")
         try:
             await connection.send(self._message())
-            # 호스트 에이전트가 보내는 메시지는 아직 없습니다. 끊길 때까지 읽으며 기다립니다.
-            async for _ in connection:
-                pass
+            async for raw in connection:
+                self._handle(raw)
         except WebSocketException:
             pass
         finally:
             self._connections.discard(connection)
             logger.info("호스트 에이전트와의 연결이 끊겼습니다")
+
+    def _handle(self, raw: str | bytes) -> None:
+        """호스트 에이전트가 보낸 메시지 하나를 다룹니다. 모르는 종류와 규약에 맞지 않는 것은 버립니다."""
+        if isinstance(raw, bytes):
+            return
+        try:
+            envelope = Envelope.decode(raw)
+        except ProtocolError:
+            logger.warning("호스트 에이전트가 보낸 메시지가 규약과 달라 버렸습니다")
+            return
+        if envelope.kind != KIND_SCHEDULER_QUIT:
+            return
+        # 트레이의 "종료"입니다. 종료 신호를 받았을 때와 같이 모두 내립니다.
+        logger.info("호스트 에이전트가 종료를 청했습니다. 프라이데이를 끝냅니다.")
+        if self._stop_event is not None:
+            self._stop_event.set()
 
     async def show(self, alarms: Sequence[RingingAlarm]) -> None:
         """지금 울려야 하는 알람의 전체 목록을 기억하고, 붙어 있는 호스트 에이전트에 보냅니다."""
@@ -101,6 +123,7 @@ class AgentLinkServer(AlarmBell):
         @param stop_event: 켜지면 멈춥니다.
         """
         settings = self._settings
+        self._stop_event = stop_event
         async with serve(
             self._serve_one, settings.host, settings.port, process_request=self._check_token
         ) as server:
@@ -108,3 +131,4 @@ class AgentLinkServer(AlarmBell):
             self._listening.set()
             await stop_event.wait()
         self._listening.clear()
+        self._stop_event = None

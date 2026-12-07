@@ -98,6 +98,13 @@ class HostConnectionService:
         """자기소개까지 마친 호스트 에이전트가 붙어 있는지."""
         return self._current is not None and self._current.hello is not None
 
+    @property
+    def hello(self) -> HostHello | None:
+        """붙어 있는 호스트 에이전트의 자기소개. 붙어 있지 않으면 None."""
+        if self._current is None:
+            return None
+        return self._current.hello
+
     def add_connection_listener(self, listener: ConnectionListener) -> None:
         """
         호스트 에이전트가 붙거나 떨어질 때 불릴 함수를 등록합니다.

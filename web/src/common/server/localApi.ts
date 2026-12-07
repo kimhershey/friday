@@ -3,8 +3,8 @@
  * @description API route를 감싸 권한 확인과 오류 처리를 한 곳에서 합니다.
  * @module common/server/localApi
  *
- * 권한은 화면뿐 아니라 API에서도 확인합니다. 로그인이 없으므로 "이 PC 안의 같은 출처에서 온 요청"이
- * 지금의 권한 기준이며(NF-08), 화면 토큰 확인은 P2에서 이 감싸개에 더합니다.
+ * 권한은 화면뿐 아니라 API에서도 확인합니다. 로그인이 없으므로 "이 PC 안의 같은 출처에서, 프라이데이가
+ * 띄운 화면에서 온 요청"이 권한 기준입니다(NF-08). 화면 토큰은 common/server/screenAccess가 판단합니다.
  */
 
 import "server-only";
@@ -12,6 +12,7 @@ import "server-only";
 import { isRecord } from "@/common/lib/apiError";
 import { jsonError } from "@/common/server/apiResponse";
 import { checkLocalRequest } from "@/common/server/loopbackGuard";
+import { isFromFridayScreen } from "@/common/server/screenTokens";
 import { ServerConfigError } from "@/common/server/serverConfig";
 import { getServerStrings } from "@/i18n/server";
 import type { LocaleStrings } from "@/i18n/types";
@@ -32,7 +33,7 @@ export class InvalidRequestError extends Error {
 }
 
 /**
- * API 처리기를 감싸, 이 PC 밖이나 다른 출처의 요청을 막고 오류를 공통 모양으로 답합니다.
+ * API 처리기를 감싸, 이 PC 밖이나 다른 출처, 프라이데이가 띄우지 않은 화면의 요청을 막고 오류를 공통 모양으로 답합니다.
  * @param {ApiHandler<Context>} handler - 실제 일을 하는 처리기
  * @returns {ApiHandler<Context>} 권한 확인과 오류 처리가 붙은 처리기
  */
@@ -46,7 +47,12 @@ export function withLocalApi<Context = unknown>(handler: ApiHandler<Context>): A
       return jsonError(403, "forbidden_request", strings.errors.forbiddenRequest);
     }
 
-    // 2) 처리기를 부르고, 예상한 오류는 공통 모양으로 답합니다.
+    // 2) 화면 토큰을 정했으면 프라이데이가 띄운 화면에서 온 요청인지 확인합니다.
+    if (!isFromFridayScreen(request)) {
+      return jsonError(403, "screen_token_required", strings.errors.screenTokenRequired);
+    }
+
+    // 3) 처리기를 부르고, 예상한 오류는 공통 모양으로 답합니다.
     try {
       return await handler(request, context);
     } catch (error) {

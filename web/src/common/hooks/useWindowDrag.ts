@@ -10,6 +10,7 @@
 
 import {
   useCallback,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -43,6 +44,13 @@ type HeldPointer = {
   pointerY: number;
   windowX: number;
   windowY: number;
+};
+
+export type WindowDragOptions = {
+  /** 기억해 둔 자리. 없거나 null이면 처음 자리에서 시작합니다. 바뀌면 그 자리로 옮깁니다. */
+  saved?: WindowPosition | null;
+  /** 창을 옮기고 놓았을 때(끌기를 마쳤거나 화살표 키로 옮겼을 때) 그 자리를 알립니다. */
+  onSettle?: (position: WindowPosition) => void;
 };
 
 export type WindowDrag = {
@@ -80,13 +88,53 @@ export function clampToFrame(x: number, y: number, element: HTMLElement): Window
 }
 
 /**
+ * 두 자리가 같은지 봅니다.
+ * @param {WindowPosition | null} one - 한 자리
+ * @param {WindowPosition | null} other - 다른 자리
+ * @returns {boolean} 둘 다 없거나 좌표가 같으면 true
+ */
+function isSamePosition(one: WindowPosition | null, other: WindowPosition | null): boolean {
+  if (one === null || other === null) {
+    return one === other;
+  }
+  return one.x === other.x && one.y === other.y;
+}
+
+/**
  * 창을 끌어 옮기는 데 필요한 자리와 처리기를 돌려줍니다.
  * @param {RefObject<HTMLElement | null>} windowRef - 옮길 창
+ * @param {WindowDragOptions} [options] - 기억해 둔 자리와, 옮긴 자리를 알릴 함수
  * @returns {WindowDrag} 자리와 처리기
  */
-export function useWindowDrag(windowRef: RefObject<HTMLElement | null>): WindowDrag {
-  const [position, setPosition] = useState<WindowPosition | null>(null);
+export function useWindowDrag(
+  windowRef: RefObject<HTMLElement | null>,
+  options: WindowDragOptions = {},
+): WindowDrag {
+  const saved = options.saved ?? null;
+  const { onSettle } = options;
+  const [position, setPosition] = useState<WindowPosition | null>(saved);
+  const [seenSaved, setSeenSaved] = useState<WindowPosition | null>(saved);
   const heldRef = useRef<HeldPointer | null>(null);
+  // 끄는 동안의 마지막 자리. 놓을 때 알립니다.
+  const draggedRef = useRef<WindowPosition | null>(null);
+
+  // 기억해 둔 자리가 바뀌면(뒤늦게 가져왔거나 처음 자리로 되돌렸으면) 그 자리로 옮깁니다.
+  if (!isSamePosition(saved, seenSaved)) {
+    setSeenSaved(saved);
+    setPosition(saved);
+  }
+
+  // 기억해 둔 자리가 지금의 틀 밖이면(화면이 작아졌으면) 안으로 맞춥니다. 기억은 그대로 둡니다.
+  useLayoutEffect(() => {
+    const element = windowRef.current;
+    if (element === null || position === null) {
+      return;
+    }
+    const fitted = clampToFrame(position.x, position.y, element);
+    if (!isSamePosition(fitted, position)) {
+      setPosition(fitted);
+    }
+  }, [position, windowRef]);
 
   const onPointerDown = useCallback(
     (event: PointerEvent<HTMLElement>) => {
@@ -117,14 +165,22 @@ export function useWindowDrag(windowRef: RefObject<HTMLElement | null>): WindowD
       // 포인터가 움직인 만큼 창을 옮깁니다.
       const x = held.windowX + (event.clientX - held.pointerX);
       const y = held.windowY + (event.clientY - held.pointerY);
-      setPosition(clampToFrame(x, y, element));
+      const next = clampToFrame(x, y, element);
+      draggedRef.current = next;
+      setPosition(next);
     },
     [windowRef],
   );
 
   const release = useCallback(() => {
     heldRef.current = null;
-  }, []);
+    // 끌어서 옮겼을 때만 알립니다. 제목 줄을 누르기만 한 것은 옮긴 것이 아닙니다.
+    const dragged = draggedRef.current;
+    draggedRef.current = null;
+    if (dragged !== null) {
+      onSettle?.(dragged);
+    }
+  }, [onSettle]);
 
   const onHandleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
@@ -134,9 +190,11 @@ export function useWindowDrag(windowRef: RefObject<HTMLElement | null>): WindowD
       }
       event.preventDefault();
       const [stepX, stepY] = NUDGE_STEPS[event.key];
-      setPosition(clampToFrame(element.offsetLeft + stepX, element.offsetTop + stepY, element));
+      const next = clampToFrame(element.offsetLeft + stepX, element.offsetTop + stepY, element);
+      setPosition(next);
+      onSettle?.(next);
     },
-    [windowRef],
+    [windowRef, onSettle],
   );
 
   return {

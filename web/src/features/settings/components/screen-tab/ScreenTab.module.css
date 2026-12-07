@@ -1,0 +1,14 @@
+/* 설정 창의 화면 탭: 줄 아래에 놓는 오류 안내. */
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}
+
+/* 볼 수 없는 줄 아래에 놓는 까닭. */
+.hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}

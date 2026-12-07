@@ -17,8 +17,9 @@ from harness.parsing.language_check import (
 )
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.reasoning_splitter import ReasoningMarkerSplitter
+from harness.parsing.sensitive_text import has_sensitive_value
 from harness.parsing.sentence_splitter import SentenceSplitter, split_sentences
-from harness.parsing.speech_text import speakable_text
+from harness.parsing.speech_text import has_visual_content, speakable_text
 
 
 def _stream(splitter: SentenceSplitter, chunks: list[str]) -> list[str]:
@@ -177,3 +178,83 @@ def test_speakable_text_drops_decorations_and_keeps_the_words(sentence: str, spo
 )
 def test_speakable_text_is_empty_when_there_is_nothing_to_read(sentence: str) -> None:
     assert speakable_text(sentence) == ""
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "이렇게 씁니다.\n\n```python\nprint(1)\n```",
+        "아직 닫지 않은 코드입니다.\n```\nls -al",
+        "| 이름 | 값 |\n| --- | --- |\n| 가 | 1 |",
+        "이름|값\n---|---\n가|1",
+        "그림입니다. ![고양이](cat.png)",
+        "자세한 것은 [공식 문서](https://example.com/docs)에 있어요.",
+        "주소는 https://example.com/a 입니다.",
+        "www.example.com 에서 받으세요.",
+        "네 가지입니다.\n- 하나\n- 둘\n- 셋\n- 넷",
+        "순서는 이렇습니다.\n1. 하나\n2. 둘\n3. 셋\n4. 넷\n5. 다섯",
+    ],
+)
+def test_code_tables_addresses_and_long_lists_need_the_screen(answer: str) -> None:
+    assert has_visual_content(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "지금은 오후 세 시입니다.",
+        "**중요한** 것은 `snake_case` 이름입니다.",
+        "세 가지입니다.\n- 하나\n- 둘\n- 셋",
+        "앞의 이야기입니다.\n\n---\n\n뒤의 이야기입니다.",
+        "3 - 1은 2이고, 2 * 3은 6입니다.",
+        "",
+    ],
+)
+def test_an_answer_that_can_be_read_in_full_does_not_need_the_screen(answer: str) -> None:
+    assert not has_visual_content(answer)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "와이파이 비밀번호는 hunter2!입니다.",
+        "인증번호는 482913입니다.",
+        "인증 번호: 482913",
+        "비밀번호: `abcd1234`",
+        "비밀번호는 **Tr0ub4dor&3**이에요.",
+        "OTP 135790을 넣으세요.",
+        "PIN은 0420이에요.",
+        "The password is swordfish.",
+        "API 키는 abcd1234efgh입니다.",
+        "토큰은 ghp_abcdefghijklmnopqrstuvwx 입니다.",
+        "값은 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc 입니다.",
+        "주민등록번호는 900101-1234567입니다.",
+        "카드 번호 1234-5678-9012-3456으로 결제했어요.",
+        "키는 aB3dE5gH7jK9mN1pQ3sT5vW7 입니다.",
+        "해시는 d41d8cd98f00b204e9800998ecf8427e 입니다.",
+    ],
+)
+def test_sentences_with_a_secret_value_are_told_apart(sentence: str) -> None:
+    assert has_sensitive_value(sentence) is True
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "비밀번호를 바꿨어요.",
+        "비밀번호는 8자 이상이어야 합니다.",
+        "인증번호 6자리를 문자로 보냈어요.",
+        "비밀번호를 2024년에 바꾸셨어요.",
+        "토큰 예산은 1500입니다.",
+        "토큰 1500개를 썼어요.",
+        # 주소와 코드 블록은 어차피 읽지 않으므로 보지 않습니다.
+        "비밀번호 재설정 주소는 https://example.com/reset?token=abcdefgh12345678 입니다.",
+        "파일 이름은 report_2026_12_06_final_v2 입니다.",
+        "모델은 qwen-3.8-32b.Q4_K_M입니다.",
+        "전화번호는 010-1234-5678입니다.",
+        "비밀번호 관리 앱을 열었어요.",
+        "3 * 4 = 12입니다.",
+    ],
+)
+def test_ordinary_sentences_are_still_read(sentence: str) -> None:
+    assert has_sensitive_value(sentence) is False

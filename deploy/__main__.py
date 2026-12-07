@@ -20,10 +20,10 @@ import sys
 from collections.abc import Sequence
 
 from deploy.catalog import InstallOptions, build_steps
-from deploy.commands import SubprocessRunner
 from deploy.postgres_admin import PostgresAdmin
 from deploy.step import InstallStep, StepReport, StepStatus, is_complete, run_steps
 from shared.config.paths import PROJECT_ROOT
+from shared.system.commands import SubprocessRunner
 
 _ADMIN_USER_VARIABLE = "FRIDAY_INSTALL_PG_ADMIN_USER"
 _ADMIN_PASSWORD_VARIABLE = "FRIDAY_INSTALL_PG_ADMIN_PASSWORD"  # noqa: S105 - 환경변수의 이름입니다.
@@ -136,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         admin_user=arguments.pg_admin_user if is_install else _DEFAULT_ADMIN_USER,
         reset_db_password=arguments.reset_db_password if is_install else False,
         ask_admin_password=_ask_admin_password,
+        say=_say,
     )
     steps = build_steps(options, runner=SubprocessRunner(), admin=PostgresAdmin())
 

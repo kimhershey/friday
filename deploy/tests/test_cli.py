@@ -16,7 +16,7 @@ from shared.config.paths import PROJECT_ROOT
 
 _BOOTSTRAP = PROJECT_ROOT / "deploy" / "windows" / "install.ps1"
 _REQUIRED = ["tools", "env", "web", "database", "storage"]
-_CHOICES = ["chrome", "engine", "autostart", "power"]
+_CHOICES = ["chrome", "engine", "speech-models", "autostart", "power"]
 
 
 def _steps() -> list[tuple[str, bool]]:

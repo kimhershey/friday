@@ -1,11 +1,13 @@
 """
 @file ports.py
-@description 소리(HST-AUD) — 마이크와 스피커의 약속입니다. 장치를 다루는 구현은 어댑터가 맡습니다.
+@description 소리(HST-AUD) — 마이크, 스피커, 다른 프로그램의 음량의 약속입니다. 장치를 다루는 구현은 어댑터가 맡습니다.
 @module agent.audio.ports
 
 소리는 16비트 정수, 한 채널, 리틀 엔디언(PCM)으로 주고받습니다.
 """
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -50,4 +52,66 @@ class Speaker(Protocol):
 
     async def stop(self) -> None:
         """아직 나지 않은 소리를 버리고 바로 조용히 합니다. 기다리던 `play`와 `flush`는 곧 돌아옵니다."""
+        ...
+
+
+class EchoEngine(Protocol):
+    """
+    반향 제거 엔진(HST-AUD-03). 16kHz, 10ms(160표본), 16비트 한 채널의 토막만 받습니다.
+
+    스피커 쪽과 마이크 쪽의 토막을 같은 빠르기로 받아, 마이크 소리에 섞인 스피커의 소리를 지웁니다.
+    """
+
+    def render(self, frame: bytes) -> None:
+        """
+        스피커로 나가는 소리 한 토막을 알립니다.
+
+        @param frame: 10ms의 PCM
+        """
+        ...
+
+    def capture(self, frame: bytes) -> bytes:
+        """
+        마이크의 소리 한 토막에서 스피커의 소리를 지웁니다.
+
+        @param frame: 10ms의 PCM
+        @returns: 같은 길이의 PCM
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class ProgramSound:
+    """
+    다른 프로그램 하나가 내는 소리.
+
+    @param key: 프로그램의 소리를 가리키는 값. 그 프로그램을 껐다 켜도 같습니다.
+    @param volume: 그 프로그램의 음량(0~1)
+    @param is_playing: 지금 소리를 내고 있는지
+    """
+
+    key: str
+    volume: float
+    is_playing: bool
+
+
+class ProgramVolumes(Protocol):
+    """다른 프로그램들의 음량(VR-17). 프라이데이가 내는 소리는 들어 있지 않습니다. 부르는 동안 스레드를 붙잡습니다."""
+
+    def read(self) -> list[ProgramSound]:
+        """
+        소리를 낸 적이 있는 다른 프로그램들의 음량을 읽습니다.
+
+        @returns: 프로그램마다의 음량
+        @raises OSError: 읽지 못했을 때
+        """
+        ...
+
+    def write(self, volumes: Mapping[str, float]) -> None:
+        """
+        프로그램들의 음량을 바꿉니다. 지금 없는 프로그램은 건너뜁니다.
+
+        @param volumes: 프로그램을 가리키는 값마다의 새 음량(0~1)
+        @raises OSError: 바꾸지 못했을 때
+        """
         ...

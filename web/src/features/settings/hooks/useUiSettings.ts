@@ -1,18 +1,20 @@
 /**
  * @file useUiSettings.ts
- * @description 설정 창에서 테마, 표시 언어, 움직임 줄이기를 바꾸는 훅입니다. 저장한 뒤 이 화면에 바로 입힙니다.
+ * @description 설정 창에서 테마, 표시 언어, 움직임 줄이기, 막의 투명도를 바꾸는 훅입니다. 저장한 뒤 이 화면에 바로 입힙니다.
  * @module features/settings/hooks/useUiSettings
  */
 
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { MotionChoice } from "@/common/theme/motion";
 import type { ThemeChoice } from "@/common/theme/themes";
-import type { UiSettings } from "@/common/theme/uiSettings";
+import type { UiSettingsPatch } from "@/common/theme/uiSettings";
 import { useTheme } from "@/common/theme/useTheme";
+import type { VeilMode, VeilTransparency } from "@/common/theme/veil";
 import { requestSaveUiSettings } from "@/features/settings/services/settingsClient";
+import type { VeilControl } from "@/features/settings/types/veil";
 import type { LocaleId } from "@/i18n/config";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -33,6 +35,8 @@ export type UiSettingsView = {
   changeLocale: (locale: LocaleId) => void;
   /** 움직임 줄이기를 바꿔 저장합니다. */
   changeMotion: (motion: MotionChoice) => void;
+  /** 막의 투명도와 그것을 바꾸는 동작 */
+  veil: VeilControl;
 };
 
 /**
@@ -40,13 +44,19 @@ export type UiSettingsView = {
  * @returns {UiSettingsView} 설정, 상태, 동작
  */
 export function useUiSettings(): UiSettingsView {
-  const { choice, setChoice, motionChoice, setMotionChoice } = useTheme();
+  const { choice, setChoice, motionChoice, setMotionChoice, veil, setVeil } = useTheme();
   const { locale, setLocale } = useLocale();
   const [isSaving, setIsSaving] = useState(false);
   const [noticeCode, setNoticeCode] = useState<string | null>(null);
+  // 마지막으로 저장된 막의 투명도. 저장하지 못하면 이 값으로 되돌립니다.
+  const savedVeilRef = useRef<VeilTransparency>(veil);
+  // 입혀 보기만 하고 아직 저장이 끝나지 않은 값이 화면에 있는지.
+  const isVeilDirtyRef = useRef(false);
+  // 끝나기를 기다리는 저장의 수.
+  const pendingVeilSavesRef = useRef(0);
 
   const save = useCallback(
-    async (patch: Partial<UiSettings>): Promise<void> => {
+    async (patch: UiSettingsPatch): Promise<void> => {
       // 저장: 실패하면 화면은 그대로 두고 알립니다.
       setIsSaving(true);
       const result = await requestSaveUiSettings(patch);
@@ -60,14 +70,68 @@ export function useUiSettings(): UiSettingsView {
       setNoticeCode(null);
       setChoice(result.value.theme);
       setMotionChoice(result.value.motion);
+      setVeil(result.value.veil);
       setLocale(result.value.locale);
     },
-    [setChoice, setMotionChoice, setLocale],
+    [setChoice, setMotionChoice, setVeil, setLocale],
   );
 
   const changeTheme = useCallback((theme: ThemeChoice): void => void save({ theme }), [save]);
   const changeLocale = useCallback((next: LocaleId): void => void save({ locale: next }), [save]);
   const changeMotion = useCallback((motion: MotionChoice): void => void save({ motion }), [save]);
+
+  // 저장된 값을 따라 적습니다. 미는 동안과 저장을 기다리는 동안에는 입혀 본 값이라 적지 않습니다.
+  useEffect(() => {
+    if (!isVeilDirtyRef.current) {
+      savedVeilRef.current = veil;
+    }
+  }, [veil]);
+
+  const previewVeil = useCallback(
+    (mode: VeilMode, percent: number): void => {
+      isVeilDirtyRef.current = true;
+      setVeil({ ...veil, [mode]: percent });
+    },
+    [veil, setVeil],
+  );
+
+  const commitVeil = useCallback(
+    async (mode: VeilMode, percent: number): Promise<void> => {
+      // 저장된 값과 같으면 저장할 것이 없습니다.
+      if (savedVeilRef.current[mode] === percent) {
+        isVeilDirtyRef.current = pendingVeilSavesRef.current > 0;
+        return;
+      }
+
+      // 저장: 다른 줄을 막지 않도록 저장하는 중의 표시는 켜지 않습니다.
+      pendingVeilSavesRef.current += 1;
+      const result = await requestSaveUiSettings({ veil: { [mode]: percent } });
+      pendingVeilSavesRef.current -= 1;
+      if (result.ok) {
+        savedVeilRef.current = result.value.veil;
+        setNoticeCode(null);
+      } else {
+        setNoticeCode(result.code);
+      }
+
+      // 이어서 민 것이 아직 저장을 기다리면 화면은 그대로 둡니다. 다 끝났으면 저장된 값으로 맞춥니다(실패했으면 되돌아감).
+      if (pendingVeilSavesRef.current > 0) {
+        return;
+      }
+      isVeilDirtyRef.current = false;
+      setVeil(savedVeilRef.current);
+    },
+    [setVeil],
+  );
+
+  const veilControl = useMemo<VeilControl>(
+    () => ({
+      value: veil,
+      preview: previewVeil,
+      commit: (mode, percent) => void commitVeil(mode, percent),
+    }),
+    [veil, previewVeil, commitVeil],
+  );
 
   return {
     theme: choice,
@@ -78,5 +142,6 @@ export function useUiSettings(): UiSettingsView {
     changeTheme,
     changeLocale,
     changeMotion,
+    veil: veilControl,
   };
 }

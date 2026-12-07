@@ -9,18 +9,21 @@ import type { ApiResult } from "@/common/types/api";
 import {
   parseLevelSample,
   parseScreenMode,
+  parseSecondaryView,
   parseVoiceStatus,
   parseVoiceTurn,
 } from "@/features/voice-status/lib/voiceStatusParse";
 import type {
   LevelSample,
   ScreenMode,
+  SecondaryView,
   VoiceStatus,
   VoiceTurn,
 } from "@/features/voice-status/types/voiceStatus";
 
 const STREAM_API_PATH = "/api/voice-status/stream";
 const SCREEN_MODE_API_PATH = "/api/display/mode";
+const SECONDARY_VIEW_API_PATH = "/api/display/secondary-view";
 const VOICE_STOP_API_PATH = "/api/voice-session/stop";
 
 /** 스트림이 닫혔을 때 다시 열기까지 기다리는 시간(ms). */
@@ -37,6 +40,8 @@ export type VoiceStatusStreamHandlers = {
   onVoice: (status: VoiceStatus) => void;
   /** 화면 모드가 왔을 때 */
   onScreenMode: (mode: ScreenMode) => void;
+  /** 보조 모니터에 띄울 것이 왔을 때(UI-11) */
+  onSecondaryView: (view: SecondaryView) => void;
   /** 소리 크기 측정값이 왔을 때(초당 30번까지) */
   onLevel: (sample: LevelSample) => void;
   /** 말로 시작한 턴의 모습이 바뀌었을 때 */
@@ -97,6 +102,10 @@ export function openVoiceStatusStream(handlers: VoiceStatusStreamHandlers): () =
       if (mode !== null) {
         handlers.onScreenMode(mode);
       }
+      const secondaryView = readEvent(event, parseSecondaryView);
+      if (secondaryView !== null) {
+        handlers.onSecondaryView(secondaryView);
+      }
     });
     stream.addEventListener(EVENT_LEVEL, (event) => {
       const sample = readEvent(event, parseLevelSample);
@@ -155,6 +164,20 @@ export async function requestScreenMode(mode: ScreenMode): Promise<ApiResult<Scr
     body: JSON.stringify({ mode }),
   });
   return parseResult(result, parseScreenMode);
+}
+
+/**
+ * 보조 모니터에 띄울 것을 바꿉니다. 바뀐 값은 상태 스트림으로도 옵니다.
+ * @param {SecondaryView} view - 보조 모니터에 띄울 것
+ * @returns {Promise<ApiResult<SecondaryView>>} 바꾼 뒤의 값 또는 오류 코드
+ */
+export async function requestSecondaryView(view: SecondaryView): Promise<ApiResult<SecondaryView>> {
+  const result = await requestJson(SECONDARY_VIEW_API_PATH, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ view }),
+  });
+  return parseResult(result, parseSecondaryView);
 }
 
 /**

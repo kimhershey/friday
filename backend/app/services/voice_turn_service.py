@@ -7,6 +7,9 @@
 알아들은 글로 대화 서비스의 턴을 돌려 문장이 나오는 대로 말하기 서비스에 넘깁니다.
 말하는 중이나 생각하는 중에 새 말이 시작되면 하던 답을 그만둡니다(VO-05).
 
+"다시 말해 줘"에는 직전 답을 그대로 다시 들려주고, "계속해"에는 끊긴 답을 끊긴 곳부터 이어
+말합니다(VR-13). 무엇을 말할지는 `answer_replay.py`가 정합니다.
+
 도구를 쓰는 음성 명령은 먼저 말로 답하고 그 말을 다 들려준 뒤에 수행합니다(VR-21). 2·3등급은
 대상과 동작을 말로 묻고, 그다음에 온 말을 승인의 대답으로 받습니다(VR-08). 대답을 기다리는
 동안의 새 말은 하던 턴을 멈추지 않습니다.
@@ -15,7 +18,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import ExitStack, aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,22 +34,36 @@ from backend.app.schemas.conversations import (
 )
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnPhase, VoiceTurnView
 from backend.app.services.alarm_service import AlarmService
+from backend.app.services.answer_replay import AnswerReplay
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.conversation_service import ConversationService, SpokenInput
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
-from backend.app.services.speech_service import Speech, SpeechService
+from backend.app.services.operating_mode_reader import OperatingModeReader
+from backend.app.services.speech_service import (
+    ResumeSentence,
+    Speech,
+    SpeechOutcome,
+    SpeechService,
+)
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
+    MAX_NOT_HEARD_REASKS,
     NOTICE_ANSWER_UNCLEAR,
     NOTICE_ANSWER_UNCLEAR_STRICT,
+    NOTICE_MINIMAL_MODE,
+    NOTICE_MORE_ON_SCREEN,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
+    NOTICE_NOTHING_TO_REPEAT,
     NOTICE_ON_SCREEN,
     NOTICE_PROCEEDING,
     NOTICE_WILL_CHECK,
     NOTICE_WILL_DO,
+    AnswerCommand,
     ApprovalAnswer,
+    answer_command,
     approval_question,
     classify_approval_answer,
     is_stop_command,
@@ -57,7 +74,9 @@ from backend.app.services.voice_phrases import (
 )
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.messages import SourceRef, StopReport
+from harness.parsing.speech_text import has_visual_content
 from shared.config.settings import VoiceSettings
+from shared.domain.operating_mode import OperatingMode
 from shared.domain.tools import DecisionChannel, PermissionGrade
 from shared.domain.voice import PCM_SAMPLE_BYTES, UtteranceOutcome, VoiceActivity
 from shared.protocol.envelope import Envelope
@@ -67,11 +86,13 @@ from shared.protocol.host_link import (
     KIND_UTTERANCE_END,
     KIND_UTTERANCE_RESULT,
     KIND_UTTERANCE_START,
+    KIND_VOICE_STOP,
     UtteranceAudio,
     UtteranceCancel,
     UtteranceEnd,
     UtteranceResult,
     UtteranceStart,
+    VoiceStop,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,12 +106,21 @@ class _SpokenAnswer:
     뒤에(`flush`) 다음 말하기로 넘어갑니다.
     """
 
-    def __init__(self, begin: Callable[[], Speech]) -> None:
+    def __init__(
+        self,
+        begin: Callable[[], Speech],
+        *,
+        on_content_to_see: Callable[[], Awaitable[object]] | None = None,
+    ) -> None:
         """
         @param begin: 이 답의 말하기 하나를 새로 시작하는 함수
+        @param on_content_to_see: 답에 눈으로 봐야 할 내용이 있을 때 부르는 함수. 화면을 엽니다(UI-12).
         """
         self._begin = begin
+        self._on_content_to_see = on_content_to_see
         self._parts: list[Speech] = [begin()]
+        # 기록에 남길 답의 글. 눈으로 봐야 할 내용이 있는지 가리는 데 씁니다.
+        self._answer_parts: list[str] = []
         # 모델이 답을 다 만들었는지. 그 뒤로는 재생이 끝나기만 기다립니다.
         self.is_generation_done = False
 
@@ -107,10 +137,32 @@ class _SpokenAnswer:
     def say(self, text: str, *, is_recorded: bool = True) -> None:
         """문장 하나를 말할 차례에 넣습니다."""
         self._speech.say(text, is_recorded=is_recorded)
+        if is_recorded:
+            self._answer_parts.append(text)
+
+    async def say_again(self, sentences: Sequence[ResumeSentence]) -> SpeechOutcome:
+        """
+        앞서 한 답의 문장을 다시 말하고, 재생이 끝날 때까지 기다립니다(VR-13).
+
+        @param sentences: 말할 문장. 앞서 들려준 문장은 기록에 다시 남기지 않습니다.
+        @returns: 말하기의 결과. 끊겼으면 어디서 끊겼는지가 들어 있습니다.
+        """
+        # 만들 답이 없으므로, 끼어들어도 이 일을 취소하지 않고 재생이 그치기만 기다립니다.
+        self.is_generation_done = True
+        for sentence in sentences:
+            is_new = not sentence.is_heard_before
+            self._speech.say(sentence.text, is_recorded=is_new, is_repeat=not is_new)
+        self._speech.close()
+        return await self._speech.wait()
+
+    def resume(self) -> tuple[ResumeSentence, ...]:
+        """끝까지 전하지 못했을 때, 끊긴 문장부터 남은 문장. 그 밖에는 비어 있습니다."""
+        return self._speech.resume
 
     def discard_unsent(self) -> None:
-        """아직 음성으로 만들지 않은 문장을 버립니다."""
+        """아직 음성으로 만들지 않은 문장을 버립니다. 모델이 답을 처음부터 다시 만들 때 부릅니다."""
         self._speech.discard_unsent()
+        self._answer_parts.clear()
 
     async def flush(self) -> bool:
         """
@@ -134,13 +186,24 @@ class _SpokenAnswer:
     async def finish(self, *, has_answer: bool, sources: Sequence[SourceRef] = ()) -> bool:
         """답을 다 만들었을 때 불립니다. 재생이 끝날 때까지 기다립니다."""
         self.is_generation_done = True
+        is_silent = not self._speech.has_audible_text
+        has_hidden_text = any(part.has_hidden_text for part in self._parts)
+        has_unread_content = has_visual_content("".join(self._answer_parts))
         # 소리 낼 것이 없으면 침묵하지 않고 안내를 말합니다(VR-01, VR-05).
-        if not self._speech.has_audible_text:
+        if is_silent:
             notice = NOTICE_ON_SCREEN if has_answer else NOTICE_NO_ANSWER
             self._speech.say(notice, is_recorded=False)
         elif sources:
             # 웹에서 찾아본 답이면 출처의 이름만 덧붙여 말합니다. 주소는 화면에 보입니다(WB-01).
             self._speech.say(sources_notice(sources), is_recorded=False)
+        # 말은 했지만 읽지 않은 내용(코드, 표, 주소, 긴 목록)이 더 있으면 화면에 있다고 알립니다(VR-05).
+        # 민감한 값을 읽지 않았을 때는 그 안내가 이미 화면을 보라고 말했습니다.
+        if has_unread_content and not is_silent and not has_hidden_text:
+            self._speech.say(NOTICE_MORE_ON_SCREEN, is_recorded=False)
+        # 눈으로 봐야 할 내용이 있으면, 그렇게 고른 경우 화면을 열어 보여 줍니다(UI-12).
+        has_content_to_see = has_answer and (is_silent or has_hidden_text or has_unread_content)
+        if has_content_to_see and self._on_content_to_see is not None:
+            await self._on_content_to_see()
         self._speech.close()
         outcome = await self._speech.wait()
         return outcome.is_delivered
@@ -271,6 +334,10 @@ class VoiceTurnService:
         settings: VoiceSettings,
         approvals: ApprovalService | None = None,
         alarms: AlarmService | None = None,
+        operating_mode: OperatingModeReader | None = None,
+        on_heard: Callable[[], None] | None = None,
+        on_stopped: Callable[[], None] | None = None,
+        on_content_to_see: Callable[[], Awaitable[object]] | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
@@ -283,6 +350,14 @@ class VoiceTurnService:
         @param settings: 음성 대화의 한도(환경변수에서 읽은 값)
         @param approvals: 승인 서비스. 넘기면 승인을 묻는 말에 음성으로 한 대답을 받습니다.
         @param alarms: 알람 서비스. 넘기면 울리는 알람에 한 대답("일어났어", "5분만 더")을 받습니다.
+        @param operating_mode: 지금의 GPU 운영 모드를 읽는 함수. 넘기면 최소 모드에서 말을 알아듣지
+            못하거나 답하지 못할 때 그 까닭을 말합니다(VR-02).
+        @param on_heard: 사용자가 말을 걸 때마다(멈춤 명령은 빼고) 부르는 함수. 듣지 못한 보고를 그 대답
+            뒤에 다시 알리는 데 씁니다(VR-12).
+        @param on_stopped: 사용자가 멈추라고 말할 때마다 부르는 함수. 그 말에 끊긴 보고를 다시 알리지
+            않는 데 씁니다.
+        @param on_content_to_see: 말로 한 답에 눈으로 봐야 할 내용(코드, 표, 주소, 긴 목록, 읽지 않은 값)이
+            있을 때 부르는 함수. 화면 표시 서비스가 고른 대로 화면을 엽니다(UI-12).
         @param now: 지금 시각(UTC)을 주는 함수. 대답을 기다릴 남은 시간을 셉니다.
         """
         self._host = host
@@ -294,7 +369,15 @@ class VoiceTurnService:
         self._settings = settings
         self._approvals = approvals
         self._alarms = alarms
+        self._operating_mode = operating_mode
+        self._on_heard = on_heard
+        # 잇달아 알아듣지 못한 횟수. 알아들으면 0으로 돌아갑니다(VR-09).
+        self._not_heard_count = 0
+        self._on_stopped = on_stopped
+        self._on_content_to_see = on_content_to_see
         self._now = now
+        # 말로 전한 가장 최근의 답. "다시 말해 줘"와 "계속해"가 씁니다(VR-13).
+        self._replay = AnswerReplay(conversations=conversations)
         self._current: _Utterance | None = None
         # 턴이 돌고 있는 말. 승인의 대답을 받는 동안에는 `_current`와 다릅니다.
         self._answering: _Utterance | None = None
@@ -311,6 +394,7 @@ class VoiceTurnService:
         host.router.register(KIND_UTTERANCE_AUDIO, UtteranceAudio, self._on_audio)
         host.router.register(KIND_UTTERANCE_END, UtteranceEnd, self._on_end)
         host.router.register(KIND_UTTERANCE_CANCEL, UtteranceCancel, self._on_cancel)
+        host.router.register(KIND_VOICE_STOP, VoiceStop, self._on_stop)
         host.add_connection_listener(self._on_connection_changed)
 
     async def stop(self) -> None:
@@ -390,6 +474,12 @@ class VoiceTurnService:
         if utterance is not None:
             self._cancel_unless_delivering(utterance)
 
+    async def _on_stop(
+        self, _payload: VoiceStop, _envelope: Envelope, _connection: HostConnection
+    ) -> None:
+        # 호스트 에이전트에서 긴급 정지를 눌렀습니다. 화면의 정지 단추와 같은 길로 멈춥니다(NF-11).
+        await self.stop()
+
     def _on_connection_changed(self, _is_connected: bool) -> None:
         # 말을 넘기던 호스트 에이전트가 사라졌으므로 받던 말은 버립니다.
         # 답하던 중이었다면 말하기 서비스가 말하기를 끝내면서 이 일도 그만두게 합니다.
@@ -463,7 +553,11 @@ class VoiceTurnService:
         except SpeechEngineError as error:
             logger.warning("말을 글로 바꾸지 못했습니다: %s", error)
             await self._reply(utterance, UtteranceOutcome.ACCEPTED)
-            await self._say_notice(utterance, NOTICE_NOT_HEARD)
+            # 최소 모드에서는 음성 인식 서버가 내려가 있습니다. 못 들은 까닭을 모드로 말합니다(VR-02).
+            notice = (
+                NOTICE_MINIMAL_MODE if await self._is_minimal_mode() else self._not_heard_notice()
+            )
+            await self._say_notice(utterance, notice)
             return
 
         # 2) 잡음이나 빈 인식은 입력으로 세지 않습니다(VR-01).
@@ -472,6 +566,8 @@ class VoiceTurnService:
             await self._reply(utterance, UtteranceOutcome.IGNORED)
             return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
+        self._not_heard_count = 0
+        self._note_heard(text)
 
         # 3) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
         #    "그만"도 알람이 울리는 동안에는 알람을 끄라는 말이므로 멈춤 명령보다 먼저 봅니다.
@@ -490,7 +586,66 @@ class VoiceTurnService:
         # 5) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
         if previous is not None and not previous.done():
             await asyncio.wait([previous])
+
+        # 6) "다시 말해 줘"와 "계속해"는 앞서 한 답을 다시 들려줍니다(VR-13). 이어 말할 것이 없는
+        #    "계속해"는 보통의 말처럼 모델에 넘깁니다.
+        command = answer_command(text, call_name=self._settings.call_name)
+        if command is not None and await self._say_again(utterance, command):
+            return
         await self._answer(utterance, text, transcript.confidence)
+
+    def _not_heard_notice(self) -> str:
+        """
+        알아듣지 못했을 때 할 말을 고릅니다. 두 번 다시 물어도 못 들었으면 화면에 글로 적어 달라고 합니다(VR-09).
+
+        @returns: 다시 말해 달라는 말이거나, 화면 입력을 안내하는 말
+        """
+        self._not_heard_count += 1
+        if self._not_heard_count > MAX_NOT_HEARD_REASKS:
+            return NOTICE_NOT_HEARD_USE_SCREEN
+        return NOTICE_NOT_HEARD
+
+    def _note_heard(self, text: str) -> None:
+        """
+        사용자가 말을 걸었다고 알립니다. 듣지 못한 보고가 있으면 이 대답이 끝난 뒤에 다시 알립니다(VR-12).
+        멈추라는 말이면, 그 말에 끊긴 보고를 다시 알리지 않게 따로 알립니다.
+
+        @param text: 알아들은 말
+        """
+        is_stop = is_stop_command(text, call_name=self._settings.call_name)
+        listener = self._on_stopped if is_stop else self._on_heard
+        if listener is not None:
+            listener()
+
+    async def _say_again(self, utterance: _Utterance, command: AnswerCommand) -> bool:
+        """
+        앞서 한 답을 다시 들려주거나 끊긴 곳부터 이어 말합니다.
+
+        @param utterance: 명령으로 알아들은 말
+        @param command: 다시 듣기인지 이어 듣기인지
+        @returns: 여기서 다뤘으면 True. 모델에 넘겨야 하면 False
+        """
+        sentences = await self._replay.plan(command)
+        if sentences is None:
+            return False
+        if not sentences:
+            await self._say_notice(utterance, NOTICE_NOTHING_TO_REPEAT)
+            return True
+
+        # 다시 말한 데까지를 적고, 끊긴 답을 더 들려줬으면 화면이 고친 기록을 다시 읽게 알립니다.
+        delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
+        utterance.delivery = delivery
+        outcome = await delivery.say_again(sentences)
+        restored = await self._replay.settle(outcome)
+        if restored is not None:
+            self._publish(
+                restored.conversation_id,
+                restored.turn_index,
+                VoiceTurnPhase.DONE,
+                restored.question,
+                restored.text,
+            )
+        return True
 
     async def _answer(self, utterance: _Utterance, text: str, confidence: float | None) -> None:
         """알아들은 말로 턴을 돌리고, 답의 문장이 나오는 대로 말합니다."""
@@ -504,10 +659,13 @@ class VoiceTurnService:
             )
         except ApiError as error:
             logger.info("음성 턴을 시작하지 못했습니다: %s", error.code)
-            await self._say_notice(utterance, notice_for_error(error.code))
+            notice = notice_for_error(error.code, is_minimal_mode=await self._is_minimal_mode())
+            await self._say_notice(utterance, notice)
             return
 
-        delivery = _SpokenAnswer(lambda: self._begin_speech(utterance))
+        delivery = _SpokenAnswer(
+            lambda: self._begin_speech(utterance), on_content_to_see=self._on_content_to_see
+        )
         dialog = _VoiceDialog(self, utterance, delivery)
         progress = TurnProgress()
         utterance.delivery = delivery
@@ -544,6 +702,15 @@ class VoiceTurnService:
             delivery.close()
             if self._answering is utterance:
                 self._answering = None
+            # 답을 다 만든 뒤에 끊겼을 때만 남은 문장을 압니다. 그때만 "계속해"로 이어 말합니다.
+            self._replay.remember(
+                conversation_id=conversation_id,
+                turn_index=turn.turn_index,
+                question=text,
+                text="".join(answer_parts),
+                heard_text=delivery.delivered_text(),
+                resume=delivery.resume() if delivery.is_generation_done else (),
+            )
             self._publish(
                 conversation_id, turn.turn_index, VoiceTurnPhase.DONE, text, "".join(answer_parts)
             )
@@ -647,6 +814,12 @@ class VoiceTurnService:
         question.reasks += 1
         notice = NOTICE_ANSWER_UNCLEAR_STRICT if question.is_strict else NOTICE_ANSWER_UNCLEAR
         question.speech = self._say_aside(question, notice)
+
+    async def _is_minimal_mode(self) -> bool:
+        """지금이 대화 모델과 음성 서버를 내려 둔 최소 모드인지 봅니다."""
+        if self._operating_mode is None:
+            return False
+        return await self._operating_mode() is OperatingMode.MINIMAL
 
     async def _say_notice(self, utterance: _Utterance, text: str) -> None:
         """답 대신 안내 문구를 말합니다. 대화 기록에는 남기지 않습니다."""

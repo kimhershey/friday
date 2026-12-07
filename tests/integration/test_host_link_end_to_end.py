@@ -20,6 +20,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from agent.__main__ import build_command_executor
+from agent.control.document_renderer import LocalDocumentRenderer
 from agent.control.local_file_manager import LocalFileManager
 from agent.control.ports import RadioKind
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
@@ -28,6 +29,7 @@ from agent.link.backend_link import BackendLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.screen.ports import RawElement, Surface
 from agent.tests.app_fakes import START_FRAME, FakeDesktop
+from agent.tests.document_files import text_pdf, write_scanned_pdf
 from agent.tests.input_fakes import FakeInputDevice
 from agent.tests.power_fakes import FakePower
 from agent.tests.screen_fakes import DecodedPng, FakeScreen
@@ -45,6 +47,7 @@ from shared.config.settings import (
     BackupSettings,
     BrowserSettings,
     DatabaseSettings,
+    DocumentSettings,
     EngineLinkSettings,
     Environment,
     FeedbackSettings,
@@ -55,7 +58,9 @@ from shared.config.settings import (
     ScreenSettings,
     SpeechLinkSettings,
     StorageSettings,
+    SttEngineSettings,
     ToolGatewaySettings,
+    TtsEngineSettings,
     UploadLinkSettings,
     VoiceSettings,
     WebBackendLinkSettings,
@@ -67,6 +72,11 @@ from shared.protocol.host_control import (
     MediaAction,
     PowerAction,
     ScreenRect,
+)
+from shared.protocol.host_document import (
+    COMMAND_DOCUMENT_RENDER,
+    DocumentRenderArguments,
+    DocumentRenderData,
 )
 from shared.protocol.host_input import (
     COMMAND_INPUT_ACT,
@@ -112,12 +122,15 @@ def _build_settings(port: int) -> BackendSettings:
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),
         mcp=McpSettings(_env_file=None),
         screen=ScreenSettings(_env_file=None),
+        documents=DocumentSettings(_env_file=None),
         feedback=FeedbackSettings(_env_file=None),
         web_endpoint=WebEndpointSettings(_env_file=None),
         upload_link=UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),
         gpu=GpuSettings(_env_file=None),
         backup=BackupSettings(_env_file=None),
+        stt=SttEngineSettings(_env_file=None),
+        tts=TtsEngineSettings(_env_file=None),
     )
 
 
@@ -314,6 +327,58 @@ async def test_backend_works_on_real_files_through_the_agent(tmp_path: Path) -> 
     )
     assert deleted.text == f"휴지통으로 옮겼습니다: {note.parent} (파일 1개)"
     assert trashed == [note.parent]
+
+
+async def test_backend_reads_real_documents_through_the_agent(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    first_page = ("FRIDAY service contract 2026", "Total amount 1,250,000 KRW per year")
+    second_page = ("Both parties signed this contract in Seoul on 2026-12-06",)
+    (home / "contract.pdf").write_bytes(text_pdf([first_page, second_page]))
+    write_scanned_pdf(home / "scan.pdf", ["scanned page"])
+    settings = _build_settings(_free_port())
+    app = create_app(settings)
+    link = _build_link(settings, _AGENT_TOKEN, [CAPABILITY_CONTROL])
+    executor = build_command_executor(link, documents=LocalDocumentRenderer(home=home))
+    stop_event = asyncio.Event()
+    context = ToolContext(
+        turn_id="t1", conversation_id=None, channel=RequestChannel.SCREEN, now=datetime.now(UTC)
+    )
+    registry = app.state.tool_registry
+
+    async with _running_backend(settings, app):
+        link_task = asyncio.create_task(link.run(stop_event))
+        try:
+            await _until(lambda: link.is_connected)
+
+            # 글 층이 있는 PDF는 백엔드의 도구가 실제 연결을 지나 쪽마다 글로 받습니다(VI-03).
+            read = await registry.get("read_document").run({"path": "~/contract.pdf"}, context)
+            # 스캔한 쪽은 그림으로 건너옵니다. 그림을 읽을 모델이 없어 도구는 그 까닭을 알립니다.
+            scanned = await app.state.host_control_service.run(
+                COMMAND_DOCUMENT_RENDER,
+                DocumentRenderArguments(path="~/scan.pdf", max_long_side=800),
+                DocumentRenderData,
+                timeout_seconds=10.0,
+            )
+            with pytest.raises(ToolError, match="글이 그림으로만 들어 있는데"):
+                await registry.get("read_document").run({"path": "~/scan.pdf"}, context)
+            with pytest.raises(ToolError, match="찾을 수 없습니다"):
+                await registry.get("read_document").run({"path": "~/none.pdf"}, context)
+        finally:
+            stop_event.set()
+            await asyncio.wait_for(link_task, timeout=5.0)
+            await executor.aclose()
+
+    assert read.text == (
+        "[파일에서 읽은 내용: contract.pdf] 전체 2쪽\n"
+        "── 1쪽 ──\n" + "\n".join(first_page) + "\n"
+        "── 2쪽 ──\n" + second_page[0]
+    )
+    assert scanned.text == ""
+    assert scanned.image is not None
+    picture = DecodedPng(scanned.image)
+    assert max(picture.width, picture.height) == 800
+    assert (scanned.image_width, scanned.image_height) == (picture.width, picture.height)
 
 
 async def test_backend_runs_a_real_shell_command_through_the_agent(tmp_path: Path) -> None:

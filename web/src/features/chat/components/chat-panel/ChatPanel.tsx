@@ -14,8 +14,9 @@ import { Panel } from "@/common/components/panel/Panel";
 import { pickLabel } from "@/common/lib/pickLabel";
 import { ChatComposer } from "@/features/chat/components/chat-composer/ChatComposer";
 import { MessageList } from "@/features/chat/components/message-list/MessageList";
+import { useChatRequest } from "@/features/chat/hooks/useChatRequest";
 import { useConversation } from "@/features/chat/hooks/useConversation";
-import type { ChatMessage, SpokenTurn } from "@/features/chat/types/chat";
+import type { ChatMessage, ChatRequest, SpokenTurn } from "@/features/chat/types/chat";
 import { AnswerFeedback } from "@/features/feedback/components/answer-feedback/AnswerFeedback";
 import { RecordingToggle } from "@/features/feedback/components/recording-toggle/RecordingToggle";
 import { useAnswerFeedback } from "@/features/feedback/hooks/useAnswerFeedback";
@@ -30,19 +31,30 @@ type ChatPanelProps = {
   spokenTurn: SpokenTurn | null;
   /** 프라이데이의 말하기와 답 만들기를 멈춥니다. */
   onStopSpoken: () => void;
+  /** 화면의 다른 곳이 대신 적어 달라고 한 말. 없으면 null */
+  request?: ChatRequest | null;
+  /** 그 말을 보내기 시작했을 때. 주 화면이 요청을 치웁니다. */
+  onRequestTaken?: () => void;
 };
 
 /**
  * 대화 판을 그립니다.
- * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수
+ * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수, 대신 적어 달라고 한 말
  * @returns {ReactNode} 대화 판
  */
-export function ChatPanel({ spokenTurn, onStopSpoken }: ChatPanelProps): ReactNode {
+export function ChatPanel({
+  spokenTurn,
+  onStopSpoken,
+  request = null,
+  onRequestTaken,
+}: ChatPanelProps): ReactNode {
   const { strings } = useLocale();
   const { state, isBusy, send, stop, startNew } = useConversation({
     turn: spokenTurn,
     stop: onStopSpoken,
   });
+  // 작업 창의 실행 단추처럼 다른 곳에서 시킨 말은 사용자가 적은 것처럼 보냅니다.
+  useChatRequest({ request, isBusy, send, onTaken: onRequestTaken });
   // 턴이 끝나 메시지가 늘면 평가를 다시 가져와, 말로 남긴 평가도 보이게 합니다.
   const feedback = useAnswerFeedback(state.conversationId, state.messages.length);
   const labels = strings.chat;

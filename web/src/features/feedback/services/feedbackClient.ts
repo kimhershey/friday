@@ -34,7 +34,15 @@ function messageFeedbackPath(messageId: string): string {
  */
 function toBody(draft: FeedbackDraft): Record<string, unknown> {
   if ("correctedText" in draft) {
-    return { corrected_text: draft.correctedText, reason_tags: draft.reasonTags };
+    const body: Record<string, unknown> = {
+      corrected_text: draft.correctedText,
+      reason_tags: draft.reasonTags,
+    };
+    // 올바른 도구 호출은 적었을 때만 보냅니다.
+    if (draft.correctedToolCall !== null) {
+      body.corrected_tool_call = draft.correctedToolCall;
+    }
+    return body;
   }
   return { rating: draft.rating, reason_tags: draft.reasonTags };
 }

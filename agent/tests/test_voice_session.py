@@ -5,14 +5,17 @@
 """
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
 from pydantic import BaseModel
 
+from agent.audio.sound_ducking import DuckedVolume, SoundDucker
 from agent.audio.wake_tone import Tone
 from agent.link.ports import LinkChannel
+from agent.tests.sound_fakes import FakeDuckingMemory, FakeProgramVolumes
 from agent.tests.voice_fakes import (
     FRAME_SECONDS,
     SAMPLE_RATE,
@@ -26,6 +29,7 @@ from agent.tests.voice_fakes import (
     speech_frame,
     until,
 )
+from agent.voice.listening_control import ListeningControl
 from agent.voice.voice_session import VoiceSession, build_listening_rules
 from agent.wake.listening_state import ListeningRules
 from shared.config.settings import AgentVoiceSettings
@@ -37,6 +41,7 @@ from shared.domain.voice import (
     UtteranceOutcome,
 )
 from shared.protocol.envelope import Envelope
+from shared.protocol.host_audio import VoiceMuteArguments, VoiceMuteData
 from shared.protocol.host_link import (
     KIND_AUDIO_LEVELS,
     KIND_SPEECH_AUDIO,
@@ -474,6 +479,18 @@ async def test_muting_stops_feeding_the_detectors(voice: _Voice) -> None:
     assert len(voice.link.payloads(KIND_UTTERANCE_START)) == 2
 
 
+async def test_the_backend_can_mute_and_unmute_listening(voice: _Voice) -> None:
+    control = ListeningControl(voice.session)
+
+    muted = await control.set_muted(VoiceMuteArguments(is_muted=True))
+    assert muted == VoiceMuteData(is_muted=True)
+    assert voice.session.listening_state is ListeningState.MUTED
+
+    unmuted = await control.set_muted(VoiceMuteArguments(is_muted=False))
+    assert unmuted == VoiceMuteData(is_muted=False)
+    assert voice.session.listening_state is not ListeningState.MUTED
+
+
 async def test_microphone_failure_is_retried(voice: _Voice) -> None:
     voice.microphone.fail()
 
@@ -569,3 +586,170 @@ async def test_a_call_alone_is_answered_with_the_tone() -> None:
 
     # 호출만 했으면 듣고 있다는 응답음을 한 번 냅니다(VR-03).
     assert speaker.played == [(b"ding", SAMPLE_RATE)]
+
+
+async def test_a_speech_the_backend_could_not_make_ends_with_the_failure_tone() -> None:
+    link = FakeLink()
+    microphone = FakeMicrophone()
+    speaker = FakeSpeaker()
+    session = VoiceSession(
+        link,
+        microphone,
+        speaker,
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        failure_tone=Tone(audio=b"dong", sample_rate=SAMPLE_RATE),
+    )
+    router: MessageRouter[LinkChannel] = MessageRouter()
+    session.register_handlers(router)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+
+    # 백엔드가 첫 문장부터 음성을 만들지 못해, 소리 없이 끝 표시만 보냈습니다.
+    end = SpeechEnd(speech_id="s1", has_failed=True, follow_up_seconds=None)
+    await router.dispatch(
+        Envelope.decode(Envelope.wrap(KIND_SPEECH_END, end).encode()), _NO_CHANNEL
+    )
+    await until(lambda: KIND_SPEECH_FINISHED in link.kinds())
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    # 말 대신 안내음을 내고(VR-18), 다 낸 뒤에 끝났다고 알립니다.
+    assert speaker.played == [(b"dong", SAMPLE_RATE)]
+    assert session.listening_state is ListeningState.STANDBY
+
+
+async def test_calling_by_hotkey_starts_listening_without_the_wake_word(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.link.clear()
+
+    await voice.session.call()
+    await voice.microphone.hear(_SPEECH, _SPEECH)
+
+    # 호출만 한 것과 같이 듣기로 바뀌고, 그 뒤의 소리부터 넘깁니다.
+    assert voice.link.kinds(skip=_LEVELS)[:2] == [KIND_VOICE_LISTENING, KIND_UTTERANCE_START]
+    assert voice.session.listening_state is ListeningState.LISTENING
+    assert len(voice.link.payloads(KIND_UTTERANCE_AUDIO)) == 2
+
+
+async def test_calling_while_muted_or_offline_does_nothing(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    await voice.session.set_muted(True)
+    voice.link.clear()
+
+    await voice.session.call()
+    assert voice.link.sent == []
+
+    await voice.session.set_muted(False)
+    voice.link.is_connected = False
+    await voice.session.call()
+    assert voice.session.listening_state is ListeningState.STANDBY
+
+
+async def test_emergency_stop_silences_the_speaker_and_drops_the_utterance(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.speaker.hold()
+    await voice.deliver_speech("s1", _PIECE * 3)
+    await until(lambda: len(voice.speaker.played) == 1)
+    voice.link.clear()
+
+    await voice.session.emergency_stop()
+
+    assert voice.speaker.stop_count == 1
+    assert voice.finished() == [("s1", SpeechEndReason.STOPPED)]
+    # 멈춘 뒤에는 후속 대기를 열지 않습니다.
+    await voice.microphone.hear(_SPEECH, _SPEECH, _SPEECH)
+    assert voice.link.payloads(KIND_UTTERANCE_START) == []
+    assert voice.session.listening_state is ListeningState.STANDBY
+
+
+async def test_emergency_stop_while_listening_cancels_what_was_heard(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    await voice.microphone.hear(WAKE_FRAME)
+    assert voice.session.listening_state is ListeningState.LISTENING
+    voice.link.clear()
+
+    await voice.session.emergency_stop()
+
+    assert voice.link.kinds() == [KIND_UTTERANCE_CANCEL, KIND_VOICE_LISTENING]
+    assert voice.listening() == [ListeningState.STANDBY]
+
+
+async def test_emergency_stop_works_without_the_backend(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.speaker.hold()
+    await voice.deliver_speech("s1", _PIECE * 3)
+    await until(lambda: len(voice.speaker.played) == 1)
+    voice.link.is_connected = False
+
+    # 백엔드에 알리지 못해도 소리는 그 자리에서 끊깁니다(NF-11).
+    await voice.session.emergency_stop()
+
+    assert voice.speaker.stop_count == 1
+
+
+async def test_other_programs_are_quieter_while_friday_speaks() -> None:
+    volumes = FakeProgramVolumes(music=0.8)
+    memory = FakeDuckingMemory()
+    link = FakeLink()
+    speaker = FakeSpeaker()
+    session = VoiceSession(
+        link,
+        FakeMicrophone(),
+        speaker,
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        ducker=SoundDucker(volumes, memory, ratio=0.25, restore_delay_seconds=0.01),
+    )
+    router: MessageRouter[LinkChannel] = MessageRouter()
+    session.register_handlers(router)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+    voice = _Voice(
+        session, link, FakeMicrophone(), speaker, FakeWakeWord(), FakeSpeechDetector(), router
+    )
+
+    # 1) 말하는 동안 음악의 음량을 낮추고(VR-17), 말이 끝나면 되돌립니다.
+    speaker.hold()
+    await voice.deliver_speech("s1", b"one")
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.2))
+    speaker.release()
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.8))
+
+    # 2) 말하는 도중에 에이전트가 내려가도 낮춘 음량을 남기지 않습니다.
+    speaker.hold()
+    await voice.deliver_speech("s2", b"two")
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.2))
+    speaker.release()
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert volumes.levels["music"] == pytest.approx(0.8)
+    assert memory.saved == {}
+
+
+async def test_a_volume_left_lowered_last_time_is_restored_at_start() -> None:
+    volumes = FakeProgramVolumes(music=0.2)
+    memory = FakeDuckingMemory(music=DuckedVolume(original=0.8, lowered=0.2, at=time.time()))
+    session = VoiceSession(
+        FakeLink(),
+        FakeMicrophone(),
+        FakeSpeaker(),
+        FakeWakeWord(),
+        FakeSpeechDetector(),
+        _RULES,
+        device_retry_seconds=0.01,
+        ducker=SoundDucker(volumes, memory, ratio=0.25, restore_delay_seconds=0.01),
+    )
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(session.run(stop_event))
+
+    await until(lambda: volumes.levels["music"] == pytest.approx(0.8))
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert memory.saved == {}

@@ -1,0 +1,45 @@
+/**
+ * @file windowPositionsClient.ts
+ * @description 브라우저에서 BFF에 떠 있는 창을 옮긴 자리를 묻고, 기억시키고, 처음 자리로 되돌리게 합니다(UI-17).
+ * @module features/hud/services/windowPositionsClient
+ */
+
+import type { WindowPosition } from "@/common/hooks/useWindowDrag";
+import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
+import type { ApiResult } from "@/common/types/api";
+import { parseWindowPositions } from "@/features/hud/lib/windowPositions";
+import type { WindowPositions } from "@/features/hud/types/windowPositions";
+
+const WINDOW_POSITIONS_API_PATH = "/api/settings/window-positions";
+
+/**
+ * 기억해 둔 창의 자리를 가져옵니다.
+ * @returns {Promise<ApiResult<WindowPositions>>} 창마다의 자리 또는 오류 코드
+ */
+export async function requestWindowPositions(): Promise<ApiResult<WindowPositions>> {
+  return parseResult(await requestJson(WINDOW_POSITIONS_API_PATH), parseWindowPositions);
+}
+
+/**
+ * 창 하나를 옮긴 자리를 기억시킵니다.
+ * @param {string} windowName - 창의 이름(백엔드의 이름)
+ * @param {WindowPosition} position - 옮긴 자리
+ * @returns {Promise<ApiResult<WindowPositions>>} 바꾼 뒤의 자리들 또는 오류 코드
+ */
+export async function requestSaveWindowPosition(
+  windowName: string,
+  position: WindowPosition,
+): Promise<ApiResult<WindowPositions>> {
+  const path = `${WINDOW_POSITIONS_API_PATH}/${encodeURIComponent(windowName)}`;
+  const init = { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(position) };
+  return parseResult(await requestJson(path, init), parseWindowPositions);
+}
+
+/**
+ * 모든 창을 처음 자리로 되돌립니다.
+ * @returns {Promise<ApiResult<WindowPositions>>} 빈 자리들 또는 오류 코드
+ */
+export async function requestResetWindowPositions(): Promise<ApiResult<WindowPositions>> {
+  const init = { method: "DELETE" };
+  return parseResult(await requestJson(WINDOW_POSITIONS_API_PATH, init), parseWindowPositions);
+}

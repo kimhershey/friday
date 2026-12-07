@@ -18,6 +18,8 @@ from shared.protocol.speech_link import (
     AUDIO_CONTENT_TYPE,
     SAMPLE_RATE_HEADER,
     SAMPLE_RATE_PARAMETER,
+    SPEECH_SPEED_MAX,
+    SPEECH_SPEED_MIN,
     STT_TRANSCRIBE_PATH,
     SYNTHESIS_TEXT_LIMIT,
     TTS_SYNTHESIZE_PATH,
@@ -89,9 +91,10 @@ class HttpSpeechSynthesizer:
     ) -> None:
         self._client = _create_client(settings.tts_base_url, settings, transport)
 
-    async def synthesize(self, text: str) -> SynthesizedSpeech:
-        """문장 하나를 서버에 보내 음성을 받습니다."""
-        request = SynthesizeRequest(text=text[:SYNTHESIS_TEXT_LIMIT])
+    async def synthesize(self, text: str, *, speed: float = 1.0) -> SynthesizedSpeech:
+        """문장 하나를 서버에 보내 음성을 받습니다. 속도는 서버가 받는 범위 안으로 맞춥니다."""
+        bounded_speed = max(SPEECH_SPEED_MIN, min(SPEECH_SPEED_MAX, speed))
+        request = SynthesizeRequest(text=text[:SYNTHESIS_TEXT_LIMIT], speed=bounded_speed)
         try:
             response = await self._client.post(
                 TTS_SYNTHESIZE_PATH, json=request.model_dump(mode="json")

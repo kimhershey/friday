@@ -10,18 +10,15 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from enum import StrEnum
 from typing import Protocol
+
+from shared.protocol.speech_link import SpeechEngineState
 
 logger = logging.getLogger(__name__)
 
 
-class EngineState(StrEnum):
-    """엔진의 상태. `/health`가 이 값을 알려 줍니다."""
-
-    LOADING = "loading"
-    READY = "ready"
-    FAILED = "failed"
+# 엔진의 상태. `/health`가 이 값을 알려 주고, 백엔드와 작업 실행기도 같은 값을 읽습니다(IF-07).
+EngineState = SpeechEngineState
 
 
 class EngineLoadError(Exception):
@@ -67,6 +64,8 @@ class EngineRunner[EngineT: Engine]:
         self._state = EngineState.LOADING
         self._lock = asyncio.Lock()
         self._load_task: asyncio.Task[None] | None = None
+        # 모델을 올리는 일이 끝나면(준비됐든 실패했든) 켜집니다.
+        self._settled = asyncio.Event()
 
     @property
     def state(self) -> EngineState:
@@ -85,6 +84,15 @@ class EngineRunner[EngineT: Engine]:
         """
         if self._load_task is not None:
             await asyncio.wait([self._load_task])
+        return self._state
+
+    async def wait_settled(self) -> EngineState:
+        """
+        모델을 올리는 일이 끝나기를 기다립니다. 아직 올리기 시작하지 않았어도 기다립니다.
+
+        @returns: 끝난 뒤의 상태(준비됨 또는 실패)
+        """
+        await self._settled.wait()
         return self._state
 
     async def run[ResultT](self, call: Callable[[EngineT], ResultT]) -> ResultT:
@@ -113,6 +121,8 @@ class EngineRunner[EngineT: Engine]:
         except EngineLoadError as error:
             self._state = EngineState.FAILED
             logger.error("모델을 올리지 못했습니다: %s", error)
-            return
-        self._state = EngineState.READY
-        logger.info("모델을 올렸습니다")
+        else:
+            self._state = EngineState.READY
+            logger.info("모델을 올렸습니다")
+        finally:
+            self._settled.set()

@@ -9,6 +9,7 @@ import pytest
 from agent.control.input_exit import (
     ACTOR_SCREEN_CONTROL,
     ACTOR_TEXT_ENTRY,
+    HOLDER_EMERGENCY_STOP,
     InputBusyError,
     InputExit,
 )
@@ -167,3 +168,20 @@ def test_missing_device_is_reported_as_an_os_error() -> None:
             hold.move(1, 1)
         with pytest.raises(OSError, match="글을 적을 수 없습니다"):
             hold.type_text("글")
+
+
+def test_emergency_block_refuses_input_until_it_expires() -> None:
+    now = [100.0]
+    device = FakeInputDevice()
+    exit_ = InputExit(device=device, clock=lambda: now[0])
+
+    exit_.block(5.0)
+    with pytest.raises(InputBusyError) as refused, exit_.hold(ACTOR_SCREEN_CONTROL):
+        pass
+    assert refused.value.holder == HOLDER_EMERGENCY_STOP
+
+    # 시간이 지나면 다시 받습니다.
+    now[0] = 105.0
+    with exit_.hold(ACTOR_SCREEN_CONTROL) as hold:
+        hold.move(1, 2)
+    assert exit_.holder is None

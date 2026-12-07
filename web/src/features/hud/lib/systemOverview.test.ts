@@ -28,18 +28,25 @@ describe("buildSystemOverview", () => {
 
     expect(overview).toEqual({
       operatingMode: "normal",
+      yieldingTo: null,
       gpuMemory: { usedMb: 22630, totalMb: 32768 },
       mainModel: { state: "assigned", name: "Gemma 4 31B" },
     });
   });
 
   it("재지 못한 GPU와 빈 자리를 모르는 것과 구분한다", () => {
-    const data = { operating_mode: "yield", gpu_memory: null, main_model: null };
+    const data = {
+      operating_mode: "yield",
+      yielding_to: "game.exe",
+      gpu_memory: null,
+      main_model: null,
+    };
 
     const overview = buildSystemOverview({ kind: "ok", data });
 
     expect(overview).toEqual({
       operatingMode: "yield",
+      yieldingTo: "game.exe",
       gpuMemory: null,
       mainModel: { state: "empty" },
     });
@@ -85,6 +92,16 @@ describe("buildSystemStatus와 parseSystemStatus", () => {
 
     expect(status.operatingMode).toBe("normal");
     expect(status.gpuMemory).toEqual({ usedMb: 22630, totalMb: 32768 });
+    expect(parseSystemStatus(JSON.parse(JSON.stringify(status)))).toEqual(status);
+  });
+
+  it("양보하고 있는 프로그램의 이름도 브라우저까지 그대로 간다", () => {
+    const readiness = { kind: "ok", data: { database: "ok", host_agent: "ok" } } as const;
+    const overview = { ...BACKEND_OVERVIEW, operating_mode: "minimal", yielding_to: "game.exe" };
+
+    const status = buildSystemStatus(readiness, { kind: "ok", data: overview }, CHECKED_AT);
+
+    expect(status.yieldingTo).toBe("game.exe");
     expect(parseSystemStatus(JSON.parse(JSON.stringify(status)))).toEqual(status);
   });
 

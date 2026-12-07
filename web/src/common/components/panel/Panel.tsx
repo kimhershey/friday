@@ -25,7 +25,7 @@ type PanelProps = {
  */
 export function Panel({ titleId, title, aside, children }: PanelProps): ReactNode {
   return (
-    <section className={styles.panel} aria-labelledby={titleId}>
+    <section className={styles.panel} aria-labelledby={titleId} data-solid>
       <div className={styles.header}>
         <h2 id={titleId} className={styles.title}>
           {title}

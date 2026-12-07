@@ -12,7 +12,13 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from shared.domain.display import ScreenMode
+from shared.domain.display import (
+    DEFAULT_SECONDARY_VIEW,
+    FeatureWindow,
+    ScreenMode,
+    SecondaryView,
+    VisualContentAction,
+)
 from shared.domain.voice import LevelSource, VoiceState
 
 # 상태 스트림의 사건 이름.
@@ -21,6 +27,8 @@ EVENT_DISPLAY = "display"
 EVENT_LEVEL = "level"
 EVENT_TURN = "turn"
 EVENT_OPERATING = "operating"
+EVENT_SPEECH_OUTPUT = "speech_output"
+EVENT_WINDOW = "window"
 
 
 class _Schema(BaseModel):
@@ -83,14 +91,36 @@ class OperatingStatus(_Schema):
     window: OperatingWindow | None = None
 
 
+class SpeechOutputStatus(_Schema):
+    """
+    음성으로 답하는 일의 상태. 음성을 만들지 못하면 화면이 그 사실을 알립니다(VR-18).
+
+    @param is_failing: 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 다시 만들 수 있게 되면 False
+    """
+
+    is_failing: bool = False
+
+
 class DisplayStatus(_Schema):
     """
     화면 표시의 상태.
 
     @param mode: 화면 모드
+    @param secondary_view: 보조 모니터에 띄울 것(UI-11)
     """
 
     mode: ScreenMode
+    secondary_view: SecondaryView = DEFAULT_SECONDARY_VIEW
+
+
+class WindowCommand(_Schema):
+    """
+    주 화면에 기능 창을 열거나 닫으라는 알림(UI-17). 말이나 글로 시켰을 때 한 번 보냅니다.
+
+    @param window: 열 기능 창. None이면 열려 있는 기능 창을 닫습니다.
+    """
+
+    window: FeatureWindow | None = None
 
 
 class LevelSample(_Schema):
@@ -127,6 +157,26 @@ class ScreenModeBody(_Schema):
     """
 
     mode: ScreenMode
+
+
+class SecondaryViewBody(_Schema):
+    """
+    보조 모니터에 띄울 것을 바꾸는 요청(UI-11, UI-12).
+
+    @param view: 보조 모니터에 띄울 것
+    """
+
+    view: SecondaryView
+
+
+class VisualContentView(_Schema):
+    """
+    눈으로 봐야 할 내용이 생겼을 때 할 일(UI-12). 읽을 때와 바꿀 때 함께 씁니다.
+
+    @param action: 할 일(최대화 모드로 바꿔 보여 줌, 모드는 두고 말로 알림)
+    """
+
+    action: VisualContentAction
 
 
 class VoiceTurnPhase(StrEnum):

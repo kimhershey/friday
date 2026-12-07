@@ -4,7 +4,7 @@
 @module backend.app.core.security
 
 로그인이 없으므로(R12) 백엔드는 연결마다 정해진 서비스 토큰으로 요청을 확인합니다.
-화면 토큰의 확인은 웹 서버가 맡고, 호스트 에이전트가 화면을 띄우는 단계(P2)에서 더합니다.
+화면 토큰의 확인은 웹 서버가 맡습니다(`web/src/common/server/screenAccess.ts`).
 """
 
 from typing import Annotated

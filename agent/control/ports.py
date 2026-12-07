@@ -24,6 +24,7 @@ from shared.protocol.host_control import (
     ShellRunData,
     SystemStatusData,
 )
+from shared.protocol.host_document import DocumentRenderArguments, DocumentRenderData
 from shared.protocol.host_input import PointerButton
 
 
@@ -87,6 +88,18 @@ class FileManager(Protocol):
 
     async def delete(self, arguments: FileDeleteArguments) -> FileChangeData:
         """파일이나 폴더를 휴지통으로 옮기거나 영구히 지웁니다."""
+        ...
+
+
+class DocumentRenderer(Protocol):
+    """
+    그림 파일과 PDF를 한 쪽씩 그림과 글로 꺼내는 쪽의 약속(HST-CTL-03, VI-03).
+
+    파일을 읽기만 합니다. 하지 못하면 `ControlError`를 냅니다.
+    """
+
+    async def render(self, arguments: DocumentRenderArguments) -> DocumentRenderData:
+        """파일의 한 쪽을 그림과 글로 꺼냅니다."""
         ...
 
 

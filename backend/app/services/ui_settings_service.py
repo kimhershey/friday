@@ -1,21 +1,34 @@
 """
 @file ui_settings_service.py
-@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어, 움직임 줄이기)을 맡습니다(UI-08, UI-20).
+@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도)을 맡습니다(UI-08, UI-12, UI-20).
 @module backend.app.services.ui_settings_service
 
 값은 settings 테이블에 두고, 바뀌면 상태 전달 서비스로 열려 있는 모든 화면(주 화면, 오버레이)에 알립니다.
-저장된 값이 없으면 테마는 어두운 주황, 표시 언어는 환경변수(FRIDAY_LOCALE)의 값, 움직임은 운영체제의 설정을 따릅니다.
+저장된 값이 없으면 테마는 어두운 주황, 표시 언어는 환경변수(FRIDAY_LOCALE)의 값, 움직임은 운영체제의 설정을 따르고,
+막의 투명도는 최소화·음성 모드 80퍼센트, 최대화 모드 86퍼센트입니다.
 """
 
 import logging
 from typing import Any
 
-from backend.app.schemas.ui_settings import EVENT_UI_SETTINGS, UiSettingsBody, UiSettingsView
+from backend.app.schemas.ui_settings import (
+    EVENT_UI_SETTINGS,
+    UiSettingsBody,
+    UiSettingsView,
+    VeilView,
+)
 from backend.app.services.status_stream_service import StatusStreamService
 from shared.config.settings import Locale
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.ui import MotionChoice, ThemeChoice
+from shared.domain.ui import (
+    DEFAULT_MAXIMIZED_VEIL,
+    DEFAULT_MINIMIZED_VEIL,
+    VEIL_TRANSPARENCY_MAX,
+    VEIL_TRANSPARENCY_MIN,
+    MotionChoice,
+    ThemeChoice,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +36,8 @@ _PREFIX = "ui."
 _THEME_KEY = "ui.theme"
 _LOCALE_KEY = "ui.locale"
 _MOTION_KEY = "ui.motion"
+_MINIMIZED_VEIL_KEY = "ui.veil_minimized"
+_MAXIMIZED_VEIL_KEY = "ui.veil_maximized"
 
 
 def _read_theme(stored: Any) -> ThemeChoice:
@@ -47,6 +62,16 @@ def _read_motion(stored: Any) -> MotionChoice:
         return MotionChoice(stored)
     except ValueError:
         return MotionChoice.OS
+
+
+def _read_veil(stored: Any, default: int) -> int:
+    """저장된 값을 막의 투명도로 읽습니다. 없거나 범위 밖이면 기본값입니다."""
+    # bool은 int의 한 갈래라 따로 거릅니다.
+    if not isinstance(stored, int) or isinstance(stored, bool):
+        return default
+    if not VEIL_TRANSPARENCY_MIN <= stored <= VEIL_TRANSPARENCY_MAX:
+        return default
+    return stored
 
 
 class UiSettingsService:
@@ -76,6 +101,10 @@ class UiSettingsService:
             theme=_read_theme(stored.get(_THEME_KEY)),
             locale=_read_locale(stored.get(_LOCALE_KEY), self._default_locale),
             motion=_read_motion(stored.get(_MOTION_KEY)),
+            veil=VeilView(
+                minimized=_read_veil(stored.get(_MINIMIZED_VEIL_KEY), DEFAULT_MINIMIZED_VEIL),
+                maximized=_read_veil(stored.get(_MAXIMIZED_VEIL_KEY), DEFAULT_MAXIMIZED_VEIL),
+            ),
         )
 
     async def update_settings(self, body: UiSettingsBody) -> UiSettingsView:
@@ -93,6 +122,10 @@ class UiSettingsService:
                 await repository.set(_LOCALE_KEY, body.locale.value)
             if body.motion is not None:
                 await repository.set(_MOTION_KEY, body.motion.value)
+            if body.veil is not None and body.veil.minimized is not None:
+                await repository.set(_MINIMIZED_VEIL_KEY, body.veil.minimized)
+            if body.veil is not None and body.veil.maximized is not None:
+                await repository.set(_MAXIMIZED_VEIL_KEY, body.veil.maximized)
 
         view = await self.get_settings()
         # 나중에 붙는 화면도 받도록 지금 값으로 남깁니다.

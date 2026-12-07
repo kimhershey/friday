@@ -4,7 +4,8 @@
 @module backend.app.services.slot_runtime_service
 
 자리에 꽂힌 모델과 프로필을 DB에서 읽어, 그에 맞는 실행 명세와 지시문으로 턴 실행기를 조립합니다.
-자리 배정이 바뀌면 다음 요청에서 새로 조립합니다(EX-05).
+자리 배정이 바뀌면 다음 요청에서 새로 조립합니다(EX-05). 자리 배정은 GPU 운영 모드마다 따로 있으므로,
+작업 실행기가 운영 모드를 바꾸면 다음 요청부터 그 모드의 모델을 씁니다(NF-03).
 """
 
 import time
@@ -19,6 +20,7 @@ from harness.context.memory import FactExtractor
 from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
+from harness.loop.document_reader import DocumentReader
 from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from harness.loop.tools import NullToolProvider, ToolProvider
@@ -28,14 +30,20 @@ from harness.prompts.loader import build_system_prompt, load_piece
 from harness.spec import RunSpec
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.models import ModelStatus
-from shared.domain.operating_mode import OperatingMode
+from shared.domain.operating_mode import (
+    OPERATING_MODE_SETTING_KEY,
+    OperatingMode,
+    parse_operating_mode,
+)
 
 # 요약과 사실 추출 지시문 조각의 이름. 버전은 실행 명세가 정합니다.
 _SUMMARY_PIECE = "conversation_summary"
 _FACT_EXTRACTION_PIECE = "fact_extraction"
 _SCREEN_READING_PIECE = "screen_reading"
 _SCREEN_CONTROL_PIECE = "screen_control"
+_DOCUMENT_READING_PIECE = "document_reading"
 
 
 class SlotEmptyError(Exception):
@@ -63,6 +71,7 @@ class SlotRuntime:
     @param counter: 토큰 수를 세는 도구
     @param screen_reader: 화면을 찍은 그림을 읽어 주는 호출
     @param screen_operator: 화면 조작의 한 걸음을 정하는 호출
+    @param document_reader: 문서의 한 쪽을 그린 그림에서 글을 옮겨 적는 호출
     """
 
     slot: str
@@ -77,6 +86,7 @@ class SlotRuntime:
     counter: TokenCounter
     screen_reader: ScreenReader
     screen_operator: ScreenOperator
+    document_reader: DocumentReader
 
 
 class SlotRuntimeService:
@@ -108,7 +118,7 @@ class SlotRuntimeService:
         self._tools = tools if tools is not None else NullToolProvider()
         self._clock = clock
         self._cache: dict[str, tuple[tuple[uuid.UUID, str | None], SlotRuntime]] = {}
-        # GPU 운영 모드의 전환은 이후 단계에서 작업 실행기가 알려 줍니다. 그 전에는 일반 모드입니다.
+        # 마지막으로 읽은 GPU 운영 모드. 작업 실행기가 고치므로 자리를 내줄 때마다 다시 읽습니다.
         self.operating_mode = OperatingMode.NORMAL
 
     def _build(
@@ -163,6 +173,12 @@ class SlotRuntimeService:
             max_tokens=spec.vision.control_max_tokens,
             recent_steps=spec.vision.control_recent_steps,
         )
+        # 그림 파일과 스캔한 문서의 글을 옮겨 적는 일도 같은 자리의 모델에 맡깁니다(VI-03).
+        document_reader = DocumentReader(
+            engine=engine,
+            prompt=load_piece(_DOCUMENT_READING_PIECE, spec.vision.document_prompt),
+            max_tokens=spec.vision.document_max_tokens,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -176,6 +192,7 @@ class SlotRuntimeService:
             counter=counter,
             screen_reader=screen_reader,
             screen_operator=screen_operator,
+            document_reader=document_reader,
         )
 
     async def get(self, slot: str) -> SlotRuntime:
@@ -186,7 +203,11 @@ class SlotRuntimeService:
         @raises SlotEmptyError 자리에 쓸 수 있는 모델이 없을 때
         """
         async with session_scope(self._session_factory) as session:
-            assignment = await ModelsRepository(session).get_slot(self.operating_mode, slot)
+            # 지금의 운영 모드에서 이 자리에 꽂힌 모델을 읽습니다.
+            stored_mode = await SettingsRepository(session).get(OPERATING_MODE_SETTING_KEY)
+            mode = parse_operating_mode(stored_mode)
+            assignment = await ModelsRepository(session).get_slot(mode, slot)
+        self.operating_mode = mode
 
         model = assignment.model
         if model is None or model.status != ModelStatus.AVAILABLE.value:

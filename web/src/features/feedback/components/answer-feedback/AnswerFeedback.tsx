@@ -9,8 +9,10 @@
 import { useState, type ReactNode } from "react";
 
 import { CorrectionForm } from "@/features/feedback/components/answer-feedback/CorrectionForm";
+import { formatToolArguments } from "@/features/feedback/lib/correctedTool";
 import { canTakeReasons, markOf } from "@/features/feedback/lib/feedbackView";
 import {
+  NO_TOOL_NAME,
   REASON_TAGS,
   type AnswerFeedback as AnswerFeedbackValue,
   type FeedbackActions,
@@ -68,6 +70,7 @@ export function AnswerFeedback({ answer, feedback, actions }: AnswerFeedbackProp
   const labels = strings.feedback.answer;
   const mark = markOf(feedback);
   const correctedText = feedback?.correctedText ?? null;
+  const correctedToolCall = feedback?.correctedToolCall ?? null;
   const reasonTags = feedback?.reasonTags ?? [];
   const showsReasons = canTakeReasons(mark);
   const showsCorrected = correctedText !== null && !isEditing;
@@ -129,6 +132,19 @@ export function AnswerFeedback({ answer, feedback, actions }: AnswerFeedbackProp
         <div className={styles.corrected}>
           <div className={styles.correctedCaption}>{labels.correctedCaption}</div>
           <div className={styles.correctedText}>{correctedText}</div>
+          {correctedToolCall !== null && (
+            <>
+              <div className={styles.correctedCaption}>{labels.correctedToolCaption}</div>
+              {correctedToolCall.name === NO_TOOL_NAME && (
+                <div className={styles.correctedText}>{labels.correctedToolNone}</div>
+              )}
+              {correctedToolCall.name !== NO_TOOL_NAME && (
+                <div className={`${styles.correctedText} ${styles.code}`}>
+                  {`${correctedToolCall.name} ${formatToolArguments(correctedToolCall)}`.trim()}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -136,7 +152,8 @@ export function AnswerFeedback({ answer, feedback, actions }: AnswerFeedbackProp
         <CorrectionForm
           initialText={correctedText ?? answer.text}
           hasCorrection={correctedText !== null}
-          onSave={(text) => actions.correct(answer.messageId, text)}
+          initialToolCall={correctedToolCall}
+          onSave={(text, toolCall) => actions.correct(answer.messageId, text, toolCall)}
           onRemove={() => actions.withdraw(answer.messageId)}
           onClose={() => setIsEditing(false)}
         />

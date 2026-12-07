@@ -24,11 +24,17 @@ import {
 
 import styles from "./OverlayScreen.module.css";
 
+type OverlayScreenProps = {
+  /** 마크 없이 막만 그릴지. 주 모니터가 아닌 모니터의 창에서 켭니다(UI-11). */
+  isVeilOnly?: boolean;
+};
+
 /**
  * 상태 표시 화면을 그립니다.
+ * @param {OverlayScreenProps} props - 막만 그릴지
  * @returns {ReactNode} 막과 마크
  */
-export function OverlayScreen(): ReactNode {
+export function OverlayScreen({ isVeilOnly = false }: OverlayScreenProps): ReactNode {
   const receiveUiSettings = useUiSettingsReceiver();
   // 설정 창에서 바꾼 테마와 표시 언어를 이 창에도 입힙니다. 이 창은 오래 떠 있어 다시 열리지 않습니다.
   const operating = useOperatingMark();
@@ -44,7 +50,12 @@ export function OverlayScreen(): ReactNode {
 
   return (
     <main className={styles.overlay}>
-      <VoiceStage mode="minimized" status={presence.status} levels={presence.levels} />
+      <VoiceStage
+        mode="minimized"
+        status={presence.status}
+        levels={presence.levels}
+        isMarkHidden={isVeilOnly}
+      />
       <OperatingWindowMark target={operating.target} />
     </main>
   );

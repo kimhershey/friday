@@ -2,7 +2,7 @@
 # 내용을 바꾸면 version을 올리고 평가 하네스로 확인합니다
 # (고치려던 묶음이 나아지고, 다른 묶음이 1%p 넘게 나빠지지 않아야 함).
 slot = "chat_fast"
-version = 3
+version = 4
 description = "빠른 대화 자리. 짧은 대답과 양보 모드에 씁니다."
 
 # 적힌 순서대로 system 메시지에 들어갑니다. 값은 조각 파일의 버전입니다.
@@ -17,7 +17,7 @@ tool_rules = "v1"
 max_tokens = 4000
 
 [context]
-system = 1500
+system = 1600
 tools = 4000
 # 기억한 사실을 최신 것부터 이 예산까지 모두 붙입니다.
 memory_summary = 2000

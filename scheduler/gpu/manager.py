@@ -13,14 +13,20 @@ import contextlib
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from harness.engines.profile_loader import load_profile_or_default
+from scheduler.gpu.mode import ModeReader, read_operating_mode
 from scheduler.gpu.plan import ModelSource, ServerPlan, plan_servers
 from scheduler.gpu.ports import GpuProbe
-from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
+from scheduler.watch.ports import (
+    HealthChecker,
+    ManagedProcess,
+    ProcessLauncher,
+    UnitFailureNotifier,
+)
 from scheduler.watch.process_control import stop_process
 from scheduler.watch.registry import ExecutionUnitSpec
 from scheduler.watch.restart_policy import RestartPolicy, RestartTracker
@@ -28,23 +34,25 @@ from shared.config.paths import PROJECT_ROOT
 from shared.config.settings import EngineLinkSettings, GpuSettings, InferenceServerSettings
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
-from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetModel, calculate_budget
 from shared.domain.models import ModelKind, ModelStatus
-from shared.domain.operating_mode import (
-    OPERATING_MODE_SETTING_KEY,
-    OperatingMode,
-    parse_operating_mode,
-)
+from shared.domain.operating_mode import OperatingMode
 from shared.ports.data_storage import LocalPathStorage
 from shared.storage.keys import InvalidStorageKeyError, StorageKey
 
 logger = logging.getLogger(__name__)
 
 _UNIT_ID = "EU-08"
+# 자리마다 띄우는 추론 서버의 실행 단위 이름의 앞머리.
+_UNIT_NAME_PREFIX = "llama-"
 _TRIAL_SLOT = "trial"
 _UNHEALTHY_THRESHOLD = 3
+
+
+def _unit_name(slot: str) -> str:
+    """자리에 띄우는 추론 서버의 실행 단위 이름을 만듭니다."""
+    return f"{_UNIT_NAME_PREFIX}{slot}"
 
 
 class ServerState(StrEnum):
@@ -106,9 +114,6 @@ class _SlotHistory:
     failed_plan: ServerPlan | None = field(default=None)
 
 
-ModeReader = Callable[[], Awaitable[OperatingMode]]
-
-
 class InferenceServerManager:
     """
     대화·시각 추론 서버의 관리자.
@@ -121,11 +126,13 @@ class InferenceServerManager:
     @param server: 추론 서버를 띄우는 방법
     @param link: 추론 서버의 주소와 포트(IF-06)
     @param gpu: GPU 메모리 예산
+    @param speech_reserved_mb: 음성 서버의 몫으로 예산에서 떼어 두는 메모리(MB)
     @param policy: 다시 띄우는 간격의 정책
     @param stop_timeout_seconds: 내릴 때 기다리는 시간
     @param poll_seconds: 시험 적재에서 응답을 기다리며 확인하는 간격
     @param clock: 단조 증가 시계
     @param mode_reader: 지금의 운영 모드를 읽는 함수. 비우면 settings 테이블에서 읽습니다.
+    @param notifier: 같은 서버가 거듭 멈추면 사용자에게 알리는 쪽(PW-07). 비우면 로그에만 남깁니다.
     """
 
     def __init__(
@@ -139,11 +146,13 @@ class InferenceServerManager:
         server: InferenceServerSettings,
         link: EngineLinkSettings,
         gpu: GpuSettings,
+        speech_reserved_mb: int = 0,
         policy: RestartPolicy,
         stop_timeout_seconds: float,
         poll_seconds: float = 0.5,
         clock: Callable[[], float] = time.monotonic,
         mode_reader: ModeReader | None = None,
+        notifier: UnitFailureNotifier | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._storage = storage
@@ -153,11 +162,13 @@ class InferenceServerManager:
         self._server = server
         self._link = link
         self._gpu = gpu
+        self._speech_reserved_mb = speech_reserved_mb
         self._policy = policy
         self._stop_timeout_seconds = stop_timeout_seconds
         self._poll_seconds = poll_seconds
         self._clock = clock
         self._mode_reader = mode_reader if mode_reader is not None else self._read_mode
+        self._notifier = notifier
         self._running: dict[str, _RunningServer] = {}
         self._history: dict[str, _SlotHistory] = {}
         self._trial_lock = asyncio.Lock()
@@ -286,9 +297,7 @@ class InferenceServerManager:
 
     async def _read_mode(self) -> OperatingMode:
         """settings 테이블에서 지금의 운영 모드를 읽습니다."""
-        async with session_scope(self._session_factory) as session:
-            value = await SettingsRepository(session).get(OPERATING_MODE_SETTING_KEY)
-        return parse_operating_mode(value)
+        return await read_operating_mode(self._session_factory)
 
     async def _read_plans(self) -> tuple[ServerPlan, ...]:
         """지금 운영 모드의 자리 배정에서 띄워 둘 서버를 정합니다."""
@@ -325,7 +334,7 @@ class InferenceServerManager:
         report = calculate_budget(
             budget_models,
             total_mb=self._gpu.total_memory_mb,
-            budget_mb=self._gpu.budget_for(mode),
+            budget_mb=self._gpu.budget_for(mode, reserved_mb=self._speech_reserved_mb),
         )
         result = plan_servers(report, sources, self._link.slot_ports)
         if result.over_budget_slots != self._warned_over_budget:
@@ -403,7 +412,7 @@ class InferenceServerManager:
         )
         return ExecutionUnitSpec(
             unit_id=_UNIT_ID,
-            name=f"llama-{plan.slot}",
+            name=_unit_name(plan.slot),
             command=command,
             working_dir=PROJECT_ROOT,
             start_order=0,
@@ -428,7 +437,7 @@ class InferenceServerManager:
             spec = self._build_spec(plan)
             process = await self._launcher.start(spec)
         except (OSError, InvalidStorageKeyError):
-            self._record_failure(plan, "띄우지 못함")
+            await self._record_failure(plan, "띄우지 못함")
             return
 
         self._running[plan.slot] = _RunningServer(
@@ -445,7 +454,9 @@ class InferenceServerManager:
         # 프로세스가 끝났으면 실패로 적고 다음에 다시 띄웁니다.
         if server.process.returncode is not None:
             del self._running[slot]
-            self._record_failure(server.plan, f"프로세스 종료(코드 {server.process.returncode})")
+            await self._record_failure(
+                server.plan, f"프로세스 종료(코드 {server.process.returncode})"
+            )
             return
 
         if await self._health_checker.is_healthy(server.spec):
@@ -460,13 +471,13 @@ class InferenceServerManager:
             if self._clock() - server.started_at < self._server.load_timeout_seconds:
                 return
             await self._stop(slot)
-            self._record_failure(server.plan, "모델을 올리다 시간이 다 됨")
+            await self._record_failure(server.plan, "모델을 올리다 시간이 다 됨")
             return
 
         server.unhealthy_count += 1
         if server.unhealthy_count >= _UNHEALTHY_THRESHOLD:
             await self._stop(slot)
-            self._record_failure(server.plan, "상태 점검에 응답 없음")
+            await self._record_failure(server.plan, "상태 점검에 응답 없음")
 
     async def _stop(self, slot: str) -> None:
         """자리의 서버를 내립니다."""
@@ -476,8 +487,8 @@ class InferenceServerManager:
         await stop_process(server.process, timeout_seconds=self._stop_timeout_seconds)
         logger.info("추론 서버 내림: %s 자리", slot)
 
-    def _record_failure(self, plan: ServerPlan, reason: str) -> None:
-        """실패를 적고 다음에 다시 띄울 수 있는 때를 정합니다."""
+    async def _record_failure(self, plan: ServerPlan, reason: str) -> None:
+        """실패를 적고 다음에 다시 띄울 수 있는 때를 정합니다. 거듭 실패했으면 사용자에게 알립니다(PW-07)."""
         history = self._history.setdefault(plan.slot, _SlotHistory(RestartTracker(self._policy)))
         decision = history.tracker.record_failure(self._clock())
         history.retry_at = self._clock() + decision.delay_seconds
@@ -489,6 +500,8 @@ class InferenceServerManager:
             reason,
             decision.delay_seconds,
         )
+        if decision.gave_up and self._notifier is not None:
+            await self._notifier.notify_unit(_unit_name(plan.slot), decision.failure_count)
 
     async def _wait_until_ready(
         self, spec: ExecutionUnitSpec, process: ManagedProcess, started_at: float

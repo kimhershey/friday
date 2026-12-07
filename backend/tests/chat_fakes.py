@@ -111,9 +111,13 @@ class ScriptedEngines:
 
 
 async def assign_model(
-    db_engine: AsyncEngine, *, profile_id: str | None = "qwen-3.8", slot: str = "chat_main"
+    db_engine: AsyncEngine,
+    *,
+    profile_id: str | None = "qwen-3.8",
+    slot: str = "chat_main",
+    mode: OperatingMode = OperatingMode.NORMAL,
 ) -> uuid.UUID:
-    """사용 가능한 모델 하나를 등록하고 자리에 꽂습니다."""
+    """사용 가능한 모델 하나를 등록하고 그 운영 모드의 자리에 꽂습니다."""
     session_factory = create_session_factory(db_engine)
     async with session_scope(session_factory) as session:
         repository = ModelsRepository(session)
@@ -130,12 +134,14 @@ async def assign_model(
         )
         if profile_id is not None:
             await repository.link_profile(model.id, profile_id)
-        await repository.assign_slot(OperatingMode.NORMAL, slot, model.id, budget={})
+        await repository.assign_slot(mode, slot, model.id, budget={})
         return model.id
 
 
-async def clear_slot(db_engine: AsyncEngine, *, slot: str = "chat_main") -> None:
+async def clear_slot(
+    db_engine: AsyncEngine, *, slot: str = "chat_main", mode: OperatingMode = OperatingMode.NORMAL
+) -> None:
     """자리를 비웁니다. 모델이 정해지지 않은 상황을 만들 때 씁니다."""
     session_factory = create_session_factory(db_engine)
     async with session_scope(session_factory) as session:
-        await ModelsRepository(session).assign_slot(OperatingMode.NORMAL, slot, None, budget={})
+        await ModelsRepository(session).assign_slot(mode, slot, None, budget={})

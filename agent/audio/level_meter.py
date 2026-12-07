@@ -55,6 +55,20 @@ def _to_level(amplitude: float) -> int:
     return round(min(1.0, max(0.0, ratio)) * LEVEL_MAX)
 
 
+def peak_level(audio: bytes) -> int:
+    """
+    소리 한 토막에서 가장 큰 소리의 크기를 잽니다. 마이크로 소리가 들어오는지 볼 때 씁니다.
+
+    @param audio: 16비트 한 채널 PCM
+    @returns: 크기(0~255). 토막이 비었으면 0
+    """
+    usable = len(audio) - len(audio) % PCM_SAMPLE_BYTES
+    if usable == 0:
+        return 0
+    samples = np.frombuffer(audio[:usable], dtype="<i2").astype(np.float64)
+    return _to_level(float(np.max(np.abs(samples))) / _FULL_SCALE)
+
+
 def band_edges(sample_rate: int) -> list[float]:
     """
     대역의 경계 주파수를 냅니다. 표본 주파수가 낮으면 잴 수 있는 데(절반)까지만 나눕니다.

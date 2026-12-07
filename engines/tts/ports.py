@@ -32,11 +32,12 @@ class SynthesisEngine(Protocol):
         """
         ...
 
-    def synthesize(self, text: str) -> Synthesis:
+    def synthesize(self, text: str, speed: float) -> Synthesis:
         """
         문장 하나를 소리로 바꿉니다.
 
         @param text: 소리 낼 문장
+        @param speed: 말하는 빠르기의 배수(1이 설정한 보통 빠르기)
         @returns: 소리와 표본 주파수
         @raises EngineRunError: 처리하지 못했을 때
         """

@@ -9,6 +9,7 @@
 
 import asyncio
 import logging
+import platform
 import sys
 
 from pydantic import BaseModel
@@ -23,6 +24,7 @@ from shared.protocol.host_link import (
     KIND_LINK_ERROR,
     KIND_LINK_PING,
     KIND_LINK_PONG,
+    OS_VERSION_MAX_CHARACTERS,
     HostHello,
     HostWelcome,
     LinkError,
@@ -131,6 +133,7 @@ class BackendLink:
             hello = HostHello(
                 agent_version=agent.__version__,
                 platform=sys.platform,
+                os_version=platform.version()[:OS_VERSION_MAX_CHARACTERS],
                 capabilities=self._capabilities,
             )
             await self.send(KIND_HOST_HELLO, hello)

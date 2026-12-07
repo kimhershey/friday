@@ -35,7 +35,11 @@ export function RingingCard({ item, isBusy, onDismiss, onSnooze }: RingingCardPr
   const labels = strings.notice.ringing;
 
   return (
-    <section className={`${styles.card} ${styles.ringing}`} aria-label={labels.kinds[item.kind]}>
+    <section
+      className={`${styles.card} ${styles.ringing}`}
+      aria-label={labels.kinds[item.kind]}
+      data-solid
+    >
       <div className={styles.header}>
         <span className={styles.label}>{labels.kinds[item.kind]}</span>
         <span className={styles.time}>{formatClock(item.expectedAt, locale)}</span>

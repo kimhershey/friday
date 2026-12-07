@@ -5,10 +5,12 @@
 
 마이크와 스피커 어댑터는 이 약속만 보고 씁니다. sounddevice는 이 파일에서만 부릅니다(규칙 7).
 장치는 이름으로 고릅니다. 이름을 비워 두면 운영체제의 기본 장치를 씁니다.
+고른 장치는 그다음에 여는 흐름부터 쓰입니다. 이미 열린 흐름은 연 쪽이 닫고 다시 엽니다.
 """
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from agent.audio.ports import AudioDeviceError
@@ -61,6 +63,55 @@ class SoundStreams(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class SoundDeviceNames:
+    """
+    고를 수 있는 소리 장치의 이름.
+
+    @param inputs: 마이크 장치
+    @param outputs: 스피커 장치
+    """
+
+    inputs: tuple[str, ...] = ()
+    outputs: tuple[str, ...] = ()
+
+
+class SoundDevices(Protocol):
+    """소리 장치의 목록을 읽고, 쓸 장치를 고르는 약속."""
+
+    @property
+    def input_device(self) -> str:
+        """지금 고른 마이크 장치의 이름. 빈 글이면 운영체제의 기본 장치."""
+        ...
+
+    @property
+    def output_device(self) -> str:
+        """지금 고른 스피커 장치의 이름. 빈 글이면 운영체제의 기본 장치."""
+        ...
+
+    def list_devices(self) -> SoundDeviceNames:
+        """
+        고를 수 있는 장치의 이름을 읽습니다.
+
+        @returns: 마이크와 스피커 장치의 이름. 그대로 `select`에 넘길 수 있습니다.
+        @raises AudioDeviceError: 목록을 읽지 못했을 때
+        """
+        ...
+
+    def select(self, *, input_device: str | None = None, output_device: str | None = None) -> None:
+        """
+        쓸 장치를 고릅니다. 그다음에 여는 흐름부터 쓰입니다.
+
+        @param input_device: 마이크 장치의 이름. 빈 글이면 기본 장치, None이면 그대로
+        @param output_device: 스피커 장치의 이름. 빈 글이면 기본 장치, None이면 그대로
+        """
+        ...
+
+
+class SoundSystem(SoundStreams, SoundDevices, Protocol):
+    """소리 흐름을 열고 장치도 고르는 구현 하나가 지키는 약속."""
+
+
 class _PortAudioStream:
     """sounddevice의 흐름을 감싼 것."""
 
@@ -92,9 +143,46 @@ class PortAudioStreams:
     """
 
     def __init__(self, *, input_device: str = "", output_device: str = "") -> None:
-        self._input_device = input_device or None
-        self._output_device = output_device or None
+        self._input_device = input_device
+        self._output_device = output_device
         self._has_failed = False
+
+    @property
+    def input_device(self) -> str:
+        """지금 고른 마이크 장치의 이름. 빈 글이면 운영체제의 기본 장치."""
+        return self._input_device
+
+    @property
+    def output_device(self) -> str:
+        """지금 고른 스피커 장치의 이름. 빈 글이면 운영체제의 기본 장치."""
+        return self._output_device
+
+    def list_devices(self) -> SoundDeviceNames:
+        """
+        운영체제가 기본으로 쓰는 소리 방식(host API)의 장치를 읽습니다.
+
+        같은 장치가 소리 방식마다 한 번씩 보이므로 기본 방식의 것만 내줍니다. 이름은 PortAudio가
+        장치 하나를 가려내는 꼴("장치 이름, 소리 방식")이라 그대로 고를 수 있습니다.
+        PortAudio는 처음 읽은 목록을 계속 쓰므로, 뜬 뒤에 꽂은 장치는 보이지 않을 수 있습니다.
+        """
+        sounddevice = self._library()
+        try:
+            host = sounddevice.query_hostapis(sounddevice.default.hostapi)
+            devices = [sounddevice.query_devices(index) for index in host["devices"]]
+        except Exception as error:
+            raise AudioDeviceError("소리 장치의 목록을 읽지 못했습니다") from error
+        host_name = str(host["name"])
+        return SoundDeviceNames(
+            inputs=_device_names(devices, "max_input_channels", host_name),
+            outputs=_device_names(devices, "max_output_channels", host_name),
+        )
+
+    def select(self, *, input_device: str | None = None, output_device: str | None = None) -> None:
+        """쓸 장치를 고릅니다. 그다음에 여는 흐름부터 쓰입니다."""
+        if input_device is not None:
+            self._input_device = input_device
+        if output_device is not None:
+            self._output_device = output_device
 
     def open_input(
         self, *, sample_rate: int, frame_samples: int, on_audio: CaptureCallback
@@ -111,7 +199,7 @@ class PortAudioStreams:
                 blocksize=frame_samples,
                 channels=1,
                 dtype="int16",
-                device=self._input_device,
+                device=self._input_device or None,
                 callback=_callback,
             )
             stream.start()
@@ -137,7 +225,7 @@ class PortAudioStreams:
                 samplerate=sample_rate,
                 channels=1,
                 dtype="int16",
-                device=self._output_device,
+                device=self._output_device or None,
                 latency="low",
                 callback=_callback,
             )
@@ -163,6 +251,20 @@ class PortAudioStreams:
             except Exception as error:
                 raise AudioDeviceError("소리 장치의 목록을 다시 읽지 못했습니다") from error
         return sounddevice
+
+
+def _device_names(
+    devices: list[dict[str, Any]], channels_key: str, host_name: str
+) -> tuple[str, ...]:
+    """채널이 있는 장치만 골라 "장치 이름, 소리 방식" 꼴의 이름으로 만듭니다. 같은 이름은 한 번만 넣습니다."""
+    names: list[str] = []
+    for device in devices:
+        if int(device.get(channels_key, 0)) <= 0:
+            continue
+        name = f"{device['name']}, {host_name}"
+        if name not in names:
+            names.append(name)
+    return tuple(names)
 
 
 def has_sound_library() -> bool:

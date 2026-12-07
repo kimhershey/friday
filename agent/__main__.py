@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from agent.audio.alarm_player import AlarmPlayer
 from agent.control.app_manager import AppManager
 from agent.control.command_executor import CommandExecutor
+from agent.control.document_renderer import LocalDocumentRenderer
 from agent.control.input_actions import InputActions
 from agent.control.input_exit import InputExit
 from agent.control.input_idle import InputIdle
@@ -26,6 +27,7 @@ from agent.control.local_file_manager import LocalFileManager
 from agent.control.media_control import MediaControl
 from agent.control.ports import (
     AppController,
+    DocumentRenderer,
     FileManager,
     IdleProbe,
     InputDevice,
@@ -37,6 +39,7 @@ from agent.control.ports import (
 )
 from agent.control.power_control import PowerControl
 from agent.control.psutil_system_probe import PsutilSystemProbe
+from agent.control.startup_control import StartupControl, build_startup_control
 from agent.control.subprocess_shell_runner import SubprocessShellRunner
 from agent.control.system_settings import SystemSettings
 from agent.control.text_entry import TextEntry
@@ -56,9 +59,28 @@ from agent.screen.screen_capture import ScreenCapture
 from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
 from agent.settings import AgentSettings, load_agent_settings
+from agent.status.assembly import (
+    StatusDevices,
+    build_display_director,
+    build_status_devices,
+    build_status_panel,
+)
+from agent.status.display_director import DisplayDirector
+from agent.status.display_options_control import DisplayOptionsControl
+from agent.status.hotkey_control import HotkeyControl
 from agent.voice.assembly import Voice, build_voice
+from agent.voice.listening_control import ListeningControl
+from shared.config.settings import AgentStatusSettings, Locale
 from shared.logging.setup import configure_logging
 from shared.protocol.alarm_link import RingingAlarm
+from shared.protocol.host_audio import (
+    COMMAND_AUDIO_SELECT,
+    COMMAND_AUDIO_STATUS,
+    COMMAND_AUDIO_TEST_TONE,
+    COMMAND_VOICE_SET_MUTED,
+    AudioSelectArguments,
+    VoiceMuteArguments,
+)
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
     COMMAND_APPS_CLOSE,
@@ -106,8 +128,30 @@ from shared.protocol.host_control import (
     TextTypeArguments,
     WindowArrangeArguments,
 )
+from shared.protocol.host_display import (
+    COMMAND_DISPLAY_OPTIONS_SET,
+    COMMAND_DISPLAY_OPTIONS_STATUS,
+    DisplayOptionsSetArguments,
+)
+from shared.protocol.host_document import COMMAND_DOCUMENT_RENDER, DocumentRenderArguments
+from shared.protocol.host_hotkeys import (
+    COMMAND_HOTKEYS_SET,
+    COMMAND_HOTKEYS_STATUS,
+    HotkeysSetArguments,
+)
 from shared.protocol.host_input import COMMAND_INPUT_ACT, InputActArguments
+from shared.protocol.host_link import CAPABILITY_DISPLAY, CAPABILITY_STATUS
+from shared.protocol.host_listening import (
+    COMMAND_LISTENING_SET,
+    COMMAND_LISTENING_STATUS,
+    ListeningSetArguments,
+)
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
+from shared.protocol.host_startup import (
+    COMMAND_STARTUP_SET,
+    COMMAND_STARTUP_STATUS,
+    StartupSetArguments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,36 +174,42 @@ def build_command_executor(
     backend_link: BackendLink,
     *,
     files: FileManager | None = None,
+    documents: DocumentRenderer | None = None,
     shell: ShellRunner | None = None,
     apps: AppController | None = None,
     media: MediaController | None = None,
     settings: SettingsController | None = None,
     power: PowerController | None = None,
     power_grace_seconds: float = 0.0,
+    startup: StartupControl | None = None,
     idle: IdleProbe | None = None,
     text: TextController | None = None,
     pointer: InputDevice | None = None,
     grabber: ScreenGrabber | None = None,
     elements: ElementReader | None = None,
     own_window_titles: Sequence[str] = (),
+    input_exit: InputExit | None = None,
 ) -> CommandExecutor:
     """
     명령 실행기를 만들어 명령마다 처리기를 등록하고, 백엔드 연결에 겁니다.
 
     @param backend_link: 백엔드 연결
     @param files: 파일과 폴더를 다루는 구현. 비우면 이 PC의 파일 시스템을 다룹니다.
+    @param documents: 그림 파일과 PDF를 한 쪽씩 꺼내는 구현. 비우면 이 PC의 파일을 읽습니다.
     @param shell: 셸 명령을 돌리는 구현. 비우면 이 PC의 셸로 돌립니다.
     @param apps: 프로그램과 창을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 프로그램 명령을 받지 않습니다.
     @param media: 미디어 키를 누르는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 미디어 명령을 받지 않습니다.
     @param settings: 시스템 설정을 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 설정 명령을 받지 않습니다.
     @param power: 전원 동작을 하는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 전원 명령을 받지 않습니다.
     @param power_grace_seconds: 절전, 종료 같은 동작을 받아들인 뒤 실제로 하기까지 두는 틈(초)
+    @param startup: 자동 시작과 깨우기 타이머를 보고 바꾸는 처리기. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param idle: 사용자가 PC를 쓰지 않은 시간을 재는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param text: 글을 적고 클립보드를 다루는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그 명령을 받지 않습니다.
     @param pointer: 마우스와 키 입력을 넣는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면 조작의 입력 명령을 받지 않습니다.
     @param grabber: 화면을 찍는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면을 찍으라는 명령을 받지 않습니다.
     @param elements: 화면 요소를 읽는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그림만 돌려줍니다.
     @param own_window_titles: 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 뺍니다.
+    @param input_exit: 마우스와 키보드 입력의 출구. 긴급 정지와 함께 쓰려면 넘기고, 비우면 여기서 만듭니다.
     @returns: 명령 실행기
     """
     system_probe = PsutilSystemProbe()
@@ -171,6 +221,7 @@ def build_command_executor(
         await backend_link.send(kind, payload, reply_to=reply_to)
 
     files = files or LocalFileManager()
+    documents = documents or LocalDocumentRenderer()
     shell = shell or SubprocessShellRunner()
 
     async def inspect_path(arguments: FilePathArguments) -> FileInspectData:
@@ -188,6 +239,7 @@ def build_command_executor(
     executor.register(COMMAND_FILES_MOVE, FileTransferArguments, files.move)
     executor.register(COMMAND_FILES_COPY, FileTransferArguments, files.copy)
     executor.register(COMMAND_FILES_DELETE, FileDeleteArguments, files.delete)
+    executor.register(COMMAND_DOCUMENT_RENDER, DocumentRenderArguments, documents.render)
     executor.register(COMMAND_SHELL_RUN, ShellRunArguments, shell.run)
 
     # 프로그램과 창은 운영체제마다 구현이 달라, 구현이 있는 곳에서만 명령을 받습니다.
@@ -213,13 +265,17 @@ def build_command_executor(
     if power_controller is not None:
         power_control = PowerControl(power_controller, grace_seconds=power_grace_seconds)
         executor.register(COMMAND_POWER_RUN, PowerArguments, power_control.run)
+    startup_control = startup or build_startup_control()
+    if startup_control is not None:
+        executor.register(COMMAND_STARTUP_STATUS, NoArguments, startup_control.status)
+        executor.register(COMMAND_STARTUP_SET, StartupSetArguments, startup_control.change)
     idle_probe = idle or build_idle_probe()
     if idle_probe is not None:
         executor.register(COMMAND_INPUT_IDLE, NoArguments, InputIdle(idle_probe).read)
     # 마우스, 키, 글 입력은 모두 이 출구 하나로만 나갑니다(PRE-01).
     text_controller = text or build_text_controller()
     input_device = pointer or build_input_device()
-    input_exit = InputExit(device=input_device, typist=text_controller)
+    input_exit = input_exit or InputExit(device=input_device, typist=text_controller)
     if text_controller is not None:
         text_entry = TextEntry(text_controller, apps=app_controller, exit_=input_exit)
         executor.register(COMMAND_TEXT_TYPE, TextTypeArguments, text_entry.type)
@@ -254,10 +310,27 @@ def _log_alarms(alarms: Sequence[RingingAlarm]) -> None:
         logger.warning("소리 장치가 없어 알람 %d건의 알람음을 내지 못합니다", len(alarms))
 
 
+def _register_audio_commands(executor: CommandExecutor, voice: Voice) -> None:
+    """소리 장치를 보고 바꾸는 명령과 듣기를 끄고 켜는 명령을 등록합니다. 음성 대화가 있을 때만 받습니다(HST-AUD)."""
+    control = voice.device_control
+    executor.register(COMMAND_AUDIO_STATUS, NoArguments, control.status)
+    executor.register(COMMAND_AUDIO_SELECT, AudioSelectArguments, control.select)
+    executor.register(COMMAND_AUDIO_TEST_TONE, NoArguments, control.test_tone)
+    # 말이나 글로 시킨 음소거(VO-08). 트레이와 단축키의 음소거와 같은 일을 합니다.
+    listening = ListeningControl(voice.session)
+    executor.register(COMMAND_VOICE_SET_MUTED, VoiceMuteArguments, listening.set_muted)
+    # 설정 창에서 호출어 감도와 이어서 듣는 시간을 보고 바꾸는 명령(UI-06).
+    settings_control = voice.listening_settings
+    executor.register(COMMAND_LISTENING_STATUS, NoArguments, settings_control.status)
+    executor.register(COMMAND_LISTENING_SET, ListeningSetArguments, settings_control.change)
+
+
 async def run(
     settings: AgentSettings,
     *,
     build: Callable[[AgentSettings, BackendLink], Voice | None] = build_voice,
+    build_status: Callable[[AgentStatusSettings, Locale], StatusDevices] = build_status_devices,
+    build_display: Callable[[AgentSettings], DisplayDirector | None] = build_display_director,
 ) -> None:
     """
     호스트 에이전트를 돌립니다.
@@ -265,8 +338,18 @@ async def run(
     @param settings: 검증된 호스트 에이전트 설정
     @param build: 음성 대화를 조립하는 함수. 소리 장치를 쓸 수 없으면 None을 돌려주고,
         그때는 알람의 목록만 받고 소리는 내지 않습니다.
+    @param build_status: 트레이와 전역 단축키를 만드는 함수.
+    @param build_display: 프라이데이의 창을 띄우고 감추는 쪽을 만드는 함수. 트레이, 단축키, 창 가운데
+        쓸 수 있는 것이 하나도 없으면 상태 패널을 띄우지 않습니다.
     """
     link_settings = settings.backend_link
+    # 트레이, 단축키, 표시 창이 있으면 음성 상태와 화면 모드를 주고받겠다고 알립니다(HST-STAT).
+    status_devices = build_status(settings.status, settings.app.locale)
+    display = build_display(settings)
+    has_status_panel = status_devices.is_available or display is not None
+    capabilities = [CAPABILITY_CONTROL]
+    if has_status_panel:
+        capabilities += [CAPABILITY_STATUS, CAPABILITY_DISPLAY]
     backend_link = BackendLink(
         connector=WebSocketConnector(),
         ws_base_url=settings.backend_endpoint.ws_base_url,
@@ -274,12 +357,19 @@ async def run(
         heartbeat_seconds=link_settings.heartbeat_seconds,
         reconnect_min_seconds=link_settings.reconnect_min_seconds,
         reconnect_max_seconds=link_settings.reconnect_max_seconds,
-        capabilities=[CAPABILITY_CONTROL],
+        capabilities=capabilities,
     )
+    # 마우스, 키, 글 입력의 출구는 하나뿐이고, 긴급 정지가 이 출구를 막습니다(PRE-01, HST-STAT-03).
+    text_controller = build_text_controller()
+    input_device = build_input_device()
+    input_exit = InputExit(device=input_device, typist=text_controller)
     executor = build_command_executor(
         backend_link,
         power_grace_seconds=settings.power.grace_seconds,
         own_window_titles=settings.screen.own_window_titles,
+        text=text_controller,
+        pointer=input_device,
+        input_exit=input_exit,
     )
 
     # 음성 대화: 소리 장치와 모델이 있으면 듣고 말합니다(HST-WAKE, HST-AUD).
@@ -287,6 +377,7 @@ async def run(
     voice = build(settings, backend_link)
     if voice is not None:
         voice.session.register_handlers(backend_link.router)
+        _register_audio_commands(executor, voice)
         voice.wake_word.warm_up()
         parts.append(voice.session.run)
 
@@ -300,6 +391,32 @@ async def run(
         connector=WebSocketConnector(), settings=settings.scheduler_link, on_alarms=on_alarms
     )
     parts.append(scheduler_link.run)
+
+    # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드, 종료를 다루고 창을 띄웁니다(HST-STAT).
+    if has_status_panel:
+        panel = build_status_panel(
+            settings.status,
+            link=backend_link,
+            devices=status_devices,
+            voice=voice.session if voice is not None else None,
+            input_exit=input_exit,
+            request_quit=scheduler_link.request_quit,
+            display=display,
+        )
+        panel.register_handlers(backend_link.router)
+        parts.append(panel.run)
+        # 설정 창에서 단축키를 보고 바꾸는 명령(UI-19). 단축키를 쓸 수 있을 때만 받습니다.
+        if panel.has_hotkeys:
+            hotkey_control = HotkeyControl(panel)
+            executor.register(COMMAND_HOTKEYS_STATUS, NoArguments, hotkey_control.status)
+            executor.register(COMMAND_HOTKEYS_SET, HotkeysSetArguments, hotkey_control.change)
+        # 설정 창에서 표시 창의 설정을 보고 바꾸는 명령(UI-12). 창을 띄울 수 있을 때만 받습니다.
+        if display is not None:
+            options_control = DisplayOptionsControl(display)
+            executor.register(COMMAND_DISPLAY_OPTIONS_STATUS, NoArguments, options_control.status)
+            executor.register(
+                COMMAND_DISPLAY_OPTIONS_SET, DisplayOptionsSetArguments, options_control.change
+            )
 
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

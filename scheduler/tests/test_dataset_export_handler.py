@@ -121,11 +121,13 @@ class _Rig:
         corrected: str | None = None,
         with_input: bool = False,
         sensitive_result: str | None = None,
+        correct_tool: tuple[str, dict[str, object]] | None = None,
     ) -> uuid.UUID:
         """
         턴 하나(질문과 답)와 그 답의 확정 표본을 넣습니다.
 
         sensitive_result를 주면 질문과 답 사이에 민감한 도구(클립보드 읽기)의 호출과 결과가 들어갑니다.
+        correct_tool을 주면 고친 답과 함께 올바른 도구 호출(이름과 넘길 값)을 남깁니다.
         """
         before: list[Message] = [user_message(question)]
         if sensitive_result is not None:
@@ -160,6 +162,8 @@ class _Rig:
                     score=0.0 if corrected else 1.0,
                     origin="user_rating",
                     corrected_text=corrected,
+                    corrected_tool_name=correct_tool[0] if correct_tool else None,
+                    corrected_tool_arguments=correct_tool[1] if correct_tool else None,
                     reason_tags=[],
                     channel="screen",
                 )
@@ -383,6 +387,31 @@ async def test_export_writes_four_files_and_records_the_bundle(rig: _Rig) -> Non
     assert job.status == JobStatus.SUCCEEDED.value
     assert job.result == {"export_id": str(export_id), "version": export.version, "sample_count": 2}
     assert await rig.steps() == ["collect", "write", "record"]
+
+
+async def test_the_correct_tool_call_left_with_a_correction_reaches_the_bundle(rig: _Rig) -> None:
+    conversation_id = await rig.add_conversation()
+    await rig.add_sample(
+        conversation_id,
+        0,
+        "민수에게 메일 보내 줘",
+        "보낼 수 없습니다.",
+        corrected="메일을 보냈습니다.",
+        correct_tool=("send_mail", {"to": "minsu@example.co.kr"}),
+    )
+    await rig.add_sample(conversation_id, 1, "수도가 어디야", "서울입니다.")
+    export_id = await rig.request_export()
+
+    assert await rig.runner.run_once() is True
+
+    export = await rig.export(export_id)
+    conversations = await rig.lines(export.version, CONVERSATIONS_FILE)
+    # 넘길 값에 든 개인정보는 가리고, 올바른 도구 호출을 남기지 않은 표본에는 이름이 없습니다.
+    assert conversations[0]["corrected_tool_call"] == {
+        "name": "send_mail",
+        "arguments": {"to": "[이메일 가림]"},
+    }
+    assert "corrected_tool_call" not in conversations[1]
 
 
 async def test_original_text_never_reaches_the_files(rig: _Rig) -> None:

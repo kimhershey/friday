@@ -1,0 +1,48 @@
+"""
+@file host_display.py
+@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 표시 창의 설정(전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-12).
+@module shared.protocol.host_display
+
+명령을 주고받는 틀(요청, 결과, 그만두기)은 `shared.protocol.host_control`의 것을 그대로 씁니다.
+바꾼 값은 호스트 에이전트를 다시 띄우지 않고 바로 따릅니다.
+"""
+
+from pydantic import BaseModel, ConfigDict
+
+from shared.domain.display import MarkMonitor
+
+# 명령 이름.
+COMMAND_DISPLAY_OPTIONS_STATUS = "display.options.status"
+COMMAND_DISPLAY_OPTIONS_SET = "display.options.set"
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class DisplayOptionsData(_Message):
+    """
+    표시 창 설정의 지금 상태.
+
+    @param over_fullscreen: 화면을 독점하는 프로그램(게임, 발표) 위에도 막과 마크를 띄우는지
+    @param capture_included: 막과 마크의 창이 화면 캡처와 녹화에 찍히는지
+    @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
+    """
+
+    over_fullscreen: bool
+    capture_included: bool
+    mark_monitor: MarkMonitor
+
+
+class DisplayOptionsSetArguments(_Message):
+    """
+    바꿀 표시 창 설정. 적지 않은 항목은 그대로 둡니다.
+
+    @param over_fullscreen: 화면을 독점하는 프로그램 위에도 막과 마크를 띄울지
+    @param capture_included: 막과 마크의 창을 화면 캡처와 녹화에 넣을지
+    @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
+    """
+
+    over_fullscreen: bool | None = None
+    capture_included: bool | None = None
+    mark_monitor: MarkMonitor | None = None

@@ -1,6 +1,6 @@
 """
 @file schedule_notice_phrases.py
-@description service 계층(SVC-SCHD) — 알림, 놓친 예약, 명령 예약의 결과를 알릴 때 하는 말입니다(SC-03, SC-04, SC-06).
+@description service 계층(SVC-SCHD) — 알림, 놓친 예약, 명령 예약의 결과, 듣지 못한 보고를 알릴 때 하는 말입니다(SC-03, SC-04, SC-06, VR-12).
 @module backend.app.services.schedule_notice_phrases
 
 모델을 쓰지 않고 정해 둔 틀로 말합니다. 모델이 내려가 있어도 알림은 나가야 하기 때문입니다.
@@ -22,6 +22,11 @@ _MISSED_LATE = "지금 수행해요."
 _MORE = " 외 {count}건"
 _COMMAND_DONE = "예약해 둔 {title} 결과예요. {answer}"
 _COMMAND_FAILED = "예약해 둔 일을 끝내지 못했어요. {title}. {reason}"
+# 듣지 못한 보고를 다음 대화에서 다시 알릴 때 소리 내어 읽는 최대 건수(VR-12).
+_MAX_RECALLED = 3
+_RECALL_ONE = "아까 전하지 못한 보고예요. {text}"
+_RECALL_MANY = "아까 전하지 못한 보고가 {count}건 있어요. {texts}"
+_RECALL_MORE = " 그 밖에 {count}건이 더 있어요."
 
 # 명령 예약을 끝내지 못했을 때 수행 기록에 남기는 까닭.
 SUMMARY_NOT_READY = "모델이 준비되지 않아 수행하지 못했어요."
@@ -110,3 +115,18 @@ def power_due_notice(title: str, reason: str | None = None) -> str:
     """
     notice = _POWER_DUE.format(title=title.strip())
     return notice if reason is None else f"{notice} {reason}"
+
+
+def recall_notice(texts: Sequence[str]) -> str:
+    """
+    듣지 못한 보고를 다음 대화에서 다시 알리는 말(VR-12).
+
+    @param texts: 듣지 못한 보고의 글(오래된 것부터). 하나 이상
+    """
+    if len(texts) == 1:
+        return _RECALL_ONE.format(text=texts[0])
+    notice = _RECALL_MANY.format(count=len(texts), texts=" ".join(texts[:_MAX_RECALLED]))
+    more = len(texts) - _MAX_RECALLED
+    if more > 0:
+        notice += _RECALL_MORE.format(count=more)
+    return notice

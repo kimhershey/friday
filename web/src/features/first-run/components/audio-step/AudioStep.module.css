@@ -1,0 +1,129 @@
+/* 첫 설정의 마이크와 스피커 단계: 장치의 줄 둘과 호출어를 불러 보는 칸(시안 FirstRun의 1단계). */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+/* 단계의 첫 줄은 탭 줄의 밑줄과 겹치지 않게 윗줄을 긋지 않는다. */
+.rowFirst {
+  border-top: 0;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.state {
+  font-size: 12px;
+  text-align: right;
+}
+
+.toneOk {
+  color: var(--frd-ok);
+}
+
+.toneWarn {
+  color: var(--frd-warn);
+}
+
+.toneMuted {
+  color: var(--frd-muted);
+}
+
+.select {
+  flex: none;
+  width: 260px;
+  max-width: 50%;
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.quietButton {
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--frd-text);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.select:focus-visible,
+.quietButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.select:disabled {
+  opacity: 0.6;
+}
+
+.quietButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-warn);
+}
+
+.card {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+}
+
+.cardTitle {
+  margin: 0;
+  font-weight: 600;
+}
+
+.slots {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.slot {
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.6);
+}
+
+.slotFilled {
+  background: var(--frd-accent);
+  border-color: var(--frd-accent);
+}
+
+.cardText {
+  margin: 8px 0 0;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
+/* 좁은 화면에서는 고르는 칸을 다음 줄로 내려 이름이 잘리지 않게 한다. */
+@media (max-width: 640px) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .select {
+    width: 100%;
+    max-width: none;
+  }
+}

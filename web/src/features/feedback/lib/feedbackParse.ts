@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "@/common/lib/apiError";
+import { parseCorrectedToolCall } from "@/features/feedback/lib/correctedTool";
 import {
   FEEDBACK_KINDS,
   REASON_TAGS,
@@ -58,6 +59,7 @@ export function parseAnswerFeedback(data: unknown): AnswerFeedback | null {
     kind,
     score,
     correctedText: typeof data.corrected_text === "string" ? data.corrected_text : null,
+    correctedToolCall: parseCorrectedToolCall(data.corrected_tool_call),
     reasonTags: parseReasonTags(data.reason_tags),
   };
 }

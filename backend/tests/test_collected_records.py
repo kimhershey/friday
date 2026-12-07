@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
@@ -41,6 +41,8 @@ async def _clear(session_factory: SessionFactory) -> None:
         await session.execute(delete(TrainingSampleRow))
         await session.execute(delete(FeedbackEventRow))
         await session.execute(delete(SettingRow).where(SettingRow.key.like("feedback.%")))
+        # 앞선 테스트가 남긴 입력의 전문도 모은 기록으로 세므로, 저장 키를 비워 둡니다.
+        await session.execute(update(TurnTraceRow).values(input_key=None))
 
 
 @pytest.fixture

@@ -77,6 +77,23 @@ class JobsRepository:
         )
         return (await self._session.execute(statement)).scalars().all()
 
+    async def claim_unreported_finished(self, *, limit: int = 20) -> Sequence[JobRow]:
+        """
+        끝났지만 아직 사용자에게 알릴지 살피지 않은 작업을 먼저 끝난 것부터 잠가 내줍니다(AG-06).
+
+        부른 쪽이 `reported_at`을 적어야 다음에 다시 나오지 않습니다.
+
+        @param limit: 최대 건수
+        """
+        statement = (
+            select(JobRow)
+            .where(JobRow.finished_at.is_not(None), JobRow.reported_at.is_(None))
+            .order_by(JobRow.finished_at, JobRow.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return (await self._session.execute(statement)).scalars().all()
+
     async def request_cancel(self, job_id: uuid.UUID) -> bool:
         """
         작업의 취소를 요청합니다. 기다리던 작업은 바로 취소되고, 실행 중인 작업은 처리기가

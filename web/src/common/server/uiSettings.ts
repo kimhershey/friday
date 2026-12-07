@@ -9,7 +9,12 @@ import "server-only";
 import { requestBackendJson } from "@/common/server/backendClient";
 import { DEFAULT_MOTION_CHOICE } from "@/common/theme/motion";
 import { DEFAULT_THEME_CHOICE } from "@/common/theme/themes";
-import { parseUiSettings, type UiSettings } from "@/common/theme/uiSettings";
+import {
+  parseUiSettings,
+  type UiSettings,
+  type UiSettingsPatch,
+} from "@/common/theme/uiSettings";
+import { DEFAULT_VEIL } from "@/common/theme/veil";
 import type { BackendResult } from "@/common/types/backend";
 import { getServerLocale } from "@/i18n/server";
 
@@ -27,10 +32,10 @@ export function fetchUiSettings(): Promise<BackendResult> {
 
 /**
  * 화면 설정에서 적은 항목만 바꿉니다.
- * @param {Partial<UiSettings>} patch - 바꿀 항목
+ * @param {UiSettingsPatch} patch - 바꿀 항목
  * @returns {Promise<BackendResult>} 바뀐 화면 설정
  */
-export function saveUiSettings(patch: Partial<UiSettings>): Promise<BackendResult> {
+export function saveUiSettings(patch: UiSettingsPatch): Promise<BackendResult> {
   return requestBackendJson("PUT", UI_SETTINGS_PATH, { body: patch });
 }
 
@@ -43,6 +48,7 @@ export async function readInitialUiSettings(): Promise<UiSettings> {
     theme: DEFAULT_THEME_CHOICE,
     locale: getServerLocale(),
     motion: DEFAULT_MOTION_CHOICE,
+    veil: DEFAULT_VEIL,
   };
   try {
     const result = await requestBackendJson("GET", UI_SETTINGS_PATH, {

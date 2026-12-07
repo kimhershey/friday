@@ -1,0 +1,37 @@
+/**
+ * @file listening.ts
+ * @description 설정 창의 음성 탭이 다루는 듣기 설정(호출어 감도, 대답한 뒤 이어서 듣는 시간)의 모양입니다. 백엔드(backend/app/schemas/listening_settings.py)와 같습니다.
+ * @module features/settings/types/listening
+ */
+
+/** 호출어 감도의 단계. 낮은 것부터 적습니다. */
+export const WAKE_SENSITIVITIES = ["low", "normal", "high"] as const;
+
+export type WakeSensitivity = (typeof WAKE_SENSITIVITIES)[number];
+
+/** 듣기 설정을 볼 수 있는지: 볼 수 있음, 호스트 에이전트가 없음, 호스트 에이전트가 소리 장치 없이 돎. */
+export const LISTENING_AVAILABILITIES = ["ready", "host_offline", "unsupported"] as const;
+
+export type ListeningAvailability = (typeof LISTENING_AVAILABILITIES)[number];
+
+/** 이어서 듣는 시간의 한도(초). */
+export const FOLLOW_UP_MAX_SECONDS = 600;
+
+export type ListeningSettings = {
+  availability: ListeningAvailability;
+  /** 호출어 감도. 볼 수 없으면 null */
+  wakeSensitivity: WakeSensitivity | null;
+  /** 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않음. 볼 수 없으면 null */
+  followUpSeconds: number | null;
+  /** 고를 수 있는 이어서 듣는 시간(초) */
+  followUpChoices: number[];
+  /** 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지. 볼 수 없거나 이 PC에서 할 수 없으면 null */
+  lowersOtherSounds: boolean | null;
+};
+
+/** 듣기 설정에서 바꿀 항목. 적은 것만 바뀝니다. */
+export type ListeningPatch = {
+  wakeSensitivity?: WakeSensitivity;
+  followUpSeconds?: number;
+  lowersOtherSounds?: boolean;
+};

@@ -1,6 +1,6 @@
 """
 @file voice_phrases.py
-@description service 계층(SVC-VOICE) — 답 대신 말하는 안내 문구, 멈춤 명령을 가려내는 규칙, 승인을 말로 묻는 문구와 대답을 가려내는 규칙입니다.
+@description service 계층(SVC-VOICE) — 답 대신 말하는 안내 문구, 멈춤 명령과 답을 다시 듣는 명령을 가려내는 규칙, 승인을 말로 묻는 문구와 대답을 가려내는 규칙입니다.
 @module backend.app.services.voice_phrases
 
 음성 입력에는 언제나 음성으로 답합니다(VR-01). 오류가 나면 내부 오류 문구 대신
@@ -21,12 +21,26 @@ from harness.messages import SourceRef, StopReport
 
 # 말을 글로 바꾸지 못했을 때.
 NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
+# 두 번 다시 물어도 알아듣지 못했을 때는 화면에 글로 적어 달라고 합니다(VR-09).
+NOTICE_NOT_HEARD_USE_SCREEN = (
+    "죄송해요, 여러 번 알아듣지 못했어요. 화면의 대화 판에 글로 적어 주세요."
+)
+# 알아듣지 못해 다시 묻는 횟수. 이만큼 물은 뒤에도 못 들으면 화면 입력을 안내합니다.
+MAX_NOT_HEARD_REASKS = 2
 # 답을 만들지 못했을 때.
 NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠시 뒤에 다시 말씀해 주세요."
 # 답에 소리 내어 읽을 것이 없을 때(코드나 표뿐인 답, VR-05).
 NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
+# 답을 말했지만, 읽지 않은 내용(코드, 표, 주소, 긴 목록)이 화면에 더 있을 때(VR-05, UI-12).
+NOTICE_MORE_ON_SCREEN = "자세한 내용은 화면에 적어 두었어요."
+# 답에 비밀번호, 인증번호, 토큰 같은 민감한 값이 있어 그 문장을 읽지 않을 때(VR-15).
+NOTICE_SENSITIVE_HIDDEN = (
+    "비밀번호 같은 민감한 값은 소리 내어 읽지 않아요. 화면에 적어 두었으니 거기서 확인해 주세요."
+)
 # 멈춤 명령을 따랐을 때.
 NOTICE_STOPPED = "네, 멈췄어요."
+# "다시 말해 줘"라고 했는데 들려줄 답이 아직 없을 때(VR-13).
+NOTICE_NOTHING_TO_REPEAT = "아직 다시 들려드릴 답이 없어요."
 # 멈춘 턴이 도구로 어디까지 했는지 알리는 말(AG-03). 일의 이름 뒤에 조사와 함께 붙입니다.
 _STOPPED_DONE = "이미 마쳤어요."
 _STOPPED_FAILED = "실패했어요."
@@ -47,10 +61,39 @@ NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대�
 # 턴을 시작하지 못한 까닭(API 오류 코드)마다의 안내.
 _NOTICES_BY_ERROR_CODE = {
     "slot_empty": "대화 모델이 아직 정해지지 않았어요. 모델 창에서 모델을 골라 주세요.",
+    "gpu_yielded": "지금은 다른 프로그램에 GPU를 양보하고 있어서 답할 수 없어요. 그 프로그램을 끝내면 다시 답할게요.",
     "engine_loading": "모델을 올리는 중이에요. 잠시 뒤에 다시 말씀해 주세요.",
     "engine_unavailable": "지금은 대화 모델을 쓸 수 없어요. 잠시 뒤에 다시 말씀해 주세요.",
     "conversation_busy": "앞선 답을 아직 쓰고 있어요. 끝난 뒤에 다시 말씀해 주세요.",
 }
+
+# 최소 모드라 말을 알아듣거나 답할 수 없을 때(VR-02). 음성 서버가 내려가 있어 미리 만든 소리로 나갑니다.
+# 최소 모드는 양보할 프로그램이 켜져 있는 동안에만 들어갑니다(NF-03).
+NOTICE_MINIMAL_MODE = "지금은 다른 프로그램에 GPU를 양보하고 있어서 말을 알아듣거나 답할 수 없어요. 그 프로그램을 끝낸 뒤에 다시 불러 주세요."
+
+# 미리 소리로 만들어 두는 안내(VR-02). 음성 합성 서버를 쓸 수 없을 때에도 이 말들은 소리로 나갑니다.
+FIXED_NOTICES: tuple[str, ...] = (
+    NOTICE_MINIMAL_MODE,
+    NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
+    NOTICE_NO_ANSWER,
+    *_NOTICES_BY_ERROR_CODE.values(),
+    NOTICE_ON_SCREEN,
+    NOTICE_MORE_ON_SCREEN,
+    NOTICE_SENSITIVE_HIDDEN,
+    NOTICE_STOPPED,
+    NOTICE_NOTHING_TO_REPEAT,
+    NOTICE_WILL_CHECK,
+    NOTICE_WILL_DO,
+    NOTICE_PROCEEDING,
+    NOTICE_ANSWER_UNCLEAR,
+    NOTICE_ANSWER_UNCLEAR_STRICT,
+)
+
+# 대화 모델을 쓸 수 없다는 오류 코드. 최소 모드에서는 까닭을 모드로 말합니다.
+_MODEL_MISSING_CODES = frozenset(
+    {"slot_empty", "gpu_yielded", "engine_loading", "engine_unavailable"}
+)
 
 # 멈춤 명령으로 보는 말(VR-21). 빈칸과 문장 부호를 뺀 글로 견줍니다.
 _STOP_COMMANDS = frozenset(
@@ -71,16 +114,64 @@ _STOP_COMMANDS = frozenset(
         "스톱",
     }
 )
+# 직전 답을 그대로 다시 들려 달라는 말(VR-13). 빈칸과 문장 부호를 뺀 글로 견줍니다.
+_REPEAT_COMMANDS = frozenset(
+    {
+        "다시말해",
+        "다시말해줘",
+        "다시말해줄래",
+        "다시말해봐",
+        "다시말해주세요",
+        "다시말씀해주세요",
+        "다시한번말해",
+        "다시한번말해줘",
+        "다시한번말해주세요",
+        "한번더말해",
+        "한번더말해줘",
+        "한번더말해주세요",
+        "다시들려줘",
+        "다시들려주세요",
+        "다시읽어줘",
+        "방금뭐라고했어",
+        "뭐라고했어",
+        "뭐라고",
+    }
+)
+# 끊긴 답을 끊긴 곳부터 이어 말하라는 말(VR-13).
+_CONTINUE_COMMANDS = frozenset(
+    {
+        "계속",
+        "계속해",
+        "계속해줘",
+        "계속해봐",
+        "계속해요",
+        "계속해주세요",
+        "계속말해",
+        "계속말해줘",
+        "계속말해주세요",
+        "이어서말해",
+        "이어서말해줘",
+        "이어서말해주세요",
+        "이어서해",
+        "이어서해줘",
+        "마저말해",
+        "마저말해줘",
+        "마저말해주세요",
+    }
+)
 _NOT_LETTERS = re.compile(r"[^0-9A-Za-z가-힣]+")
 
 
-def notice_for_error(code: str) -> str:
+def notice_for_error(code: str, *, is_minimal_mode: bool = False) -> str:
     """
     턴을 시작하지 못한 까닭에 맞는 안내 문구를 고릅니다.
 
     @param code: API 오류 코드
+    @param is_minimal_mode: 지금이 최소 모드인지. 모델이 없는 까닭을 모드로 말합니다(VR-02).
     @returns: 소리 내어 말할 문구
     """
+    if is_minimal_mode and code in _MODEL_MISSING_CODES:
+        return NOTICE_MINIMAL_MODE
     return _NOTICES_BY_ERROR_CODE.get(code, NOTICE_NO_ANSWER)
 
 
@@ -137,11 +228,42 @@ def is_stop_command(text: str, *, call_name: str) -> bool:
     @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
     @returns: 멈춤 명령이면 True
     """
+    return _command_letters(text, call_name=call_name) in _STOP_COMMANDS
+
+
+class AnswerCommand(StrEnum):
+    """앞서 한 답을 다시 듣거나 이어 듣는 명령(VR-13)."""
+
+    # 직전 답을 그대로 다시 들려줍니다.
+    REPEAT = "repeat"
+    # 끊긴 답을 끊긴 곳부터 이어 말합니다.
+    CONTINUE = "continue"
+
+
+def answer_command(text: str, *, call_name: str) -> AnswerCommand | None:
+    """
+    알아들은 말이 앞서 한 답을 다시 듣거나 이어 듣는 명령인지 봅니다. "다시 말해 줘",
+    "프라이데이, 계속해" 같은 짧은 말만 명령으로 봅니다. "더 자세히", "짧게"는 모델이 다룹니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
+    @returns: 명령의 종류. 명령이 아니면 None
+    """
+    letters = _command_letters(text, call_name=call_name)
+    if letters in _REPEAT_COMMANDS:
+        return AnswerCommand.REPEAT
+    if letters in _CONTINUE_COMMANDS:
+        return AnswerCommand.CONTINUE
+    return None
+
+
+def _command_letters(text: str, *, call_name: str) -> str:
+    """명령과 견줄 글을 만듭니다: 빈칸과 문장 부호를 빼고, 앞에 붙은 부르는 이름을 뗍니다."""
     letters = _NOT_LETTERS.sub("", text)
     name = _NOT_LETTERS.sub("", call_name)
     if name and letters.startswith(name):
         letters = letters[len(name) :]
-    return letters in _STOP_COMMANDS
+    return letters
 
 
 class ApprovalAnswer(StrEnum):

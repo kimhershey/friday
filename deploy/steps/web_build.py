@@ -8,8 +8,8 @@
 
 from pathlib import Path
 
-from deploy.commands import CommandRunner
 from deploy.step import StepResult, StepStatus
+from shared.system.commands import CommandRunner
 
 _BUILD_MARK = Path(".next") / "BUILD_ID"
 _MODULES_DIR = "node_modules"

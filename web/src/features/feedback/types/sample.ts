@@ -4,7 +4,11 @@
  * @module features/feedback/types/sample
  */
 
-import type { FeedbackKind, ReasonTag } from "@/features/feedback/types/feedback";
+import type {
+  CorrectedToolCall,
+  FeedbackKind,
+  ReasonTag,
+} from "@/features/feedback/types/feedback";
 
 /** 표본의 상태: 후보, 확정, 제외, 평가 문항. */
 export const SAMPLE_STATUSES = ["candidate", "confirmed", "excluded", "eval"] as const;
@@ -64,6 +68,8 @@ export type TrainingSample = {
   answer: string;
   /** 고친 답. 없으면 null */
   correctedText: string | null;
+  /** 고친 답과 함께 남긴 올바른 도구 호출(TR-09). 없으면 null */
+  correctedToolCall: CorrectedToolCall | null;
   reasonTags: ReasonTag[];
   /** 밖에서 읽은 글이 든 턴이라 확인이 필요한지 */
   needsReview: boolean;

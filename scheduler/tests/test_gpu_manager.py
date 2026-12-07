@@ -23,7 +23,13 @@ from scheduler.gpu.manager import (
 )
 from scheduler.gpu.plan import ModelSource
 from scheduler.gpu.ports import GpuMemory
-from scheduler.tests.fakes import FakeGpuProbe, FakeHealthChecker, FakeLauncher, ManualClock
+from scheduler.tests.fakes import (
+    FakeGpuProbe,
+    FakeHealthChecker,
+    FakeLauncher,
+    ManualClock,
+    RecordingUnitNotifier,
+)
 from scheduler.watch.restart_policy import RestartPolicy
 from shared.config.settings import EngineLinkSettings, GpuSettings, InferenceServerSettings
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
@@ -53,6 +59,7 @@ class _Rig:
         self.health = FakeHealthChecker()
         self.probe = FakeGpuProbe()
         self.clock = ManualClock()
+        self.notices = RecordingUnitNotifier()
         self.manager = InferenceServerManager(
             session_factory=session_factory,
             storage=self.storage,
@@ -76,6 +83,7 @@ class _Rig:
             poll_seconds=0.001,
             clock=self.clock,
             mode_reader=self._mode,
+            notifier=self.notices,
         )
 
     async def _mode(self) -> OperatingMode:
@@ -283,6 +291,22 @@ async def test_dead_server_is_restarted_after_a_delay(rig: _Rig) -> None:
     await rig.manager.reconcile()
     assert len(rig.launcher.started) == 2
     assert rig.manager.loaded_model_id("chat_main") == model_id
+
+
+async def test_a_server_that_keeps_dying_is_reported_to_the_user(rig: _Rig) -> None:
+    model_id = await rig.add_model()
+    await rig.assign("chat_main", model_id)
+
+    # 띄울 때마다 곧 끝나는 서버: 다섯 번째로 끝났을 때 한 번 알립니다(PW-07).
+    for attempt in range(5):
+        await rig.manager.reconcile()
+        rig.launcher.processes_of("llama-chat_main")[attempt].exit(1)
+        await rig.manager.reconcile()
+        if attempt < 4:
+            assert rig.notices.notified == []
+            rig.clock.advance(61)
+
+    assert rig.notices.notified == [("llama-chat_main", 5)]
 
 
 async def test_failed_slot_takes_a_different_model_right_away(rig: _Rig) -> None:

@@ -7,13 +7,17 @@
 나머지 PC 제어 도구와 MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
+from backend.app.services.display_service import DisplayService
+from backend.app.services.document_service import DocumentService
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.host_control_service import HostControlService
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.procedure_service import ProcedureService
 from backend.app.services.schedule_service import ScheduleService
 from backend.app.services.screen_operation_service import ScreenOperationService
 from backend.app.services.screen_service import ScreenService
 from backend.app.services.system_overview_service import SystemOverviewService
+from backend.app.services.voice_output_service import VoiceOutputService
 from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.tools.app_tools import (
@@ -32,6 +36,8 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.display_tools import SetListeningTool, SetScreenModeTool, ShowWindowTool
+from backend.app.tools.document_tools import ReadDocumentTool
 from backend.app.tools.feedback_tools import RateLastAnswerTool
 from backend.app.tools.file_tools import (
     CopyPathTool,
@@ -43,7 +49,13 @@ from backend.app.tools.file_tools import (
     OpenPathTool,
 )
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
-from backend.app.tools.power_tools import ControlPowerTool
+from backend.app.tools.power_tools import ControlPowerTool, UnfinishedJobs
+from backend.app.tools.procedure_tools import (
+    DeleteProcedureTool,
+    GetProceduresTool,
+    RunProcedureTool,
+    SaveProcedureTool,
+)
 from backend.app.tools.schedule_tools import (
     CreateScheduleTool,
     DeleteScheduleTool,
@@ -53,10 +65,11 @@ from backend.app.tools.schedule_tools import (
 from backend.app.tools.screen_tools import LookAtScreenTool, OperateScreenTool
 from backend.app.tools.settings_tools import ChangeSystemSettingTool, GetSystemSettingsTool
 from backend.app.tools.shell_tools import RunShellCommandTool
+from backend.app.tools.speech_tools import SetSpeechStyleTool
 from backend.app.tools.system_tools import SystemStatusTool
 from backend.app.tools.text_tools import ReadClipboardTool, TypeTextTool, WriteClipboardTool
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
-from shared.config.settings import ScreenSettings
+from shared.config.settings import DocumentSettings, ScreenSettings
 
 
 def create_builtin_tools(
@@ -66,8 +79,12 @@ def create_builtin_tools(
     web: WebService,
     operations: WebOperationService,
     host: HostControlService,
+    display: DisplayService,
+    voice_output: VoiceOutputService,
     overview: SystemOverviewService,
     schedules: ScheduleService,
+    procedures: ProcedureService,
+    jobs: UnfinishedJobs | None = None,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -78,8 +95,12 @@ def create_builtin_tools(
     @param web: 웹 검색과 페이지 읽기 서비스
     @param operations: Chrome 창을 조작하는 서비스
     @param host: 호스트 에이전트에 PC 제어와 조회 명령을 보내는 서비스
+    @param display: 프라이데이 화면의 모드와 기능 창을 맡는 서비스
+    @param voice_output: 말하는 속도와 음량의 서비스
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
+    @param procedures: 저장한 절차의 서비스
+    @param jobs: 끝나지 않은 작업을 읽는 서비스. PC를 끄기 전에 하던 작업을 알립니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
@@ -111,7 +132,7 @@ def create_builtin_tools(
         ControlMediaTool(host=host),
         GetSystemSettingsTool(host=host),
         ChangeSystemSettingTool(host=host),
-        ControlPowerTool(host=host, schedules=schedules),
+        ControlPowerTool(host=host, schedules=schedules, jobs=jobs),
         TypeTextTool(host=host),
         ReadClipboardTool(host=host),
         WriteClipboardTool(host=host),
@@ -119,8 +140,29 @@ def create_builtin_tools(
         CreateScheduleTool(schedules=schedules),
         UpdateScheduleTool(schedules=schedules),
         DeleteScheduleTool(schedules=schedules),
+        RunProcedureTool(procedures=procedures),
+        GetProceduresTool(procedures=procedures),
+        SaveProcedureTool(procedures=procedures),
+        DeleteProcedureTool(procedures=procedures),
         RateLastAnswerTool(feedback=feedback),
+        SetScreenModeTool(display=display),
+        ShowWindowTool(display=display),
+        SetListeningTool(host=host),
+        SetSpeechStyleTool(voice_output=voice_output),
     ]
+
+
+def create_document_tools(*, documents: DocumentService, settings: DocumentSettings) -> list[Tool]:
+    """
+    그림 파일과 PDF를 읽는 내장 도구를 만들어 내줍니다.
+
+    이 도구도 자리의 모델을 부르므로, 자리 서비스가 생긴 뒤에 따로 더합니다.
+
+    @param documents: 그림 파일과 PDF에서 글을 읽는 서비스
+    @param settings: 그림 파일과 PDF 읽기의 한도
+    @returns: 내장 도구의 목록
+    """
+    return [ReadDocumentTool(documents=documents, timeout_seconds=settings.timeout_seconds)]
 
 
 def create_screen_tools(

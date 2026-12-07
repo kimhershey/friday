@@ -1,0 +1,120 @@
+/* 첫 설정의 자동 시작 단계: 켜고 끄는 줄과 시작할 때의 모드(시안 FirstRun의 3단계). */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+}
+
+/* 단계의 첫 줄은 탭 줄의 밑줄과 겹치지 않게 윗줄을 긋지 않는다. */
+.row:first-child {
+  border-top: 0;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.value {
+  flex: none;
+  max-width: 50%;
+  font-size: 12px;
+  text-align: right;
+}
+
+.toneOk {
+  color: var(--frd-ok);
+}
+
+.toneWarn {
+  color: var(--frd-warn);
+}
+
+.toneMuted {
+  color: var(--frd-muted);
+}
+
+/* 켜고 끄는 칸(시안 hud.css의 .ck). */
+.toggle {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  margin: 11px 2px;
+  background: rgba(var(--frd-panel-rgb), 0.6);
+  border: 1px solid rgba(var(--frd-muted-rgb), 0.8);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.toggle::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
+  background: var(--frd-muted);
+}
+
+.toggle:checked {
+  background: rgba(var(--frd-accent-rgb), 0.25);
+  border-color: var(--frd-accent);
+}
+
+.toggle:checked::after {
+  left: 21px;
+  background: var(--frd-accent);
+}
+
+.toggle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.select {
+  flex: none;
+  width: 260px;
+  max-width: 50%;
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
+  border-radius: 0;
+}
+
+.select:disabled {
+  opacity: 0.6;
+}
+
+.toggle:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-warn);
+}

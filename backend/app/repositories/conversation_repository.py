@@ -193,6 +193,39 @@ class ConversationRepository:
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def turn_answer(self, conversation_id: uuid.UUID, turn_index: int) -> MessageRow | None:
+        """
+        턴 하나에서 사용자에게 한 답을 읽습니다. 끊긴 답을 이어 말한 뒤 고쳐 적을 때 씁니다.
+
+        @param conversation_id: 대화 번호
+        @param turn_index: 턴의 번호
+        @returns: 그 턴의 글이 있는 마지막 assistant 메시지. 없으면 None
+        """
+        statement = (
+            select(MessageRow)
+            .where(
+                MessageRow.conversation_id == conversation_id,
+                MessageRow.turn_index == turn_index,
+                MessageRow.role == Role.ASSISTANT.value,
+                MessageRow.plain_text != "",
+            )
+            .order_by(MessageRow.position.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def rewrite_message(self, row: MessageRow, message: Message) -> None:
+        """
+        저장된 메시지의 내용을 바꿔 적습니다.
+
+        @param row: 바꿀 줄
+        @param message: 새 내용
+        """
+        row.plain_text = message.plain_text
+        row.content = message.model_dump(mode="json")
+        await self._session.flush()
+
     async def turn_read_external(self, conversation_id: uuid.UUID, turn_index: int) -> bool:
         """
         턴 하나에 밖에서 읽은 글(믿지 않는 메시지)이 들어 있는지 봅니다.

@@ -1,6 +1,6 @@
 """
 @file assembly.py
-@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 작업 큐, 자동 점수 살피기, 자동 백업 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
+@description 작업 실행기 — 본체(EU-04)의 부분들(프로세스 감시, GPU 관리자, 음성 서버 관리자, 작업 큐, 자동 점수 살피기, 자동 백업 살피기, 예약 시계, PC 깨우기)을 설정으로 조립하고 함께 돌립니다.
 @module scheduler.assembly
 
 세 부분은 같은 프로세스 안에서 돌지만 서로를 부르지 않습니다. 예외는 하나로, 모델 가져오기의
@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from scheduler.gpu.adapters import NvidiaSmiProbe
 from scheduler.gpu.manager import InferenceServerManager
+from scheduler.gpu.mode import build_mode_reader
 from scheduler.gpu.monitor import GpuMemoryMonitor
+from scheduler.gpu.program_probe import PsutilProgramProbe
+from scheduler.gpu.speech_servers import SpeechServerManager, build_speech_servers
+from scheduler.gpu.yield_watch import YieldWatcher
 from scheduler.jobs.auto_score.handler import JUDGE_SLOT, AutoScoreHandler
 from scheduler.jobs.auto_score.planner import AutoScorePlanner
 from scheduler.jobs.backup.handler import BackupHandler
@@ -35,15 +39,15 @@ from scheduler.power.windows_wake import build_awake_lock, build_wake_timer
 from scheduler.settings import SchedulerSettings
 from scheduler.timing.clock import ScheduleClock
 from scheduler.timing.ringer import AlarmRinger
-from scheduler.watch.adapters import (
-    AsyncioProcessLauncher,
-    HttpHealthChecker,
-    LoggingFailureNotifier,
-)
+from scheduler.watch.adapters import AsyncioProcessLauncher, HttpHealthChecker
 from scheduler.watch.restart_policy import RestartPolicy
+from scheduler.watch.screen_tokens import new_screen_tokens
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
+from scheduler.watch.trouble import UserFailureNotifier
 from scheduler.watch.units import build_default_registry
+from scheduler.watch.windows_dialog import build_trouble_dialog
 from shared.backup.postgres_dumper import PostgresDumper
+from shared.config.settings import speech_gpu_reserve_mb
 from shared.db.engine import create_engine, create_session_factory
 from shared.storage.local_file_storage import LocalFileStorage
 
@@ -60,7 +64,9 @@ class SchedulerParts:
 
     @param supervisor: 프로세스 감시(SCH-WATCH)
     @param gpu_manager: GPU 관리자(SCH-GPU)
+    @param speech_servers: 음성 인식 서버와 음성 합성 서버를 올리고 내리는 관리자(SCH-GPU)
     @param gpu_monitor: GPU 메모리를 재서 백엔드에 알리는 감시기(SCH-GPU)
+    @param yield_watcher: 양보할 프로그램을 살펴 운영 모드를 바꾸는 감시기(SCH-GPU)
     @param job_runner: 작업 큐(SCH-QUEUE)
     @param auto_score_planner: 쉬는 시간에 자동 점수 작업을 넣는 일(SCH-JOBS, TR-10)
     @param backup_planner: 때가 되면 백업 작업을 넣는 일(SCH-JOBS, NF-19)
@@ -74,7 +80,9 @@ class SchedulerParts:
 
     supervisor: ProcessSupervisor
     gpu_manager: InferenceServerManager
+    speech_servers: SpeechServerManager
     gpu_monitor: GpuMemoryMonitor
+    yield_watcher: YieldWatcher
     job_runner: JobRunner
     auto_score_planner: AutoScorePlanner
     backup_planner: BackupPlanner
@@ -95,7 +103,9 @@ class SchedulerParts:
             [
                 ("프로세스 감시", self.supervisor.run),
                 ("GPU 관리자", self.gpu_manager.run),
+                ("음성 서버 관리자", self.speech_servers.run),
                 ("GPU 메모리 감시", self.gpu_monitor.run),
+                ("양보할 프로그램 살피기", self.yield_watcher.run),
                 ("작업 큐", self.job_runner.run),
                 ("자동 점수 살피기", self.auto_score_planner.run),
                 ("자동 백업 살피기", self.backup_planner.run),
@@ -151,11 +161,21 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     )
 
     # 1) 프로세스 감시: 백엔드, 웹 서버, 호스트 에이전트를 띄우고 지켜봅니다.
+    #    프라이데이가 띄운 창만 화면을 쓰도록 뜰 때마다 화면 토큰을 새로 만듭니다(NF-08).
+    screen_tokens = new_screen_tokens() if watch.screen_tokens_enabled else None
+    # 구성 요소가 거듭 멈추면 알림 창으로 알립니다. 백엔드나 호스트 에이전트가 멈춘 때에도 알릴 수 있게
+    # 작업 실행기가 창을 직접 띄웁니다(PW-07).
+    notifier = UserFailureNotifier(
+        dialog=build_trouble_dialog() if watch.failure_dialog_enabled else None,
+        locale=settings.app.locale,
+        retry_seconds=watch.failure_window_seconds,
+        repeat_seconds=watch.failure_dialog_repeat_seconds,
+    )
     supervisor = ProcessSupervisor(
-        registry=build_default_registry(settings),
+        registry=build_default_registry(settings, screen_tokens),
         launcher=launcher,
         health_checker=health_checker,
-        notifier=LoggingFailureNotifier(),
+        notifier=notifier,
         policy=policy,
         timings=SupervisorTimings(
             poll_seconds=watch.poll_seconds,
@@ -179,8 +199,27 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         server=settings.inference_server,
         link=settings.engine_link,
         gpu=settings.gpu,
+        # 음성 서버가 GPU에서 쓰는 몫은 자리의 예산에서 미리 떼어 둡니다.
+        speech_reserved_mb=speech_gpu_reserve_mb(
+            settings.gpu, settings.speech_servers, settings.stt, settings.tts
+        ),
         policy=policy,
         stop_timeout_seconds=watch.stop_timeout_seconds,
+        notifier=notifier,
+    )
+
+    # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)를 운영 모드에 맞게 올리고 내립니다(IF-07).
+    speech_servers = SpeechServerManager(
+        servers=build_speech_servers(
+            settings.speech_servers, settings.speech_link, settings.stt, settings.tts
+        ),
+        launcher=launcher,
+        health_checker=health_checker,
+        mode_reader=build_mode_reader(session_factory),
+        policy=policy,
+        settings=settings.speech_servers,
+        stop_timeout_seconds=watch.stop_timeout_seconds,
+        notifier=notifier,
     )
 
     # GPU 메모리를 간격마다 재서 백엔드가 읽을 자리에 적습니다(시스템 판, PC 상태 조회).
@@ -188,6 +227,15 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
         probe=gpu_probe,
         session_factory=session_factory,
         interval_seconds=settings.gpu.monitor_seconds,
+    )
+
+    # 양보할 프로그램이 켜져 있는 동안 운영 모드를 바꿉니다. 바뀌면 서버를 바로 맞춥니다(NF-03).
+    yield_watcher = YieldWatcher(
+        probe=PsutilProgramProbe(),
+        session_factory=session_factory,
+        interval_seconds=settings.gpu.yield_watch_seconds,
+        return_seconds=settings.gpu.yield_return_seconds,
+        listeners=(speech_servers.reconcile, gpu_manager.reconcile),
     )
 
     # 3) 작업 큐: 등록된 긴 작업을 집어 처리합니다. 모델 가져오기, 학습 데이터 묶음 만들기, 모델 평가, 자동 점수, 백업입니다.
@@ -276,7 +324,9 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     return SchedulerParts(
         supervisor=supervisor,
         gpu_manager=gpu_manager,
+        speech_servers=speech_servers,
         gpu_monitor=gpu_monitor,
+        yield_watcher=yield_watcher,
         job_runner=job_runner,
         auto_score_planner=auto_score_planner,
         backup_planner=backup_planner,

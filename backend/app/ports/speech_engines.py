@@ -60,11 +60,12 @@ class SpeechRecognizer(Protocol):
 class SpeechSynthesizer(Protocol):
     """음성 합성 쪽의 인터페이스(SVC-VOICE-05)."""
 
-    async def synthesize(self, text: str) -> SynthesizedSpeech:
+    async def synthesize(self, text: str, *, speed: float = 1.0) -> SynthesizedSpeech:
         """
         문장 하나를 음성으로 만듭니다.
 
         @param text: 소리 낼 문장
+        @param speed: 말하는 속도의 배수(1이 보통)
         @raises SpeechEngineError 서버에 접속할 수 없거나 만들지 못했을 때
         """
         ...

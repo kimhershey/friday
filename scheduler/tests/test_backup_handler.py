@@ -143,7 +143,7 @@ async def test_backup_holds_the_database_and_the_files_the_user_made(rig: _Rig) 
         "traces/t1/input.json",
     ]
     # 되살릴 때 변경 이력을 이어서 올릴 수 있게, 만들 때의 이력을 적어 둡니다.
-    assert "feedback_0004" in manifest.revisions
+    assert "feedback_0005" in manifest.revisions
 
 
 async def test_old_backups_beyond_the_limit_are_removed(rig: _Rig) -> None:

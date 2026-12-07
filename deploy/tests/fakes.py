@@ -7,7 +7,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from deploy.commands import CommandResult
+from shared.system.commands import CommandResult
 
 Answer = Callable[[Sequence[str]], CommandResult]
 

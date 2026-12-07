@@ -10,7 +10,7 @@
 
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from fastapi import status
 from sqlalchemy.exc import IntegrityError
@@ -322,6 +322,24 @@ class ModelService:
                 await jobs.request_cancel(job.id)
             await models.set_status(model_id, ModelStatus.FAILED, "import_cancelled")
         return await self.get_model(model_id)
+
+    async def cancel_job(self, payload: Mapping[str, object]) -> None:
+        """
+        작업 창에서 가져오기 작업을 취소할 때, 그 작업이 가져오던 모델의 가져오기를 멈춥니다.
+        모델 창의 "가져오기 취소"와 같은 길이라 등록부에도 실패로 남습니다.
+
+        @param payload: 작업에 넘긴 값(가져오던 모델의 번호가 들어 있음)
+        """
+        raw = payload.get(IMPORT_PAYLOAD_MODEL_ID)
+        try:
+            model_id = uuid.UUID(str(raw))
+        except ValueError:
+            return
+        try:
+            await self.cancel_import(model_id)
+        except ApiError:
+            # 모델이 이미 지워졌거나 가져오는 중이 아니면 등록부에서 고칠 것이 없습니다.
+            return
 
     # ── 고치기 ────────────────────────────────────────────
 

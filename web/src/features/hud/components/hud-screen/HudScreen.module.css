@@ -9,6 +9,11 @@
   isolation: isolate;
 }
 
+/* 호스트 에이전트의 투명한 창 안에서는 문서의 바탕을 비워, 뒤의 창이 막 너머로 비치게 한다(UI-13). */
+:global(body):has(.windowed) {
+  background: transparent;
+}
+
 /* 막과 마크는 화면의 바탕 위, 판과 단추 아래에 놓인다(시안 Shell의 순서). */
 .stageLayer {
   position: relative;

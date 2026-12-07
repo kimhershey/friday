@@ -26,7 +26,11 @@ export async function AppProviders({ children }: AppProvidersProps): Promise<Rea
   const settings = await readInitialUiSettings();
 
   return (
-    <ThemeProvider initialChoice={settings.theme} initialMotionChoice={settings.motion}>
+    <ThemeProvider
+      initialChoice={settings.theme}
+      initialMotionChoice={settings.motion}
+      initialVeil={settings.veil}
+    >
       <LocaleProvider initialLocale={settings.locale}>{children}</LocaleProvider>
     </ThemeProvider>
   );

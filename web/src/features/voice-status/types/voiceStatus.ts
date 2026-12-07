@@ -36,6 +36,19 @@ export const SCREEN_MODES = ["minimized", "maximized"] as const;
 
 export type ScreenMode = (typeof SCREEN_MODES)[number];
 
+/** 보조 모니터에 띄울 것(UI-11): 작업과 활동 기록의 판, 조작 중인 창의 표시만, 띄우지 않음. */
+export const SECONDARY_VIEWS = ["panels", "mark_only", "none"] as const;
+
+export type SecondaryView = (typeof SECONDARY_VIEWS)[number];
+
+/** 보조 모니터에 띄울 것과 그것을 바꾸는 동작. 설정 창의 화면 탭까지 넘깁니다. */
+export type SecondaryViewControl = {
+  /** 지금 고른 것. 아직 듣지 못했으면 null */
+  view: SecondaryView | null;
+  /** 고른 것을 바꿉니다. */
+  change: (view: SecondaryView) => void;
+};
+
 /** 지금 수행하는 일(AG-02). */
 export type WorkStatus = {
   /** 사용자에게 보이는 일의 이름 */

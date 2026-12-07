@@ -56,7 +56,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       # 호스트 에이전트의 Windows 전용 갈래(창 다루기, 프로그램 실행)와 작업 실행기의 PC 깨우기도 Windows 기준으로 검사합니다.
-      - run: uv run mypy --platform win32 agent scheduler/power
+      - run: uv run mypy --platform win32 agent scheduler/power scheduler/watch
       - run: uv run pytest
 
   web:

@@ -162,19 +162,25 @@ def test_screen_mode_is_changed_from_the_screen_and_from_the_host_agent(
     client: TestClient, agent_headers: dict[str, str], web_headers: dict[str, str]
 ) -> None:
     assert client.get("/voice-status", headers=web_headers).json()["display"] == {
-        "mode": "maximized"
+        "mode": "maximized",
+        "secondary_view": "panels",
     }
 
     # 표시 창을 다루지 않는 호스트 에이전트에는 모드를 알리지 않고 화면에만 반영합니다.
     with client.websocket_connect(HOST_LINK_PATH, headers=agent_headers) as websocket:
         _hello(websocket)
         changed = client.put("/display/mode", json={"mode": "minimized"}, headers=web_headers)
-        assert changed.json() == {"mode": "minimized"}
+        assert changed.json() == {"mode": "minimized", "secondary_view": "panels"}
         _sync(websocket)
 
     # 표시 창을 다루는 호스트 에이전트에는 창도 바꾸라고 알립니다.
     with client.websocket_connect(HOST_LINK_PATH, headers=agent_headers) as websocket:
         _hello(websocket, capabilities=[CAPABILITY_DISPLAY])
+        # 붙으면 지금의 모드부터 알려 줍니다(HST-STAT-01).
+        current = Envelope.decode(websocket.receive_text())
+        assert current.kind == KIND_DISPLAY_SET_MODE
+        assert DisplayMode.model_validate(current.payload).mode is ScreenMode.MINIMIZED
+
         client.put("/display/mode", json={"mode": "maximized"}, headers=web_headers)
         request = Envelope.decode(websocket.receive_text())
         assert request.kind == KIND_DISPLAY_SET_MODE
@@ -186,7 +192,7 @@ def test_screen_mode_is_changed_from_the_screen_and_from_the_host_agent(
         _sync(websocket)
 
     snapshot = client.get("/voice-status", headers=web_headers).json()
-    assert snapshot["display"] == {"mode": "minimized"}
+    assert snapshot["display"] == {"mode": "minimized", "secondary_view": "panels"}
 
 
 def test_unknown_screen_mode_is_rejected(client: TestClient, web_headers: dict[str, str]) -> None:

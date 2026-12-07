@@ -8,11 +8,12 @@ import "server-only";
 
 import { openBackendEventStream, requestBackendJson } from "@/common/server/backendClient";
 import type { BackendResult, BackendStreamResult } from "@/common/types/backend";
-import type { ScreenMode } from "@/features/voice-status/types/voiceStatus";
+import type { ScreenMode, SecondaryView } from "@/features/voice-status/types/voiceStatus";
 
 const VOICE_STATUS_PATH = "/voice-status";
 const VOICE_STATUS_STREAM_PATH = `${VOICE_STATUS_PATH}/stream`;
 const SCREEN_MODE_PATH = "/display/mode";
+const SECONDARY_VIEW_PATH = "/display/secondary-view";
 const VOICE_STOP_PATH = "/voice-session/stop";
 
 /**
@@ -39,6 +40,15 @@ export function openVoiceStatusStream(signal: AbortSignal): Promise<BackendStrea
  */
 export function saveScreenMode(mode: ScreenMode): Promise<BackendResult> {
   return requestBackendJson("PUT", SCREEN_MODE_PATH, { body: { mode } });
+}
+
+/**
+ * 보조 모니터에 띄울 것을 바꿉니다(UI-11).
+ * @param {SecondaryView} view - 확인된 값
+ * @returns {Promise<BackendResult>} 바꾼 뒤의 화면 표시 상태
+ */
+export function saveSecondaryView(view: SecondaryView): Promise<BackendResult> {
+  return requestBackendJson("PUT", SECONDARY_VIEW_PATH, { body: { view } });
 }
 
 /**

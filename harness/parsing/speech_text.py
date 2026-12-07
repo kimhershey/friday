@@ -1,6 +1,6 @@
 """
 @file speech_text.py
-@description 출력 해석(HRN-PARSE) — 답의 문장을 소리 내어 읽을 글로 다듬습니다(VR-05).
+@description 출력 해석(HRN-PARSE) — 답의 문장을 소리 내어 읽을 글로 다듬고, 읽지 않아 눈으로 봐야 할 내용이 있는지 가립니다(VR-05).
 @module harness.parsing.speech_text
 
 음성 답에는 꾸밈을 쓰지 말라고 모델에 일러두지만, 그래도 섞여 나온 마크다운 기호와
@@ -22,6 +22,10 @@ _TABLE_RULE = re.compile(r"^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$", re.MULTILINE)
 _EMPHASIS = re.compile(r"(?<!\s)\*{1,3}|\*{1,3}(?!\s)|_{2,3}|~~")
 _TABLE_BAR = re.compile(r"[ \t]*\|[ \t]*")
 _SPACES = re.compile(r"\s+")
+# 목록의 한 줄(-, *, +, 1., 1)).
+_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S", re.MULTILINE)
+# 이만큼부터는 긴 목록으로 봅니다. 말로는 개수와 앞의 몇 개만 전하므로 나머지는 화면에서 봅니다.
+LONG_LIST_ITEMS = 4
 # 읽을 글자가 하나라도 있는지(한글, 영문자, 숫자).
 _READABLE = re.compile(r"[0-9A-Za-z가-힣]")
 
@@ -51,3 +55,23 @@ def speakable_text(text: str) -> str:
     if _READABLE.search(spoken) is None:
         return ""
     return spoken
+
+
+def has_visual_content(text: str) -> bool:
+    """
+    답에 소리 내어 읽지 않아 눈으로 봐야 할 내용이 있는지 봅니다(VR-05, UI-12).
+
+    코드 블록, 표, 그림, 인터넷 주소, 긴 목록이 그런 내용입니다.
+
+    @param text: 답 전체의 글(마크다운이 섞여 있을 수 있음)
+    @returns: 그런 내용이 하나라도 있으면 True
+    """
+    # 1) 읽을 때 통째로 덜어 내는 것.
+    patterns = (_CODE_BLOCK, _IMAGE, _LINK, _URL)
+    if any(pattern.search(text) is not None for pattern in patterns):
+        return True
+    # 2) 표. 구분 줄에 세로줄이 있어야 표입니다(세로줄이 없으면 가로줄일 뿐입니다).
+    if any("|" in rule.group() for rule in _TABLE_RULE.finditer(text)):
+        return True
+    # 3) 긴 목록.
+    return len(_LIST_ITEM.findall(text)) >= LONG_LIST_ITEMS

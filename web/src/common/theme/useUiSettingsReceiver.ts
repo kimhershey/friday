@@ -15,11 +15,11 @@ import { useTheme } from "@/common/theme/useTheme";
 import { useLocale } from "@/i18n/useLocale";
 
 /**
- * 화면 설정을 받아 테마, 움직임 줄이기, 표시 언어를 맞추는 함수를 돌려줍니다. 모양이 다른 값은 버립니다.
+ * 화면 설정을 받아 테마, 움직임 줄이기, 막의 투명도, 표시 언어를 맞추는 함수를 돌려줍니다. 모양이 다른 값은 버립니다.
  * @returns {(data: unknown) => void} 받은 설정을 입히는 함수
  */
 export function useUiSettingsReceiver(): (data: unknown) => void {
-  const { setChoice, setMotionChoice } = useTheme();
+  const { setChoice, setMotionChoice, setVeil } = useTheme();
   const { setLocale } = useLocale();
 
   return useCallback(
@@ -30,8 +30,9 @@ export function useUiSettingsReceiver(): (data: unknown) => void {
       }
       setChoice(settings.theme);
       setMotionChoice(settings.motion);
+      setVeil(settings.veil);
       setLocale(settings.locale);
     },
-    [setChoice, setMotionChoice, setLocale],
+    [setChoice, setMotionChoice, setVeil, setLocale],
   );
 }

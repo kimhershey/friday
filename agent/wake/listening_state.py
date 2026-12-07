@@ -17,7 +17,7 @@
 import uuid
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agent.wake.ports import WakeHit
 from agent.wake.speech_gate import GateChange, SpeechGate
@@ -155,6 +155,19 @@ class ListeningMachine:
         """말을 넘기는 중인지. 이때만 마이크의 소리 크기를 잽니다."""
         return self._state is ListeningState.LISTENING
 
+    @property
+    def follow_up_seconds(self) -> float:
+        """대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다."""
+        return self._rules.follow_up_seconds
+
+    def set_follow_up_seconds(self, seconds: float) -> None:
+        """
+        이어서 듣는 시간을 바꿉니다(UI-06). 다음 대답부터 따르고, 지금 하고 있는 후속 대기는 그대로 둡니다.
+
+        @param seconds: 새 시간(초). 0이면 이어서 듣지 않습니다.
+        """
+        self._rules = replace(self._rules, follow_up_seconds=max(seconds, 0.0))
+
     def report(self) -> ReportState:
         """
         지금 상태를 알리는 일을 만듭니다. 백엔드에 연결했을 때 한 번 보냅니다.
@@ -259,6 +272,34 @@ class ListeningMachine:
         self._restart_speech_watch()
         self._state = ListeningState.MUTED if is_muted else ListeningState.STANDBY
         effects.append(ReportState(self._state))
+        return effects
+
+    def call(self) -> list[Effect]:
+        """
+        호출어 대신 눌러서 부릅니다(단축키, UI-19). 호출만 한 것과 같이 다음 소리부터 넘깁니다.
+
+        @returns: 해야 할 일. 음소거 중이거나 이미 듣는 중이면 아무 일도 없습니다.
+        """
+        if self._state is ListeningState.MUTED or self._utterance is not None:
+            return []
+        return self._begin_on_wake(WakeHit())
+
+    def stop(self) -> list[Effect]:
+        """
+        긴급 정지(HST-STAT-03): 넘기던 말을 버리고 대기로 돌아갑니다. 재생은 부르는 쪽이 멈춥니다.
+
+        @returns: 해야 할 일. 음소거는 그대로 둡니다.
+        """
+        effects: list[Effect] = []
+        if self._utterance is not None:
+            effects.append(CancelUtterance(self._utterance.utterance_id))
+            self._utterance = None
+        self._is_playing = False
+        self._restart_speech_watch()
+        if self._state in (ListeningState.MUTED, ListeningState.STANDBY):
+            return effects
+        self._state = ListeningState.STANDBY
+        effects.append(ReportState(ListeningState.STANDBY))
         return effects
 
     def reset(self) -> None:

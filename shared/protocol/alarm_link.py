@@ -5,6 +5,7 @@
 
 작업 실행기는 지금 울려야 하는 알람의 전체 목록을 보냅니다. 목록이 비면 울리기를 그칩니다.
 바뀐 것만 보내지 않고 전체를 보내므로, 연결이 끊겼다 붙어도 마지막 목록 하나로 상태가 맞습니다.
+호스트 에이전트는 트레이의 "종료"를 고르면 프라이데이를 끝내 달라고 청합니다.
 """
 
 from datetime import datetime
@@ -14,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # 작업 실행기 → 호스트 에이전트: 지금 울려야 하는 알람의 전체 목록.
 KIND_ALARM_RINGING = "alarm.ringing"
+
+# 호스트 에이전트 → 작업 실행기: 프라이데이를 모두 끝내 달라는 청(트레이의 "종료", HST-STAT-01).
+KIND_SCHEDULER_QUIT = "scheduler.quit"
 
 # 한 번에 울릴 수 있는 알람의 최대 건수. 넘는 것은 다음 목록에서 보냅니다.
 MAX_RINGING_ALARMS = 20
@@ -45,3 +49,11 @@ class AlarmRinging(_Message):
     """
 
     alarms: Annotated[tuple[RingingAlarm, ...], Field(max_length=MAX_RINGING_ALARMS)] = ()
+
+
+class SchedulerQuit(_Message):
+    """
+    프라이데이를 모두 끝내 달라는 청. 작업 실행기는 종료 신호를 받았을 때와 같은 순서로 내립니다.
+
+    내용은 없습니다. 서비스 토큰으로 붙은 호스트 에이전트만 보낼 수 있습니다.
+    """

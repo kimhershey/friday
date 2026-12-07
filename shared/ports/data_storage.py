@@ -155,3 +155,16 @@ class LocalPathStorage(Protocol):
         @returns: 파일의 위치. 파일이 있는지는 확인하지 않습니다.
         """
         ...
+
+
+class SpaceReportingStorage(Protocol):
+    """남은 공간을 알려 줄 수 있는 저장소가 더 따르는 약속. 첫 설정의 점검처럼 공간을 미리 볼 때 씁니다."""
+
+    async def free_bytes(self) -> int:
+        """
+        저장소에 더 넣을 수 있는 크기를 알려 줍니다.
+
+        @returns: 남은 공간(바이트)
+        @raises OSError 저장소의 자리를 읽지 못했을 때
+        """
+        ...

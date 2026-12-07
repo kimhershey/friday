@@ -73,7 +73,11 @@ export function withReasons(
 ): FeedbackDraft | null {
   const mark = markOf(feedback);
   if (mark === "corrected" && feedback.correctedText !== null) {
-    return { correctedText: feedback.correctedText, reasonTags };
+    return {
+      correctedText: feedback.correctedText,
+      reasonTags,
+      correctedToolCall: feedback.correctedToolCall,
+    };
   }
   if (mark === "bad") {
     return { rating: "bad", reasonTags };

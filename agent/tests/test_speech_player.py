@@ -5,12 +5,15 @@
 """
 
 import asyncio
+import itertools
 from collections.abc import AsyncIterator
 
 import pytest
 
+from agent.audio.failure_tone import build_failure_tone
 from agent.audio.level_meter import Levels
 from agent.audio.speech_player import SpeechPlayer
+from agent.audio.wake_tone import Tone
 from agent.tests.voice_fakes import SAMPLE_RATE, FakeSpeaker, until
 
 # 측정값 간격(33ms) 하나의 크기(바이트)와, 그만큼의 소리.
@@ -220,6 +223,105 @@ async def test_failed_speech_finishes_as_not_completed(
     assert listener.events[-1] == ("finished", "s1", False)
 
 
+@pytest.fixture
+def tone() -> Tone:
+    built = build_failure_tone(0.3)
+    assert built is not None
+    return built
+
+
+@pytest.fixture
+async def toned_player(
+    speaker: FakeSpeaker, listener: _Listener, tone: Tone
+) -> AsyncIterator[SpeechPlayer]:
+    """안내음을 가진 재생 대기열."""
+    speech_player = SpeechPlayer(speaker, listener, failure_tone=tone)
+    task = asyncio.create_task(speech_player.run())
+    yield speech_player
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_failed_speech_ends_with_the_failure_tone(
+    toned_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener, tone: Tone
+) -> None:
+    toned_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    toned_player.add_end("s1", has_failed=True)
+    await until(lambda: listener.has_finished("s1"))
+
+    # 받은 데까지 내고, 말 대신 안내음을 낸 뒤에 끝났다고 알립니다(VR-18).
+    assert speaker.played == [(_PIECE, SAMPLE_RATE), (tone.audio, tone.sample_rate)]
+    assert listener.events[-1] == ("finished", "s1", False)
+    assert speaker.flush_count == 2
+
+
+async def test_failure_tone_is_played_even_without_any_audio(
+    toned_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener, tone: Tone
+) -> None:
+    toned_player.add_end("s1", has_failed=True)
+    await until(lambda: listener.has_finished("s1"))
+
+    # 첫 문장부터 만들지 못했어도 조용히 넘어가지 않습니다.
+    assert speaker.played == [(tone.audio, tone.sample_rate)]
+    assert listener.events == [("finished", "s1", False)]
+
+
+async def test_completed_speech_plays_no_failure_tone(
+    toned_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    toned_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    toned_player.add_end("s1", has_failed=False)
+    await until(lambda: listener.has_finished("s1"))
+
+    assert speaker.played == [(_PIECE, SAMPLE_RATE)]
+    assert listener.events[-1] == ("finished", "s1", True)
+
+
+async def test_stop_silences_the_failure_tone(
+    toned_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    speaker.hold()
+    toned_player.add_end("s1", has_failed=True)
+    await until(lambda: len(speaker.played) == 1)
+
+    was_stopped = await toned_player.stop("s1")
+    await _settle()
+
+    # 안내음을 내는 중에도 멈출 수 있고, 멈춘 말하기는 끝났다고 알리지 않습니다.
+    assert was_stopped
+    assert speaker.stop_count == 1
+    assert listener.events == []
+
+
+async def test_a_broken_speaker_during_the_tone_still_ends_the_speech(
+    toned_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    speaker.is_broken = True
+    toned_player.add_end("s1", has_failed=True)
+    await until(lambda: listener.has_finished("s1"))
+
+    assert listener.events == [("finished", "s1", False)]
+
+
+def test_failure_tone_is_not_built_when_its_volume_is_zero() -> None:
+    assert build_failure_tone(0) is None
+
+
+def _pitch(samples: list[int]) -> float:
+    """소리의 높이를 견줄 값(표본 하나에 0을 위로 지나는 횟수)."""
+    rises = sum(1 for before, after in itertools.pairwise(samples) if before < 0 <= after)
+    return rises / len(samples)
+
+
+def test_failure_tone_falls_so_it_is_not_taken_for_the_wake_tone(tone: Tone) -> None:
+    samples = list(memoryview(tone.audio).cast("h"))
+    quarter = len(samples) // 4
+
+    # 앞쪽이 뒤쪽보다 높은 음입니다(호출 응답음과 반대).
+    assert _pitch(samples[:quarter]) > _pitch(samples[-quarter * 2 :])
+    assert max(abs(value) for value in samples) <= 0.3 * 32767 + 1
+
+
 async def test_speech_without_audio_finishes_as_not_completed(
     player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener
 ) -> None:
@@ -250,3 +352,92 @@ async def test_a_broken_speaker_ends_the_speech_and_the_next_one_still_plays(
     assert finished == [("finished", "s1", False), ("finished", "s2", True)]
     # 내지 못한 말하기의 남은 소리는 버렸습니다.
     assert speaker.played == [(_PIECE, SAMPLE_RATE)]
+
+
+class _Watcher:
+    """소리가 나는 동안을 받아 적습니다."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def speech_started(self) -> None:
+        self.events.append("started")
+
+    def speech_ended(self) -> None:
+        self.events.append("ended")
+
+
+@pytest.fixture
+def watcher() -> _Watcher:
+    return _Watcher()
+
+
+@pytest.fixture
+async def watched_player(
+    speaker: FakeSpeaker, listener: _Listener, watcher: _Watcher, tone: Tone
+) -> AsyncIterator[SpeechPlayer]:
+    speech_player = SpeechPlayer(speaker, listener, failure_tone=tone, watcher=watcher)
+    task = asyncio.create_task(speech_player.run())
+    yield speech_player
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_the_watcher_hears_when_sound_starts_and_ends(
+    watched_player: SpeechPlayer, speaker: FakeSpeaker, listener: _Listener, watcher: _Watcher
+) -> None:
+    speaker.hold()
+    watched_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_audio("s1", 1, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s1", has_failed=False)
+    await until(lambda: watcher.events == ["started"])
+
+    # 문장이 이어져도 시작은 한 번만 알리고, 다 낸 뒤에 끝을 알립니다(VR-17).
+    speaker.release()
+    await until(lambda: listener.has_finished("s1"))
+    assert watcher.events == ["started", "ended"]
+
+    # 다음 말하기에서 다시 알립니다.
+    watched_player.add_audio("s2", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s2", has_failed=False)
+    await until(lambda: listener.has_finished("s2"))
+    assert watcher.events == ["started", "ended", "started", "ended"]
+
+
+async def test_the_watcher_hears_the_end_when_speech_is_stopped(
+    watched_player: SpeechPlayer, speaker: FakeSpeaker, watcher: _Watcher
+) -> None:
+    speaker.hold()
+    watched_player.add_audio("s1", 0, SAMPLE_RATE, _PIECE)
+    watched_player.add_end("s1", has_failed=False)
+    await until(lambda: watcher.events == ["started"])
+
+    assert await watched_player.stop("s1")
+
+    assert watcher.events == ["started", "ended"]
+    speaker.release()
+
+
+async def test_the_watcher_is_not_told_about_speech_that_made_no_sound(
+    speaker: FakeSpeaker, listener: _Listener
+) -> None:
+    watcher = _Watcher()
+    silent_player = SpeechPlayer(speaker, listener, watcher=watcher)
+    task = asyncio.create_task(silent_player.run())
+
+    silent_player.add_end("s1", has_failed=False)
+    await until(lambda: listener.has_finished("s1"))
+    assert not await silent_player.stop("s1")
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert watcher.events == []
+
+
+async def test_the_watcher_hears_the_failure_tone_as_sound(
+    watched_player: SpeechPlayer, listener: _Listener, watcher: _Watcher
+) -> None:
+    watched_player.add_end("s1", has_failed=True)
+    await until(lambda: listener.has_finished("s1"))
+
+    assert watcher.events == ["started", "ended"]

@@ -37,6 +37,7 @@ function feedback(overrides: Partial<AnswerFeedback> = {}): AnswerFeedback {
     kind: "rating",
     score: 1,
     correctedText: null,
+    correctedToolCall: null,
     reasonTags: [],
     ...overrides,
   };
@@ -64,6 +65,19 @@ describe("parseAnswerFeedback", () => {
         reasonTags: ["wrong_fact"],
       }),
     );
+  });
+
+  it("reads the correct tool call left with a correction", () => {
+    const toolCall = { name: "web_search", arguments: { query: "날씨" } };
+    const data = {
+      ...RATED,
+      kind: "correction",
+      score: 0,
+      corrected_text: "맑습니다",
+      corrected_tool_call: toolCall,
+    };
+
+    expect(parseAnswerFeedback(data)?.correctedToolCall).toEqual(toolCall);
   });
 
   it("refuses an unknown kind or a missing score", () => {
@@ -128,6 +142,23 @@ describe("withReasons", () => {
     expect(withReasons(corrected, ["awkward"])).toEqual({
       correctedText: "고침",
       reasonTags: ["awkward"],
+      correctedToolCall: null,
+    });
+  });
+
+  it("keeps the correct tool call of a correction", () => {
+    const toolCall = { name: "web_search", arguments: { query: "날씨" } };
+    const corrected = feedback({
+      kind: "correction",
+      score: 0,
+      correctedText: "고침",
+      correctedToolCall: toolCall,
+    });
+
+    expect(withReasons(corrected, ["wrong_tool"])).toEqual({
+      correctedText: "고침",
+      reasonTags: ["wrong_tool"],
+      correctedToolCall: toolCall,
     });
   });
 

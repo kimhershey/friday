@@ -9,6 +9,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -19,13 +20,24 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.ports.speech_engines import SpeechEngineError, Transcript
-from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnView
+from backend.app.schemas.voice_status import (
+    EVENT_SPEECH_OUTPUT,
+    EVENT_TURN,
+    SpeechOutputStatus,
+    VoiceTurnView,
+)
 from backend.app.services.alarm_phrases import NOTICE_DISMISSED
+from backend.app.services.display_service import VISUAL_CONTENT_KEY, DisplayService
+from backend.app.services.notice_voice_service import NoticeVoiceService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.voice_phrases import (
+    NOTICE_MINIMAL_MODE,
+    NOTICE_MORE_ON_SCREEN,
     NOTICE_NO_ANSWER,
     NOTICE_NOT_HEARD,
+    NOTICE_NOT_HEARD_USE_SCREEN,
     NOTICE_ON_SCREEN,
+    NOTICE_SENSITIVE_HIDDEN,
     NOTICE_STOPPED,
     notice_for_error,
 )
@@ -44,7 +56,11 @@ from harness.engines.scripted import text_script
 from shared.config.settings import VoiceSettings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.db.tables.schedules import ScheduleRunRow
+from shared.db.tables.settings import SettingRow
+from shared.domain.display import ScreenMode, VisualContentAction
+from shared.domain.operating_mode import OPERATING_MODE_SETTING_KEY
 from shared.domain.schedules import RunStatus
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
@@ -64,6 +80,7 @@ from shared.protocol.host_link import (
     KIND_UTTERANCE_RESULT,
     KIND_UTTERANCE_START,
     KIND_VOICE_LISTENING,
+    KIND_VOICE_STOP,
     SpeechAudio,
     SpeechFinished,
     SpeechSegmentStarted,
@@ -72,9 +89,11 @@ from shared.protocol.host_link import (
     UtteranceEnd,
     UtteranceStart,
     VoiceListening,
+    VoiceStop,
     pack_audio,
 )
 from shared.protocol.service_token import build_authorization_value
+from shared.storage.local_file_storage import LocalFileStorage
 
 pytestmark = pytest.mark.db
 
@@ -107,6 +126,7 @@ def app(
     engines: ScriptedEngines,
     recognizer: FakeRecognizer,
     synthesizer: FakeSynthesizer,
+    tmp_path: Path,
 ) -> FastAPI:
     voice = VoiceSettings(
         max_utterance_seconds=_MAX_UTTERANCE_SECONDS,
@@ -119,6 +139,8 @@ def app(
         chat_engines=engines,
         recognizer=recognizer,
         synthesizer=synthesizer,
+        # 미리 만든 안내 음성이 다른 시험으로 새지 않게, 시험마다 빈 저장소를 씁니다.
+        storage=LocalFileStorage(tmp_path),
     )
 
 
@@ -154,6 +176,23 @@ def turn_views(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[VoiceTurnV
 
     def spy(name: str, payload: Any, *, keep: bool) -> None:
         if name == EVENT_TURN:
+            views.append(payload)
+        original(name, payload, keep=keep)
+
+    monkeypatch.setattr(stream, "publish", spy)
+    return views
+
+
+@pytest.fixture
+def output_views(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[SpeechOutputStatus]:
+    """화면으로 나간, 음성을 만들 수 있는지의 알림을 차례로 모읍니다."""
+    stream: StatusStreamService = app.state.status_stream_service
+    views: list[SpeechOutputStatus] = []
+    original = stream.publish
+
+    def spy(name: str, payload: Any, *, keep: bool) -> None:
+        if name == EVENT_SPEECH_OUTPUT:
+            assert keep
             views.append(payload)
         original(name, payload, keep=keep)
 
@@ -496,6 +535,39 @@ async def test_stop_button_stops_the_speech(
     ]
 
 
+async def test_emergency_stop_on_the_pc_stops_the_speech(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 문장입니다. ", "둘째 문장입니다."))
+    recognizer.results.append(Transcript(text="말해 줘"))
+    conversation_id = await _new_conversation(client)
+    await _listening(agent, ListeningState.STANDBY)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    speech_id, _pieces, _end = await _receive_speech(agent)
+    await _started(agent, speech_id, 0)
+    assert _state(app) is VoiceState.SPEAKING
+
+    # 호스트 에이전트의 긴급 정지 단축키입니다(NF-11). 화면의 정지 단추와 같은 길로 멈춥니다.
+    await agent.send(KIND_VOICE_STOP, VoiceStop())
+    assert await agent.expect(KIND_SPEECH_STOP) == {"speech_id": speech_id}
+    await app.state.voice_turn_service.drain()
+    assert _state(app) is VoiceState.IDLE
+
+    await _finished(agent, speech_id, SpeechEndReason.STOPPED)
+    assert await _messages(client, conversation_id) == [
+        ("user", "말해 줘", "voice", False),
+        ("assistant", "첫 문장입니다. ", "model", True),
+    ]
+
+
 async def test_stop_requires_the_web_service_token(app: FastAPI) -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as anonymous:
@@ -630,6 +702,68 @@ async def test_answer_stays_on_screen_when_synthesis_keeps_failing(
     ]
 
 
+async def test_the_screen_is_told_while_speech_cannot_be_made(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    output_views: list[SpeechOutputStatus],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 답입니다."))
+    engines.scripts.append(text_script("둘째 답입니다."))
+    recognizer.results.append(Transcript(text="말해 줘"))
+    recognizer.results.append(Transcript(text="다시 말해 줘"))
+    await _new_conversation(client)
+
+    # 1) 두 번 해도 음성을 만들지 못하면 화면에 알립니다(VR-18).
+    synthesizer.failures_left = 2
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    speech_id, _pieces, end = await _receive_speech(agent)
+    assert end["has_failed"] is True
+    await _finished(agent, speech_id, SpeechEndReason.COMPLETED)
+    await app.state.voice_turn_service.drain()
+    assert output_views == [SpeechOutputStatus(is_failing=True)]
+
+    # 2) 다음 답의 음성을 만들면 알림을 거둡니다.
+    await _say(agent, "u2")
+    await _accepted(agent, "u2")
+    assert len(await _play_to_the_end(agent)) == 1
+    await app.state.voice_turn_service.drain()
+    assert output_views == [
+        SpeechOutputStatus(is_failing=True),
+        SpeechOutputStatus(is_failing=False),
+    ]
+
+
+async def test_one_failed_attempt_is_not_told_to_the_screen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    output_views: list[SpeechOutputStatus],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("네, 알겠습니다."))
+    recognizer.results.append(Transcript(text="부탁해"))
+    synthesizer.failures_left = 1
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+
+    # 다시 해서 만든 답은 소리로 나갔으므로 알리지 않습니다.
+    assert output_views == []
+
+
 async def test_problems_are_spoken_instead_of_silence(
     app: FastAPI,
     agent: FakeAgentLink,
@@ -659,6 +793,40 @@ async def test_problems_are_spoken_instead_of_silence(
     assert await _messages(client, conversation_id) == []
 
 
+async def test_after_two_failed_reasks_the_screen_is_suggested(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await _new_conversation(client)
+    await clear_slot(db_engine)
+
+    async def _hear(utterance_id: str, result: Transcript | SpeechEngineError) -> None:
+        recognizer.results.append(result)
+        await _say(agent, utterance_id)
+        await _accepted(agent, utterance_id)
+        await _play_to_the_end(agent)
+        await app.state.voice_turn_service.drain()
+
+    # 세 번 잇달아 알아듣지 못하면, 두 번 다시 물은 뒤에는 화면에 글로 적어 달라고 합니다(VR-09).
+    for number in range(3):
+        await _hear(f"u{number}", SpeechEngineError("시험용 실패"))
+    # 한 번 알아들으면 처음부터 다시 셉니다.
+    await _hear("u3", Transcript(text="안녕"))
+    await _hear("u4", SpeechEngineError("시험용 실패"))
+
+    assert synthesizer.texts == [
+        NOTICE_NOT_HEARD,
+        NOTICE_NOT_HEARD,
+        NOTICE_NOT_HEARD_USE_SCREEN,
+        notice_for_error("slot_empty"),
+        NOTICE_NOT_HEARD,
+    ]
+
+
 async def test_answer_with_nothing_to_read_is_announced(
     app: FastAPI,
     agent: FakeAgentLink,
@@ -685,6 +853,70 @@ async def test_answer_with_nothing_to_read_is_announced(
         ("user", "코드 보여 줘", "voice", False),
         ("assistant", code_answer, "model", False),
     ]
+
+
+async def test_sensitive_values_are_shown_but_never_read_aloud(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    answer = "메모에 적혀 있어요. 와이파이 비밀번호는 hunter2!입니다. 인증번호는 482913입니다. 더 찾을까요?"
+    engines.scripts.append(text_script(answer))
+    recognizer.results.append(Transcript(text="와이파이 비밀번호 읽어 줘"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 값이 든 문장은 읽지 않고 읽지 않는 까닭을 한 번만 말합니다(VR-15). 다른 문장은 그대로 읽습니다.
+    assert synthesizer.texts == ["메모에 적혀 있어요.", NOTICE_SENSITIVE_HIDDEN, "더 찾을까요?"]
+    assert not any("hunter2" in text or "482913" in text for text in synthesizer.texts)
+    # 화면에는 답이 그대로 보입니다.
+    assert await _messages(client, conversation_id) == [
+        ("user", "와이파이 비밀번호 읽어 줘", "voice", False),
+        ("assistant", answer, "model", False),
+    ]
+
+
+async def test_minimal_mode_is_told_with_a_prepared_voice(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    # 안내 음성을 미리 만들어 둔 뒤, 최소 모드가 되어 음성 인식 서버와 음성 합성 서버가 내려갑니다.
+    notices: NoticeVoiceService = app.state.notice_voice_service
+    assert await notices.prepare() is True
+    synthesizer.texts.clear()
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(OPERATING_MODE_SETTING_KEY, "minimal")
+    recognizer.results.append(SpeechEngineError("음성 인식 서버가 답하지 않습니다"))
+    synthesizer.failures_left = 99
+
+    try:
+        await _say(agent, "u1")
+        await _accepted(agent, "u1")
+        pieces = await _play_to_the_end(agent)
+        await app.state.voice_turn_service.drain()
+    finally:
+        async with session_scope(create_session_factory(db_engine)) as session:
+            await session.execute(
+                delete(SettingRow).where(SettingRow.key == OPERATING_MODE_SETTING_KEY)
+            )
+
+    # 못 들은 까닭을 모드로 말하고, 합성이 안 되어도 미리 만든 소리가 나갑니다(VR-02).
+    assert set(synthesizer.texts) == {NOTICE_MINIMAL_MODE}
+    audio = b"".join(piece.audio for piece in pieces)
+    assert len(audio) == len(NOTICE_MINIMAL_MODE) * BYTES_PER_CHARACTER
+    assert app.state.speech_service.output == SpeechOutputStatus(is_failing=False)
 
 
 async def test_failed_turn_is_announced(
@@ -933,3 +1165,113 @@ async def test_first_spoken_turn_starts_a_conversation(
         ("user", "안녕, 프라이데이", "voice", False),
         ("assistant", "안녕하세요.", "model", False),
     ]
+
+
+# ── 눈으로 봐야 할 내용(UI-12) ───────────────────────────
+
+
+def _screen_mode(app: FastAPI) -> ScreenMode:
+    """지금의 화면 모드. 함수로 읽어, 타입 검사기가 앞선 확인의 값으로 좁혀 보지 않게 합니다."""
+    display: DisplayService = app.state.display_service
+    return display.status.mode
+
+
+@pytest.fixture
+async def minimized(app: FastAPI, db_engine: AsyncEngine) -> AsyncIterator[DisplayService]:
+    """최소화·음성 모드로 둔 화면 표시 서비스. 고른 값이 다른 시험으로 새지 않게 끝나면 지웁니다."""
+    display: DisplayService = app.state.display_service
+    await display.set_mode(ScreenMode.MINIMIZED)
+    yield display
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).delete(VISUAL_CONTENT_KEY)
+
+
+@pytest.mark.parametrize(
+    ("answer", "spoken"),
+    [
+        # 말한 뒤에 읽지 않은 코드가 남았습니다.
+        (
+            "함수는 이렇게 씁니다.\n\n```python\nprint('안녕')\n```",
+            ["함수는 이렇게 씁니다.", NOTICE_MORE_ON_SCREEN],
+        ),
+        # 읽을 것이 하나도 없습니다.
+        ("```python\nprint('안녕')\n```", [NOTICE_ON_SCREEN]),
+        # 민감한 값을 읽지 않았습니다. 그 안내가 화면을 보라고 말하므로 덧붙이지 않습니다.
+        ("와이파이 비밀번호는 hunter2!입니다.", [NOTICE_SENSITIVE_HIDDEN]),
+    ],
+)
+async def test_content_that_is_not_read_aloud_opens_the_screen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+    answer: str,
+    spoken: list[str],
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(answer))
+    recognizer.results.append(Transcript(text="보여 줘"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 화면에 적어 두었다고 말하고(VR-05), 최대화 모드로 바꿔 보여 줍니다(UI-12).
+    assert synthesizer.texts == spoken
+    assert _screen_mode(app) is ScreenMode.MAXIMIZED
+
+
+async def test_an_answer_read_in_full_keeps_the_screen_minimized(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("지금은 오후 세 시입니다."))
+    recognizer.results.append(Transcript(text="몇 시야"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    assert synthesizer.texts == ["지금은 오후 세 시입니다."]
+    assert _screen_mode(app) is ScreenMode.MINIMIZED
+
+
+async def test_the_mode_is_kept_and_only_told_when_that_is_chosen(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+    minimized: DisplayService,
+) -> None:
+    await assign_model(db_engine)
+    await minimized.set_visual_content(VisualContentAction.ANNOUNCE)
+    engines.scripts.append(text_script("주소는 이렇습니다. https://example.com/a"))
+    recognizer.results.append(Transcript(text="주소 알려 줘"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 모드는 그대로 두고 말로만 알립니다.
+    assert synthesizer.texts == ["주소는 이렇습니다.", NOTICE_MORE_ON_SCREEN]
+    assert _screen_mode(app) is ScreenMode.MINIMIZED

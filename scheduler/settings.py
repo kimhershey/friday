@@ -21,8 +21,12 @@ from shared.config.settings import (
     LoggingSettings,
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
+    SpeechLinkSettings,
+    SpeechServerSettings,
     StartupSettings,
     StorageSettings,
+    SttEngineSettings,
+    TtsEngineSettings,
     WakeSettings,
     WatchSettings,
     WebEndpointSettings,
@@ -49,6 +53,10 @@ class SchedulerSettings:
     @param inference_server: 대화·시각 추론 서버를 띄우는 방법
     @param engine_link: 추론 서버의 주소와 포트(IF-06)
     @param gpu: GPU 메모리 예산
+    @param speech_servers: 음성 인식 서버를 띄우고 지켜보는 방법
+    @param speech_link: 음성 서버의 주소와 포트(IF-07)
+    @param stt: 음성 인식 서버의 설정. GPU를 쓰는지 볼 때만 씁니다.
+    @param tts: 음성 합성 서버의 설정. CosyVoice가 설정됐는지 볼 때만 씁니다.
     @param feedback: 학습 데이터를 모을지의 초기값(TR-13)
     @param auto_score: 쉬는 시간에 자동 점수를 매기는 방식(TR-10)
     @param backup: 백업을 만드는 방식(NF-19)
@@ -70,6 +78,10 @@ class SchedulerSettings:
     inference_server: InferenceServerSettings
     engine_link: EngineLinkSettings
     gpu: GpuSettings
+    speech_servers: SpeechServerSettings
+    speech_link: SpeechLinkSettings
+    stt: SttEngineSettings
+    tts: TtsEngineSettings
     feedback: FeedbackSettings
     auto_score: AutoScoreSettings
     backup: BackupSettings
@@ -98,6 +110,10 @@ def load_scheduler_settings() -> SchedulerSettings:
         inference_server=InferenceServerSettings(),
         engine_link=EngineLinkSettings(),
         gpu=GpuSettings(),
+        speech_servers=SpeechServerSettings(),
+        speech_link=SpeechLinkSettings(),
+        stt=SttEngineSettings(),
+        tts=TtsEngineSettings(),
         feedback=FeedbackSettings(),
         auto_score=AutoScoreSettings(),
         backup=BackupSettings(),

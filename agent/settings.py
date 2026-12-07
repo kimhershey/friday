@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from shared.config.settings import (
     AgentAudioSettings,
     AgentBackendLinkSettings,
+    AgentDisplaySettings,
     AgentPowerSettings,
     AgentScreenSettings,
+    AgentStatusSettings,
     AgentVoiceSettings,
     AgentWakeSettings,
     AlarmSettings,
@@ -18,6 +20,8 @@ from shared.config.settings import (
     BackendEndpointSettings,
     LoggingSettings,
     SchedulerAgentLinkSettings,
+    ScreenAccessSettings,
+    WebEndpointSettings,
 )
 from shared.logging.redaction import register_secret
 
@@ -36,8 +40,12 @@ class AgentSettings:
     @param audio: 소리 장치
     @param power: 전원 동작에 쓰는 시간 값
     @param screen: 화면을 찍을 때 쓰는 값
+    @param status: 트레이와 전역 단축키
     @param scheduler_link: IF-08(작업 실행기 ↔ 호스트 에이전트)의 주소와 서비스 토큰
     @param alarm: 알람음의 크기와 스스로 그치는 한도
+    @param display: 프라이데이가 띄우는 창
+    @param web_endpoint: 웹 서버(EU-01)의 주소. 창이 여는 주소에 씁니다.
+    @param screen_access: 작업 실행기가 준 화면 토큰
     """
 
     app: AppSettings
@@ -49,13 +57,20 @@ class AgentSettings:
     audio: AgentAudioSettings
     power: AgentPowerSettings
     screen: AgentScreenSettings
+    status: AgentStatusSettings
     scheduler_link: SchedulerAgentLinkSettings
     alarm: AlarmSettings
+    display: AgentDisplaySettings
+    web_endpoint: WebEndpointSettings
+    screen_access: ScreenAccessSettings
 
     def register_secrets(self) -> None:
         """읽은 비밀 값을 로그 가리개에 등록합니다(규칙 8)."""
         register_secret(self.backend_link.token.get_secret_value())
         register_secret(self.scheduler_link.token.get_secret_value())
+        for token in (self.screen_access.main_token, self.screen_access.overlay_token):
+            if token is not None:
+                register_secret(token.get_secret_value())
 
 
 def load_agent_settings() -> AgentSettings:
@@ -74,6 +89,10 @@ def load_agent_settings() -> AgentSettings:
         audio=AgentAudioSettings(),
         power=AgentPowerSettings(),
         screen=AgentScreenSettings(),
+        status=AgentStatusSettings(),
         scheduler_link=SchedulerAgentLinkSettings(),
         alarm=AlarmSettings(),
+        display=AgentDisplaySettings(),
+        web_endpoint=WebEndpointSettings(),
+        screen_access=ScreenAccessSettings(),
     )

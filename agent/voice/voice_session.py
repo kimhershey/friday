@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from agent.audio.level_meter import Levels, LevelStream
 from agent.audio.ports import AudioDeviceError, Microphone, Speaker
+from agent.audio.sound_ducking import SoundDucker
 from agent.audio.speech_player import SpeechPlayer
 from agent.audio.wake_tone import Tone
 from agent.link.ports import LinkChannel, LinkClosedError
@@ -121,6 +122,8 @@ class VoiceSession:
         *,
         device_retry_seconds: float,
         wake_tone: Tone | None = None,
+        failure_tone: Tone | None = None,
+        ducker: SoundDucker | None = None,
     ) -> None:
         """
         @param link: 백엔드 연결
@@ -131,6 +134,8 @@ class VoiceSession:
         @param rules: 듣기 상태를 정하는 시간 값과 선택
         @param device_retry_seconds: 마이크를 쓸 수 없을 때 다시 해 보기까지 기다리는 시간
         @param wake_tone: 호출만 했을 때 내는 응답음(VR-03). 없으면 내지 않습니다.
+        @param failure_tone: 백엔드가 음성을 만들지 못했을 때 내는 안내음(VR-18). 없으면 내지 않습니다.
+        @param ducker: 말하는 동안 다른 프로그램의 소리를 낮추는 처리기(VR-17). 없으면 낮추지 않습니다.
         """
         self._link = link
         self._microphone = microphone
@@ -142,7 +147,8 @@ class VoiceSession:
         # 내고 있는 응답음. 끝나면 스스로 빠집니다.
         self._tone_tasks: set[asyncio.Task[None]] = set()
         self._machine = ListeningMachine(rules)
-        self._player = SpeechPlayer(speaker, self)
+        self._ducker = ducker
+        self._player = SpeechPlayer(speaker, self, failure_tone=failure_tone, watcher=ducker)
         self._microphone_levels = LevelStream(microphone.sample_rate)
         self._was_connected = False
         # 소리를 내고 있는 말하기. 재생이 끝나거나 멈추면 None.
@@ -172,6 +178,10 @@ class VoiceSession:
 
         @param stop_event: 켜지면 재생을 멈추고 돌아옵니다.
         """
+        # 지난번에 낮춘 채로 꺼졌으면 다른 프로그램의 음량부터 되돌립니다(VR-17).
+        if self._ducker is not None:
+            await self._ducker.recover()
+
         tasks = [
             asyncio.create_task(self._capture_loop()),
             asyncio.create_task(self._player.run()),
@@ -184,11 +194,27 @@ class VoiceSession:
                 task.cancel()
             await asyncio.gather(*tasks, *self._tone_tasks, return_exceptions=True)
             await self._speaker.stop()
+            # 말하다가 내려가도 낮춰 둔 음량을 남기지 않습니다.
+            if self._ducker is not None:
+                await self._ducker.aclose()
 
         for task in done:
             error = task.exception()
             if error is not None:
                 raise error
+
+    @property
+    def follow_up_seconds(self) -> float:
+        """대답한 뒤 호출어 없이 이어서 듣는 시간(초)."""
+        return self._machine.follow_up_seconds
+
+    def set_follow_up_seconds(self, seconds: float) -> None:
+        """
+        이어서 듣는 시간을 바꿉니다(설정 창, UI-06). 다음 대답부터 따릅니다.
+
+        @param seconds: 새 시간(초). 0이면 이어서 듣지 않습니다.
+        """
+        self._machine.set_follow_up_seconds(seconds)
 
     async def set_muted(self, is_muted: bool) -> None:
         """
@@ -198,6 +224,32 @@ class VoiceSession:
         """
         self._reset_detectors()
         await self._apply(self._machine.set_muted(is_muted))
+
+    async def call(self) -> None:
+        """호출어 대신 눌러서 부릅니다(단축키, UI-19). 백엔드와 연결돼 있을 때만 듣기 시작합니다."""
+        if not self._link.is_connected:
+            return
+        self._reset_detectors()
+        await self._apply(self._machine.call())
+
+    async def emergency_stop(self) -> None:
+        """
+        긴급 정지(HST-STAT-03, NF-11): 내던 소리와 듣던 말을 그 자리에서 멈춥니다.
+
+        백엔드가 응답하지 않아도 멈춰야 하므로, 소리부터 끊고 그 뒤에 알립니다.
+        """
+        # 1) 소리부터 끊습니다. 통신을 기다리지 않습니다.
+        self._playing_id = None
+        self._follow_ups.clear()
+        stopped = await self._player.stop_all()
+        self._reset_detectors()
+
+        # 2) 듣던 말을 버리고, 멈춘 말하기를 알립니다. 연결이 끊겼으면 알리지 못해도 됩니다.
+        await self._apply(self._machine.stop())
+        for speech_id in stopped:
+            finished = SpeechFinished(speech_id=speech_id, reason=SpeechEndReason.STOPPED)
+            if not await self._send(KIND_SPEECH_FINISHED, finished):
+                return
 
     # ── 마이크 ──────────────────────────────────────────────────
 

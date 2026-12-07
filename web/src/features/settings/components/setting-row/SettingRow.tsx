@@ -1,6 +1,6 @@
 /**
  * @file SettingRow.tsx
- * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸, 켜고 끄는 칸, 시각을 적는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
+ * @description 설정 창의 한 줄 — 왼쪽에 이름, 오른쪽에 고르는 칸, 켜고 끄는 칸, 미는 칸, 시각을 적는 칸이나 바꿀 수 없는 값을 놓습니다(시안 WSettings의 .sr).
  * @module features/settings/components/setting-row/SettingRow
  */
 
@@ -90,6 +90,58 @@ export function CheckRow({ label, isChecked, isDisabled, onChange }: CheckRowPro
   );
 }
 
+type RangeRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 이름 옆에 보이는 지금의 값(예: 80%) */
+  valueText: string;
+  /** 지금의 값 */
+  value: number;
+  /** 고를 수 있는 가장 작은 값과 가장 큰 값 */
+  range: { min: number; max: number };
+  /** 미는 동안. 값이 바뀔 때마다 부릅니다. */
+  onPreview: (value: number) => void;
+  /** 손을 뗐을 때. 저장은 여기서 합니다. */
+  onCommit: (value: number) => void;
+};
+
+/**
+ * 미는 칸이 있는 설정 한 줄을 그립니다. 미는 동안에는 저장하지 않고, 손을 떼거나 칸을 떠날 때 알립니다.
+ * @param {RangeRowProps} props - 이름, 값, 범위, 미는 동안과 손을 뗐을 때의 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function RangeRow({
+  label,
+  valueText,
+  value,
+  range,
+  onPreview,
+  onCommit,
+}: RangeRowProps): ReactNode {
+  const commit = (input: HTMLInputElement): void => onCommit(Number(input.value));
+
+  return (
+    <label className={styles.row}>
+      <span className={styles.label}>
+        {label} <span className={styles.amount}>{valueText}</span>
+      </span>
+      <input
+        className={styles.range}
+        type="range"
+        min={range.min}
+        max={range.max}
+        step={1}
+        value={value}
+        aria-valuetext={valueText}
+        onChange={(event) => onPreview(Number(event.target.value))}
+        onPointerUp={(event) => commit(event.currentTarget)}
+        onKeyUp={(event) => commit(event.currentTarget)}
+        onBlur={(event) => commit(event.currentTarget)}
+      />
+    </label>
+  );
+}
+
 /** 시각을 적는 칸이 내는 글의 모양(HH:MM). */
 const CLOCK_TEXT = /^\d{2}:\d{2}$/;
 
@@ -130,6 +182,44 @@ export function TimeRow({ label, value, onChange }: TimeRowProps): ReactNode {
         onBlur={(event) => commit(event.target)}
       />
     </label>
+  );
+}
+
+type ActionRowProps = {
+  /** 줄의 이름 */
+  label: string;
+  /** 이름 아래에 작게 적는 설명 */
+  hint?: string;
+  /** 단추의 글 */
+  action: string;
+  /** 누르지 못하게 막을지 */
+  isDisabled: boolean;
+  /** 단추를 눌렀을 때 */
+  onAction: () => void;
+};
+
+/**
+ * 누르는 단추가 있는 설정 한 줄을 그립니다.
+ * @param {ActionRowProps} props - 이름, 설명, 단추의 글, 누르는 함수
+ * @returns {ReactNode} 설정 한 줄
+ */
+export function ActionRow({
+  label,
+  hint,
+  action,
+  isDisabled,
+  onAction,
+}: ActionRowProps): ReactNode {
+  return (
+    <div className={styles.row}>
+      <span className={styles.label}>
+        {label}
+        {hint !== undefined && <span className={styles.hint}>{hint}</span>}
+      </span>
+      <button type="button" className={styles.action} disabled={isDisabled} onClick={onAction}>
+        {action}
+      </button>
+    </div>
   );
 }
 

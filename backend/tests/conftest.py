@@ -20,6 +20,7 @@ from shared.config.settings import (
     BackupSettings,
     BrowserSettings,
     DatabaseSettings,
+    DocumentSettings,
     EngineLinkSettings,
     Environment,
     FeedbackSettings,
@@ -30,7 +31,9 @@ from shared.config.settings import (
     ScreenSettings,
     SpeechLinkSettings,
     StorageSettings,
+    SttEngineSettings,
     ToolGatewaySettings,
+    TtsEngineSettings,
     UploadLinkSettings,
     VoiceSettings,
     WebBackendLinkSettings,
@@ -88,12 +91,15 @@ def build_test_settings(
         browser=BrowserSettings(connectivity_check_seconds=0, _env_file=None),
         mcp=mcp if mcp is not None else McpSettings(_env_file=None),
         screen=screen if screen is not None else ScreenSettings(_env_file=None),
+        documents=DocumentSettings(_env_file=None),
         feedback=(feedback if feedback is not None else FeedbackSettings(_env_file=None)),
         web_endpoint=WebEndpointSettings(_env_file=None),
         upload_link=upload_link if upload_link is not None else UploadLinkSettings(_env_file=None),
         storage=StorageSettings(_env_file=None),
         gpu=gpu if gpu is not None else GpuSettings(_env_file=None),
         backup=BackupSettings(_env_file=None),
+        stt=SttEngineSettings(_env_file=None),
+        tts=TtsEngineSettings(_env_file=None),
     )
 
 

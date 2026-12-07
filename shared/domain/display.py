@@ -1,6 +1,6 @@
 """
 @file display.py
-@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드입니다(UI-13).
+@description 화면 표시의 낱말 — 프라이데이 화면의 두 가지 모드(UI-13), 보조 모니터에 띄울 것(UI-11), 마크를 띄울 모니터(UI-12), 주 화면 위에 여는 기능 창(UI-17)입니다.
 @module shared.domain.display
 """
 
@@ -14,3 +14,78 @@ class ScreenMode(StrEnum):
     MINIMIZED = "minimized"
     # 최대화 모드: 주 화면(판과 기능 창)을 띄웁니다.
     MAXIMIZED = "maximized"
+
+
+class SecondaryView(StrEnum):
+    """보조 모니터에 띄울 것(UI-11, UI-12). 최대화 모드에서 주 모니터 다음의 모니터에 띄웁니다."""
+
+    # 작업과 활동 기록의 판, 그리고 조작 중인 창의 표시.
+    PANELS = "panels"
+    # 조작 중인 창의 표시만.
+    MARK_ONLY = "mark_only"
+    # 띄우지 않습니다.
+    NONE = "none"
+
+
+# 고른 적이 없을 때 보조 모니터에 띄울 것(시안 WSettings의 처음 값).
+DEFAULT_SECONDARY_VIEW = SecondaryView.PANELS
+
+
+class VisualContentAction(StrEnum):
+    """
+    말로 주고받다가 눈으로 봐야 할 내용(코드, 표, 주소, 긴 목록, 읽지 않은 값)이 생겼을 때 할 일(UI-12).
+
+    최소화·음성 모드에서만 뜻이 있습니다. 어느 쪽이든 화면에 적어 두었다고 말로 알립니다(VR-05).
+    """
+
+    # 최대화 모드로 바꿔 보여 줍니다.
+    MAXIMIZE = "maximize"
+    # 모드는 그대로 두고 말로만 알립니다.
+    ANNOUNCE = "announce"
+
+
+# 고른 적이 없을 때의 값(시안 WSettings의 처음 값).
+DEFAULT_VISUAL_CONTENT_ACTION = VisualContentAction.MAXIMIZE
+
+
+class MarkMonitor(StrEnum):
+    """
+    마크와 프라이데이 화면을 띄울 모니터(UI-12). 보조 모니터의 화면은 그 다음 모니터에 띄웁니다.
+
+    고른 모니터가 없으면(모니터가 하나뿐이면) 주 모니터에 띄웁니다.
+    """
+
+    # Windows의 주 모니터.
+    PRIMARY = "primary"
+    # 주 모니터 다음의 모니터(모니터 2).
+    SECOND = "second"
+
+
+class FeatureWindow(StrEnum):
+    """
+    주 화면 위에 여는 기능 창(UI-17). 열 수 있는 창이 생길 때 더합니다.
+
+    값은 웹의 창 이름(features/hud/types/windows.ts)과 짝을 이룹니다.
+    """
+
+    MODELS = "models"
+    MEMORY = "memory"
+    APPROVALS = "approvals"
+    JOBS = "jobs"
+    ACTIVITY = "activity"
+    TOOLS = "tools"
+    SCHEDULES = "schedules"
+    TRAINING_DATA = "training_data"
+    SETTINGS = "settings"
+
+
+# 메뉴 창의 이름. 기능 창은 아니지만 떠 있는 창이라 자리를 기억합니다.
+MENU_WINDOW_NAME = "menu"
+
+# 주 화면 위에 떠서 끌어 옮길 수 있는 창의 이름: 메뉴와 기능 창들(UI-17).
+FLOATING_WINDOW_NAMES: frozenset[str] = frozenset(
+    {MENU_WINDOW_NAME, *(window.value for window in FeatureWindow)}
+)
+
+# 창의 자리로 받는 값의 한도(CSS 화소). 화면 밖의 값은 화면이 띄울 때 안으로 맞춥니다.
+WINDOW_POSITION_MAX = 20_000

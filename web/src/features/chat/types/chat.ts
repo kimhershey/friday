@@ -105,5 +105,13 @@ export type SpokenTurn = {
   answerText: string;
 };
 
+/** 화면의 다른 곳이 대화 판에 대신 적어 달라고 한 말(예: 작업 창의 절차 실행 단추). */
+export type ChatRequest = {
+  /** 요청마다 다른 번호. 같은 말을 두 번 보내지 않는 데 씁니다. */
+  id: number;
+  /** 사용자가 적은 것처럼 보낼 말 */
+  text: string;
+};
+
 /** 브라우저가 웹 서버를 부른 결과. 실패하면 오류 코드를 담습니다. */
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; code: string };

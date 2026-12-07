@@ -18,7 +18,7 @@ from backend.app.core.errors import ApiError
 from backend.app.repositories.conversation_repository import ConversationRepository
 from backend.app.schemas.feedback import FeedbackBody
 from backend.app.schemas.samples import SampleCounts, SampleDecisionBody, SampleList, SampleView
-from backend.app.services.feedback_service import FeedbackService
+from backend.app.services.feedback_service import FeedbackService, corrected_tool_call_of
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.feedback_repository import FeedbackRepository
 from shared.db.repositories.sample_repository import SampleRepository
@@ -87,6 +87,7 @@ def _view(
         question=question,
         answer=answer.plain_text,
         corrected_text=feedback.corrected_text,
+        corrected_tool_call=corrected_tool_call_of(feedback),
         reason_tags=[ReasonTag(tag) for tag in feedback.reason_tags],
         needs_review=sample.needs_review,
         can_confirm=is_eligible(score=sample.score, has_correction=sample.has_correction),
@@ -204,7 +205,7 @@ class SampleService:
         return views[0]
 
     async def _leave_correction(self, sample_id: uuid.UUID, corrected_text: str) -> None:
-        """검토하며 적은 고친 답을 그 답의 피드백으로 남깁니다. 앞서 붙인 이유는 그대로 둡니다."""
+        """검토하며 적은 고친 답을 그 답의 피드백으로 남깁니다. 앞서 붙인 이유와 올바른 도구 호출은 그대로 둡니다."""
         async with session_scope(self._session_factory) as session:
             sample = await SampleRepository(session).get(sample_id)
             if sample is None:
@@ -212,5 +213,8 @@ class SampleService:
             message_id = sample.message_id
             latest = await FeedbackRepository(session).latest_for_message(message_id)
             tags = [ReasonTag(tag) for tag in latest.reason_tags] if latest is not None else []
-        body = FeedbackBody(corrected_text=corrected_text, reason_tags=tags)
+            tool_call = corrected_tool_call_of(latest) if latest is not None else None
+        body = FeedbackBody(
+            corrected_text=corrected_text, reason_tags=tags, corrected_tool_call=tool_call
+        )
         await self._feedback.leave(message_id, body, channel=RequestChannel.SCREEN, reviewing=True)

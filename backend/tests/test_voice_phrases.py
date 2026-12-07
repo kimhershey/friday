@@ -1,14 +1,18 @@
 """
 @file test_voice_phrases.py
-@description 멈춤 명령을 가려내는 규칙, 오류별 안내 문구, 승인을 묻는 문구와 대답을 가려내는 규칙, 출처를 말하는 문구를 확인합니다.
+@description 멈춤 명령과 답을 다시 듣는 명령을 가려내는 규칙, 오류별 안내 문구, 승인을 묻는 문구와 대답을 가려내는 규칙, 출처를 말하는 문구를 확인합니다.
 @module backend.tests.test_voice_phrases
 """
 
 import pytest
 
 from backend.app.services.voice_phrases import (
+    FIXED_NOTICES,
+    NOTICE_MINIMAL_MODE,
     NOTICE_NO_ANSWER,
+    AnswerCommand,
     ApprovalAnswer,
+    answer_command,
     approval_question,
     classify_approval_answer,
     is_stop_command,
@@ -47,6 +51,53 @@ def test_sentences_that_only_mention_stopping_go_to_the_model(text: str) -> None
 def test_stop_command_follows_the_configured_call_name() -> None:
     assert is_stop_command("금요일, 그만", call_name="금요일")
     assert not is_stop_command("금요일, 그만", call_name=_NAME)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "다시 말해 줘",
+        "프라이데이, 다시 말해 줘.",
+        "한 번 더 말해 줘",
+        "방금 뭐라고 했어?",
+        "뭐라고?",
+    ],
+)
+def test_short_repeat_phrases_ask_for_the_last_answer_again(text: str) -> None:
+    assert answer_command(text, call_name=_NAME) is AnswerCommand.REPEAT
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["계속해", "계속해 줘.", "프라이데이 계속", "이어서 말해 줘", "마저 말해 줘"],
+)
+def test_short_continue_phrases_ask_to_resume(text: str) -> None:
+    assert answer_command(text, call_name=_NAME) is AnswerCommand.CONTINUE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "더 자세히",
+        "짧게",
+        "그 메일 다시 말해 줘",
+        "음악 계속 틀어 줘",
+        "다시 말해 달라고 하면 어떻게 돼?",
+        "계속해서 비가 온대?",
+    ],
+)
+def test_other_sentences_are_not_answer_commands(text: str) -> None:
+    assert answer_command(text, call_name=_NAME) is None
+
+
+def test_yielding_the_gpu_is_explained_in_its_own_words() -> None:
+    yielded = notice_for_error("gpu_yielded")
+
+    assert "양보" in yielded
+    assert yielded in FIXED_NOTICES
+    # 최소 모드에서는 말을 알아듣지도 못하므로 그 안내로 말합니다.
+    assert notice_for_error("gpu_yielded", is_minimal_mode=True) == NOTICE_MINIMAL_MODE
 
 
 def test_unknown_error_codes_get_the_general_notice() -> None:

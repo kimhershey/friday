@@ -7,10 +7,10 @@
 from collections.abc import Sequence
 from pathlib import Path
 
-from deploy.commands import CommandResult
 from deploy.step import StepStatus
 from deploy.steps.tools import ChromeStep, InferenceServerStep, RequiredToolsStep
 from deploy.tests.fakes import FakeRunner, ok
+from shared.system.commands import CommandResult
 
 _ALL_PROGRAMS = {
     "node": "/bin/node",

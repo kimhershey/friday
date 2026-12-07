@@ -1,0 +1,182 @@
+/* 첫 설정 화면: 막 위에 왼쪽은 마크와 안내, 오른쪽은 단계의 창(시안 FirstRun: 1600px 화면에서 마크 340px, 창 760px). */
+
+.screen {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 32px clamp(24px, 8vw, 140px);
+  min-height: 100vh;
+  padding: 84px 24px 64px;
+  overflow: hidden;
+  /* 막을 내용 아래에 깔 수 있도록 쌓는 순서를 이 화면 안에서만 따진다. */
+  isolation: isolate;
+}
+
+.film {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgba(var(--frd-mark-film-rgb), 0.45);
+  pointer-events: none;
+}
+
+.corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+}
+
+.cornerTopLeft {
+  left: 10px;
+  top: 10px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerTopRight {
+  right: 10px;
+  top: 10px;
+  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerBottomLeft {
+  left: 10px;
+  bottom: 10px;
+  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.cornerBottomRight {
+  right: 10px;
+  bottom: 10px;
+  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
+}
+
+.intro {
+  flex: none;
+  width: 340px;
+  max-width: 100%;
+  text-align: center;
+}
+
+.mark {
+  width: 340px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+
+.caption {
+  position: relative;
+  margin-top: 20px;
+  padding: 12px 14px;
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+}
+
+.captionTitle {
+  margin: 0;
+  font-weight: 600;
+}
+
+.captionText {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.window {
+  position: relative;
+  flex: none;
+  width: 760px;
+  max-width: 100%;
+  min-height: 520px;
+  padding: 12px 14px;
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha-strong));
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+}
+
+.caption::before,
+.caption::after,
+.window::before,
+.window::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+
+.caption::before,
+.window::before {
+  left: -1px;
+  top: -1px;
+  border-left: 1.5px solid var(--frd-accent);
+  border-top: 1.5px solid var(--frd-accent);
+}
+
+.caption::after,
+.window::after {
+  right: -1px;
+  bottom: -1px;
+  border-right: 1.5px solid var(--frd-accent);
+  border-bottom: 1.5px solid var(--frd-accent);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin: -6px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+}
+
+.tab {
+  height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--frd-muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.tabActive {
+  font-weight: 600;
+  color: var(--frd-text);
+  border-bottom-color: var(--frd-accent);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: -2px;
+}
+
+.notice {
+  margin: 8px 0 0;
+  color: var(--frd-danger);
+}
+
+/* 좁은 화면에서는 마크를 줄여 창이 먼저 보이게 한다. */
+@media (max-width: 900px) {
+  .mark {
+    width: 180px;
+  }
+}

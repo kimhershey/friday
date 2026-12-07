@@ -17,7 +17,7 @@ from typing import Annotated
 
 from pydantic import Base64Bytes, BaseModel, ConfigDict, Field
 
-from shared.domain.display import ScreenMode
+from shared.domain.display import ScreenMode, SecondaryView
 from shared.domain.voice import (
     AUDIO_CHUNK_MAX_BYTES,
     LEVEL_BAND_COUNT,
@@ -29,6 +29,7 @@ from shared.domain.voice import (
     ListeningState,
     SpeechEndReason,
     UtteranceOutcome,
+    VoiceState,
 )
 
 # 호스트 에이전트 → 백엔드
@@ -42,6 +43,7 @@ KIND_UTTERANCE_END = "voice.utterance.end"
 KIND_UTTERANCE_CANCEL = "voice.utterance.cancel"
 KIND_SPEECH_SEGMENT_STARTED = "speech.segment.started"
 KIND_SPEECH_FINISHED = "speech.finished"
+KIND_VOICE_STOP = "voice.stop"
 # 백엔드 → 호스트 에이전트
 KIND_HOST_WELCOME = "host.welcome"
 KIND_DISPLAY_SET_MODE = "display.set_mode"
@@ -49,6 +51,7 @@ KIND_UTTERANCE_RESULT = "voice.utterance.result"
 KIND_SPEECH_AUDIO = "speech.audio"
 KIND_SPEECH_END = "speech.end"
 KIND_SPEECH_STOP = "speech.stop"
+KIND_VOICE_STATE = "voice.state"
 # 양방향
 KIND_LINK_PING = "link.ping"
 KIND_LINK_PONG = "link.pong"
@@ -60,6 +63,11 @@ HOST_LINK_PATH = "/links/host"
 # 자기소개에 적는 기능 이름. 백엔드는 이 기능이 있는 호스트 에이전트에만 해당 요청을 보냅니다.
 # 표시 창(막과 마크 창, 프라이데이 화면 창)과 트레이를 다룰 수 있음(HST-STAT-04).
 CAPABILITY_DISPLAY = "display"
+# 프라이데이의 상태를 트레이 아이콘으로 보일 수 있음(HST-STAT-01). 백엔드가 음성 상태를 알려 줍니다.
+CAPABILITY_STATUS = "status"
+
+# 자기소개에 적는 운영체제 판 번호의 최대 길이(글자). 보내는 쪽이 이 길이로 자릅니다.
+OS_VERSION_MAX_CHARACTERS = 64
 
 _Level = Annotated[int, Field(ge=LEVEL_MIN, le=LEVEL_MAX)]
 _Identifier = Annotated[str, Field(min_length=1, max_length=64)]
@@ -89,11 +97,13 @@ class HostHello(_Message):
 
     @param agent_version: 호스트 에이전트의 버전
     @param platform: 운영체제 이름(예: win32)
+    @param os_version: 운영체제의 판 번호(예: 10.0.22631). 알리지 않는 옛 에이전트는 빈 글
     @param capabilities: 이 호스트 에이전트가 수행할 수 있는 기능 이름 목록
     """
 
     agent_version: str
     platform: str
+    os_version: Annotated[str, Field(max_length=OS_VERSION_MAX_CHARACTERS)] = ""
     capabilities: list[str] = Field(default_factory=list)
 
 
@@ -166,9 +176,15 @@ class DisplayMode(_Message):
     백엔드가 모드를 바꾸라고 할 때(`display.set_mode`) 함께 씁니다.
 
     @param mode: 화면 모드
+    @param secondary: 보조 모니터에 띄울 것(UI-11). 백엔드가 알릴 때만 싣고, 호스트 에이전트가 모드를 알릴 때는 비웁니다.
+    @param is_automatic: 사용자가 시킨 것이 아니라 백엔드가 스스로 바꾸는 모드인지(눈으로 봐야 할 내용이
+        생겼을 때, UI-12). 화면을 독점하는 프로그램이 앞에 있고 그 위에 띄우지 않기로 했으면 호스트
+        에이전트는 따르지 않고 지금의 모드를 다시 알립니다.
     """
 
     mode: ScreenMode
+    secondary: SecondaryView | None = None
+    is_automatic: bool = False
 
 
 class UtteranceStart(_Message):
@@ -290,3 +306,24 @@ class SpeechFinished(_Message):
 
     speech_id: _Identifier
     reason: SpeechEndReason
+
+
+class VoiceStateNotice(_Message):
+    """
+    화면에 알리는 음성 상태가 바뀌었음을 호스트 에이전트에 알리는 메시지(HST-STAT-01).
+
+    호스트 에이전트는 듣기 상태만 알고, 생각하는 중이나 수행 중은 백엔드만 압니다. 트레이 아이콘이
+    화면의 마크와 같은 상태를 보이도록, 붙었을 때 한 번 보내고 그 뒤로는 바뀔 때마다 보냅니다.
+
+    @param state: 지금의 음성 상태
+    """
+
+    state: VoiceState
+
+
+class VoiceStop(_Message):
+    """
+    호스트 에이전트에서 긴급 정지를 눌렀다는 알림(HST-STAT-03, NF-11).
+
+    호스트 에이전트는 듣던 말과 내던 소리를 이미 멈췄습니다. 백엔드는 하던 답을 멈춥니다.
+    """

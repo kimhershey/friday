@@ -139,6 +139,14 @@ class SileroSpeechDetector:
         self._left = np.zeros(0, dtype=np.float32)
         self._is_speech = False
 
+    def set_threshold(self, threshold: float) -> None:
+        """
+        말소리로 보는 확률의 문턱을 바꿉니다. 다음 창부터 따릅니다(호출어 감도, UI-06).
+
+        @param threshold: 확률이 이 값 이상이면 말소리로 봅니다.
+        """
+        self._threshold = threshold
+
     def is_speech(self, frame: bytes) -> bool:
         """
         토막 하나가 말소리인지 알려 줍니다.

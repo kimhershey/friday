@@ -1,12 +1,12 @@
 /**
  * @file SlotBoardSection.tsx
- * @description 모델 창(FW-01)의 자리 배정 탭 — 자리마다 모델을 고르고 GPU 메모리 예산 안에서 저장합니다.
+ * @description 모델 창(FW-01)의 자리 배정 탭 — 운영 모드(일반, 양보)마다 자리에 넣을 모델을 고르고 GPU 메모리 예산 안에서 저장합니다.
  * @module features/models/components/slot-board/SlotBoardSection
  */
 
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import { SAVED_NOTICE_CODE, useSlotBoard, type SlotNotice } from "@/features/models/hooks/useSlotBoard";
@@ -21,7 +21,10 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./SlotBoardSection.module.css";
 
-const OPERATING_MODE = "normal";
+/** 자리를 배정할 수 있는 운영 모드. 최소 모드는 GPU에 아무것도 올리지 않으므로 배정이 없습니다. */
+const BOARD_MODES = ["normal", "yield"] as const;
+
+type BoardMode = (typeof BOARD_MODES)[number];
 const BUDGET_EXCEEDED_CODE = "gpu_budget_exceeded";
 /** 고른 모델이 없다는 뜻으로 select에 쓰는 값. */
 const EMPTY_VALUE = "";
@@ -160,8 +163,10 @@ function SlotRowItem({ slot, models, selectedId, onChange }: SlotRowItemProps): 
  */
 export function SlotBoardSection({ models }: SlotBoardSectionProps): ReactNode {
   const { strings, t } = useLocale();
+  const [mode, setMode] = useState<BoardMode>("normal");
   const { board, assignments, isDirty, isSaving, notice, change, save, revert } =
-    useSlotBoard(OPERATING_MODE);
+    useSlotBoard(mode);
+  const modeSelectId = useId();
   const labels = strings.models.slots;
 
   /** 안내의 코드를 문구로 바꿉니다. 예산을 넘은 경우에는 넘는 양을 함께 적습니다. */
@@ -183,6 +188,26 @@ export function SlotBoardSection({ models }: SlotBoardSectionProps): ReactNode {
 
   return (
     <div>
+      <div className={styles.modeLine}>
+        <label className={styles.modeLabel} htmlFor={modeSelectId}>
+          {labels.mode}
+        </label>
+        {/* 고치던 것이 있으면 저장하거나 되돌린 뒤에 모드를 바꿉니다. */}
+        <select
+          id={modeSelectId}
+          className={styles.select}
+          value={mode}
+          disabled={isDirty || isSaving}
+          onChange={(event) => setMode(event.target.value as BoardMode)}
+        >
+          {BOARD_MODES.map((boardMode) => (
+            <option key={boardMode} value={boardMode}>
+              {strings.hud.system.mode[boardMode]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {mode === "yield" && <p className={styles.modeNote}>{labels.yieldNote}</p>}
       <GpuCard board={board} />
       <div className={styles.columns} aria-hidden="true">
         <span>{labels.columns.slot}</span>

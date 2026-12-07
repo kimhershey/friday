@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.errors import ApiError
 from backend.app.schemas.model_evals import (
@@ -293,16 +294,41 @@ class ModelEvalService:
                 raise _not_found(model_id)
             runs = EvalRunRepository(session)
             run = (await runs.latest_for_models([model_id])).get(model_id)
-            if run is not None and run.status == EvalRunStatus.RUNNING.value:
-                jobs = JobsRepository(session)
-                job = await jobs.get(run.job_id) if run.job_id is not None else None
-                if job is not None:
-                    await jobs.request_cancel(job.id)
-                    await session.refresh(job)
-                # 작업이 이미 끝났거나 아무도 집어 가지 않았으면, 뒷정리할 처리기가 없으므로 여기서 실패로 적습니다.
-                if job is None or JobStatus(job.status) in FINISHED_JOB_STATUSES:
-                    await runs.mark_failed(run.id, _CANCELLED_CODE, finished_at=self._now())
+            if run is not None:
+                await self._cancel_run(session, run)
         return await self.get_board()
+
+    async def cancel_job(self, payload: Mapping[str, object]) -> None:
+        """
+        작업 창에서 평가 작업을 취소할 때, 그 작업이 돌리던 평가를 멈춥니다.
+        모델 창의 평가 취소와 같은 길이라 평가의 기록에도 취소로 남습니다.
+
+        @param payload: 작업에 넘긴 값(돌리던 평가의 번호가 들어 있음)
+        """
+        raw = payload.get(EVAL_RUN_ID_PAYLOAD_KEY)
+        try:
+            eval_run_id = uuid.UUID(str(raw))
+        except ValueError:
+            return
+        async with session_scope(self._session_factory) as session:
+            run = await EvalRunRepository(session).get(eval_run_id)
+            if run is not None:
+                await self._cancel_run(session, run)
+
+    async def _cancel_run(self, session: AsyncSession, run: EvalRunRow) -> None:
+        """돌리는 중인 평가 하나를 멈춥니다. 돌리는 중이 아니면 아무것도 하지 않습니다."""
+        if run.status != EvalRunStatus.RUNNING.value:
+            return
+        jobs = JobsRepository(session)
+        job = await jobs.get(run.job_id) if run.job_id is not None else None
+        if job is not None:
+            await jobs.request_cancel(job.id)
+            await session.refresh(job)
+        # 작업이 이미 끝났거나 아무도 집어 가지 않았으면, 뒷정리할 처리기가 없으므로 여기서 실패로 적습니다.
+        if job is None or JobStatus(job.status) in FINISHED_JOB_STATUSES:
+            await EvalRunRepository(session).mark_failed(
+                run.id, _CANCELLED_CODE, finished_at=self._now()
+            )
 
     async def replace(self, model_id: uuid.UUID) -> EvalBoardView:
         """

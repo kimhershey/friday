@@ -16,7 +16,9 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
+from backend.app.core.errors import ApiError
 from backend.app.repositories.conversation_repository import ConversationRepository
+from backend.app.schemas.feedback import CorrectedToolCall, FeedbackBody
 from backend.app.services.feedback_service import FeedbackService
 from backend.app.services.tool_grading import decide_grade
 from backend.app.tools.base import ToolContext, ToolError
@@ -35,6 +37,7 @@ from shared.config.settings import FeedbackSettings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.tables.feedback import FeedbackEventRow
 from shared.db.tables.settings import SettingRow
+from shared.domain.feedback import ReasonTag
 from shared.domain.tools import PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.service_token import build_authorization_value
 
@@ -187,6 +190,101 @@ async def test_a_corrected_answer_marks_the_original_as_bad(
     assert (await _items(client, conversation_id))[0]["corrected_text"] == "서울입니다"
 
 
+async def test_a_correct_tool_call_is_kept_with_the_corrected_answer(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    conversation_id, answers = await _conversation(
+        db_engine, _plain_turn("내일 서울 날씨는?", "모르겠습니다")
+    )
+    tool_call = {"name": "web_search", "arguments": {"query": "내일 서울 날씨"}}
+
+    view = await _leave(
+        client,
+        answers[0],
+        corrected_text="검색해 보니 맑습니다",
+        reason_tags=["wrong_tool"],
+        corrected_tool_call=tool_call,
+    )
+
+    assert view["corrected_tool_call"] == tool_call
+    assert (await _items(client, conversation_id))[0]["corrected_tool_call"] == tool_call
+
+
+async def test_no_tool_can_be_the_correct_tool_call(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    _, answers = await _conversation(db_engine, _web_turn("안녕?", "페이지에 따르면 안녕하세요"))
+
+    view = await _leave(
+        client, answers[0], corrected_text="안녕하세요", corrected_tool_call={"name": "none"}
+    )
+
+    assert view["corrected_tool_call"] == {"name": "none", "arguments": {}}
+
+
+async def test_a_plain_correction_has_no_tool_call(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    _, answers = await _conversation(db_engine, _plain_turn("수도는?", "부산입니다"))
+
+    view = await _leave(client, answers[0], corrected_text="서울입니다")
+
+    assert view["corrected_tool_call"] is None
+
+
+async def test_an_unregistered_tool_is_refused_as_the_correct_tool(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    _, answers = await _conversation(db_engine, _plain_turn("질문", "답"))
+
+    response = await client.post(
+        f"/messages/{answers[0]}/feedback",
+        json={"corrected_text": "고친 답", "corrected_tool_call": {"name": "no_such_tool"}},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "feedback_tool_unknown"
+
+
+async def test_a_tool_that_is_gone_can_be_left_again_with_other_reasons(
+    db_engine: AsyncEngine,
+) -> None:
+    _, answers = await _conversation(db_engine, _plain_turn("질문", "답"))
+    known = {"mcp_notes_search"}
+    service = FeedbackService(
+        session_factory=create_session_factory(db_engine),
+        collection_default=True,
+        is_known_tool=lambda name: name in known,
+    )
+    message_id = uuid.UUID(answers[0])
+    tool_call = CorrectedToolCall(name="mcp_notes_search", arguments={"query": "회의"})
+    await service.leave(
+        message_id,
+        FeedbackBody(corrected_text="고친 답", corrected_tool_call=tool_call),
+        channel=RequestChannel.SCREEN,
+    )
+
+    # 그 도구가 등록부에서 빠진 뒤에도, 같은 이름은 이유만 바꿔 다시 남길 수 있습니다.
+    known.clear()
+    again = await service.leave(
+        message_id,
+        FeedbackBody(
+            corrected_text="고친 답",
+            reason_tags=[ReasonTag.WRONG_TOOL],
+            corrected_tool_call=tool_call,
+        ),
+        channel=RequestChannel.SCREEN,
+    )
+    other = FeedbackBody(
+        corrected_text="고친 답", corrected_tool_call=CorrectedToolCall(name="mcp_other")
+    )
+
+    assert again.corrected_tool_call == tool_call
+    with pytest.raises(ApiError) as refused:
+        await service.leave(message_id, other, channel=RequestChannel.SCREEN)
+    assert refused.value.code == "feedback_tool_unknown"
+
+
 async def test_a_new_rating_replaces_the_old_one_but_history_is_kept(
     client: httpx.AsyncClient, db_engine: AsyncEngine
 ) -> None:
@@ -238,6 +336,15 @@ async def test_feedback_can_be_left_again_after_withdrawing(
         {"corrected_text": "   "},
         {"rating": "bad", "reason_tags": ["wrong_fact", "wrong_fact"]},
         {"rating": "bad", "reason_tags": ["no_such_tag"]},
+        # 올바른 도구 호출은 고친 답과 함께만 적습니다.
+        {"rating": "bad", "corrected_tool_call": {"name": "web_search"}},
+        {"corrected_text": "답", "corrected_tool_call": {"name": ""}},
+        {"corrected_text": "답", "corrected_tool_call": {"name": "none", "arguments": {"a": 1}}},
+        {"corrected_text": "답", "corrected_tool_call": {"name": "web_search", "arguments": []}},
+        {
+            "corrected_text": "답",
+            "corrected_tool_call": {"name": "web_search", "arguments": {"query": "가" * 4000}},
+        },
     ],
 )
 async def test_malformed_feedback_is_refused(

@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from scheduler.gpu.ports import GpuMemory, GpuProbe
+from scheduler.gpu.ports import GpuMemory, GpuProbe, RunningProgramProbe
 from scheduler.settings import SchedulerSettings
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
 from scheduler.watch.registry import ExecutionUnitSpec
@@ -29,8 +29,12 @@ from shared.config.settings import (
     LoggingSettings,
     ScheduleClockSettings,
     SchedulerAgentLinkSettings,
+    SpeechLinkSettings,
+    SpeechServerSettings,
     StartupSettings,
     StorageSettings,
+    SttEngineSettings,
+    TtsEngineSettings,
     WakeSettings,
     WatchSettings,
     WebEndpointSettings,
@@ -157,6 +161,13 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "inference_server": InferenceServerSettings(_env_file=None),
         "engine_link": EngineLinkSettings(_env_file=None),
         "gpu": GpuSettings(_env_file=None),
+        # 시험에서는 음성 서버를 띄우지 않습니다. 띄우는 시험은 따로 켭니다.
+        "speech_servers": SpeechServerSettings(
+            stt_enabled=False, tts_enabled=False, _env_file=None
+        ),
+        "speech_link": SpeechLinkSettings(_env_file=None),
+        "stt": SttEngineSettings(_env_file=None),
+        "tts": TtsEngineSettings(_env_file=None),
         "feedback": FeedbackSettings(_env_file=None),
         "auto_score": AutoScoreSettings(_env_file=None),
         "backup": BackupSettings(_env_file=None),
@@ -200,3 +211,25 @@ def build_gguf(metadata: dict[str, Any], *, version: int = 3, tail: bytes = b"")
     """
     body = b"".join(_gguf_string(key) + _gguf_value(value) for key, value in metadata.items())
     return b"GGUF" + struct.pack("<IQQ", version, 0, len(metadata)) + body + tail
+
+
+class RecordingUnitNotifier:
+    """거듭 멈췄다고 알려 온 실행 단위의 이름과 횟수를 적어 두는 가짜(PW-07)."""
+
+    def __init__(self) -> None:
+        self.notified: list[tuple[str, int]] = []
+
+    async def notify_unit(self, unit_name: str, failure_count: int) -> None:
+        self.notified.append((unit_name, failure_count))
+
+
+class FakeProgramProbe(RunningProgramProbe):
+    """테스트가 정해 준 프로그램이 켜져 있다고 답하는 가짜 탐침."""
+
+    def __init__(self, names: set[str] | None = None) -> None:
+        self.names: set[str] | None = names if names is not None else set()
+
+    async def list_names(self) -> frozenset[str] | None:
+        if self.names is None:
+            return None
+        return frozenset(self.names)

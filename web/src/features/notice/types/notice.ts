@@ -1,9 +1,9 @@
 /**
  * @file notice.ts
- * @description 알림 판(HD-06)의 타입 — 지금 울리는 알람과 알림, 예약을 수행한 결과입니다.
+ * @description 알림 판(HD-06)의 타입 — 지금 울리는 알람과 알림, 예약을 수행한 결과, 음성을 만들지 못한다는 알림입니다.
  * @module features/notice/types/notice
  *
- * 낱말은 백엔드(backend/app/schemas/alarms.py)와 같습니다.
+ * 낱말은 백엔드(backend/app/schemas/alarms.py, voice_status.py)와 같습니다.
  */
 
 /** 상태 스트림에서 울리는 알람과 알림의 목록을 알리는 사건의 이름. 백엔드와 같습니다. */
@@ -11,6 +11,9 @@ export const ALARMS_EVENT = "alarms";
 
 /** 상태 스트림에서 닫지 않은 결과의 목록을 알리는 사건의 이름. 백엔드와 같습니다. */
 export const SCHEDULE_RESULTS_EVENT = "schedule_results";
+
+/** 상태 스트림에서 음성을 만들 수 있는지를 알리는 사건의 이름. 백엔드(schemas/voice_status.py)와 같습니다. */
+export const SPEECH_OUTPUT_EVENT = "speech_output";
 
 /** "5분 뒤 다시" 단추가 미루는 시간(분). */
 export const SNOOZE_MINUTES = 5;
