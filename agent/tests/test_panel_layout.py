@@ -32,6 +32,16 @@ def _area_at(x: int, y: int) -> MonitorArea | None:
     return None
 
 
+def _near_at(x: int, y: int) -> MonitorArea | None:
+    def distance(area: MonitorArea) -> int:
+        rect = area.rect
+        across = max(rect.left - x, 0, x - (rect.left + rect.width - 1))
+        down = max(rect.top - y, 0, y - (rect.top + rect.height - 1))
+        return across + down
+
+    return min((_MAIN, _LEFT), key=distance)
+
+
 def _frame(
     name: str,
     *,
@@ -224,6 +234,31 @@ def test_a_moved_window_leaves_its_stack_and_uses_the_scale_of_its_monitor() -> 
 
 def test_a_window_whose_monitor_is_gone_returns_home() -> None:
     rects = layout_panels({"panel-chat": _frame("chat", place=(9000, 100))}, _MAIN, _area_at)
+
+    assert rects["panel-chat"] == ScreenRect(left=42, top=42, width=450, height=300)
+
+
+def test_a_window_pushed_a_little_past_the_left_edge_stays_where_it_was_put() -> None:
+    # 왼쪽 위 귀퉁이는 어느 모니터에도 없지만, 창은 왼쪽 모니터에 걸쳐 있습니다.
+    frames = {"panel-chat": _frame("chat", place=(-1100, 300))}
+
+    rects = layout_panels(frames, _MAIN, _area_at, _near_at)
+
+    assert rects["panel-chat"] == ScreenRect(left=-1100, top=300, width=300, height=200)
+
+
+def test_a_window_pushed_above_the_top_edge_is_brought_down_on_the_same_monitor() -> None:
+    frames = {"panel-chat": _frame("chat", place=(500, -30))}
+
+    rects = layout_panels(frames, _MAIN, _area_at, _near_at)
+
+    assert rects["panel-chat"] == ScreenRect(left=500, top=0, width=450, height=300)
+
+
+def test_a_window_far_from_every_monitor_returns_home_even_with_a_nearest_monitor() -> None:
+    frames = {"panel-chat": _frame("chat", place=(9000, 100))}
+
+    rects = layout_panels(frames, _MAIN, _area_at, _near_at)
 
     assert rects["panel-chat"] == ScreenRect(left=42, top=42, width=450, height=300)
 

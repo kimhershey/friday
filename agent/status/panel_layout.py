@@ -286,10 +286,40 @@ def _fit_home(left: int, top: int, width: int, height: int, area: MonitorArea) -
     return fitted_left, fitted_top
 
 
+def _area_of_place(
+    frame: PanelFrame,
+    area_at: Callable[[int, int], MonitorArea | None],
+    near_at: Callable[[int, int], MonitorArea | None] | None,
+) -> MonitorArea | None:
+    """
+    옮긴 창이 놓일 모니터를 찾습니다.
+
+    왼쪽 위 귀퉁이가 모니터 안이면 그 모니터입니다. 귀퉁이만 화면 밖으로 나갔고 창이 가장 가까운 모니터에
+    걸쳐 있으면 그 모니터로 봅니다(창을 화면 왼쪽이나 위로 조금 넘겨 놓았을 때 처음 자리로 튀지 않게).
+    어느 모니터에도 걸치지 않으면(그 모니터를 뽑았을 때) None입니다.
+    """
+    if frame.place is None:
+        return None
+    x, y = frame.place
+    area = area_at(x, y)
+    if area is not None or near_at is None:
+        return area
+    near = near_at(x, y)
+    if near is None:
+        return None
+    rect = near.rect
+    width = _scaled(frame.width, near.scale)
+    height = _scaled(frame.height, near.scale)
+    is_across = x < rect.left + rect.width and x + width > rect.left
+    is_down = y < rect.top + rect.height and y + height > rect.top
+    return near if is_across and is_down else None
+
+
 def layout_panels(
     frames: Mapping[str, PanelFrame],
     home: MonitorArea,
     area_at: Callable[[int, int], MonitorArea | None],
+    near_at: Callable[[int, int], MonitorArea | None] | None = None,
 ) -> dict[str, ScreenRect]:
     """
     창마다 놓을 자리와 크기를 정합니다.
@@ -297,6 +327,8 @@ def layout_panels(
     @param frames: 창의 이름(key)마다 화면이 알린 것
     @param home: 처음 자리를 재는 모니터(마크를 띄우는 모니터)
     @param area_at: 기억해 둔 자리가 놓인 모니터를 찾는 함수. 그 자리에 모니터가 없으면 None
+    @param near_at: 그 자리에서 가장 가까운 모니터를 찾는 함수. 창의 왼쪽 위 귀퉁이만 화면 밖으로 나간
+        창(왼쪽이나 위로 조금 넘긴 창)을 그 모니터의 창으로 보는 데 씁니다. 없으면 그런 창은 처음 자리로 갑니다.
     @returns: 띄울 창의 자리와 크기(실제 화소). 내용이 없는 창은 들어 있지 않습니다.
     """
     rects: dict[str, ScreenRect] = {}
@@ -306,7 +338,7 @@ def layout_panels(
     for key, frame in frames.items():
         if frame.is_empty:
             continue
-        area = None if frame.place is None else area_at(*frame.place)
+        area = None if frame.place is None else _area_of_place(frame, area_at, near_at)
         if frame.place is None or area is None:
             homeless[key] = frame
             continue

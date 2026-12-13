@@ -1297,7 +1297,12 @@ if sys.platform == "win32":
                     for key, window in panels.items()
                     if window.is_wanted and window.frame is not None
                 }
-                rects = layout_panels(frames, home, lambda x, y: _monitor_area(x, y, nearest=False))
+                rects = layout_panels(
+                    frames,
+                    home,
+                    lambda x, y: _monitor_area(x, y, nearest=False),
+                    lambda x, y: _monitor_area(x, y, nearest=True),
+                )
             for key, window in panels.items():
                 rect = rects.get(key)
                 if rect is None:
