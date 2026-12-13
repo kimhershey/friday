@@ -1,6 +1,6 @@
 """
 @file window_positions.py
-@description schema 계층 — 떠 있는 창(메뉴와 기능 창)을 끌어 옮긴 자리의 모양입니다(UI-17).
+@description schema 계층 — 떠 있는 창(메뉴와 기능 창)과 판마다 따로 띄운 창을 끌어 옮긴 자리의 모양입니다(UI-17, UX-02).
 @module backend.app.schemas.window_positions
 """
 
@@ -8,9 +8,13 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from shared.domain.display import WINDOW_POSITION_MAX
+from shared.domain.display import WINDOW_POSITION_MAX, WINDOW_POSITION_MIN
 
 Coordinate = Annotated[int, Field(ge=0, le=WINDOW_POSITION_MAX, strict=True)]
+# 모든 모니터를 잇는 좌표. 주 모니터의 왼쪽이나 위에 있는 모니터에서는 음수입니다.
+DesktopCoordinate = Annotated[
+    int, Field(ge=WINDOW_POSITION_MIN, le=WINDOW_POSITION_MAX, strict=True)
+]
 
 
 class _Schema(BaseModel):
@@ -39,3 +43,25 @@ class WindowPositionsView(_Schema):
     """
 
     positions: dict[str, WindowPosition]
+
+
+class WindowPlace(_Schema):
+    """
+    판마다 따로 띄운 창의 왼쪽 위 모서리가 놓인 자리(실제 화소, 모든 모니터를 잇는 좌표).
+
+    @param x: 주 모니터의 왼쪽 끝에서 떨어진 거리. 그 왼쪽의 모니터에서는 음수입니다.
+    @param y: 주 모니터의 위쪽 끝에서 떨어진 거리. 그 위의 모니터에서는 음수입니다.
+    """
+
+    x: DesktopCoordinate
+    y: DesktopCoordinate
+
+
+class WindowPlacesView(_Schema):
+    """
+    판마다 따로 띄운 창을 옮긴 자리.
+
+    @param places: 창의 이름마다의 자리. 옮긴 적이 없는 창은 들어 있지 않습니다(처음 자리에 뜸).
+    """
+
+    places: dict[str, WindowPlace]

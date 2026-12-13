@@ -1,12 +1,13 @@
 """
 @file display_options_service.py
-@description service 계층 — 설정 창의 화면 탭이 보고 바꾸는 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터)을 맡습니다(UI-12).
+@description service 계층 — 설정 창의 화면 탭이 보고 바꾸는 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터, 판을 늘 위에 두기)을 맡습니다(UI-12, UX-01).
 @module backend.app.services.display_options_service
 
 막과 마크의 창은 호스트 에이전트가 띄웁니다. 이 서비스는 지금 값을 호스트 에이전트에 묻고,
 바꿀 때는 호스트 에이전트가 받아들인 값만 settings 테이블에 적어 둡니다. 호스트 에이전트가
 다시 붙으면(재시작) 적어 둔 값을 알려 줍니다. 환경변수(FRIDAY_AGENT_DISPLAY_OVER_FULLSCREEN,
-FRIDAY_AGENT_DISPLAY_CAPTURE_EXCLUDED, FRIDAY_AGENT_DISPLAY_MARK_MONITOR)의 값은 처음 값입니다.
+FRIDAY_AGENT_DISPLAY_CAPTURE_EXCLUDED, FRIDAY_AGENT_DISPLAY_MARK_MONITOR,
+FRIDAY_AGENT_DISPLAY_PANELS_ON_TOP)의 값은 처음 값입니다.
 """
 
 import asyncio
@@ -46,6 +47,7 @@ DISPLAY_OPTIONS_PREFIX = "display_options."
 OVER_FULLSCREEN_KEY = "display_options.over_fullscreen"
 CAPTURE_INCLUDED_KEY = "display_options.capture_included"
 MARK_MONITOR_KEY = "display_options.mark_monitor"
+PANELS_ON_TOP_KEY = "display_options.panels_on_top"
 
 # 호스트 에이전트가 명령을 끝내야 하는 시간(초).
 _TIMEOUT_SECONDS = 10.0
@@ -67,6 +69,7 @@ def _view(data: DisplayOptionsData) -> DisplayOptionsView:
         over_fullscreen=data.over_fullscreen,
         capture_included=data.capture_included,
         mark_monitor=data.mark_monitor,
+        panels_on_top=data.panels_on_top,
     )
 
 
@@ -139,6 +142,7 @@ class DisplayOptionsService:
             over_fullscreen=body.over_fullscreen,
             capture_included=body.capture_included,
             mark_monitor=body.mark_monitor,
+            panels_on_top=body.panels_on_top,
         )
 
         # 1) 호스트 에이전트가 새 값을 쓰게 합니다.
@@ -161,11 +165,15 @@ class DisplayOptionsService:
                 await settings.set(CAPTURE_INCLUDED_KEY, body.capture_included)
             if body.mark_monitor is not None:
                 await settings.set(MARK_MONITOR_KEY, body.mark_monitor.value)
+            if body.panels_on_top is not None:
+                await settings.set(PANELS_ON_TOP_KEY, body.panels_on_top)
         logger.info(
-            "표시 창의 설정을 바꿨습니다 (over_fullscreen=%s, capture_included=%s, mark_monitor=%s)",
+            "표시 창의 설정을 바꿨습니다 "
+            "(over_fullscreen=%s, capture_included=%s, mark_monitor=%s, panels_on_top=%s)",
             data.over_fullscreen,
             data.capture_included,
             data.mark_monitor.value,
+            data.panels_on_top,
         )
         return _view(data)
 
@@ -180,12 +188,15 @@ class DisplayOptionsService:
         over_fullscreen = _read_flag(stored.get(OVER_FULLSCREEN_KEY))
         capture_included = _read_flag(stored.get(CAPTURE_INCLUDED_KEY))
         mark_monitor = _read_mark_monitor(stored.get(MARK_MONITOR_KEY))
-        if over_fullscreen is None and capture_included is None and mark_monitor is None:
+        panels_on_top = _read_flag(stored.get(PANELS_ON_TOP_KEY))
+        remembered = (over_fullscreen, capture_included, mark_monitor, panels_on_top)
+        if all(value is None for value in remembered):
             return
         arguments = DisplayOptionsSetArguments(
             over_fullscreen=over_fullscreen,
             capture_included=capture_included,
             mark_monitor=mark_monitor,
+            panels_on_top=panels_on_top,
         )
         try:
             await self._control.run(

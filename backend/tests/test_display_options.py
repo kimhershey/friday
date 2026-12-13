@@ -22,6 +22,7 @@ from backend.app.services.display_options_service import (
     CAPTURE_INCLUDED_KEY,
     MARK_MONITOR_KEY,
     OVER_FULLSCREEN_KEY,
+    PANELS_ON_TOP_KEY,
 )
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
@@ -47,7 +48,7 @@ pytestmark = pytest.mark.db
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/display"
-_KEYS = (OVER_FULLSCREEN_KEY, CAPTURE_INCLUDED_KEY, MARK_MONITOR_KEY)
+_KEYS = (OVER_FULLSCREEN_KEY, CAPTURE_INCLUDED_KEY, MARK_MONITOR_KEY, PANELS_ON_TOP_KEY)
 
 
 def _status(
@@ -55,12 +56,14 @@ def _status(
     over_fullscreen: bool = False,
     capture_included: bool = False,
     mark_monitor: MarkMonitor = MarkMonitor.PRIMARY,
+    panels_on_top: bool = True,
 ) -> DisplayOptionsData:
     """호스트 에이전트가 알리는 상태."""
     return DisplayOptionsData(
         over_fullscreen=over_fullscreen,
         capture_included=capture_included,
         mark_monitor=mark_monitor,
+        panels_on_top=panels_on_top,
     )
 
 
@@ -142,6 +145,7 @@ async def test_options_come_from_the_host_agent(
         "over_fullscreen": True,
         "capture_included": False,
         "mark_monitor": "second",
+        "panels_on_top": True,
     }
 
 
@@ -154,6 +158,7 @@ async def test_no_host_agent_is_reported(client: httpx.AsyncClient) -> None:
         "over_fullscreen": None,
         "capture_included": None,
         "mark_monitor": None,
+        "panels_on_top": None,
     }
 
 
@@ -193,6 +198,7 @@ async def test_a_changed_option_is_applied_and_remembered(
         "over_fullscreen": True,
         "capture_included": None,
         "mark_monitor": None,
+        "panels_on_top": None,
     }
     assert response.status_code == 200
     assert response.json()["over_fullscreen"] is True
@@ -204,9 +210,15 @@ async def test_a_changed_option_is_applied_and_remembered(
 async def test_every_option_can_be_changed_at_once(
     client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
 ) -> None:
-    body = {"over_fullscreen": False, "capture_included": True, "mark_monitor": "second"}
+    body = {
+        "over_fullscreen": False,
+        "capture_included": True,
+        "mark_monitor": "second",
+        "panels_on_top": False,
+    }
     changing = asyncio.create_task(client.put(_PATH, json=body))
-    request = await _answer(agent, _status(capture_included=True, mark_monitor=MarkMonitor.SECOND))
+    status = _status(capture_included=True, mark_monitor=MarkMonitor.SECOND, panels_on_top=False)
+    request = await _answer(agent, status)
     response = await changing
 
     assert request["arguments"] == body
@@ -215,6 +227,7 @@ async def test_every_option_can_be_changed_at_once(
     assert await _stored(db_engine, OVER_FULLSCREEN_KEY) is False
     assert await _stored(db_engine, CAPTURE_INCLUDED_KEY) is True
     assert await _stored(db_engine, MARK_MONITOR_KEY) == "second"
+    assert await _stored(db_engine, PANELS_ON_TOP_KEY) is False
 
 
 @pytest.mark.parametrize(
@@ -225,6 +238,7 @@ async def test_every_option_can_be_changed_at_once(
         {"capture_included": "true"},
         {"mark_monitor": "third"},
         {"mark_monitor": 2},
+        {"panels_on_top": "no"},
         {"capture_excluded": True},
     ],
 )
@@ -268,12 +282,14 @@ async def test_remembered_options_are_sent_when_the_agent_connects(
         settings = SettingsRepository(session)
         await settings.set(CAPTURE_INCLUDED_KEY, True)
         await settings.set(MARK_MONITOR_KEY, "second")
+        await settings.set(PANELS_ON_TOP_KEY, False)
 
     host: HostConnectionService = app.state.host_connection_service
     link = FakeAgentLink()
     serving = asyncio.create_task(host.serve(link))
     await link.hello(capabilities=(CAPABILITY_CONTROL,))
-    request = await _answer(link, _status(capture_included=True, mark_monitor=MarkMonitor.SECOND))
+    status = _status(capture_included=True, mark_monitor=MarkMonitor.SECOND, panels_on_top=False)
+    request = await _answer(link, status)
     await asyncio.sleep(0)
 
     assert request["command"] == COMMAND_DISPLAY_OPTIONS_SET
@@ -281,6 +297,7 @@ async def test_remembered_options_are_sent_when_the_agent_connects(
         "over_fullscreen": None,
         "capture_included": True,
         "mark_monitor": "second",
+        "panels_on_top": False,
     }
     assert host.is_connected is True
     link.disconnect()

@@ -1,6 +1,6 @@
 """
 @file test_window_positions.py
-@description 떠 있는 창을 옮긴 자리를 기억하고 처음 자리로 되돌리는 API의 테스트입니다(UI-17).
+@description 떠 있는 창과 판마다 따로 띄운 창을 옮긴 자리를 기억하고 처음 자리로 되돌리는 API의 테스트입니다(UI-17, UX-02).
 @module backend.tests.test_window_positions
 """
 
@@ -12,22 +12,33 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
-from backend.app.services.window_position_service import WINDOW_POSITIONS_KEY
+from backend.app.services.window_position_service import (
+    WINDOW_PLACES_KEY,
+    WINDOW_POSITIONS_KEY,
+)
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.display import FLOATING_WINDOW_NAMES, FeatureWindow
+from shared.domain.display import (
+    FLOATING_WINDOW_NAMES,
+    PANEL_WINDOW_IDS,
+    PLACED_WINDOW_NAMES,
+    FeatureWindow,
+)
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/window-positions"
+_PLACES = "/settings/window-positions/places"
 
 
 async def _forget(db_engine: AsyncEngine) -> None:
     async with session_scope(create_session_factory(db_engine)) as session:
-        await SettingsRepository(session).delete(WINDOW_POSITIONS_KEY)
+        settings = SettingsRepository(session)
+        await settings.delete(WINDOW_POSITIONS_KEY)
+        await settings.delete(WINDOW_PLACES_KEY)
 
 
 @pytest.fixture(autouse=True)
@@ -158,3 +169,83 @@ async def test_window_positions_need_the_web_token(app: FastAPI) -> None:
         assert (await http.get(_PATH)).status_code == 401
         assert (await http.put(f"{_PATH}/menu", json={"x": 1, "y": 2})).status_code == 401
         assert (await http.delete(_PATH)).status_code == 401
+        assert (await http.get(_PLACES)).status_code == 401
+        assert (await http.put(f"{_PLACES}/chat", json={"x": 1, "y": 2})).status_code == 401
+
+
+# ── 판마다 따로 띄운 창의 자리(UX-02) ───────────────────────
+
+
+def test_every_panel_but_the_shared_one_can_be_placed() -> None:
+    # float 창은 그 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
+    assert FLOATING_WINDOW_NAMES | (set(PANEL_WINDOW_IDS) - {"float"}) == PLACED_WINDOW_NAMES
+
+
+async def test_a_window_on_a_monitor_to_the_left_keeps_its_negative_place(
+    client: httpx.AsyncClient,
+) -> None:
+    await client.put(f"{_PLACES}/chat", json={"x": -900, "y": 40})
+    moved = await client.put(f"{_PLACES}/settings", json={"x": 2400, "y": -300})
+
+    expected = {"chat": {"x": -900, "y": 40}, "settings": {"x": 2400, "y": -300}}
+    assert moved.status_code == 200
+    assert moved.json() == {"places": expected}
+    assert (await client.get(_PLACES)).json() == {"places": expected}
+
+
+async def test_places_and_positions_are_kept_apart(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_PATH}/menu", json={"x": 10, "y": 20})
+    await client.put(f"{_PLACES}/menu", json={"x": -500, "y": 700})
+
+    # 한 화면 안의 자리(CSS 화소)와 모든 모니터를 잇는 좌표는 서로 건드리지 않습니다.
+    assert (await client.get(_PATH)).json() == {"positions": {"menu": {"x": 10, "y": 20}}}
+    assert (await client.get(_PLACES)).json() == {"places": {"menu": {"x": -500, "y": 700}}}
+
+
+async def test_reset_forgets_the_places_of_separate_windows_too(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_PATH}/menu", json={"x": 10, "y": 20})
+    await client.put(f"{_PLACES}/system", json={"x": 30, "y": 40})
+
+    await client.delete(_PATH)
+
+    assert (await client.get(_PATH)).json() == {"positions": {}}
+    assert (await client.get(_PLACES)).json() == {"places": {}}
+
+
+@pytest.mark.parametrize("window", ["float", "calculator"])
+async def test_an_unknown_separate_window_is_refused(
+    client: httpx.AsyncClient, window: str
+) -> None:
+    response = await client.put(f"{_PLACES}/{window}", json={"x": 1, "y": 2})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "unknown_window"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"x": -20_001, "y": 0},
+        {"x": 0, "y": 20_001},
+        {"x": 1.5, "y": 0},
+        {"x": True, "y": 0},
+        {"x": 1},
+    ],
+)
+async def test_a_separate_place_of_the_wrong_shape_is_refused(
+    client: httpx.AsyncClient, body: dict[str, object]
+) -> None:
+    response = await client.put(f"{_PLACES}/chat", json=body)
+
+    assert response.status_code == 422
+    assert (await client.get(_PLACES)).json() == {"places": {}}
+
+
+async def test_broken_stored_separate_places_are_ignored(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    stored = {"chat": {"x": -5, "y": 6}, "float": {"x": 1, "y": 2}, "system": "top"}
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(WINDOW_PLACES_KEY, stored)
+
+    assert (await client.get(_PLACES)).json() == {"places": {"chat": {"x": -5, "y": 6}}}
