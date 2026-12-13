@@ -27,6 +27,7 @@ from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink, FakeSynthesizer
 from harness.engines.scripted import text_script
+from shared.config.settings import VoiceSettings
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.tables.settings import SettingRow
 from shared.domain.voice import ListeningState, SpeechEndReason
@@ -71,9 +72,24 @@ def synthesizer() -> FakeSynthesizer:
 
 
 @pytest.fixture
-def app(db_engine: AsyncEngine, engines: ScriptedEngines, synthesizer: FakeSynthesizer) -> FastAPI:
+def summary_enabled() -> bool:
+    """긴 답을 줄여서 말하게 할지. 문장이 나오는 대로 말하는 것을 보는 시험은 끄고 돕니다."""
+    return True
+
+
+@pytest.fixture
+def app(
+    db_engine: AsyncEngine,
+    engines: ScriptedEngines,
+    synthesizer: FakeSynthesizer,
+    summary_enabled: bool,
+) -> FastAPI:
+    voice = VoiceSettings(summary_enabled=summary_enabled, _env_file=None)
     return create_app(
-        build_test_settings(), engine=db_engine, chat_engines=engines, synthesizer=synthesizer
+        build_test_settings(voice=voice),
+        engine=db_engine,
+        chat_engines=engines,
+        synthesizer=synthesizer,
     )
 
 
@@ -235,6 +251,7 @@ async def test_sentences_of_a_restarted_answer_are_dropped(
     assert synthesizer.texts == ["다시 만든 답이에요."]
 
 
+@pytest.mark.parametrize("summary_enabled", [False])
 async def test_stopping_the_answer_on_the_screen_stops_the_reading(
     app: FastAPI, reader: TypedAnswerVoiceService, agent: FakeAgentLink
 ) -> None:
@@ -247,6 +264,24 @@ async def test_stopping_the_answer_on_the_screen_stops_the_reading(
     await stream.aclose()
 
     assert KIND_SPEECH_STOP in await _receive_until(agent, KIND_SPEECH_STOP)
+
+
+async def test_an_answer_stopped_on_the_screen_is_not_read_when_answers_are_held(
+    app: FastAPI,
+    reader: TypedAnswerVoiceService,
+    agent: FakeAgentLink,
+    synthesizer: FakeSynthesizer,
+) -> None:
+    await _turn_on(app)
+
+    # 긴 답을 줄여 말하게 되어 있으면 답이 끝난 뒤에 읽으므로, 도중에 멈춘 답은 읽지 않습니다.
+    stream = reader.read_aloud(_answer("첫 문장이에요. ", "둘째 문장이에요."))
+    assert (await anext(stream)).type == "answer.delta"
+    await stream.aclose()
+    await agent.sync()
+
+    assert agent.pending_kinds() == []
+    assert synthesizer.texts == []
 
 
 async def test_the_next_answer_stops_the_one_still_being_read(
@@ -296,3 +331,42 @@ async def test_a_question_typed_on_the_screen_is_answered_aloud(
     # 소리 내어 읽고, 기록에는 화면의 답이 그대로 남습니다.
     assert synthesizer.texts == ["안녕하세요.", "무엇을 도와드릴까요?"]
     assert [item["text"] for item in messages["items"]][-1] == "안녕하세요. 무엇을 도와드릴까요?"
+
+
+# 소리 내어 읽으면 기준(100자)을 넘는 답.
+_LONG_ANSWER = (
+    "설치는 세 단계로 이루어져 있고 모두 합쳐 십 분쯤 걸립니다. ",
+    "먼저 공식 사이트에서 설치 파일을 내려받아 바탕 화면에 둡니다. ",
+    "그다음 파일을 실행해 안내에 따라 설치할 폴더를 고릅니다. ",
+    "마지막으로 PC를 다시 시작하면 설정이 모두 적용됩니다.",
+)
+
+
+async def test_a_long_typed_answer_is_read_as_a_summary(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    engines: ScriptedEngines,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(*_LONG_ANSWER))
+    engines.summary_scripts.append(text_script("설치는 세 단계이고 십 분쯤 걸립니다."))
+    await _turn_on(app)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://backend.test", headers=_HEADERS
+    ) as client:
+        conversation_id = (await client.post("/conversations")).json()["id"]
+        path = f"/conversations/{conversation_id}/turns"
+        response = await client.post(path, json={"text": "어떻게 설치해?"})
+        messages = (await client.get(f"/conversations/{conversation_id}/messages")).json()
+
+    assert response.status_code == 200
+    await _play(agent)
+    await app.state.conversation_service.drain()
+
+    # 모델이 한 번 더 줄인 말만 읽고, 화면과 기록에는 답 전체가 그대로 남습니다.
+    assert synthesizer.texts == ["설치는 세 단계이고 십 분쯤 걸립니다."]
+    assert "어떻게 설치해?" in engines.summary_requests[0].messages[1].plain_text
+    assert [item["text"] for item in messages["items"]][-1] == "".join(_LONG_ANSWER)

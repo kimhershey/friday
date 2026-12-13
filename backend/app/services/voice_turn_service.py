@@ -10,6 +10,10 @@
 "다시 말해 줘"에는 직전 답을 그대로 다시 들려주고, "계속해"에는 끊긴 답을 끊긴 곳부터 이어
 말합니다(VR-13). 무엇을 말할지는 `answer_replay.py`가 정합니다.
 
+긴 답은 끝까지 읽지 않습니다. 글 대답이 다 써진 뒤에, 읽을 글자 수가 정한 길이를 넘으면 모델이
+한 번 더 줄인 말만 들려주고 답 전체는 화면에 둡니다. 무엇을 말할지는 `spoken_answer_service.py`가
+정합니다.
+
 도구를 쓰는 음성 명령은 먼저 말로 답하고 그 말을 다 들려준 뒤에 수행합니다(VR-21). 2·3등급은
 대상과 동작을 말로 묻고, 그다음에 온 말을 승인의 대답으로 받습니다(VR-08). 대답을 기다리는
 동안의 새 말은 하던 턴을 멈추지 않습니다.
@@ -34,9 +38,13 @@ from backend.app.schemas.conversations import (
 )
 from backend.app.schemas.voice_status import EVENT_TURN, VoiceTurnPhase, VoiceTurnView
 from backend.app.services.alarm_service import AlarmService
-from backend.app.services.answer_replay import AnswerReplay
+from backend.app.services.answer_replay import AnswerReplay, ShortenAnswer
 from backend.app.services.approval_service import ApprovalService
-from backend.app.services.conversation_service import ConversationService, SpokenInput
+from backend.app.services.conversation_service import (
+    ConversationService,
+    PreparedTurn,
+    SpokenInput,
+)
 from backend.app.services.host_connection_service import HostConnection, HostConnectionService
 from backend.app.services.operating_mode_reader import OperatingModeReader
 from backend.app.services.speech_service import (
@@ -45,6 +53,7 @@ from backend.app.services.speech_service import (
     SpeechOutcome,
     SpeechService,
 )
+from backend.app.services.spoken_answer_service import SpokenAnswerService, SpokenForm
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.turn_progress import TurnProgress
 from backend.app.services.voice_phrases import (
@@ -74,7 +83,7 @@ from backend.app.services.voice_phrases import (
 )
 from backend.app.services.voice_session_service import VoiceSessionService
 from harness.messages import SourceRef, StopReport
-from harness.parsing.speech_text import has_visual_content
+from harness.parsing.speech_text import has_visual_content, speakable_text
 from shared.config.settings import VoiceSettings
 from shared.domain.operating_mode import OperatingMode
 from shared.domain.tools import DecisionChannel, PermissionGrade
@@ -97,6 +106,9 @@ from shared.protocol.host_link import (
 
 logger = logging.getLogger(__name__)
 
+# 답의 문장을 받아, 소리 내어 들려줄 모양(그대로이거나 줄인 말)을 정해 주는 함수.
+type Shorten = Callable[[Sequence[str]], Awaitable[SpokenForm]]
+
 
 class _SpokenAnswer:
     """
@@ -104,23 +116,33 @@ class _SpokenAnswer:
 
     답은 말하기 여러 개에 나눠 전할 수 있습니다. 도구를 수행하기 전에는 앞서 한 말을 다 들려준
     뒤에(`flush`) 다음 말하기로 넘어갑니다.
+
+    긴 답을 줄여 말하게 되어 있으면(`shorten`) 답의 문장을 바로 말하지 않고 들고 있다가, 답을 다
+    만들었을 때 그대로 말할지 줄여 말할지 정합니다.
     """
 
     def __init__(
         self,
         begin: Callable[[], Speech],
         *,
+        shorten: Shorten | None = None,
         on_content_to_see: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         """
         @param begin: 이 답의 말하기 하나를 새로 시작하는 함수
+        @param shorten: 답의 문장을 받아 들려줄 모양을 정하는 함수. 넘기지 않으면 문장을 받는 대로 말합니다.
         @param on_content_to_see: 답에 눈으로 봐야 할 내용이 있을 때 부르는 함수. 화면을 엽니다(UI-12).
         """
         self._begin = begin
+        self._shorten = shorten
         self._on_content_to_see = on_content_to_see
         self._parts: list[Speech] = [begin()]
         # 기록에 남길 답의 글. 눈으로 봐야 할 내용이 있는지 가리는 데 씁니다.
         self._answer_parts: list[str] = []
+        # 아직 말하지 않고 들고 있는 답의 문장. 답을 다 만들면 길이를 보고 어떻게 말할지 정합니다.
+        self._held: list[str] = []
+        # 답을 줄여서 말했을 때, 말한 문장. 줄이지 않았으면 비어 있습니다.
+        self.shortened_sentences: tuple[str, ...] = ()
         # 모델이 답을 다 만들었는지. 그 뒤로는 재생이 끝나기만 기다립니다.
         self.is_generation_done = False
 
@@ -132,13 +154,38 @@ class _SpokenAnswer:
     @property
     def has_spoken(self) -> bool:
         """이 턴에서 소리 낼 문장을 하나라도 받았는지."""
-        return any(part.has_audible_text for part in self._parts)
+        is_holding_audible = any(speakable_text(sentence) for sentence in self._held)
+        return is_holding_audible or any(part.has_audible_text for part in self._parts)
+
+    @property
+    def is_shortened(self) -> bool:
+        """답을 글로 쓴 것보다 줄여서 말했는지. 그때 답 전체는 화면에만 있습니다."""
+        return bool(self.shortened_sentences)
 
     def say(self, text: str, *, is_recorded: bool = True) -> None:
-        """문장 하나를 말할 차례에 넣습니다."""
-        self._speech.say(text, is_recorded=is_recorded)
-        if is_recorded:
-            self._answer_parts.append(text)
+        """
+        문장 하나를 말할 차례에 넣습니다.
+
+        @param text: 말할 문장
+        @param is_recorded: 답의 문장인지(대화 기록에 남길 글인지). 안내 문구는 False로 넣습니다.
+        """
+        if not is_recorded:
+            # 안내는 들고 있던 답의 문장 뒤에 말합니다.
+            self._release_held()
+            self._speech.say(text, is_recorded=False)
+            return
+        self._answer_parts.append(text)
+        # 긴 답을 줄여 말하게 되어 있으면, 답을 다 만들 때까지 들고 있습니다.
+        if self._shorten is not None:
+            self._held.append(text)
+            return
+        self._speech.say(text)
+
+    def _release_held(self) -> None:
+        """들고 있던 답의 문장을 그대로 말할 차례에 넣습니다."""
+        held, self._held = self._held, []
+        for sentence in held:
+            self._speech.say(sentence)
 
     async def say_again(self, sentences: Sequence[ResumeSentence]) -> SpeechOutcome:
         """
@@ -161,6 +208,7 @@ class _SpokenAnswer:
 
     def discard_unsent(self) -> None:
         """아직 음성으로 만들지 않은 문장을 버립니다. 모델이 답을 처음부터 다시 만들 때 부릅니다."""
+        self._held.clear()
         self._speech.discard_unsent()
         self._answer_parts.clear()
 
@@ -170,6 +218,8 @@ class _SpokenAnswer:
 
         @returns: 끝까지 들려줬으면 True. 사용자가 끼어들었거나 연결이 끊겨 그쳤으면 False
         """
+        # 수행하기 전에 하는 말은 짧으므로, 들고 있던 문장을 줄이지 않고 그대로 들려줍니다.
+        self._release_held()
         speech = self._speech
         if speech.is_ended:
             return False
@@ -184,11 +234,21 @@ class _SpokenAnswer:
         return True
 
     async def finish(self, *, has_answer: bool, sources: Sequence[SourceRef] = ()) -> bool:
-        """답을 다 만들었을 때 불립니다. 재생이 끝날 때까지 기다립니다."""
+        """
+        답을 다 만들었을 때 불립니다. 재생이 끝날 때까지 기다립니다.
+
+        @returns: 기록을 그대로 둬도 되면 True, 소리 낸 데까지로 줄여야 하면 False. 줄여서 말한 답은
+            답 전체가 화면에 있으므로, 말이 도중에 끊겨도 기록을 줄이지 않습니다.
+        """
         self.is_generation_done = True
+        # 들고 있던 답을 그대로 말할지 줄여 말할지 정해 말할 차례에 넣습니다. 그 사이에 말하기가
+        # 그쳤으면 들려준 것이 없으므로, 안내도 화면 열기도 하지 않습니다.
+        if not await self._say_held():
+            return False
         is_silent = not self._speech.has_audible_text
         has_hidden_text = any(part.has_hidden_text for part in self._parts)
-        has_unread_content = has_visual_content("".join(self._answer_parts))
+        # 줄여서 말한 답은 읽지 않은 나머지가 화면에 있습니다.
+        has_unread_content = self.is_shortened or has_visual_content("".join(self._answer_parts))
         # 소리 낼 것이 없으면 침묵하지 않고 안내를 말합니다(VR-01, VR-05).
         if is_silent:
             notice = NOTICE_ON_SCREEN if has_answer else NOTICE_NO_ANSWER
@@ -206,7 +266,44 @@ class _SpokenAnswer:
             await self._on_content_to_see()
         self._speech.close()
         outcome = await self._speech.wait()
-        return outcome.is_delivered
+        return outcome.is_delivered or self.is_shortened
+
+    async def _say_held(self) -> bool:
+        """
+        들고 있던 답의 문장을 말할 차례에 넣습니다. 긴 답이면 모델이 한 번 더 줄인 말을 넣습니다.
+
+        줄이는 사이에 말하기가 그치면(끼어들기, 정지, 연결 끊김) 기다리지 않고 그만둡니다.
+
+        @returns: 말할 차례에 넣었으면 True. 줄이는 사이에 말하기가 그쳤으면 False
+        """
+        if self._shorten is None or not self._held:
+            self._release_held()
+            return True
+        held, self._held = tuple(self._held), []
+
+        # 1) 줄인 말을 기다립니다. 말하기가 먼저 그치면 줄이던 일을 그만둡니다.
+        shortening = asyncio.ensure_future(self._shorten(held))
+        ending = asyncio.ensure_future(self._speech.wait())
+        try:
+            await asyncio.wait({shortening, ending}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            ending.cancel()
+            if not shortening.done():
+                shortening.cancel()
+        if self._speech.is_ended or shortening.cancelled():
+            return False
+        form = shortening.result()
+
+        # 2) 그대로 말할 답은 기록에 남길 문장으로, 줄인 말은 기록과 따로 넣습니다. 줄인 말도
+        #    끊기면 이어 말할 수 있게 합니다(VR-13).
+        if not form.is_shortened:
+            for sentence in form.sentences:
+                self._speech.say(sentence)
+            return True
+        self.shortened_sentences = form.sentences
+        for sentence in form.sentences:
+            self._speech.say(sentence, is_recorded=False, is_repeat=True)
+        return True
 
     def close(self) -> None:
         """더 말할 문장이 없음을 알립니다."""
@@ -335,6 +432,7 @@ class VoiceTurnService:
         approvals: ApprovalService | None = None,
         alarms: AlarmService | None = None,
         operating_mode: OperatingModeReader | None = None,
+        spoken_answers: SpokenAnswerService | None = None,
         on_heard: Callable[[], None] | None = None,
         on_stopped: Callable[[], None] | None = None,
         on_content_to_see: Callable[[], Awaitable[object]] | None = None,
@@ -352,6 +450,8 @@ class VoiceTurnService:
         @param alarms: 알람 서비스. 넘기면 울리는 알람에 한 대답("일어났어", "5분만 더")을 받습니다.
         @param operating_mode: 지금의 GPU 운영 모드를 읽는 함수. 넘기면 최소 모드에서 말을 알아듣지
             못하거나 답하지 못할 때 그 까닭을 말합니다(VR-02).
+        @param spoken_answers: 긴 답을 말로 들려줄 짧은 모양으로 줄이는 서비스. 넘기지 않으면 답의
+            문장을 나오는 대로 끝까지 말합니다.
         @param on_heard: 사용자가 말을 걸 때마다(멈춤 명령은 빼고) 부르는 함수. 듣지 못한 보고를 그 대답
             뒤에 다시 알리는 데 씁니다(VR-12).
         @param on_stopped: 사용자가 멈추라고 말할 때마다 부르는 함수. 그 말에 끊긴 보고를 다시 알리지
@@ -370,6 +470,7 @@ class VoiceTurnService:
         self._approvals = approvals
         self._alarms = alarms
         self._operating_mode = operating_mode
+        self._spoken_answers = spoken_answers
         self._on_heard = on_heard
         # 잇달아 알아듣지 못한 횟수. 알아들으면 0으로 돌아갑니다(VR-09).
         self._not_heard_count = 0
@@ -625,7 +726,7 @@ class VoiceTurnService:
         @param command: 다시 듣기인지 이어 듣기인지
         @returns: 여기서 다뤘으면 True. 모델에 넘겨야 하면 False
         """
-        sentences = await self._replay.plan(command)
+        sentences = await self._replay.plan(command, shorten=self._replay_shortener())
         if sentences is None:
             return False
         if not sentences:
@@ -664,7 +765,9 @@ class VoiceTurnService:
             return
 
         delivery = _SpokenAnswer(
-            lambda: self._begin_speech(utterance), on_content_to_see=self._on_content_to_see
+            lambda: self._begin_speech(utterance),
+            shorten=self._shortener(turn, text),
+            on_content_to_see=self._on_content_to_see,
         )
         dialog = _VoiceDialog(self, utterance, delivery)
         progress = TurnProgress()
@@ -710,10 +813,45 @@ class VoiceTurnService:
                 text="".join(answer_parts),
                 heard_text=delivery.delivered_text(),
                 resume=delivery.resume() if delivery.is_generation_done else (),
+                spoken=delivery.shortened_sentences,
             )
             self._publish(
                 conversation_id, turn.turn_index, VoiceTurnPhase.DONE, text, "".join(answer_parts)
             )
+
+    def _shortener(self, turn: PreparedTurn, question: str) -> Shorten | None:
+        """
+        이 턴의 답을 들려줄 모양으로 줄이는 함수를 만듭니다. 줄이는 일은 답을 만든 자리의 모델이 합니다.
+
+        @param turn: 답을 만들 턴
+        @param question: 사용자가 한 말
+        @returns: 줄이는 함수. 긴 답을 줄여 말하게 되어 있지 않으면 None
+        """
+        spoken_answers = self._spoken_answers
+        if spoken_answers is None or not spoken_answers.is_enabled:
+            return None
+        summarizer = turn.runtime.spoken_summarizer
+
+        def shorten(sentences: Sequence[str]) -> Awaitable[SpokenForm]:
+            return spoken_answers.shorten(sentences, question=question, summarizer=summarizer)
+
+        return shorten
+
+    def _replay_shortener(self) -> ShortenAnswer | None:
+        """
+        다시 들려줄 답을 줄이는 함수를 만듭니다. 줄이는 일은 대화 자리의 모델이 합니다.
+
+        @returns: 줄이는 함수. 긴 답을 줄여 말하게 되어 있지 않으면 None
+        """
+        spoken_answers = self._spoken_answers
+        if spoken_answers is None or not spoken_answers.is_enabled:
+            return None
+
+        async def shorten(question: str, sentences: Sequence[str]) -> SpokenForm:
+            summarizer = await self._conversations.spoken_summarizer()
+            return await spoken_answers.shorten(sentences, question=question, summarizer=summarizer)
+
+        return shorten
 
     # ── 승인을 말로 묻고 대답 받기 ─────────────────────────────
 

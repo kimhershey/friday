@@ -650,6 +650,12 @@ class VoiceSettings(FridaySettings):
     quiet_volume_ratio: Annotated[float, Field(gt=0, le=1)] = 0.5
     # 안내 음성을 미리 만들 때, 음성 합성 서버에 닿지 못하면 다시 해 보는 간격(초).
     notice_prepare_retry_seconds: Annotated[float, Field(gt=0)] = 60.0
+    # 긴 답을 말하기 전에 모델로 한 번 더 줄일지. 끄면 답의 문장을 나오는 대로 끝까지 말합니다.
+    summary_enabled: bool = True
+    # 소리 내어 읽을 글자 수(빈칸 빼고)가 이보다 많은 답은 줄여서 말합니다. 100자가 20초쯤입니다.
+    summary_min_characters: Annotated[int, Field(ge=20, le=5000)] = 100
+    # 줄인 말을 기다리는 시간(초). 넘으면 답의 앞 문장만 말하고 나머지는 화면에 있다고 알립니다.
+    summary_timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 8.0
 
 
 class ToolGatewaySettings(FridaySettings):

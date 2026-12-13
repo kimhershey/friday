@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Sequence
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.ports.chat_engines import EngineState
+from harness.engines.errors import EngineUnavailableError
 from harness.engines.ports import ChatEngine, ChatRequest, EngineEvent, TextDelta
 from harness.engines.profile import ModelProfile
 from harness.engines.scripted import Script, ScriptedEngine, text_script
@@ -23,13 +24,15 @@ from shared.domain.operating_mode import OperatingMode
 
 _FACT_PROMPT = load_piece("fact_extraction", "v1")
 _NO_FACTS = text_script("[]")
+_SPOKEN_SUMMARY_PROMPT = load_piece("spoken_summary", "v1")
 
 
 class _RoutingEngine(ScriptedEngine):
     """
-    대본대로 답하되, 사실 추출 요청은 따로 둔 대본으로 답하는 엔진.
+    대본대로 답하되, 사실 추출 요청과 긴 답을 말로 줄이는 요청은 따로 둔 대본으로 답하는 엔진.
 
     사실 추출은 답을 보낸 뒤에 따로 돌아 다음 턴과 순서가 섞일 수 있으므로, 대화의 대본과 나눕니다.
+    긴 답을 말로 줄이는 요청도 대화의 대본을 쓰지 않게 나눕니다.
     """
 
     def __init__(
@@ -38,15 +41,40 @@ class _RoutingEngine(ScriptedEngine):
         scripts: list[Script],
         fact_scripts: list[Script],
         holds: list["AnswerHold"],
+        summary_scripts: list[Script],
+        summary_requests: list[ChatRequest],
+        summary_holds: list["AnswerHold"],
     ) -> None:
         super().__init__(profile, scripts)
         # 목록을 함께 써서, 엔진을 새로 만들어도 남은 대본을 이어 씁니다.
         self.scripts = scripts
         self.fact_scripts = fact_scripts
         self.fact_requests: list[ChatRequest] = []
+        self.summary_scripts = summary_scripts
+        self.summary_requests = summary_requests
         self._holds = holds
+        self._summary_holds = summary_holds
+
+    async def _summarize(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
+        """긴 답을 말로 줄이는 요청에 답합니다. 대본이 없으면 줄이지 못한 것으로 답합니다."""
+        self.summary_requests.append(request)
+        hold = self._summary_holds.pop(0) if self._summary_holds else None
+        if hold is not None:
+            hold.reached.set()
+            await hold.release.wait()
+        if not self.summary_scripts:
+            raise EngineUnavailableError("줄인 말의 대본이 없습니다")
+        script = self.summary_scripts.pop(0)
+        if isinstance(script, Exception):
+            raise script
+        for event in script:
+            yield event
 
     async def stream_chat(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
+        if request.messages[0].plain_text == _SPOKEN_SUMMARY_PROMPT:
+            async for event in self._summarize(request):
+                yield event
+            return
         is_fact_request = request.messages[0].plain_text == _FACT_PROMPT
         if not is_fact_request:
             hold = self._holds.pop(0) if self._holds else None
@@ -91,6 +119,11 @@ class ScriptedEngines:
     def __init__(self, scripts: Sequence[Script] = ()) -> None:
         self.scripts = list(scripts)
         self.fact_scripts: list[Script] = []
+        # 긴 답을 말로 줄이는 요청에 차례로 쓰는 대본과, 받은 요청. 대본이 없으면 줄이지 못합니다.
+        self.summary_scripts: list[Script] = []
+        self.summary_requests: list[ChatRequest] = []
+        # 줄이는 요청을 답하기 전에 멈춰 세우는 장치.
+        self.summary_holds: list[AnswerHold] = []
         # 대화 호출 순서대로 쓰는 멈춤 장치.
         self.holds: list[AnswerHold] = []
         self.engine_state = EngineState.READY
@@ -99,7 +132,15 @@ class ScriptedEngines:
 
     def create(self, slot: str, profile: ModelProfile, model_alias: str) -> ChatEngine:
         self.created.append((slot, profile.id, model_alias))
-        engine = _RoutingEngine(profile, self.scripts, self.fact_scripts, self.holds)
+        engine = _RoutingEngine(
+            profile,
+            self.scripts,
+            self.fact_scripts,
+            self.holds,
+            self.summary_scripts,
+            self.summary_requests,
+            self.summary_holds,
+        )
         self.engines.append(engine)
         return engine
 

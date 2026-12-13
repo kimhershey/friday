@@ -121,7 +121,13 @@ async def run_turn(
     """
     turn = await service.prepare_turn(conversation_id, body)
     return StreamingResponse(
-        _encode_events(reader.read_aloud(service.run_turn(turn))),
+        _encode_events(
+            reader.read_aloud(
+                service.run_turn(turn),
+                question=turn.request_text,
+                summarizer=turn.runtime.spoken_summarizer,
+            )
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
