@@ -40,6 +40,7 @@ from scheduler.settings import SchedulerSettings
 from scheduler.timing.clock import ScheduleClock
 from scheduler.timing.ringer import AlarmRinger
 from scheduler.watch.adapters import AsyncioProcessLauncher, HttpHealthChecker
+from scheduler.watch.process_tether import build_process_tether
 from scheduler.watch.restart_policy import RestartPolicy
 from scheduler.watch.screen_tokens import new_screen_tokens
 from scheduler.watch.supervisor import ProcessSupervisor, SupervisorTimings
@@ -151,7 +152,8 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
     @raises UnitCommandError 실행 단위의 기본 실행 방법을 정하지 못했을 때
     """
     watch = settings.watch
-    launcher = AsyncioProcessLauncher()
+    # 작업 실행기가 강제로 끝나도 띄운 웹·백엔드·추론 서버가 포트를 쥔 채 남지 않게 묶습니다.
+    launcher = AsyncioProcessLauncher(build_process_tether())
     health_checker = HttpHealthChecker(timeout_seconds=watch.health_timeout_seconds)
     policy = RestartPolicy(
         min_delay_seconds=watch.restart_min_seconds,
