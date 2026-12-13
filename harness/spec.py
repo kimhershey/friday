@@ -149,6 +149,20 @@ class VisionSettings(_SpecPart):
     document_max_tokens: int = Field(default=2000, gt=0)
 
 
+class SpeechSettings(_SpecPart):
+    """
+    말로 들려줄 답의 설정.
+
+    @param summary_prompt: 긴 답을 말로 줄이는 지시문 조각(`spoken_summary`)의 버전
+    @param summary_max_tokens: 줄인 말의 최대 토큰 수
+    @param summary_max_answer_characters: 줄일 때 모델에 넘기는 답의 최대 글자 수
+    """
+
+    summary_prompt: str = "v1"
+    summary_max_tokens: int = Field(default=200, gt=0)
+    summary_max_answer_characters: int = Field(default=6000, gt=0)
+
+
 class RunSpec(_SpecPart):
     """
     자리별 실행 명세.
@@ -172,6 +186,7 @@ class RunSpec(_SpecPart):
     compression: CompressionSettings = Field(default_factory=CompressionSettings)
     tools: ToolSettings = Field(default_factory=ToolSettings)
     vision: VisionSettings = Field(default_factory=VisionSettings)
+    speech: SpeechSettings = Field(default_factory=SpeechSettings)
 
     @model_validator(mode="after")
     def _check_pieces(self) -> Self:

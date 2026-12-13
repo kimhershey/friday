@@ -62,6 +62,7 @@ from harness.context.assembler import ConversationState, TurnInput
 from harness.context.compressor import plan_fold
 from harness.context.memory import format_facts
 from harness.context.situation import InputChannel, Situation
+from harness.context.spoken_summary import SpokenSummarizer
 from harness.loop.modes import ExecutionMode
 from harness.loop.trace import TurnOutcome
 from harness.loop.turn_runner import (
@@ -375,6 +376,18 @@ class ConversationService:
         if row is None:
             return None
         return LastAnswer(turn_index=row.turn_index, text=row.plain_text)
+
+    async def spoken_summarizer(self) -> SpokenSummarizer | None:
+        """
+        대화 자리의 모델로 긴 답을 말로 줄이는 요약기를 내줍니다. 기록된 답을 다시 들려줄 때 씁니다.
+
+        @returns: 요약기. 자리에 쓸 수 있는 모델이 없으면 None
+        """
+        try:
+            runtime = await self._slot_runtime.get(CHAT_SLOT)
+        except SlotEmptyError:
+            return None
+        return runtime.spoken_summarizer
 
     async def restore_cut_answer(
         self, conversation_id: uuid.UUID, turn_index: int, text: str, *, is_complete: bool

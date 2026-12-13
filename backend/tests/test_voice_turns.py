@@ -121,16 +121,24 @@ def synthesizer() -> FakeSynthesizer:
 
 
 @pytest.fixture
+def summary_enabled() -> bool:
+    """긴 답을 줄여서 말하게 할지. 문장이 나오는 대로 말하는 것을 보는 시험은 끄고 돕니다."""
+    return True
+
+
+@pytest.fixture
 def app(
     db_engine: AsyncEngine,
     engines: ScriptedEngines,
     recognizer: FakeRecognizer,
     synthesizer: FakeSynthesizer,
     tmp_path: Path,
+    summary_enabled: bool,
 ) -> FastAPI:
     voice = VoiceSettings(
         max_utterance_seconds=_MAX_UTTERANCE_SECONDS,
         playback_margin_seconds=_PLAYBACK_MARGIN_SECONDS,
+        summary_enabled=summary_enabled,
         _env_file=None,
     )
     return create_app(
@@ -337,6 +345,7 @@ async def test_spoken_question_is_answered_aloud_sentence_by_sentence(
     assert {view.user_text for view in turn_views} == {"지금 몇 시야?"}
 
 
+@pytest.mark.parametrize("summary_enabled", [False])
 async def test_first_sentence_is_sent_before_the_answer_is_complete(
     agent: FakeAgentLink,
     client: httpx.AsyncClient,
@@ -422,6 +431,7 @@ async def test_barge_in_after_the_answer_is_generated_keeps_what_was_spoken(
     ]
 
 
+@pytest.mark.parametrize("summary_enabled", [False])
 async def test_barge_in_while_generating_stops_the_answer(
     app: FastAPI,
     agent: FakeAgentLink,
@@ -991,6 +1001,7 @@ async def test_speech_ends_when_playback_is_never_reported(
     assert await _messages(client, conversation_id) == [("user", "안녕", "voice", False)]
 
 
+@pytest.mark.parametrize("summary_enabled", [False])
 async def test_long_sentence_is_split_into_several_messages(
     agent: FakeAgentLink,
     client: httpx.AsyncClient,
@@ -1089,6 +1100,7 @@ async def test_typed_and_spoken_turns_share_one_conversation(
     assert any("우유 사야 해" in message.text for message in spoken_request.messages)
 
 
+@pytest.mark.parametrize("summary_enabled", [False])
 async def test_regenerated_answer_drops_sentences_not_yet_spoken(
     app: FastAPI,
     agent: FakeAgentLink,
@@ -1275,3 +1287,208 @@ async def test_the_mode_is_kept_and_only_told_when_that_is_chosen(
     # 모드는 그대로 두고 말로만 알립니다.
     assert synthesizer.texts == ["주소는 이렇습니다.", NOTICE_MORE_ON_SCREEN]
     assert _screen_mode(app) is ScreenMode.MINIMIZED
+
+
+# ── 긴 답은 줄여서 말하기 ─────────────────────────────────────
+
+# 소리 내어 읽으면 빈칸 빼고 102자인 답. 기준(100자)을 넘어 줄여서 말합니다.
+_LONG_ANSWER = (
+    "설치는 세 단계로 이루어져 있고 모두 합쳐 십 분쯤 걸립니다. ",
+    "먼저 공식 사이트에서 설치 파일을 내려받아 바탕 화면에 둡니다. ",
+    "그다음 파일을 실행해 안내에 따라 설치할 폴더를 고릅니다. ",
+    "마지막으로 PC를 다시 시작하면 설정이 모두 적용됩니다.",
+)
+_SUMMARY = ("설치는 세 단계이고 십 분쯤 걸립니다.", "파일을 받아 실행한 뒤 다시 시작하면 됩니다.")
+
+
+async def test_speech_waits_until_the_written_answer_is_complete(
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 문장입니다. ", "둘째 문장입니다. ", "셋째 문장입니다."))
+    hold = AnswerHold(after_chunks=2)
+    engines.holds.append(hold)
+    recognizer.results.append(Transcript(text="말해 줘"))
+    await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await hold.reached.wait()
+    await agent.sync()
+
+    # 답이 얼마나 길지 모르므로, 글 대답이 다 써질 때까지는 말하지 않습니다.
+    assert agent.pending_kinds() == []
+    assert synthesizer.texts == []
+
+    # 다 써진 답이 기준 길이 안이면 줄이지 않고 그대로 말합니다.
+    hold.release.set()
+    pieces = await _play_to_the_end(agent)
+    assert sorted({piece.segment for piece in pieces}) == [0, 1, 2]
+    assert synthesizer.texts == ["첫 문장입니다.", "둘째 문장입니다.", "셋째 문장입니다."]
+    assert engines.summary_requests == []
+
+
+async def test_long_answer_is_summarized_before_it_is_spoken(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    turn_views: list[VoiceTurnView],
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(*_LONG_ANSWER))
+    engines.summary_scripts.append(text_script(" ".join(_SUMMARY)))
+    recognizer.results.append(Transcript(text="어떻게 설치해?"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 모델이 한 번 더 줄인 말만 들려주고, 나머지는 화면에 있다고 알립니다.
+    assert synthesizer.texts == [*_SUMMARY, NOTICE_MORE_ON_SCREEN]
+    summary_request = engines.summary_requests[0].messages[1].plain_text
+    assert "어떻게 설치해?" in summary_request
+    assert "".join(_LONG_ANSWER) in summary_request
+
+    # 화면과 대화 기록에는 글 대답 전체가 그대로 남습니다.
+    assert turn_views[-1].answer_text == "".join(_LONG_ANSWER)
+    assert await _messages(client, conversation_id) == [
+        ("user", "어떻게 설치해?", "voice", False),
+        ("assistant", "".join(_LONG_ANSWER), "model", False),
+    ]
+
+
+async def test_leading_sentences_are_spoken_when_the_answer_cannot_be_summarized(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(*_LONG_ANSWER))
+    # 줄인 말의 대본이 없어, 줄이는 요청이 실패합니다.
+    recognizer.results.append(Transcript(text="어떻게 설치해?"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 기준 길이 안에 드는 앞의 세 문장만 말하고, 나머지는 화면에 있다고 알립니다.
+    spoken = [sentence.strip() for sentence in _LONG_ANSWER[:3]]
+    assert synthesizer.texts == [*spoken, NOTICE_MORE_ON_SCREEN]
+    assert (await _messages(client, conversation_id))[-1] == (
+        "assistant",
+        "".join(_LONG_ANSWER),
+        "model",
+        False,
+    )
+
+
+async def test_barge_in_during_the_summary_keeps_the_written_answer(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(*_LONG_ANSWER))
+    engines.summary_scripts.append(text_script(" ".join(_SUMMARY)))
+    recognizer.results.append(Transcript(text="어떻게 설치해?"))
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    speech_id, _pieces, _end = await _receive_speech(agent)
+
+    # 줄인 말의 첫 문장을 듣다가 끼어듭니다.
+    await _started(agent, speech_id, 0)
+    await _finished(agent, speech_id, SpeechEndReason.BARGE_IN)
+    await app.state.voice_turn_service.drain()
+
+    # 글 대답 전체는 화면에 있으므로, 기록을 들은 데까지로 줄이지 않습니다.
+    assert await _messages(client, conversation_id) == [
+        ("user", "어떻게 설치해?", "voice", False),
+        ("assistant", "".join(_LONG_ANSWER), "model", False),
+    ]
+
+
+async def test_new_utterance_while_summarizing_does_not_wait_for_the_summary(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script(*_LONG_ANSWER))
+    # 줄이는 요청이 끝나지 않고 멈춰 있습니다.
+    summarizing = AnswerHold(after_chunks=0)
+    engines.summary_holds.append(summarizing)
+    recognizer.results.extend([Transcript(text="어떻게 설치해?"), Transcript(text="그만")])
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await summarizing.reached.wait()
+
+    # 줄이는 사이에 멈추라고 말합니다. 줄인 말을 기다리지 않고 바로 따릅니다.
+    await _say(agent, "u2")
+    await agent.expect(KIND_SPEECH_STOP)
+    await _accepted(agent, "u2")
+    await _play_to_the_end(agent)
+    await app.state.voice_turn_service.drain()
+
+    # 들려준 것이 없으므로 답은 기록에 남지 않습니다(VR-19).
+    assert synthesizer.texts == [NOTICE_STOPPED]
+    assert await _messages(client, conversation_id) == [
+        ("user", "어떻게 설치해?", "voice", False),
+    ]
+
+
+async def test_barge_in_while_the_answer_is_held_records_no_answer(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    engines: ScriptedEngines,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    db_engine: AsyncEngine,
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.append(text_script("첫 문장입니다. ", "둘째 문장입니다. ", "셋째 문장입니다."))
+    hold = AnswerHold(after_chunks=2)
+    engines.holds.append(hold)
+    recognizer.results.extend([Transcript(text="말해 줘"), Transcript(text="")])
+    conversation_id = await _new_conversation(client)
+
+    await _say(agent, "u1")
+    await _accepted(agent, "u1")
+    await hold.reached.wait()
+
+    # 글 대답을 쓰는 중에 새 말이 시작됩니다. 아직 소리 낸 문장이 없습니다.
+    await _say(agent, "u2")
+    await agent.expect(KIND_SPEECH_STOP)
+    assert (await agent.expect(KIND_UTTERANCE_RESULT))["outcome"] == "ignored"
+    await app.state.voice_turn_service.drain()
+
+    assert synthesizer.texts == []
+    assert await _messages(client, conversation_id) == [("user", "말해 줘", "voice", False)]

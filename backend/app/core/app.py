@@ -115,6 +115,7 @@ from backend.app.services.setup_service import SetupService, SpeechModelNames
 from backend.app.services.slot_runtime_service import SlotRuntimeService
 from backend.app.services.slot_service import SlotService
 from backend.app.services.speech_service import SpeechService
+from backend.app.services.spoken_answer_service import SpokenAnswerService
 from backend.app.services.startup_service import StartupService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.system_overview_service import SystemOverviewService
@@ -505,12 +506,15 @@ def create_app(
         style=voice_output_service.style,
         notice_voices=notice_voice_service,
     )
+    # 긴 답은 끝까지 읽지 않고, 모델이 한 번 더 줄인 말만 들려줍니다.
+    spoken_answer_service = SpokenAnswerService(settings=settings.voice)
     # 화면에 글로 물은 답도, 설정을 켜 두었으면 소리 내어 읽습니다(VR-20).
     typed_answer_voice_service = TypedAnswerVoiceService(
         speech=speech_service,
         voice=voice_session_service,
         host=host_connection_service,
         output=voice_output_service,
+        spoken_answers=spoken_answer_service,
     )
     # 울리는 알람을 끄고 미룹니다. 울리는 일은 작업 실행기가 수행 기록을 보고 맡습니다(SC-02).
     alarm_service = AlarmService(
@@ -558,6 +562,7 @@ def create_app(
         approvals=approval_service,
         alarms=alarm_service,
         operating_mode=build_operating_mode_reader(session_factory),
+        spoken_answers=spoken_answer_service,
         on_heard=schedule_notice_service.conversation_started,
         on_stopped=schedule_notice_service.speech_stopped,
         on_content_to_see=display_service.show_visual_content,

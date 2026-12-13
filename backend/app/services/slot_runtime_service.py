@@ -17,6 +17,7 @@ from backend.app.ports.chat_engines import ChatEngineProvider, EngineState
 from harness.context.assembler import ContextAssembler
 from harness.context.compressor import ConversationSummarizer
 from harness.context.memory import FactExtractor
+from harness.context.spoken_summary import SpokenSummarizer
 from harness.context.tokens import HeuristicTokenCounter, TokenCounter
 from harness.engines.profile import ModelProfile
 from harness.engines.profile_loader import load_profile_or_default, load_spec
@@ -44,6 +45,7 @@ _FACT_EXTRACTION_PIECE = "fact_extraction"
 _SCREEN_READING_PIECE = "screen_reading"
 _SCREEN_CONTROL_PIECE = "screen_control"
 _DOCUMENT_READING_PIECE = "document_reading"
+_SPOKEN_SUMMARY_PIECE = "spoken_summary"
 
 
 class SlotEmptyError(Exception):
@@ -72,6 +74,7 @@ class SlotRuntime:
     @param screen_reader: 화면을 찍은 그림을 읽어 주는 호출
     @param screen_operator: 화면 조작의 한 걸음을 정하는 호출
     @param document_reader: 문서의 한 쪽을 그린 그림에서 글을 옮겨 적는 호출
+    @param spoken_summarizer: 글로 쓴 긴 답을 말로 들려줄 요약으로 줄이는 요약기
     """
 
     slot: str
@@ -87,6 +90,7 @@ class SlotRuntime:
     screen_reader: ScreenReader
     screen_operator: ScreenOperator
     document_reader: DocumentReader
+    spoken_summarizer: SpokenSummarizer
 
 
 class SlotRuntimeService:
@@ -179,6 +183,13 @@ class SlotRuntimeService:
             prompt=load_piece(_DOCUMENT_READING_PIECE, spec.vision.document_prompt),
             max_tokens=spec.vision.document_max_tokens,
         )
+        # 긴 답을 말로 줄이는 일도 같은 자리의 모델에 맡깁니다.
+        spoken_summarizer = SpokenSummarizer(
+            engine=engine,
+            prompt=load_piece(_SPOKEN_SUMMARY_PIECE, spec.speech.summary_prompt),
+            max_tokens=spec.speech.summary_max_tokens,
+            max_answer_characters=spec.speech.summary_max_answer_characters,
+        )
         return SlotRuntime(
             slot=slot,
             model_id=model_id,
@@ -193,6 +204,7 @@ class SlotRuntimeService:
             screen_reader=screen_reader,
             screen_operator=screen_operator,
             document_reader=document_reader,
+            spoken_summarizer=spoken_summarizer,
         )
 
     async def get(self, slot: str) -> SlotRuntime:
