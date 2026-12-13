@@ -1,6 +1,6 @@
 """
 @file listening_settings.py
-@description schema — 설정 창의 음성 탭(UI-06)이 읽고 바꾸는 듣기 설정(호출어 감도, 대답한 뒤 이어서 듣는 시간)의 모양입니다.
+@description schema — 설정 창의 음성 탭(UI-06)이 읽고 바꾸는 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 대답한 뒤 이어서 듣는 시간)의 모양입니다.
 @module backend.app.schemas.listening_settings
 """
 
@@ -8,7 +8,13 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
 
-from shared.domain.listening import FOLLOW_UP_CHOICES, WakeSensitivity
+from shared.domain.listening import (
+    FOLLOW_UP_CHOICES,
+    SPEECH_THRESHOLD_MAX,
+    SPEECH_THRESHOLD_MIN,
+    WakeMatch,
+    WakeSensitivity,
+)
 
 
 class _Schema(BaseModel):
@@ -35,6 +41,9 @@ class ListeningSettingsView(_Schema):
     @param follow_up_choices: 고를 수 있는 이어서 듣는 시간(초)
     @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지(VR-17).
         볼 수 없거나 이 PC에서 다른 프로그램의 음량을 다룰 수 없으면 비어 있습니다.
+    @param speech_threshold: 말소리로 보는 확률의 문턱. 낮을수록 작은 소리에도 반응합니다.
+    @param speech_threshold_range: 고를 수 있는 문턱의 범위(가장 작은 값, 가장 큰 값)
+    @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
     """
 
     availability: ListeningAvailability
@@ -42,6 +51,9 @@ class ListeningSettingsView(_Schema):
     follow_up_seconds: float | None = None
     lowers_other_sounds: bool | None = None
     follow_up_choices: tuple[int, ...] = FOLLOW_UP_CHOICES
+    speech_threshold: float | None = None
+    speech_threshold_range: tuple[float, float] = (SPEECH_THRESHOLD_MIN, SPEECH_THRESHOLD_MAX)
+    wake_match: WakeMatch | None = None
 
 
 class ListeningSettingsBody(_Schema):
@@ -51,6 +63,18 @@ class ListeningSettingsBody(_Schema):
     follow_up_seconds: int | None = None
     # "yes"나 1 같은 값을 참으로 읽지 않습니다.
     lowers_other_sounds: StrictBool | None = None
+    speech_threshold: float | None = None
+    wake_match: WakeMatch | None = None
+
+    @field_validator("speech_threshold")
+    @classmethod
+    def _threshold_in_range(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if not SPEECH_THRESHOLD_MIN <= value <= SPEECH_THRESHOLD_MAX:
+            raise ValueError("고를 수 있는 문턱이 아닙니다.")
+        # 설정 창은 0.01 단위로 고릅니다.
+        return round(value, 2)
 
     @field_validator("follow_up_seconds")
     @classmethod

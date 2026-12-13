@@ -5,7 +5,8 @@
 """
 
 from agent.voice.listening_settings_control import ListeningSettingsControl
-from shared.domain.listening import WakeSensitivity
+from agent.wake.wake_phrase import WakePhrase
+from shared.domain.listening import WakeMatch, WakeSensitivity
 from shared.protocol.host_control import NoArguments
 from shared.protocol.host_listening import ListeningSetArguments, ListeningStatusData
 
@@ -31,9 +32,18 @@ class _Session:
 
 
 def _control(
-    session: _Session, detectors: list[_Detector], *, base: float = 0.5
+    session: _Session,
+    detectors: list[_Detector],
+    *,
+    base: float = 0.5,
+    phrase: WakePhrase | None = None,
 ) -> ListeningSettingsControl:
-    return ListeningSettingsControl(session=session, detectors=detectors, base_threshold=base)
+    return ListeningSettingsControl(
+        session=session,
+        detectors=detectors,
+        base_threshold=base,
+        phrase=phrase or WakePhrase(),
+    )
 
 
 async def test_status_starts_from_the_configured_values() -> None:
@@ -42,7 +52,10 @@ async def test_status_starts_from_the_configured_values() -> None:
     status = await control.status(NoArguments())
 
     assert status == ListeningStatusData(
-        wake_sensitivity=WakeSensitivity.NORMAL, follow_up_seconds=8.0
+        wake_sensitivity=WakeSensitivity.NORMAL,
+        follow_up_seconds=8.0,
+        speech_threshold=0.5,
+        wake_match=WakeMatch.STRICT,
     )
 
 
@@ -74,7 +87,10 @@ async def test_follow_up_time_is_changed_without_touching_the_sensitivity() -> N
     changed = await control.change(ListeningSetArguments(follow_up_seconds=0))
 
     assert changed == ListeningStatusData(
-        wake_sensitivity=WakeSensitivity.NORMAL, follow_up_seconds=0.0
+        wake_sensitivity=WakeSensitivity.NORMAL,
+        follow_up_seconds=0.0,
+        speech_threshold=0.5,
+        wake_match=WakeMatch.STRICT,
     )
     assert session.follow_up_seconds == 0
     assert detector.thresholds == []
@@ -93,7 +109,11 @@ class _OtherSounds:
 async def test_lowering_other_sounds_is_reported_and_changed() -> None:
     other_sounds = _OtherSounds(is_enabled=True)
     control = ListeningSettingsControl(
-        session=_Session(8.0), detectors=[], base_threshold=0.5, other_sounds=other_sounds
+        session=_Session(8.0),
+        detectors=[],
+        base_threshold=0.5,
+        phrase=WakePhrase(),
+        other_sounds=other_sounds,
     )
 
     assert (await control.status(NoArguments())).lowers_other_sounds is True
@@ -112,3 +132,59 @@ async def test_a_pc_that_cannot_lower_other_sounds_lets_the_choice_pass() -> Non
     # 다룰 수 없다고 알리고, 다른 설정은 그대로 둡니다.
     assert changed.lowers_other_sounds is None
     assert changed.follow_up_seconds == 8.0
+
+
+async def test_threshold_can_be_chosen_as_a_number() -> None:
+    detectors = [_Detector(), _Detector()]
+    control = _control(_Session(8.0), detectors)
+
+    changed = await control.change(ListeningSetArguments(speech_threshold=0.42))
+
+    assert [detector.thresholds for detector in detectors] == [[0.42], [0.42]]
+    assert changed.speech_threshold == 0.42
+    # 세 단계 가운데 어느 것과도 같지 않으면 감도는 비워 둡니다.
+    assert changed.wake_sensitivity is None
+
+
+async def test_number_that_equals_a_preset_reports_that_preset() -> None:
+    control = _control(_Session(8.0), [_Detector()])
+
+    changed = await control.change(ListeningSetArguments(speech_threshold=0.35))
+
+    assert changed.wake_sensitivity is WakeSensitivity.HIGH
+
+
+async def test_number_wins_over_a_preset_sent_together() -> None:
+    detector = _Detector()
+    control = _control(_Session(8.0), [detector])
+
+    await control.change(
+        ListeningSetArguments(wake_sensitivity=WakeSensitivity.LOW, speech_threshold=0.3)
+    )
+
+    assert detector.thresholds == [0.3]
+
+
+async def test_wake_match_is_applied_to_the_wake_phrase() -> None:
+    phrase = WakePhrase()
+    control = _control(_Session(8.0), [_Detector()], phrase=phrase)
+    assert not phrase.opens("브라이데이")
+
+    changed = await control.change(ListeningSetArguments(wake_match=WakeMatch.NORMAL))
+
+    assert changed.wake_match is WakeMatch.NORMAL
+    assert phrase.opens("브라이데이")
+
+
+async def test_configured_wake_match_is_applied_at_start() -> None:
+    phrase = WakePhrase()
+
+    ListeningSettingsControl(
+        session=_Session(8.0),
+        detectors=[],
+        base_threshold=0.5,
+        phrase=phrase,
+        wake_match=WakeMatch.LENIENT,
+    )
+
+    assert phrase.min_similarity == 0.8

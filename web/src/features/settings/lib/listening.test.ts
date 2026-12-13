@@ -19,6 +19,9 @@ const READY = {
   follow_up_seconds: 8,
   follow_up_choices: [0, 5, 8, 12],
   lowers_other_sounds: true,
+  speech_threshold: 0.5,
+  speech_threshold_range: [0.2, 0.8],
+  wake_match: "strict",
 };
 
 describe("parseListeningSettings", () => {
@@ -26,10 +29,26 @@ describe("parseListeningSettings", () => {
     expect(parseListeningSettings(READY)).toEqual({
       availability: "ready",
       wakeSensitivity: "normal",
+      speechThreshold: 0.5,
+      speechThresholdRange: { min: 0.2, max: 0.8 },
+      wakeMatch: "strict",
       followUpSeconds: 8,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: true,
     });
+  });
+
+  it("reads a threshold chosen as a number, apart from the three levels", () => {
+    const settings = parseListeningSettings({
+      ...READY,
+      wake_sensitivity: null,
+      speech_threshold: 0.42,
+      wake_match: "lenient",
+    });
+
+    expect(settings?.wakeSensitivity).toBeNull();
+    expect(settings?.speechThreshold).toBe(0.42);
+    expect(settings?.wakeMatch).toBe("lenient");
   });
 
   it("reads a PC that cannot lower other sounds", () => {
@@ -45,11 +64,16 @@ describe("parseListeningSettings", () => {
       wake_sensitivity: null,
       follow_up_seconds: null,
       lowers_other_sounds: null,
+      speech_threshold: null,
+      wake_match: null,
     };
 
     expect(parseListeningSettings(offline)).toEqual({
       availability: "host_offline",
       wakeSensitivity: null,
+      speechThreshold: null,
+      speechThresholdRange: { min: 0.2, max: 0.8 },
+      wakeMatch: null,
       followUpSeconds: null,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: null,
@@ -64,6 +88,9 @@ describe("parseListeningSettings", () => {
     ["a text choice", { ...READY, follow_up_choices: [0, "5"] }],
     ["a text flag", { ...READY, lowers_other_sounds: "yes" }],
     ["a missing flag", { ...READY, lowers_other_sounds: undefined }],
+    ["a threshold above one", { ...READY, speech_threshold: 1.5 }],
+    ["an unknown match", { ...READY, wake_match: "loose" }],
+    ["a broken range", { ...READY, speech_threshold_range: [0.8, 0.2] }],
   ])("does not accept %s", (_name, raw) => {
     expect(parseListeningSettings(raw)).toBeNull();
   });
@@ -74,12 +101,22 @@ describe("toListeningBody", () => {
     expect(toListeningBody({ wakeSensitivity: "high" })).toEqual({ wake_sensitivity: "high" });
     expect(toListeningBody({ followUpSeconds: 0 })).toEqual({ follow_up_seconds: 0 });
     expect(toListeningBody({ lowersOtherSounds: false })).toEqual({ lowers_other_sounds: false });
+    expect(toListeningBody({ speechThreshold: 0.42, wakeMatch: "normal" })).toEqual({
+      speech_threshold: 0.42,
+      wake_match: "normal",
+    });
   });
 });
 
 describe("sanitizeListeningPatch", () => {
   it("passes known items with usable values", () => {
-    const patch = { wake_sensitivity: "low", follow_up_seconds: 12, lowers_other_sounds: true };
+    const patch = {
+      wake_sensitivity: "low",
+      speech_threshold: 0.42,
+      wake_match: "lenient",
+      follow_up_seconds: 12,
+      lowers_other_sounds: true,
+    };
 
     expect(sanitizeListeningPatch(patch)).toEqual(patch);
   });
@@ -92,6 +129,10 @@ describe("sanitizeListeningPatch", () => {
     ["a time over the limit", { follow_up_seconds: 601 }],
     ["a text time", { follow_up_seconds: "8" }],
     ["a text flag", { lowers_other_sounds: "true" }],
+    ["a threshold below the range", { speech_threshold: 0.1 }],
+    ["a threshold above the range", { speech_threshold: 0.85 }],
+    ["a text threshold", { speech_threshold: "0.5" }],
+    ["an unknown match", { wake_match: "loose" }],
   ])("refuses %s", (_name, body) => {
     expect(sanitizeListeningPatch(body)).toBeNull();
   });

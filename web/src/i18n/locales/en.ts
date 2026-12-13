@@ -740,11 +740,18 @@ export const en: LocaleStrings = {
       readsTypedAnswers: "Read typed answers aloud",
       readsTypedAnswersHint: "When on, answers to questions typed on the screen are also read aloud. Nothing is read while Friday is listening or answering, and stopping the answer on the screen stops the reading.",
       listening: {
-        wakeSensitivity: "Wake word sensitivity",
+        speechThreshold: "Wake threshold (speech probability)",
+        thresholdPreset: "{value} · {preset} sensitivity",
         sensitivityLevels: {
           low: "Low",
           normal: "Normal",
           high: "High",
+        },
+        wakeMatch: "Wake word match",
+        matchLevels: {
+          strict: "Strict (only the exact words)",
+          normal: "Normal (one sound may differ)",
+          lenient: "Lenient (two sounds may differ)",
         },
         followUp: "Keep listening after an answer",
         seconds: "{seconds} seconds",
@@ -752,7 +759,7 @@ export const en: LocaleStrings = {
         lowersOtherSounds: "Lower other sounds while Friday speaks",
         lowersOtherSoundsHint: "When on, other programs that are playing sound, such as music or video, are turned down while Friday speaks and turned back up when it finishes.",
         unknown: "Unknown",
-        hint: 'A higher sensitivity hears a quiet call but also reacts to background sound more often. While Friday keeps listening you can speak right away without saying "Friday".',
+        hint: 'A lower threshold hears a quiet call but also reacts to background sound more often (normal 0.50, high 0.35, low 0.65). A lenient match wakes even when the call is heard slightly differently, but may also wake on similar words. While Friday keeps listening you can speak right away without saying "Friday".',
         notices: {
           request_failed: "Could not reach the web server. Please try again shortly.",
           backend_unreachable: "Could not reach the backend. Check that the backend is running.",

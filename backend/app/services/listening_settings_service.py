@@ -30,7 +30,13 @@ from backend.app.services.host_control_service import (
 )
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.listening import FOLLOW_UP_CHOICES, WakeSensitivity
+from shared.domain.listening import (
+    FOLLOW_UP_CHOICES,
+    SPEECH_THRESHOLD_MAX,
+    SPEECH_THRESHOLD_MIN,
+    WakeMatch,
+    WakeSensitivity,
+)
 from shared.protocol.host_control import ControlErrorCode, NoArguments
 from shared.protocol.host_listening import (
     COMMAND_LISTENING_SET,
@@ -46,6 +52,8 @@ LISTENING_SETTING_PREFIX = "listening."
 SENSITIVITY_KEY = "listening.wake_sensitivity"
 FOLLOW_UP_KEY = "listening.follow_up_seconds"
 OTHER_SOUNDS_KEY = "listening.lowers_other_sounds"
+THRESHOLD_KEY = "listening.speech_threshold"
+MATCH_KEY = "listening.wake_match"
 
 # 호스트 에이전트가 명령을 끝내야 하는 시간(초).
 _TIMEOUT_SECONDS = 10.0
@@ -67,7 +75,27 @@ def _view(data: ListeningStatusData) -> ListeningSettingsView:
         wake_sensitivity=data.wake_sensitivity,
         follow_up_seconds=data.follow_up_seconds,
         lowers_other_sounds=data.lowers_other_sounds,
+        speech_threshold=data.speech_threshold,
+        wake_match=data.wake_match,
     )
+
+
+def _read_threshold(stored: Any) -> float | None:
+    """저장된 값을 말소리 문턱으로 읽습니다. 고를 수 있는 범위의 수가 아니면 없는 것으로 봅니다."""
+    is_number = isinstance(stored, int | float) and not isinstance(stored, bool)
+    if not is_number or not SPEECH_THRESHOLD_MIN <= stored <= SPEECH_THRESHOLD_MAX:
+        return None
+    return float(stored)
+
+
+def _read_match(stored: Any) -> WakeMatch | None:
+    """저장된 값을 호출어 일치로 읽습니다. 아는 낱말이 아니면 없는 것으로 봅니다."""
+    if not isinstance(stored, str):
+        return None
+    try:
+        return WakeMatch(stored)
+    except ValueError:
+        return None
 
 
 def _read_sensitivity(stored: Any) -> WakeSensitivity | None:
@@ -146,6 +174,8 @@ class ListeningSettingsService:
             wake_sensitivity=body.wake_sensitivity,
             follow_up_seconds=follow_up,
             lowers_other_sounds=body.lowers_other_sounds,
+            speech_threshold=body.speech_threshold,
+            wake_match=body.wake_match,
         )
 
         # 1) 호스트 에이전트가 새 값을 쓰게 합니다.
@@ -164,14 +194,22 @@ class ListeningSettingsService:
             settings = SettingsRepository(session)
             if body.wake_sensitivity is not None:
                 await settings.set(SENSITIVITY_KEY, body.wake_sensitivity.value)
+            # 감도를 골랐어도 숫자로 골랐어도, 호스트 에이전트가 받아들인 문턱을 적어 둡니다.
+            # 다시 알릴 때는 이 숫자가 감도보다 앞섭니다.
+            if body.wake_sensitivity is not None or body.speech_threshold is not None:
+                await settings.set(THRESHOLD_KEY, data.speech_threshold)
+            if body.wake_match is not None:
+                await settings.set(MATCH_KEY, body.wake_match.value)
             if body.follow_up_seconds is not None:
                 await settings.set(FOLLOW_UP_KEY, body.follow_up_seconds)
             # 다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 받아들이지 않으므로 적지 않습니다.
             if body.lowers_other_sounds is not None and data.lowers_other_sounds is not None:
                 await settings.set(OTHER_SOUNDS_KEY, body.lowers_other_sounds)
         logger.info(
-            "듣기 설정을 바꿨습니다 (wake_sensitivity=%s, follow_up_seconds=%s, lowers_other_sounds=%s)",
-            data.wake_sensitivity.value,
+            "듣기 설정을 바꿨습니다 (speech_threshold=%.2f, wake_match=%s, follow_up_seconds=%s,"
+            " lowers_other_sounds=%s)",
+            data.speech_threshold,
+            data.wake_match.value,
             data.follow_up_seconds,
             data.lowers_other_sounds,
         )
@@ -188,12 +226,17 @@ class ListeningSettingsService:
         sensitivity = _read_sensitivity(stored.get(SENSITIVITY_KEY))
         follow_up = _read_follow_up(stored.get(FOLLOW_UP_KEY))
         lowers_other_sounds = _read_flag(stored.get(OTHER_SOUNDS_KEY))
-        if sensitivity is None and follow_up is None and lowers_other_sounds is None:
+        threshold = _read_threshold(stored.get(THRESHOLD_KEY))
+        match = _read_match(stored.get(MATCH_KEY))
+        values = (sensitivity, follow_up, lowers_other_sounds, threshold, match)
+        if all(value is None for value in values):
             return
         arguments = ListeningSetArguments(
             wake_sensitivity=sensitivity,
             follow_up_seconds=None if follow_up is None else float(follow_up),
             lowers_other_sounds=lowers_other_sounds,
+            speech_threshold=threshold,
+            wake_match=match,
         )
         try:
             await self._control.run(

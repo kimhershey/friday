@@ -21,6 +21,7 @@ from sqlalchemy.engine import URL
 from shared.config.paths import PROJECT_ROOT, resolve_project_path
 from shared.domain.display import MarkMonitor
 from shared.domain.hotkey import parse_key_combo
+from shared.domain.listening import WakeMatch
 from shared.domain.operating_mode import OperatingMode
 
 # 서비스 토큰의 최소 길이. secrets.token_urlsafe(32)의 결과(43자)를 받도록 잡았습니다.
@@ -309,6 +310,9 @@ class AgentWakeSettings(FridaySettings):
     language: Annotated[str, Field(min_length=2, max_length=8)] = "ko"
     # 말소리일 확률이 이 값 이상이면 말소리로 봅니다.
     vad_threshold: Annotated[float, Field(gt=0, lt=1)] = 0.5
+    # 받아 적은 글이 호출어와 얼마나 비슷해야 받아들일지(strict, normal, lenient). 처음 값이고,
+    # 설정 창의 음성 탭에서 바꾸면 그 값을 따릅니다. strict는 forms와 똑같아야 합니다.
+    match: WakeMatch = WakeMatch.STRICT
     # 말소리 감지 모델(Silero VAD의 ONNX 파일)의 자리. 비우면 음성 인식 라이브러리에 든 것을 씁니다.
     vad_model_path: Path | None = None
 

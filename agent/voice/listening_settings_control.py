@@ -1,6 +1,6 @@
 """
 @file listening_settings_control.py
-@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 알리고 바꿉니다(UI-06, VR-17).
+@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 알리고 바꿉니다(UI-06, VR-17).
 @module agent.voice.listening_settings_control
 
 설정 창에서 바꾼 값을 호스트 에이전트를 다시 띄우지 않고 입힙니다. 감도는 말소리 감지기의 문턱을,
@@ -11,7 +11,12 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-from shared.domain.listening import WakeSensitivity, speech_threshold
+from shared.domain.listening import (
+    WakeMatch,
+    match_similarity,
+    preset_of,
+    speech_threshold,
+)
 from shared.protocol.host_control import NoArguments
 from shared.protocol.host_listening import ListeningSetArguments, ListeningStatusData
 
@@ -23,6 +28,14 @@ class ThresholdDetector(Protocol):
 
     def set_threshold(self, threshold: float) -> None:
         """말소리로 보는 확률의 문턱을 바꿉니다."""
+        ...
+
+
+class MatchThreshold(Protocol):
+    """호출어 일치 문턱을 바꿀 수 있는 호출어. `WakePhrase`가 이 모양입니다."""
+
+    def set_min_similarity(self, value: float) -> None:
+        """받아 적은 글이 호출어와 이만큼 비슷해야 받아들입니다(0~1)."""
         ...
 
 
@@ -61,19 +74,26 @@ class ListeningSettingsControl:
         session: FollowUpListener,
         detectors: Sequence[ThresholdDetector],
         base_threshold: float,
+        phrase: MatchThreshold,
+        wake_match: WakeMatch = WakeMatch.STRICT,
         other_sounds: OtherSoundsSwitch | None = None,
     ) -> None:
         """
         @param session: 이어서 듣는 시간을 쥔 음성 대화
         @param detectors: 감도를 입힐 말소리 감지기(음성 대화의 것과 호출어 감지기의 것)
         @param base_threshold: 보통 감도일 때의 문턱(환경변수의 값)
+        @param phrase: 일치 문턱을 입힐 호출어
+        @param wake_match: 처음의 호출어 일치(환경변수의 값). 호출어에도 이 값을 입혀 둡니다.
         @param other_sounds: 말하는 동안 다른 소리를 낮추는 처리기(VR-17). 이 PC에서 다룰 수 없으면 None
         """
         self._session = session
         self._detectors = tuple(detectors)
         self._base_threshold = base_threshold
+        self._threshold = base_threshold
+        self._phrase = phrase
+        self._match = wake_match
+        phrase.set_min_similarity(match_similarity(wake_match))
         self._other_sounds = other_sounds
-        self._sensitivity = WakeSensitivity.NORMAL
 
     async def status(self, _arguments: NoArguments) -> ListeningStatusData:
         """지금의 듣기 설정을 알립니다."""
@@ -85,15 +105,21 @@ class ListeningSettingsControl:
 
         @param arguments: 바꿀 항목. 적지 않은 것은 그대로 둡니다.
         """
-        # 1) 감도: 두 감지기의 문턱을 함께 옮깁니다.
-        if arguments.wake_sensitivity is not None:
-            self._sensitivity = arguments.wake_sensitivity
-            threshold = speech_threshold(self._base_threshold, self._sensitivity)
+        # 1) 감도와 말소리 문턱: 두 감지기의 문턱을 함께 옮깁니다. 숫자로 적었으면 그 값을 따릅니다.
+        threshold = arguments.speech_threshold
+        if threshold is None and arguments.wake_sensitivity is not None:
+            threshold = speech_threshold(self._base_threshold, arguments.wake_sensitivity)
+        if threshold is not None:
+            self._threshold = round(threshold, 4)
             for detector in self._detectors:
-                detector.set_threshold(threshold)
-            logger.info(
-                "호출어 감도를 바꿨습니다 (%s, 문턱 %.2f)", self._sensitivity.value, threshold
-            )
+                detector.set_threshold(self._threshold)
+            logger.info("말소리 문턱을 바꿨습니다 (%.2f)", self._threshold)
+
+        # 1-1) 호출어 일치.
+        if arguments.wake_match is not None:
+            self._match = arguments.wake_match
+            self._phrase.set_min_similarity(match_similarity(self._match))
+            logger.info("호출어 일치를 바꿨습니다 (%s)", self._match.value)
 
         # 2) 이어서 듣는 시간.
         if arguments.follow_up_seconds is not None:
@@ -111,7 +137,9 @@ class ListeningSettingsControl:
     def _read(self) -> ListeningStatusData:
         other_sounds = self._other_sounds
         return ListeningStatusData(
-            wake_sensitivity=self._sensitivity,
+            wake_sensitivity=preset_of(self._base_threshold, self._threshold),
             follow_up_seconds=self._session.follow_up_seconds,
             lowers_other_sounds=None if other_sounds is None else other_sounds.is_enabled,
+            speech_threshold=self._threshold,
+            wake_match=self._match,
         )

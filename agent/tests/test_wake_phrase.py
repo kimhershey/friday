@@ -6,7 +6,7 @@
 
 import pytest
 
-from agent.wake.wake_phrase import WakePhrase, normalize_spoken_text
+from agent.wake.wake_phrase import WakePhrase, normalize_spoken_text, similarity
 
 
 @pytest.mark.parametrize(
@@ -64,3 +64,52 @@ def test_the_rest_after_the_wake_word_tells_a_call_from_a_command() -> None:
     assert phrase.rest_after("프라이데이, 불 켜 줘") == "불켜줘"
     assert phrase.rest_after("Friday, lights on") == "lightson"
     assert phrase.rest_after("불 켜 줘") is None
+
+
+# ── 일치 문턱 ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("transcript", "minimum", "rest"),
+    [
+        # 한 자모가 다르면(ㅍ→ㅂ) 보통부터 받아들입니다.
+        ("브라이데이, 불 꺼 줘", 0.9, "불꺼줘"),
+        # 두 자모가 다르면 너그러움에서만 받아들입니다.
+        ("파이데이 날씨 어때", 0.8, "날씨어때"),
+        ("플레이데이", 0.8, ""),
+    ],
+)
+def test_close_transcripts_wake_when_the_match_is_relaxed(
+    transcript: str, minimum: float, rest: str
+) -> None:
+    assert WakePhrase().rest_after(transcript) is None
+    assert WakePhrase(min_similarity=minimum).rest_after(transcript) == rest
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    ["홀리데이", "프라이드", "프라이팬 어디 있지", "프라이", "오늘 프라이데이한테 물어봤어"],
+)
+def test_other_words_stay_asleep_even_when_relaxed(transcript: str) -> None:
+    assert not WakePhrase(min_similarity=0.8).opens(transcript)
+
+
+def test_match_threshold_can_change_while_listening() -> None:
+    phrase = WakePhrase()
+    assert not phrase.opens("브라이데이")
+
+    phrase.set_min_similarity(0.9)
+
+    assert phrase.min_similarity == 0.9
+    assert phrase.opens("브라이데이")
+
+
+@pytest.mark.parametrize("value", [0.0, -0.1, 1.2])
+def test_match_threshold_out_of_range_is_refused(value: float) -> None:
+    with pytest.raises(ValueError, match="일치 문턱"):
+        WakePhrase(min_similarity=value)
+
+
+def test_similarity_counts_jamo() -> None:
+    assert similarity("프라이데이", "프라이데이") == 1.0
+    assert similarity("브라이데이", "프라이데이") == pytest.approx(0.9)
