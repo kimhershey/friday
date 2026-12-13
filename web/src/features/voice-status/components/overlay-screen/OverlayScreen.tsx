@@ -59,13 +59,12 @@ export function OverlayScreen({ isVeilOnly = false }: OverlayScreenProps): React
   );
   const presence = useVoiceStatus(streamTaps);
   const isSetupActive = useBusState(SETUP_ACTIVE_TOPIC, parseSetupActive) === true;
-  // 주 모니터가 아닌 모니터의 막은 화면 모드와 상관없이 호출된 동안에만 뜹니다.
-  const mode = isVeilOnly ? "minimized" : presence.screenMode;
 
   return (
     <main className={styles.overlay}>
       <VoiceStage
-        mode={mode}
+        // 막은 어느 모니터에서든 호출된 동안에만 깔고, 진하기는 지금 화면 모드의 설정 값을 따릅니다.
+        mode={presence.screenMode}
         status={presence.status}
         levels={presence.levels}
         isMarkHidden={isVeilOnly || isSetupActive}

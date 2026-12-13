@@ -60,10 +60,9 @@ export function VoiceStage({
     return null;
   }
 
-  // 호출된 동안에만 까는 막은 어느 모드에서든 같은 막(최소화·음성 모드의 막)입니다.
+  // 막의 진하기는 모드마다 설정의 값을 따릅니다. 호출된 동안에만 까는 막도 그 모드의 값을 씁니다.
   const showsFilm = !(isFilmOnCallOnly && isWaitingForCall);
-  const usesCallFilm = isMinimized || isFilmOnCallOnly;
-  const filmClass = usesCallFilm ? styles.filmMinimized : styles.film;
+  const filmClass = isMinimized ? styles.filmMinimized : styles.film;
   const film = showsFilm && <div className={filmClass} aria-hidden="true" />;
   // 주 모니터가 아닌 모니터에는 막만 깝니다.
   if (isMarkHidden) {
