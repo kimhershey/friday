@@ -1,10 +1,11 @@
 /**
  * @file FloatingWindow.tsx
- * @description 주 화면 위에 떠 있는 창의 틀 — 제목 줄을 끌어 옮기고, 메뉴로 돌아가거나 닫습니다(UI-19).
+ * @description 주 화면 위에 떠 있는 창의 틀 — 제목 줄을 끌어 옮기고, 메뉴로 돌아가거나 닫습니다(UI-19). Esc로도 닫습니다.
  * @module common/components/floating-window/FloatingWindow
  *
  * 메뉴 창과 기능 창이 함께 씁니다. 바탕의 불투명도는 테마 토큰(--frd-window-alpha)을 따르므로,
- * 밝은 테마에서는 뒤가 비쳐 화면 위에 떠 있는 것처럼 보입니다.
+ * 밝은 테마에서는 뒤가 비쳐 화면 위에 떠 있는 것처럼 보입니다. 열리면 포커스를 받고, 닫히면 창을 연 단추로
+ * 포커스를 되돌립니다.
  */
 
 "use client";
@@ -12,6 +13,7 @@
 import { useRef, type CSSProperties, type ReactNode } from "react";
 
 import { useWindowDrag, type WindowDragOptions } from "@/common/hooks/useWindowDrag";
+import { useWindowFocus } from "@/common/hooks/useWindowFocus";
 
 import styles from "./FloatingWindow.module.css";
 
@@ -73,6 +75,7 @@ export function FloatingWindow({
 }: FloatingWindowProps): ReactNode {
   const windowRef = useRef<HTMLElement>(null);
   const { position, titleBarHandlers, onHandleKeyDown } = useWindowDrag(windowRef, saved);
+  useWindowFocus(windowRef, onClose);
 
   // 끌어 옮긴 뒤에는 그 자리를 쓰고, 그 전에는 스타일의 처음 자리(오른쪽)를 씁니다.
   const placement: CSSProperties | undefined =
@@ -85,6 +88,7 @@ export function FloatingWindow({
       className={className}
       style={placement}
       aria-labelledby={titleId}
+      tabIndex={-1}
       data-solid
     >
       <div className={styles.titleBar} {...titleBarHandlers}>
