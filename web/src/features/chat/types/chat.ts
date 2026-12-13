@@ -113,5 +113,11 @@ export type ChatRequest = {
   text: string;
 };
 
+/** 대화 판을 넓혀 보는지와 그것을 바꾸는 동작. 판을 놓는 쪽(주 화면)이 자리의 크기를 바꿉니다. */
+export type ChatExpansion = {
+  isExpanded: boolean;
+  onToggle: () => void;
+};
+
 /** 브라우저가 웹 서버를 부른 결과. 실패하면 오류 코드를 담습니다. */
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; code: string };

@@ -3,7 +3,7 @@
  * @description 주 화면(HD-03)의 대화 판 — 글로 묻고 답을 생성되는 대로 봅니다.
  * @module features/chat/components/chat-panel/ChatPanel
  *
- * 말로 주고받은 대화도 같은 목록에 바로 나타납니다(UI-01, VO-10).
+ * 말로 주고받은 대화도 같은 목록에 바로 나타납니다(UI-01, VO-10). 머리 줄의 "넓혀 보기"로 판을 키웁니다.
  */
 
 "use client";
@@ -16,7 +16,12 @@ import { ChatComposer } from "@/features/chat/components/chat-composer/ChatCompo
 import { MessageList } from "@/features/chat/components/message-list/MessageList";
 import { useChatRequest } from "@/features/chat/hooks/useChatRequest";
 import { useConversation } from "@/features/chat/hooks/useConversation";
-import type { ChatMessage, ChatRequest, SpokenTurn } from "@/features/chat/types/chat";
+import type {
+  ChatExpansion,
+  ChatMessage,
+  ChatRequest,
+  SpokenTurn,
+} from "@/features/chat/types/chat";
 import { AnswerFeedback } from "@/features/feedback/components/answer-feedback/AnswerFeedback";
 import { RecordingToggle } from "@/features/feedback/components/recording-toggle/RecordingToggle";
 import { useAnswerFeedback } from "@/features/feedback/hooks/useAnswerFeedback";
@@ -35,11 +40,13 @@ type ChatPanelProps = {
   request?: ChatRequest | null;
   /** 그 말을 보내기 시작했을 때. 주 화면이 요청을 치웁니다. */
   onRequestTaken?: () => void;
+  /** 넓혀 보는지와 그것을 바꾸는 동작. 없으면 넓혀 보기 단추를 그리지 않습니다. */
+  expansion?: ChatExpansion;
 };
 
 /**
  * 대화 판을 그립니다.
- * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수, 대신 적어 달라고 한 말
+ * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수, 대신 적어 달라고 한 말, 넓혀 보기
  * @returns {ReactNode} 대화 판
  */
 export function ChatPanel({
@@ -47,6 +54,7 @@ export function ChatPanel({
   onStopSpoken,
   request = null,
   onRequestTaken,
+  expansion,
 }: ChatPanelProps): ReactNode {
   const { strings } = useLocale();
   const { state, isBusy, send, stop, startNew } = useConversation({
@@ -83,6 +91,16 @@ export function ChatPanel({
     <>
       {showsRecordingToggle && (
         <RecordingToggle isRecorded={feedback.isRecorded} onChange={feedback.setRecorded} />
+      )}
+      {expansion !== undefined && (
+        <button
+          type="button"
+          className={styles.newButton}
+          aria-pressed={expansion.isExpanded}
+          onClick={expansion.onToggle}
+        >
+          {expansion.isExpanded ? labels.shrink : labels.expand}
+        </button>
       )}
       <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
         {labels.newConversation}

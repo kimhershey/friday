@@ -84,6 +84,22 @@
   max-width: 100%;
 }
 
+/* 넓혀 보기: 시스템 판과 최근 수행 판을 감춘 왼쪽 열을 대화 판이 다 쓴다. 메시지 목록이 남는 높이를 채우고
+   말풍선도 넓어지도록 대화 판의 스타일이 읽는 값을 정한다(MessageList.module.css). */
+.chatSlotExpanded {
+  flex: 1 1 auto;
+  /* 가운데 마크를 가리지 않도록 화면의 반에서 마크의 자리(200px)를 뺀 폭까지만 넓힌다. */
+  width: min(640px, max(380px, calc(50vw - 200px)));
+  height: calc(100vh - 108px);
+  --frd-chat-list-grow: 1;
+  --frd-chat-list-max-height: none;
+  --frd-chat-bubble-max-width: 480px;
+}
+
+.chatSlotExpanded > * {
+  flex: 1 1 auto;
+}
+
 /* 오른쪽 열: 알림 판과 승인 판을 위에서부터 쌓는다(시안 Notice: 1600px 화면에서 왼쪽 1040px, 위 84px, 너비 536px). 대답을 기다리는 카드가 기능 창(10)에 가려지지 않게 그 위에 놓는다. 열의 빈 자리는 아래의 창과 단추를 가리지 않도록 누름을 받지 않는다. */
 .rightColumn {
   position: absolute;
