@@ -191,13 +191,15 @@ def test_approval_answer_follows_the_configured_call_name() -> None:
 def test_question_names_the_action_and_the_target() -> None:
     question = approval_question("프로그램 강제 종료", "메모장", None, is_irreversible=False)
 
-    assert question == "확인이 필요한 동작이에요. 프로그램 강제 종료. 대상은 메모장. 진행할까요?"
+    assert (
+        question == "확인이 필요한 동작입니다. 프로그램 강제 종료. 대상은 메모장. 진행하시겠습니까?"
+    )
 
 
 def test_question_says_an_irreversible_action_cannot_be_undone() -> None:
     question = approval_question("메일 보내기", "팀 전체", None, is_irreversible=True)
 
-    assert "되돌릴 수 없는 동작이에요." in question
+    assert "되돌릴 수 없는 동작입니다." in question
 
 
 def test_question_does_not_repeat_what_the_impact_already_says() -> None:
@@ -209,7 +211,7 @@ def test_question_does_not_repeat_what_the_impact_already_says() -> None:
     )
 
     assert question.count("되돌릴 수 없") == 1
-    assert question.endswith("진행할까요?")
+    assert question.endswith("진행하시겠습니까?")
 
 
 def test_question_reads_only_the_start_of_a_long_target() -> None:

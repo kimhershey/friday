@@ -60,8 +60,8 @@ from shared.protocol.host_link import (
 
 pytestmark = pytest.mark.db
 
-_NEWS = "예약해 둔 아침 뉴스 요약 결과예요. 오늘은 맑아요."
-_RECALLED_NEWS = f"아까 전하지 못한 보고예요. {_NEWS}"
+_NEWS = "예약해 둔 아침 뉴스 요약 결과입니다. 오늘은 맑아요."
+_RECALLED_NEWS = f"아까 전하지 못한 보고입니다. {_NEWS}"
 
 
 # ── 다시 알리는 말 ──────────────────────────────────────────
@@ -72,17 +72,19 @@ def test_one_unheard_report_is_told_as_it_was() -> None:
 
 
 def test_several_unheard_reports_are_told_together() -> None:
-    notice = recall_notice(["백업을 마쳤어요.", "모델 평가가 끝났어요."])
+    notice = recall_notice(["백업을 마쳤습니다.", "모델 평가가 끝났습니다."])
 
-    assert notice == "아까 전하지 못한 보고가 2건 있어요. 백업을 마쳤어요. 모델 평가가 끝났어요."
+    assert (
+        notice == "아까 전하지 못한 보고가 2건 있습니다. 백업을 마쳤습니다. 모델 평가가 끝났습니다."
+    )
 
 
 def test_only_the_first_three_are_read_aloud() -> None:
-    notice = recall_notice([f"보고 {number}이에요." for number in range(1, 6)])
+    notice = recall_notice([f"보고 {number}입니다." for number in range(1, 6)])
 
     assert notice == (
-        "아까 전하지 못한 보고가 5건 있어요. 보고 1이에요. 보고 2이에요. 보고 3이에요."
-        " 그 밖에 2건이 더 있어요."
+        "아까 전하지 못한 보고가 5건 있습니다. 보고 1입니다. 보고 2입니다. 보고 3입니다."
+        " 그 밖에 2건이 더 있습니다."
     )
 
 
@@ -537,14 +539,14 @@ async def test_a_notice_for_the_moment_is_not_kept(
     clock: _Clock,
 ) -> None:
     # "곧 PC를 끕니다" 같은 안내는 지나고 나면 뜻이 없습니다.
-    notices.announce("예약해 둔 PC 종료 시간이에요. 곧 수행합니다.", is_kept=False)
+    notices.announce("예약해 둔 PC 종료 시간입니다. 곧 수행합니다.", is_kept=False)
     await notices.tick()
     await _play(agent, SpeechEndReason.BARGE_IN)
     await notices.drain()
     assert await _texts(unheard) == []
 
     await _listening(agent, ListeningState.LISTENING)
-    notices.announce("예약해 둔 PC 종료 시간이에요. 곧 수행합니다.", is_kept=False)
+    notices.announce("예약해 둔 PC 종료 시간입니다. 곧 수행합니다.", is_kept=False)
     clock.advance(minutes=11)
     await notices.tick()
     assert await _texts(unheard) == []
@@ -571,7 +573,7 @@ async def test_a_report_made_in_quiet_hours_is_told_when_the_user_talks(
     # 조용한 시간이어도 사용자가 말을 걸었으면 그 뒤에 알립니다.
     notices.conversation_started()
     await _speak(notices, agent)
-    assert synthesizer.texts == [f"아까 전하지 못한 보고예요. {job_phrases.NOTICE_EVAL_DONE}"]
+    assert synthesizer.texts == [f"아까 전하지 못한 보고입니다. {job_phrases.NOTICE_EVAL_DONE}"]
     assert await _texts(unheard) == []
 
 

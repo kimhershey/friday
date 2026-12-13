@@ -109,7 +109,7 @@ def test_spoken_notice_picks_the_particle_by_the_last_letter() -> None:
     )
 
     assert stop_notice(report) == (
-        "네, 멈췄어요. 기억 찾기는 이미 마쳤어요. 창 닫음은 실패했어요. "
-        "파일 1, b, c 외 1가지는 하던 중에 멈춰서, 끝났는지 확인이 필요해요. "
-        "volume는 하지 않았어요."
+        "네, 멈췄습니다. 기억 찾기는 이미 마쳤습니다. 창 닫음은 실패했습니다. "
+        "파일 1, b, c 외 1가지는 하던 중에 멈춰서, 끝났는지 확인이 필요합니다. "
+        "volume는 하지 않았습니다."
     )

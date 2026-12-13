@@ -39,7 +39,7 @@ _MAX_PURPOSE_CHARACTERS = 200
 # 활동 기록에 남기는 출력의 길이.
 _RECORDED_OUTPUT_CHARACTERS = 300
 
-_IMPACT = "설명은 프라이데이가 적은 것입니다. 실제로 실행되는 명령은 화면에서 확인하세요."
+_IMPACT = "설명은 프라이데이가 적은 것입니다. 실제로 실행되는 명령은 화면에서 확인하십시오."
 _NO_OUTPUT = "(출력 없음)"
 _TIMED_OUT = "{seconds:g}초 안에 끝나지 않아 명령을 끝냈습니다. 그때까지의 출력입니다."
 _HOST_FAILED = "명령을 실행하지 못했습니다. {detail}"

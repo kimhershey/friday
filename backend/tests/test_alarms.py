@@ -157,11 +157,11 @@ async def test_i_am_up_turns_every_ringing_alarm_off(
 @pytest.mark.parametrize(
     ("text", "minutes", "notice"),
     [
-        ("5분만 더", 5, "네, 5분 뒤에 다시 울릴게요."),
-        ("십 분만 더", 10, "네, 10분 뒤에 다시 울릴게요."),
-        ("조금만 더", 5, "네, 5분 뒤에 다시 울릴게요."),
+        ("5분만 더", 5, "네, 5분 뒤에 다시 울리겠습니다."),
+        ("십 분만 더", 10, "네, 10분 뒤에 다시 울리겠습니다."),
+        ("조금만 더", 5, "네, 5분 뒤에 다시 울리겠습니다."),
         # 너무 길게 미루려 하면 한도까지만 미루고, 실제로 미룬 시간을 말합니다.
-        ("두 시간 뒤가 아니라 120분 뒤에 다시 깨워", 30, "네, 30분 뒤에 다시 울릴게요."),
+        ("두 시간 뒤가 아니라 120분 뒤에 다시 깨워", 30, "네, 30분 뒤에 다시 울리겠습니다."),
     ],
 )
 async def test_a_little_more_snoozes_the_alarm(
@@ -267,7 +267,7 @@ async def test_a_reminder_is_put_off_by_voice(
 
     notice = await timed_service.answer_by_voice("5분 뒤에 다시")
 
-    assert notice == "네, 5분 뒤에 다시 알려 드릴게요."
+    assert notice == "네, 5분 뒤에 다시 알려 드리겠습니다."
     run = await _get(session_factory, run_id)
     assert (run.status, run.ring_at) == (RunStatus.SNOOZED.value, _NOW + timedelta(minutes=5))
 

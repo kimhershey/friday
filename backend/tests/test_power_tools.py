@@ -279,7 +279,7 @@ async def test_when_open_programs_cannot_be_read_it_says_so(
     # 알아보지 못했는데 없다고 하지 않습니다.
     assert summary.title == "PC 종료"
     assert summary.impact == (
-        "열려 있는 프로그램을 확인하지 못했습니다. 저장하지 않은 작업이 없는지 확인해 주세요."
+        "열려 있는 프로그램을 확인하지 못했습니다. 저장하지 않은 작업이 없는지 확인해 주십시오."
     )
 
 
