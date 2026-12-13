@@ -16,6 +16,7 @@ CosyVoice는 자기 Python 환경(3.10)과 묶여 있어 프라이데이의 환�
 
 import argparse
 import json
+import logging
 import os
 import sys
 import traceback
@@ -81,6 +82,18 @@ class CosyVoiceVoice:
         return to_pcm16(output["tts_speech"] for output in outputs)
 
 
+# CosyVoice가 문장마다 남기는 기록("synthesis text ...", "yield speech len ...")과 진행 막대를 끕니다.
+# 콘솔 창에 계속 찍히고, 읽을 문장이 그대로 드러나기 때문입니다. 오류는 그대로 남깁니다.
+_LIBRARY_LOG_LEVEL = logging.ERROR
+
+
+def quiet_library_output() -> None:
+    """CosyVoice와 그것이 쓰는 라이브러리의 잔소리를 끕니다. CosyVoice를 가져오기 전에 부릅니다."""
+    # 진행 막대(tqdm)는 이 환경변수를 보면 그리지 않습니다.
+    os.environ["TQDM_DISABLE"] = "1"
+    logging.getLogger().setLevel(_LIBRARY_LOG_LEVEL)
+
+
 def load_voice(options: argparse.Namespace) -> CosyVoiceVoice:
     """
     CosyVoice 2 모델을 올리고 기준 음성을 등록합니다.
@@ -92,7 +105,11 @@ def load_voice(options: argparse.Namespace) -> CosyVoiceVoice:
     repo_dir = Path(options.repo_dir)
     sys.path.insert(0, str(repo_dir / "third_party" / "Matcha-TTS"))
     sys.path.insert(0, str(repo_dir))
+    quiet_library_output()
     from cosyvoice.cli.cosyvoice import AutoModel
+
+    # CosyVoice는 가져올 때 기록의 문턱을 DEBUG로 내리므로, 가져온 뒤에 다시 올립니다.
+    logging.getLogger().setLevel(_LIBRARY_LOG_LEVEL)
 
     reference_text = Path(options.reference_text).read_text(encoding="utf-8").strip()
     if not reference_text:

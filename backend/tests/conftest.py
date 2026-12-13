@@ -4,6 +4,9 @@
 @module backend.tests.conftest
 """
 
+import socket
+import sys
+import threading
 from collections.abc import Iterator
 
 import pytest
@@ -44,8 +47,31 @@ from shared.protocol.service_token import build_authorization_value
 WEB_TOKEN = "w" * 43
 AGENT_TOKEN = "a" * 43
 
-# 아무도 듣지 않는 포트. DB가 내려간 상황을 만들 때 씁니다.
-_UNUSED_DB_PORT = 1
+
+def _closing_port() -> int:
+    """
+    접속을 받자마자 끊는 포트를 열어 그 번호를 내줍니다. DB가 내려간 상황을 Windows에서 빨리 만듭니다.
+
+    Windows는 아무도 듣지 않는 포트에 접속하면 거절되기까지 2초쯤 걸립니다(SYN을 다시 보내 봄).
+    백엔드는 뜰 때 DB에 아홉 번쯤 닿아 보므로, 앱을 만드는 테스트마다 준비에 20초쯤 걸려 백엔드 테스트
+    전체가 몇 시간이 걸렸습니다. 받자마자 끊으면 DB 접속은 바로 실패합니다.
+    """
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(128)
+
+    def serve() -> None:
+        while True:
+            connection, _ = server.accept()
+            connection.close()
+
+    threading.Thread(target=serve, name="closed-db-port", daemon=True).start()
+    port: int = server.getsockname()[1]
+    return port
+
+
+# DB가 내려간 상황을 만들 때 쓰는 포트. Linux는 아무도 듣지 않는 포트(바로 거절됨)를 씁니다.
+_UNUSED_DB_PORT = _closing_port() if sys.platform == "win32" else 1
 
 
 def build_test_settings(
