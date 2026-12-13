@@ -7,6 +7,7 @@
 맞는 것이 여럿이면 고르지 않고 후보를 돌려줍니다. 그러면 어느 것인지 사용자에게 묻습니다.
 """
 
+import re
 from typing import Any
 
 from pydantic import BaseModel
@@ -22,6 +23,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
+from backend.app.tools.friday_names import asks_about_friday_screen, mentions_friday
 from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_control import (
     APP_NAME_MAX_CHARACTERS,
@@ -32,6 +34,7 @@ from shared.protocol.host_control import (
     COMMAND_APPS_RUNNING,
     COMMAND_MEDIA_CONTROL,
     COMMAND_WINDOWS_ARRANGE,
+    MONITOR_NUMBER_MAX,
     AppActionData,
     AppActionStatus,
     AppCloseArguments,
@@ -75,6 +78,22 @@ _NO_FRONT_WINDOW = (
     "지금 쓰는 창을 찾지 못했습니다. 어느 프로그램의 창인지 이름을 주어 다시 부르세요."
 )
 _FRONT_WINDOW = "지금 쓰는 창"
+_NOT_FRIDAY_WINDOW = (
+    "창을 옮기지 않았습니다. 프라이데이 자신의 화면은 창 배치로 다루지 않습니다. 프라이데이 화면을 열거나 "
+    "최대화하려면 set_screen_mode에 maximized를, 최소화하려면 minimized를 넣어 부르세요. "
+    "다른 모니터로 옮기려면 move_friday_screen을 부르세요."
+)
+_NO_WINDOW_TITLED = (
+    '제목에 "{window}"이 든 창을 찾지 못했습니다. list_programs로 떠 있는 창의 제목을 확인하세요.'
+)
+_WHICH_WINDOW = (
+    '"{window}"에 꼭 맞는 창을 고르지 못했습니다. 후보 창: {candidates}. 하지 않았습니다. '
+    "어느 창인지 사용자에게 물은 뒤 window에 그 창의 제목에 든 말을 적어 다시 부르세요."
+)
+_OTHER_WINDOWS = (
+    "이 프로그램에는 다른 창도 있습니다: {titles}. 사용자가 다른 창을 말했으면 window에 그 창의 "
+    "제목에 든 말을 적어 다시 부르세요."
+)
 _ALL_WINDOWS = "모든 창"
 # 창을 어떻게 두었는지 알리는 말.
 _PLACED = {
@@ -87,7 +106,12 @@ _PLACED = {
     WindowPlacement.TOP_RIGHT: "화면의 오른쪽 위에 놓았습니다",
     WindowPlacement.BOTTOM_LEFT: "화면의 왼쪽 아래에 놓았습니다",
     WindowPlacement.BOTTOM_RIGHT: "화면의 오른쪽 아래에 놓았습니다",
+    WindowPlacement.TOP: "화면의 위쪽 절반에 놓았습니다",
+    WindowPlacement.BOTTOM: "화면의 아래쪽 절반에 놓았습니다",
+    WindowPlacement.CENTER: "화면의 가운데로 옮겼습니다",
     WindowPlacement.NEXT_MONITOR: "다음 모니터로 옮겼습니다",
+    WindowPlacement.PREVIOUS_MONITOR: "이전 모니터로 옮겼습니다",
+    WindowPlacement.MONITOR: "모니터를 옮겼습니다",
 }
 # 승인 판과 활동 기록의 대상 칸에 덧붙이는 짧은 말.
 _PLACEMENT_LABELS = {
@@ -100,9 +124,53 @@ _PLACEMENT_LABELS = {
     WindowPlacement.TOP_RIGHT: "오른쪽 위",
     WindowPlacement.BOTTOM_LEFT: "왼쪽 아래",
     WindowPlacement.BOTTOM_RIGHT: "오른쪽 아래",
+    WindowPlacement.TOP: "위쪽 절반",
+    WindowPlacement.BOTTOM: "아래쪽 절반",
+    WindowPlacement.CENTER: "가운데",
     WindowPlacement.NEXT_MONITOR: "다음 모니터",
+    WindowPlacement.PREVIOUS_MONITOR: "이전 모니터",
+    WindowPlacement.MONITOR: "모니터 {monitor}번",
     WindowPlacement.MINIMIZE_ALL: "모두 내리기",
 }
+# 지금 모니터에서 다음이나 이전으로 옮기는 배치. 모니터의 번호를 쓰지 않습니다.
+_STEPS_TO_MONITOR = (WindowPlacement.NEXT_MONITOR, WindowPlacement.PREVIOUS_MONITOR)
+# monitor 칸에 모델이 적곤 하는 말. 번호로 읽거나, 다음과 이전 모니터의 배치로 읽습니다.
+_MONITOR_WORDS = {
+    "primary": 1,
+    "main": 1,
+    "first": 1,
+    "주": 1,
+    "주모니터": 1,
+    "첫번째": 1,
+    "second": 2,
+    "두번째": 2,
+    "third": 3,
+    "세번째": 3,
+    "fourth": 4,
+    "네번째": 4,
+}
+_MONITOR_STEP_WORDS = {
+    "next": WindowPlacement.NEXT_MONITOR,
+    "nextmonitor": WindowPlacement.NEXT_MONITOR,
+    "다음": WindowPlacement.NEXT_MONITOR,
+    "다음모니터": WindowPlacement.NEXT_MONITOR,
+    "previous": WindowPlacement.PREVIOUS_MONITOR,
+    "previousmonitor": WindowPlacement.PREVIOUS_MONITOR,
+    "prev": WindowPlacement.PREVIOUS_MONITOR,
+    "이전": WindowPlacement.PREVIOUS_MONITOR,
+    "이전모니터": WindowPlacement.PREVIOUS_MONITOR,
+}
+_MONITOR_NUMBER = re.compile(r"(?:monitor|모니터)?(\d+)(?:번|번째)?(?:monitor|모니터)?")
+
+
+def _monitor_number(word: str) -> int | None:
+    """띄어쓰기를 뺀 말을 모니터 번호로 읽습니다. 읽을 수 없으면 None."""
+    if word in _MONITOR_WORDS:
+        return _MONITOR_WORDS[word]
+    matched = _MONITOR_NUMBER.fullmatch(word)
+    return int(matched.group(1)) if matched else None
+
+
 _MEDIA_LABELS = {
     MediaAction.PLAY_PAUSE: "재생/일시정지",
     MediaAction.NEXT: "다음",
@@ -211,10 +279,12 @@ def _unsettled(name: str, result: AppActionData, *, not_found: str) -> ToolOutpu
 
 
 def _running_line(index: int, app: RunningApp) -> str:
-    """실행 중인 프로그램 하나를 한 줄로 적습니다."""
+    """실행 중인 프로그램 하나를 적습니다. 창이 여럿이면 창마다의 제목을 아래에 붙입니다."""
     front = " (지금 쓰는 창)" if app.is_foreground else ""
     count = f", 창 {app.window_count}개" if app.window_count > 1 else ""
-    return f'{index}. {app.name}: "{app.title}"{count}{front}'
+    line = f'{index}. {app.name}: "{app.title}"{count}{front}'
+    windows = "".join(f'\n   - 창: "{title}"' for title in app.window_titles)
+    return line + windows
 
 
 class ListProgramsTool(_AppTool):
@@ -322,7 +392,12 @@ class OpenProgramTool(_AppTool):
         unsettled = _unsettled(name, result, not_found=_NOT_INSTALLED)
         if unsettled is not None:
             return unsettled
-        return ToolOutput(text=f"실행했습니다: {result.name}", summary=result.name)
+        # 창이 맨 앞에 뜬 것까지 확인했으면 알립니다. 이어서 글을 적거나 화면을 다룰 창이 그 창입니다.
+        if result.window_title:
+            text = f'실행했습니다: {result.name}. "{result.window_title}" 창이 맨 앞에 있습니다.'
+        else:
+            text = f"실행했습니다: {result.name}. 창이 맨 앞에 뜬 것은 확인하지 못했습니다."
+        return ToolOutput(text=text, summary=result.name)
 
 
 class SwitchToProgramTool(_AppTool):
@@ -426,13 +501,16 @@ class CloseProgramTool(_AppTool):
 
 
 class ArrangeWindowTool(_AppTool):
-    """창을 최소화, 최대화하거나 화면의 한쪽에 붙이거나 다른 모니터로 옮기는 도구."""
+    """창을 최소화, 최대화하거나 화면 안이나 다른 모니터로 옮기는 도구."""
 
     def __init__(self, *, host: HostControlService) -> None:
         description = (
-            "창을 최소화, 최대화하거나, 화면의 반이나 사분의 일에 붙이거나, 다음 모니터로 옮깁니다. "
-            "name을 비우면 지금 쓰는(맨 앞의) 창에 합니다. minimize_all은 모든 창을 내려 바탕 화면을 "
-            "보입니다. 창을 맨 앞으로 가져오기만 할 때는 switch_to_program을 씁니다."
+            "창 하나를 최소화, 최대화, 원래 크기로 하거나, 화면의 반이나 사분의 일, 가운데로 옮기거나, "
+            "다른 모니터로 옮깁니다. name을 비우면 지금 쓰는(맨 앞의) 창에 합니다. 한 프로그램의 창이 "
+            "여럿이면(카카오톡의 대화방, 크롬 창 둘) window에 그 창의 제목에 든 말을 적어 고릅니다. "
+            "minimize_all은 모든 창을 내려 바탕 화면을 보입니다. 창을 맨 앞으로 가져오기만 할 때는 "
+            "switch_to_program을 씁니다. 프라이데이 자신의 화면('프라이데이 최소화', '프라이데이 화면 열어')은 "
+            "set_screen_mode로, 프라이데이 화면을 다른 모니터로 옮기는 것은 move_friday_screen으로 다룹니다."
         )
         properties = {
             "name": _name_parameter(),
@@ -440,8 +518,29 @@ class ArrangeWindowTool(_AppTool):
                 "type": "string",
                 "enum": [placement.value for placement in WindowPlacement],
                 "description": (
-                    "창을 어떻게 둘지. left와 right는 화면의 절반, top_left 같은 것은 사분의 일, "
-                    "restore는 최소화하거나 최대화한 창을 원래 크기로 되돌립니다."
+                    "창을 어떻게 둘지. left, right, top, bottom은 화면의 절반, top_left 같은 것은 "
+                    "사분의 일, center는 크기 그대로 가운데, restore는 최소화하거나 최대화한 창을 원래 "
+                    "크기로 되돌립니다. next_monitor와 previous_monitor는 다음과 이전 모니터, monitor는 "
+                    "monitor에 적은 번호의 모니터로 옮깁니다."
+                ),
+            },
+            "window": {
+                "type": "string",
+                "description": (
+                    "창의 제목에 든 말. 프로그램의 이름은 name에 적고, 이 칸에는 한 프로그램의 창이 "
+                    "여럿일 때 어느 창인지만 적습니다(예: 카카오톡의 대화방 이름, 문서의 이름)."
+                ),
+                "minLength": 1,
+                "maxLength": APP_NAME_MAX_CHARACTERS,
+            },
+            "monitor": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": MONITOR_NUMBER_MAX,
+                "description": (
+                    "옮겨 갈 모니터의 번호(숫자). 1이 주 모니터입니다. placement가 monitor면 그 모니터로 "
+                    "옮기기만 하고, left나 maximize 같은 배치와 함께 적으면 그 모니터로 옮긴 뒤 그렇게 "
+                    "둡니다(예: '크롬 2번 모니터 왼쪽에' → placement left, monitor 2)."
                 ),
             },
         }
@@ -455,42 +554,129 @@ class ArrangeWindowTool(_AppTool):
         )
         super().__init__(host=host, spec=spec)
 
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        프라이데이 자신의 화면("프라이데이 최대화", "프라이데이 다른 모니터로")은 프라이데이 화면의 도구로 돌려보냅니다.
+
+        창 이름에 프라이데이를 적었거나, 이름 없이 프라이데이를 부르자마자 화면에 할 일을 말한 경우입니다.
+        이름 없이 그대로 두면 맨 앞의 다른 창이 내려가거나 커집니다.
+        """
+        if arguments.get("placement") == WindowPlacement.MINIMIZE_ALL.value:
+            return None
+        name = str(arguments.get("name") or "")
+        window = str(arguments.get("window") or "")
+        if mentions_friday(name) or mentions_friday(window):
+            return _NOT_FRIDAY_WINDOW
+        if not name and not window and asks_about_friday_screen(request_text):
+            return _NOT_FRIDAY_WINDOW
+        return None
+
+    def normalize(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        monitor 칸에 숫자 대신 적은 말을 바로잡습니다.
+
+        "2", "2번", "second"는 2로, "next_monitor"와 "previous_monitor"는 그 배치로 옮깁니다.
+        """
+        raw = arguments.get("monitor")
+        if raw is None or isinstance(raw, int):
+            return arguments
+        fixed = dict(arguments)
+        word = re.sub(r"[\s_\-]+", "", str(raw).casefold())
+        if word in _MONITOR_STEP_WORDS:
+            fixed.pop("monitor")
+            fixed["placement"] = _MONITOR_STEP_WORDS[word].value
+            return fixed
+        number = _monitor_number(word)
+        if number is None:
+            return arguments
+        fixed["monitor"] = number
+        return fixed
+
+    @staticmethod
+    def _label(placement: WindowPlacement, arguments: dict[str, Any]) -> str:
+        """배치를 짧게 적습니다. 모니터의 번호가 있으면 번호를 넣습니다."""
+        monitor = arguments.get("monitor")
+        label = _PLACEMENT_LABELS[placement].format(monitor=monitor or "?")
+        moves_first = placement not in (*_STEPS_TO_MONITOR, WindowPlacement.MONITOR)
+        if monitor is not None and moves_first and placement is not WindowPlacement.MINIMIZE_ALL:
+            label = f"모니터 {monitor}번 · {label}"
+        return label
+
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """어느 창을 어떻게 두는지 적습니다."""
         placement = WindowPlacement(arguments["placement"])
         window = _ALL_WINDOWS
         if placement is not WindowPlacement.MINIMIZE_ALL:
-            window = str(arguments.get("name") or _FRONT_WINDOW)
+            name = arguments.get("name") or None
+            title = arguments.get("window") or None
+            parts = [str(part) for part in (name, title) if part]
+            window = " · ".join(parts) if parts else _FRONT_WINDOW
         return ActionSummary(
-            title=self._spec.title, target=f"{window} · {_PLACEMENT_LABELS[placement]}"
+            title=self._spec.title, target=f"{window} · {self._label(placement, arguments)}"
         )
 
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
         """호스트 에이전트에 창을 배치하게 합니다."""
         placement = WindowPlacement(arguments["placement"])
         name = arguments.get("name") or None
-        # 모든 창을 내릴 때는 이름을 보내지 않습니다(모델이 적었더라도).
+        window = arguments.get("window") or None
+        monitor = arguments.get("monitor")
+        if placement in _STEPS_TO_MONITOR:
+            monitor = None
+        if placement is WindowPlacement.MONITOR and monitor is None:
+            return ToolOutput(
+                text="몇 번 모니터로 옮길지 monitor에 번호를 적어 다시 부르세요(1이 주 모니터).",
+                is_error=True,
+                summary="모니터 번호 없음",
+            )
+        # 모든 창을 내릴 때는 이름과 모니터를 보내지 않습니다(모델이 적었더라도).
         if placement is WindowPlacement.MINIMIZE_ALL:
-            name = None
+            name, window, monitor = None, None, None
         result = await self._ask(
             COMMAND_WINDOWS_ARRANGE,
-            WindowArrangeArguments(name=name, placement=placement),
+            WindowArrangeArguments(name=name, placement=placement, window=window, monitor=monitor),
             AppActionData,
             action="창을 배치하지",
         )
         if placement is WindowPlacement.MINIMIZE_ALL:
             text = f"모든 창을 내렸습니다(창 {result.window_count}개)."
             return ToolOutput(text=text, summary=f"창 {result.window_count}개")
+        if result.status is AppActionStatus.WHICH_WINDOW:
+            candidates = ", ".join(f'"{title}"' for title in result.candidates)
+            text = _WHICH_WINDOW.format(window=window, candidates=candidates)
+            return ToolOutput(text=text, is_error=True, summary="맞는 창이 여럿")
+        if window is not None and name is None and result.status is AppActionStatus.NOT_FOUND:
+            text = _NO_WINDOW_TITLED.format(window=window)
+            return ToolOutput(text=text, is_error=True, summary="찾지 못함")
         if name is None and result.status is AppActionStatus.NOT_FOUND:
             return ToolOutput(text=_NO_FRONT_WINDOW, is_error=True, summary="찾지 못함")
         unsettled = _unsettled(str(name), result, not_found=_NOT_RUNNING)
         if unsettled is not None:
             return unsettled
         return ToolOutput(
-            text=f"{_PLACED[placement]}: {result.name}",
-            summary=result.name,
+            text=self._placed_text(placement, result),
+            summary=result.window_title or result.name,
             operated=_operated(result),
         )
+
+    @staticmethod
+    def _placed_text(placement: WindowPlacement, result: AppActionData) -> str:
+        """어떻게 두었는지, 어느 창에 했는지, 같은 프로그램의 다른 창이 있는지 적습니다."""
+        done = _PLACED[placement]
+        if result.monitor is not None and placement is WindowPlacement.MONITOR:
+            done = f"{result.monitor}번 모니터로 옮겼습니다"
+        elif result.monitor is not None and placement not in _STEPS_TO_MONITOR:
+            done = f"{result.monitor}번 모니터로 옮기고 {done}"
+        elif result.monitor is not None:
+            done = f"{done}({result.monitor}번 모니터)"
+        target = str(result.name)
+        if result.window_title and result.other_windows:
+            target = f'{result.name}의 창 "{result.window_title}"'
+        text = f"{done}: {target}"
+        if result.other_windows:
+            titles = ", ".join(f'"{title}"' for title in result.other_windows)
+            text += "\n" + _OTHER_WINDOWS.format(titles=titles)
+        return text
 
 
 class ControlMediaTool(_AppTool):

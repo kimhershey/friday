@@ -389,6 +389,8 @@ class AppActionStatus(StrEnum):
     NOT_FOUND = "not_found"
     # 닫으라고 했지만 창이 남아 있습니다(저장할지 묻는 중일 수 있음).
     STILL_OPEN = "still_open"
+    # 창의 제목에 든 말로 창 하나를 고르지 못했습니다. 후보는 창의 제목입니다.
+    WHICH_WINDOW = "which_window"
 
 
 class AppListArguments(_Message):
@@ -419,12 +421,14 @@ class RunningApp(_Message):
     @param title: 맨 앞에 있는 창의 제목
     @param window_count: 창의 수
     @param is_foreground: 지금 쓰고 있는(맨 앞의) 프로그램인지
+    @param window_titles: 창이 여럿일 때 창마다의 제목(앞에 있는 것부터). 하나면 비웁니다.
     """
 
     name: str
     title: str
     window_count: Annotated[int, Field(ge=1)] = 1
     is_foreground: bool = False
+    window_titles: list[str] = Field(default_factory=list)
 
 
 class NoArguments(_Message):
@@ -481,6 +485,8 @@ class AppActionData(_Message):
     @param window_count: 동작한 창의 수(닫기에서 남아 있으면 남은 창의 수)
     @param rect: 동작한 창의 자리와 크기. 알 수 있을 때만 적습니다.
     @param window_title: 동작한 창의 제목. 화면의 "조작 중" 표시에 씁니다. 알 수 있을 때만 적습니다.
+    @param other_windows: 같은 프로그램의 다른 창의 제목(창 하나에만 했을 때). 다른 창을 고르게 알립니다.
+    @param monitor: 창이 놓인 모니터의 번호(1이 주 모니터). 모니터를 옮겼을 때만 적습니다.
     """
 
     status: AppActionStatus
@@ -489,6 +495,8 @@ class AppActionData(_Message):
     window_count: _Count = 0
     rect: ScreenRect | None = None
     window_title: str | None = None
+    other_windows: list[str] = Field(default_factory=list)
+    monitor: Annotated[int, Field(ge=1)] | None = None
 
 
 class WindowPlacement(StrEnum):
@@ -504,19 +512,45 @@ class WindowPlacement(StrEnum):
     TOP_RIGHT = "top_right"
     BOTTOM_LEFT = "bottom_left"
     BOTTOM_RIGHT = "bottom_right"
+    # 화면의 위쪽 절반, 아래쪽 절반.
+    TOP = "top"
+    BOTTOM = "bottom"
+    # 크기는 그대로 두고 화면의 가운데로 옮깁니다.
+    CENTER = "center"
     NEXT_MONITOR = "next_monitor"
+    PREVIOUS_MONITOR = "previous_monitor"
+    # monitor에 적은 번호의 모니터로 옮깁니다(1이 주 모니터).
+    MONITOR = "monitor"
     # 모든 창을 내려 바탕 화면을 보입니다. 창의 이름은 쓰지 않습니다.
     MINIMIZE_ALL = "minimize_all"
+
+
+# 창을 옮길 수 있는 모니터 번호의 끝. 실제로 없는 번호는 호스트 에이전트가 알려 줍니다.
+MONITOR_NUMBER_MAX = 16
 
 
 class WindowArrangeArguments(_Message):
     """
     @param name: 사용자가 말한 프로그램의 이름. 비우면 지금 쓰는(맨 앞의) 창
     @param placement: 창을 어떻게 둘지
+    @param window: 창의 제목에 든 말. 프로그램의 창이 여럿일 때 그 가운데 하나를 고릅니다.
+        이름 없이 적으면 모든 창의 제목에서 찾습니다.
+    @param monitor: 옮겨 갈 모니터의 번호(1이 주 모니터). placement가 monitor면 그 모니터로 옮기기만 하고,
+        다른 배치(최대화, 왼쪽 절반, 가운데 같은 것)면 그 모니터로 옮긴 뒤 그 모니터에서 그렇게 둡니다.
+        다음과 이전 모니터, 모든 창 내리기에서는 쓰지 않습니다.
     """
 
     name: _AppName | None = None
     placement: WindowPlacement
+    window: _AppName | None = None
+    monitor: Annotated[int, Field(ge=1, le=MONITOR_NUMBER_MAX)] | None = None
+
+    @model_validator(mode="after")
+    def _monitor_for_monitor_placement(self) -> Self:
+        """모니터의 번호로 옮길 때는 번호가 있어야 합니다."""
+        if self.placement is WindowPlacement.MONITOR and self.monitor is None:
+            raise ValueError("모니터의 번호가 없습니다")
+        return self
 
 
 class MediaAction(StrEnum):

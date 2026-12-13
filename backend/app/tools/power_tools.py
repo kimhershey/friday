@@ -11,6 +11,7 @@
 """
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -31,6 +32,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
+from backend.app.tools.friday_names import mentions_friday
 from shared.domain.jobs import JobKind
 from shared.domain.schedule_phrases import parse_time_phrase, say_schedule_time
 from shared.domain.schedules import ScheduleTime
@@ -58,6 +60,14 @@ REASON_SUSPEND = "PC가 깨어날 때까지 프라이데이를 포함한 모든 
 REASON_SHUTDOWN = "실행 중인 프로그램이 모두 닫힙니다."
 
 _BAD_ACTION = "action은 lock, sleep, hibernate, shutdown, restart 가운데 하나입니다."
+# 사용자가 PC를 가리켰다고 볼 낱말. 호출어 "프라이데이"만 있고 이것이 없으면 프라이데이 자신을 끄라는 말로 봅니다.
+_NAMES_THE_PC = re.compile(r"pc|피씨|컴퓨터|노트북|본체|전원|윈도우", re.IGNORECASE)
+_NOT_THE_PC = (
+    "PC를 다루지 않았습니다. 사용자는 PC가 아니라 프라이데이를 {what} 했습니다. "
+    "프라이데이를 끄라는 말이면 quit_friday를 쓰고, 다시 시작하라는 말이면 프라이데이를 다시 시작하는 "
+    "기능은 없다고(끈 뒤에 다시 켜야 한다고) 답하세요. PC를 끄려는 것인지 분명하지 않으면 사용자에게 물어보세요."
+)
+_WHAT_USER_ASKED = {PowerAction.SHUTDOWN: "끄라고", PowerAction.RESTART: "다시 시작하라고"}
 _HOST_FAILED = "전원 동작을 하지 못했습니다. {detail}"
 _TITLES = {
     PowerAction.LOCK: "화면 잠금",
@@ -186,7 +196,10 @@ class ControlPowerTool(Tool):
                 "'30분 뒤에 꺼 줘'처럼 시간을 두고 하는 일은 when에 그 때를 적습니다. 그러면 바로 하지 않고 "
                 "예약해 두며, 그 전에 취소하려면 list_schedules로 번호를 찾아 delete_schedule을 씁니다. "
                 "PC를 깨워야 하는 알람이나 예약이 남아 있으면 종료 대신 최대 절전으로 내리고, "
-                "결과에 그 까닭을 적습니다."
+                "결과에 그 까닭을 적습니다. "
+                "PC 전체를 다루는 도구입니다. '프라이데이 종료', '프라이데이 꺼 줘'처럼 프라이데이 자신을 "
+                "끄라는 말에는 쓰지 않고 quit_friday를 씁니다. '프라이데이 재시작'에도 쓰지 않습니다"
+                "(PC가 다시 시작됩니다). 사용자가 PC나 컴퓨터를 끄라고 할 때만 씁니다."
             ),
             parameters={
                 "type": "object",
@@ -312,6 +325,20 @@ class ControlPowerTool(Tool):
         said = say_schedule_time(view.when.to_domain())
         text = _SCHEDULED.format(when=said, title=title, schedule_id=view.id)
         return ToolOutput(text=text, summary=f"{title} 예약 · {said}")
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        "프라이데이 종료", "프라이데이 재시작"처럼 PC를 가리키지 않은 말에는 PC를 끄거나 다시 시작하지 않습니다.
+
+        이 검사가 없을 때 "프라이데이 종료"로 PC가 꺼진 적이 있습니다. 말에 PC를 가리키는 낱말이
+        있으면("프라이데이, 컴퓨터 꺼 줘") 그대로 둡니다.
+        """
+        action = _action_of(arguments)
+        if action not in _WHAT_USER_ASKED:
+            return None
+        if not mentions_friday(request_text) or _NAMES_THE_PC.search(request_text):
+            return None
+        return _NOT_THE_PC.format(what=_WHAT_USER_ASKED[action])
 
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
         """호스트 에이전트에 전원 동작을 시키고, 언제 하는지를 돌려줍니다. 때를 적었으면 예약합니다."""

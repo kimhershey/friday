@@ -365,6 +365,13 @@ def create_app(
         quiet=quiet_hours_service,
         quiet_volume_ratio=settings.voice.quiet_volume_ratio,
     )
+    # 설정 창의 화면 탭: 전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터는 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
+    display_options_service = DisplayOptionsService(
+        session_factory=session_factory,
+        control=host_control_service,
+        connection=host_connection_service,
+    )
+    # 같은 서비스로 말을 들은 프라이데이 화면도 다른 모니터로 옮깁니다(move_friday_screen).
     procedure_service = ProcedureService(session_factory=session_factory)
     tool_registry = ToolRegistry(
         create_builtin_tools(
@@ -379,6 +386,7 @@ def create_app(
             schedules=schedule_service,
             procedures=procedure_service,
             jobs=UnfinishedJobReader(session_factory=session_factory),
+            display_options=display_options_service,
             timezone=settings.app.timezone,
         )
     )
@@ -582,13 +590,6 @@ def create_app(
 
     # 설정 창의 음성 탭: 호출어 감도와 이어서 듣는 시간은 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
     listening_settings_service = ListeningSettingsService(
-        session_factory=session_factory,
-        control=host_control_service,
-        connection=host_connection_service,
-    )
-
-    # 설정 창의 화면 탭: 전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터는 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
-    display_options_service = DisplayOptionsService(
         session_factory=session_factory,
         control=host_control_service,
         connection=host_connection_service,

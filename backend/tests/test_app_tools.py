@@ -175,7 +175,11 @@ async def test_running_programs_are_listed_front_first(
     running = AppRunningData(
         apps=[
             RunningApp(
-                name="chrome.exe", title="뉴스 - Chrome", window_count=2, is_foreground=True
+                name="chrome.exe",
+                title="뉴스 - Chrome",
+                window_count=2,
+                is_foreground=True,
+                window_titles=["뉴스 - Chrome", "메일 - Chrome"],
             ),
             RunningApp(name="WINWORD.EXE", title="보고서.docx - Word", window_count=1),
         ]
@@ -187,6 +191,8 @@ async def test_running_programs_are_listed_front_first(
     assert output.text == (
         "[실행 중인 프로그램] (앞에 있는 것부터)\n"
         '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)\n'
+        '   - 창: "뉴스 - Chrome"\n'
+        '   - 창: "메일 - Chrome"\n'
         '2. WINWORD.EXE: "보고서.docx - Word"'
     )
     assert (output.summary, output.is_error) == ("2개", False)
@@ -235,8 +241,25 @@ async def test_open_sends_the_spoken_name_and_reports_the_real_one(
     request, output = await _answered(OpenProgramTool(host=control), {"name": "크롬"}, agent, done)
 
     assert (request["command"], request["arguments"]) == (COMMAND_APPS_LAUNCH, {"name": "크롬"})
-    assert (output.text, output.summary) == ("실행했습니다: Google Chrome", "Google Chrome")
+    assert output.text == "실행했습니다: Google Chrome. 창이 맨 앞에 뜬 것은 확인하지 못했습니다."
+    assert output.summary == "Google Chrome"
     assert not output.is_error
+
+
+async def test_open_tells_which_window_came_to_the_front(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    done = AppActionData(
+        status=AppActionStatus.DONE,
+        name="메모장",
+        window_count=1,
+        window_title="제목 없음 - 메모장",
+    )
+
+    _, output = await _answered(OpenProgramTool(host=control), {"name": "메모장"}, agent, done)
+
+    # 이어서 글을 적을 창이 어느 것인지 모델이 알 수 있게 적습니다.
+    assert output.text == '실행했습니다: 메모장. "제목 없음 - 메모장" 창이 맨 앞에 있습니다.'
 
 
 async def test_open_asks_the_user_when_several_programs_fit(
@@ -393,12 +416,22 @@ async def test_arrange_sends_the_placement_and_says_what_was_done(
     front_request, front = await _answered(tool, {"placement": "next_monitor"}, agent, done)
 
     assert named_request["command"] == COMMAND_WINDOWS_ARRANGE
-    assert named_request["arguments"] == {"name": "크롬", "placement": "left"}
+    assert named_request["arguments"] == {
+        "name": "크롬",
+        "placement": "left",
+        "window": None,
+        "monitor": None,
+    }
     assert (named.text, named.summary) == (
         "화면의 왼쪽 절반에 놓았습니다: chrome.exe",
         "chrome.exe",
     )
-    assert front_request["arguments"] == {"name": None, "placement": "next_monitor"}
+    assert front_request["arguments"] == {
+        "name": None,
+        "placement": "next_monitor",
+        "window": None,
+        "monitor": None,
+    }
     assert front.text == "다음 모니터로 옮겼습니다: chrome.exe"
 
 
@@ -410,8 +443,11 @@ async def test_every_placement_has_its_words(
     tool = ArrangeWindowTool(host=control)
     done = AppActionData(status=AppActionStatus.DONE, name="chrome.exe", window_count=1)
 
-    summary = await tool.summarize({"name": "크롬", "placement": placement.value})
-    _, output = await _answered(tool, {"name": "크롬", "placement": placement.value}, agent, done)
+    arguments: dict[str, Any] = {"name": "크롬", "placement": placement.value}
+    if placement is WindowPlacement.MONITOR:
+        arguments["monitor"] = 2
+    summary = await tool.summarize(arguments)
+    _, output = await _answered(tool, arguments, agent, done)
 
     assert summary.target is not None
     assert " · " in summary.target
@@ -431,7 +467,12 @@ async def test_minimize_all_ignores_a_name_and_counts_the_windows(
         done,
     )
 
-    assert request["arguments"] == {"name": None, "placement": "minimize_all"}
+    assert request["arguments"] == {
+        "name": None,
+        "placement": "minimize_all",
+        "window": None,
+        "monitor": None,
+    }
     assert (output.text, output.summary) == ("모든 창을 내렸습니다(창 6개).", "창 6개")
 
 
@@ -456,6 +497,112 @@ async def test_arrange_explains_what_it_could_not_find(
     assert '실행 중인 프로그램에서 "스팀"을 찾지 못했습니다' in not_running.text
     assert ambiguous.is_error
     assert "Code.exe, devenv.exe" in ambiguous.text
+
+
+async def test_one_window_of_a_program_is_chosen_by_its_title(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    done = AppActionData(
+        status=AppActionStatus.DONE,
+        name="KakaoTalk.exe",
+        window_count=1,
+        window_title="가족",
+        other_windows=["카카오톡", "회사"],
+    )
+    arguments = {"name": "카카오톡", "window": "가족", "placement": "maximize"}
+
+    summary = await tool.summarize(arguments)
+    request, output = await _answered(tool, arguments, agent, done)
+
+    assert summary.target == "카카오톡 · 가족 · 최대화"
+    assert request["arguments"]["window"] == "가족"
+    assert output.text == (
+        '최대화했습니다: KakaoTalk.exe의 창 "가족"\n'
+        '이 프로그램에는 다른 창도 있습니다: "카카오톡", "회사". 사용자가 다른 창을 말했으면 '
+        "window에 그 창의 제목에 든 말을 적어 다시 부르세요."
+    )
+    assert output.summary == "가족"
+
+
+async def test_a_window_that_cannot_be_chosen_is_asked_about(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    which = AppActionData(status=AppActionStatus.WHICH_WINDOW, candidates=["가족", "회사"])
+    missing = AppActionData(status=AppActionStatus.NOT_FOUND)
+
+    _, unsure = await _answered(
+        tool, {"name": "카카오톡", "window": "친구", "placement": "left"}, agent, which
+    )
+    _, nowhere = await _answered(tool, {"window": "친구", "placement": "left"}, agent, missing)
+
+    assert unsure.is_error
+    assert '"친구"에 꼭 맞는 창을 고르지 못했습니다. 후보 창: "가족", "회사".' in unsure.text
+    assert nowhere.is_error
+    assert nowhere.text.startswith('제목에 "친구"이 든 창을 찾지 못했습니다.')
+
+
+async def test_window_goes_to_the_monitor_with_that_number(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    done = AppActionData(status=AppActionStatus.DONE, name="chrome.exe", window_count=1, monitor=2)
+
+    summary = await tool.summarize({"name": "크롬", "placement": "monitor", "monitor": 2})
+    request, output = await _answered(
+        tool, {"name": "크롬", "placement": "monitor", "monitor": 2}, agent, done
+    )
+
+    assert summary.target == "크롬 · 모니터 2번"
+    assert request["arguments"]["monitor"] == 2
+    assert output.text == "2번 모니터로 옮겼습니다: chrome.exe"
+
+
+async def test_moving_to_a_monitor_without_its_number_asks_for_it(
+    control: HostControlService,
+) -> None:
+    # 호스트 에이전트가 붙어 있지 않아도 물을 수 있게, 보내기 전에 돌려보냅니다.
+    output = await ArrangeWindowTool(host=control).run(
+        {"name": "크롬", "placement": "monitor"}, _CONTEXT
+    )
+
+    assert output.is_error
+    assert "monitor에 번호" in output.text
+
+
+@pytest.mark.parametrize(
+    ("written", "fixed"),
+    [
+        ({"placement": "monitor", "monitor": "second"}, {"placement": "monitor", "monitor": 2}),
+        ({"placement": "monitor", "monitor": "2번"}, {"placement": "monitor", "monitor": 2}),
+        ({"placement": "left", "monitor": "3"}, {"placement": "left", "monitor": 3}),
+        ({"placement": "center", "monitor": "previous_monitor"}, {"placement": "previous_monitor"}),
+        ({"placement": "center", "monitor": "다음 모니터"}, {"placement": "next_monitor"}),
+        ({"placement": "monitor", "monitor": 2}, {"placement": "monitor", "monitor": 2}),
+        ({"placement": "monitor", "monitor": "저쪽"}, {"placement": "monitor", "monitor": "저쪽"}),
+    ],
+)
+def test_monitor_words_are_read_before_checking(
+    control: HostControlService, written: dict[str, Any], fixed: dict[str, Any]
+) -> None:
+    # 작은 모델은 모니터 번호 칸에 말을 적곤 합니다. 뜻을 모르는 말은 그대로 두어 검증이 알리게 합니다.
+    assert ArrangeWindowTool(host=control).normalize(written) == fixed
+
+
+async def test_window_moved_to_a_monitor_and_placed_there_says_both(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = ArrangeWindowTool(host=control)
+    done = AppActionData(status=AppActionStatus.DONE, name="chrome.exe", window_count=1, monitor=2)
+    arguments = {"name": "크롬", "placement": "left", "monitor": 2}
+
+    summary = await tool.summarize(arguments)
+    request, output = await _answered(tool, arguments, agent, done)
+
+    assert summary.target == "크롬 · 모니터 2번 · 왼쪽 절반"
+    assert request["arguments"]["monitor"] == 2
+    assert output.text == "2번 모니터로 옮기고 화면의 왼쪽 절반에 놓았습니다: chrome.exe"
 
 
 # ── 미디어 ────────────────────────────────────────────────
@@ -489,3 +636,44 @@ async def test_media_key_is_pressed_without_claiming_what_happened(
         f"{label} 키를 눌렀습니다. 재생 중인 것이 있었는지, 실제로 바뀌었는지는 알 수 없습니다."
     )
     assert (output.summary, output.is_error) == (label, False)
+
+
+# ── 프라이데이 자신의 창 ────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("arguments", "request_text"),
+    [
+        ({"name": "프라이데이", "placement": "maximize"}, "프라이데이 창 최대와"),
+        ({"name": "FRIDAY", "placement": "minimize"}, "프라이데이 창 내려"),
+        ({"placement": "minimize"}, "프라이데이 최소화"),
+        ({"placement": "maximize"}, "프라이 데이 최대화해 줘"),
+        ({"placement": "next_monitor"}, "프라이데이 화면 2번 모니터로 옮겨"),
+        ({"placement": "monitor", "monitor": 2}, "프라이데이 다른 모니터로"),
+        ({"window": "FRIDAY", "placement": "next_monitor"}, "프라이데이 창 옮겨"),
+    ],
+)
+def test_friday_window_goes_to_the_screen_mode_tool(
+    control: HostControlService, arguments: dict[str, Any], request_text: str
+) -> None:
+    # 프라이데이 화면은 set_screen_mode로 다룹니다. 창 배치는 다른 창을 내리거나 키우게 됩니다.
+    reason = ArrangeWindowTool(host=control).mismatch(arguments, request_text)
+
+    assert reason is not None
+    assert "set_screen_mode" in reason
+
+
+@pytest.mark.parametrize(
+    ("arguments", "request_text"),
+    [
+        ({"name": "크롬", "placement": "maximize"}, "프라이데이 크롬 최대화해"),
+        ({"placement": "minimize"}, "프라이데이 이 창 최소화해 줘"),
+        ({"placement": "minimize_all"}, "프라이데이 바탕 화면 보여 줘"),
+        ({"placement": "left"}, "메모장 왼쪽으로"),
+        ({"name": "크롬", "placement": "monitor", "monitor": 2}, "프라이데이 크롬 2번 모니터로"),
+    ],
+)
+def test_other_windows_are_arranged(
+    control: HostControlService, arguments: dict[str, Any], request_text: str
+) -> None:
+    assert ArrangeWindowTool(host=control).mismatch(arguments, request_text) is None

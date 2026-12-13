@@ -4,6 +4,8 @@
 @module agent.tests.app_fakes
 """
 
+from dataclasses import replace
+
 from agent.control.ports import AppWindow, InstalledApp, WindowShowState
 from shared.protocol.host_control import ScreenRect
 
@@ -45,6 +47,10 @@ class FakeDesktop:
         self.states: dict[int, WindowShowState] = {}
         self.frames: dict[int, ScreenRect] = {}
         self.moves: list[tuple[int, ScreenRect]] = []
+        # 실행하면 뜨는 창(실행 이름별). 뒤에서 실행하므로 맨 앞에 뜨지 않습니다.
+        self.launch_opens: dict[str, AppWindow] = {}
+        # 실행하면 맨 앞으로 오는 이미 떠 있던 창(탭으로 열리는 프로그램).
+        self.launch_fronts: dict[str, int] = {}
 
     def installed(self) -> list[InstalledApp]:
         self.collected += 1
@@ -54,6 +60,13 @@ class FakeDesktop:
         if self.failure is not None:
             raise self.failure
         self.launched.append(app.launch_id)
+        if app.launch_id in self.launch_opens:
+            self.open.append(self.launch_opens[app.launch_id])
+        if app.launch_id in self.launch_fronts:
+            handle = self.launch_fronts[app.launch_id]
+            self.open = [
+                replace(window, is_foreground=window.handle == handle) for window in self.open
+            ]
 
     def windows(self) -> list[AppWindow]:
         return list(self.open)

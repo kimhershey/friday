@@ -134,6 +134,7 @@ class ToolOutput:
     @param summary: 활동 기록에 남길 짧은 결과. 비우면 성공이나 실패만 남깁니다.
     @param sources: 결과가 나온 웹 자료. 답 아래에 출처로 보입니다(WB-01).
     @param operated: 도구가 다룬 창. 화면에 조작 중이라는 표시를 그립니다. 없으면 None
+    @param shows_page: 실패했어도 외부에서 읽은 내용(다시 읽은 페이지)을 담았는지
     """
 
     text: str
@@ -141,6 +142,7 @@ class ToolOutput:
     summary: str | None = None
     sources: tuple[SourceRef, ...] = ()
     operated: OperatedWindow | None = None
+    shows_page: bool = False
 
 
 class ToolError(Exception):
@@ -174,6 +176,30 @@ class Tool(ABC):
         @returns: 화면을 옮기기만 하면 True
         """
         return False
+
+    def normalize(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        형식 검증 전에 모델이 흔히 틀리게 적는 인자를 뜻이 분명할 때만 바로잡습니다. 기본은 그대로 둡니다.
+
+        작은 모델은 숫자 칸에 "second"나 "2번"을 적곤 합니다. 뜻을 알 수 없으면 그대로 두어 검증이 알리게 합니다.
+
+        @param arguments: 모델이 넘긴 인자
+        @returns: 바로잡은 인자(새 dict). 바꿀 것이 없으면 받은 것을 그대로 돌려줘도 됩니다.
+        """
+        return arguments
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        사용자가 한 말에 이 호출이 맞지 않음이 분명하면 까닭을 알려 줍니다. 기본은 따지지 않습니다.
+
+        작은 모델이 이름이 비슷한 다른 도구를 고르는 일을 막습니다("프라이데이 종료"에 PC 끄기).
+        승인을 묻기 전에 불리므로, 맞지 않는 호출은 승인 창도 띄우지 않고 모델에 돌려보냅니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @param request_text: 사용자가 한 말
+        @returns: 모델에 돌려줄 까닭. 맞으면 None
+        """
+        return None
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """
