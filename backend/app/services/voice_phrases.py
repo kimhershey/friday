@@ -49,7 +49,7 @@ _STOPPED_SKIPPED = "하지 않았어요."
 
 # 도구를 쓰기 전에 먼저 하는 대답(VR-21). 모델이 스스로 먼저 말했으면 쓰지 않습니다.
 NOTICE_WILL_CHECK = "네, 확인해 볼게요."
-NOTICE_WILL_DO = "네, 바로 할게요."
+NOTICE_WILL_DO = "네. 알겠습니다."
 # 승인을 받은 뒤 수행하기 전에 하는 말.
 NOTICE_PROCEEDING = "네, 진행할게요."
 # 수행이 길어질 때 하는 말(AG-02). 앞에 하는 일의 이름을 붙입니다.
