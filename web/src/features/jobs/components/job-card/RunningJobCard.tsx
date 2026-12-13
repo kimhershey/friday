@@ -2,11 +2,13 @@
  * @file RunningJobCard.tsx
  * @description 작업 창의 진행 중 탭에 놓이는 카드 — 기다리거나 수행 중인 작업 하나의 단계, 걸린 시간, 진행 막대, 취소 단추를 그립니다(시안 WJobs).
  * @module features/jobs/components/job-card/RunningJobCard
+ *
+ * 취소는 되돌릴 수 없으므로 한 번 더 눌러 확인합니다.
  */
 
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
 import {
@@ -45,6 +47,8 @@ export function RunningJobCard({
   onOpenRelated,
 }: RunningJobCardProps): ReactNode {
   const { strings, t, locale } = useLocale();
+  // 취소를 한 번 눌러 확인을 기다리는 중인지.
+  const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
   const labels = strings.jobs;
   const title = labels.kinds[job.kind];
   const relatedWindow = relatedWindowOf(job.kind);
@@ -76,6 +80,14 @@ export function RunningJobCard({
     stepLine = t("jobs.stepLine", { step: stepName });
   }
 
+  /** 확인까지 눌렀을 때 취소를 요청하고 확인 상태를 풉니다. */
+  const confirmCancel = (): void => {
+    setIsConfirmingCancel(false);
+    onCancel(job.id);
+  };
+  // 그사이 작업이 끝나 가 취소할 수 없게 되면 확인 단추도 거둡니다.
+  const asksConfirm = isConfirmingCancel && canCancel(job);
+
   return (
     <li className={styles.card}>
       <div className={styles.head}>
@@ -99,14 +111,30 @@ export function RunningJobCard({
             {labels.related[relatedWindow]}
           </button>
         )}
-        <button
-          type="button"
-          className={styles.dangerButton}
-          disabled={!canCancel(job)}
-          onClick={() => onCancel(job.id)}
-        >
-          {labels.cancel}
-        </button>
+        {!asksConfirm && (
+          <button
+            type="button"
+            className={styles.dangerButton}
+            disabled={!canCancel(job)}
+            onClick={() => setIsConfirmingCancel(true)}
+          >
+            {labels.cancel}
+          </button>
+        )}
+        {asksConfirm && (
+          <>
+            <button type="button" className={styles.dangerButton} onClick={confirmCancel}>
+              {labels.confirmCancel}
+            </button>
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => setIsConfirmingCancel(false)}
+            >
+              {labels.keepRunning}
+            </button>
+          </>
+        )}
       </div>
     </li>
   );

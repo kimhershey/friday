@@ -1,0 +1,19 @@
+/* 답의 이름 줄에 놓는 복사 단추: 밑줄 친 작은 글자(대화 판의 "새 대화" 단추와 같은 모양). */
+
+.button {
+  min-height: 24px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--frd-accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

@@ -1,13 +1,17 @@
 /* 설정 창의 탭 줄과 탭 내용(시안 WSettings의 .ts, .tb, .ln). */
 
+/* 탭은 한 줄을 지킨다. 창보다 길면 가로로 굴린다. */
 .tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
+  overflow-x: auto;
   border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.35);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
 }
 
 .tab {
+  flex: none;
   height: 44px;
   padding: 0 14px;
   font: inherit;

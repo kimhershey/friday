@@ -5,6 +5,7 @@
  *
  * 왼쪽에 시스템 판, 최근 수행 판, 대화 판, 오른쪽 위에 메뉴와 최소화 단추가 있습니다. 최소화·음성 모드에서는 판을
  * 감추고 호출된 동안에만 막과 마크를 보입니다(UI-13). 판은 감추기만 하므로 하던 대화는 끊기지 않습니다.
+ * 대화 판을 넓혀 보면 시스템 판과 최근 수행 판을 감추고 대화 판이 왼쪽 열을 다 씁니다.
  * 승인을 기다리는 요청이 있으면 마크의 오른쪽에 승인 판(HD-05)을 띄웁니다. 승인 판은 기능 창보다 위에
  * 놓여 가려지지 않고, 같은 요청을 보이는 승인과 권한 창이 열려 있는 동안에는 띄우지 않습니다.
  * 울리는 알람과 알림, 예약을 수행한 결과는 오른쪽 위의 알림 판(HD-06)에 카드로 쌓고, 승인 판은 그 아래로 밀립니다.
@@ -25,7 +26,7 @@ import { useApprovals } from "@/features/approval/hooks/useApprovals";
 import type { ApprovalDecision } from "@/features/approval/types/approval";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
-import type { ChatRequest } from "@/features/chat/types/chat";
+import type { ChatExpansion, ChatRequest } from "@/features/chat/types/chat";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
 import { useWindowPositions } from "@/features/hud/hooks/useWindowPositions";
 import { applyWindowCommand, parseWindowCommand } from "@/features/hud/lib/windowCommand";
@@ -67,6 +68,8 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
   // 기능 창의 단추가 대화 판에 대신 적어 달라고 한 말(예: 저장된 절차의 실행).
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null);
   const chatRequestCountRef = useRef(0);
+  // 대화 판을 넓혀 보는지. 넓히면 왼쪽 열의 다른 판을 감추고 대화 판이 그 자리를 씁니다.
+  const [isChatExpanded, setIsChatExpanded] = useState(false);
   const approvals = useApprovals();
   const { receive: receiveApprovals, reset: resetApprovals } = approvals;
   const receiveUiSettings = useUiSettingsReceiver();
@@ -133,12 +136,22 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
     setOpenWindow(null);
   }, []);
   const clearChatRequest = useCallback((): void => setChatRequest(null), []);
+  const chatExpansion = useMemo<ChatExpansion>(
+    () => ({
+      isExpanded: isChatExpanded,
+      onToggle: () => setIsChatExpanded((current) => !current),
+    }),
+    [isChatExpanded],
+  );
   const minimize = (): void => presence.changeScreenMode("minimized");
   const maximize = (): void => presence.changeScreenMode("maximized");
   const decideApproval = (approvalId: string, decision: ApprovalDecision): void => {
     void approvals.decide(approvalId, decision);
   };
   const screenClass = isWindowed ? `${styles.screen} ${styles.windowed}` : styles.screen;
+  const chatSlotClass = isChatExpanded
+    ? `${styles.chatSlot} ${styles.chatSlotExpanded}`
+    : styles.chatSlot;
 
   return (
     <main className={screenClass}>
@@ -153,18 +166,19 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
         <span className={`${styles.corner} ${styles.cornerBottomLeft}`} aria-hidden="true" />
         <span className={`${styles.corner} ${styles.cornerBottomRight}`} aria-hidden="true" />
         <div className={styles.leftColumn}>
-          <div className={styles.systemSlot}>
+          <div className={styles.systemSlot} hidden={isChatExpanded}>
             <SystemPanel />
           </div>
-          <div className={styles.recentSlot}>
+          <div className={styles.recentSlot} hidden={isChatExpanded}>
             <RecentActivityPanel />
           </div>
-          <div className={styles.chatSlot}>
+          <div className={chatSlotClass}>
             <ChatPanel
               spokenTurn={presence.voiceTurn}
               onStopSpoken={presence.stopVoice}
               request={chatRequest}
               onRequestTaken={clearChatRequest}
+              expansion={chatExpansion}
             />
           </div>
         </div>

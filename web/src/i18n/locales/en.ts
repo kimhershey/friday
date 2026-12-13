@@ -120,6 +120,14 @@ export const en: LocaleStrings = {
     inputPlaceholder: "Type to talk",
     send: "Send",
     stop: "Stop",
+    newMessages: "New messages ↓",
+    expand: "Expand",
+    shrink: "Shrink",
+    copy: {
+      idle: "Copy",
+      copied: "Copied",
+      failed: "Copy failed",
+    },
     sources: {
       caption: "Sources",
     },
@@ -223,6 +231,8 @@ export const en: LocaleStrings = {
       },
       actions: {
         cancel: "Cancel import",
+        confirmCancel: "Really cancel",
+        keepImporting: "Keep importing",
         archive: "Archive",
         restore: "Restore",
         delete: "Delete",
@@ -454,6 +464,8 @@ export const en: LocaleStrings = {
       actions: {
         confirm: "Correct, use it",
         delete: "Remove",
+        confirmDelete: "Really remove",
+        keep: "Keep it",
       },
     },
     notices: {
@@ -1098,6 +1110,8 @@ export const en: LocaleStrings = {
     stepLine: "Current step: {step}",
     progressLabel: "Progress of {title}",
     cancel: "Cancel job",
+    confirmCancel: "Really cancel",
+    keepRunning: "Keep running",
     cancelNote:
       "Cancelling stops a waiting job at once. A running job stops after it finishes its current step.",
     finishedLine: "{time} · took {duration}",
