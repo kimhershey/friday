@@ -58,13 +58,20 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
 
 `database` 단계에서 계정을 만들어야 하면 **PostgreSQL 관리자 계정의 암호를 묻습니다.** 암호는 설치하는 동안만 쓰고 어디에도 저장하지 않습니다. 묻지 않게 하려면 환경변수 `FRIDAY_INSTALL_PG_ADMIN_PASSWORD`에 넣어 실행합니다. 관리자 계정의 이름이 `postgres`가 아니면 `FRIDAY_INSTALL_PG_ADMIN_USER`에 적습니다.
 
+`database` 단계가 풀리지 않을 때는 다음을 봅니다.
+
+- **"PostgreSQL에 닿지 못했습니다"**: 서비스가 떠 있는지(`Get-Service postgresql*`), `.env`의 `FRIDAY_DB_HOST`와 `FRIDAY_DB_PORT`가 맞는지 봅니다.
+- **"관리자 계정으로 접속하지 못했습니다"**: PostgreSQL을 설치할 때 정한 관리자 계정(`postgres`)의 암호를 넣었는지 봅니다. `.env`의 `FRIDAY_DB_PASSWORD`가 아닙니다.
+- **"계정이 이미 있는데 .env의 암호와 다릅니다"**: `.env`의 `FRIDAY_DB_PASSWORD`를 그 계정의 암호로 고치거나, `-ResetDbPassword`를 붙여 다시 실행합니다.
+- 한국어 Windows에 설치한 PostgreSQL은 오류 메시지가 한국어(`lc_messages`가 `Korean_Korea.949`)라, 접속을 거절할 때 까닭을 알리지 못하고 연결만 끊습니다. 설치는 이것을 "거절당함"으로 보고 위의 순서(계정과 데이터베이스를 만든 뒤 암호를 견줌)로 풉니다. 다만 까닭을 가리지 못하므로, 암호가 맞는데도 "암호와 다릅니다"가 나오면 `pg_hba.conf`가 이 PC(`127.0.0.1`, `::1`)의 암호 접속(`scram-sha-256`)을 받는지 봅니다.
+
 옵션은 다음과 같습니다.
 
 | 옵션 | 뜻 |
 | --- | --- |
 | `-List` | 단계의 목록만 봅니다. |
 | `-Check` | 아무것도 바꾸지 않고, 되어 있는지만 봅니다(설치 뒤 점검). |
-| `-Skip autostart,power` | 적은 단계를 건너뜁니다. |
+| `-Skip autostart,power` | 적은 단계를 건너뜁니다. 여럿이면 쉼표로 잇습니다. |
 | `-ResetDbPassword` | DB 계정이 이미 있는데 암호가 `.env`와 다르면, 계정의 암호를 `.env`의 값으로 바꿉니다. |
 
 PowerShell 없이 같은 일을 하려면(Linux에서 개발할 때 등) 다음과 같이 합니다.
