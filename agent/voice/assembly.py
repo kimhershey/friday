@@ -229,11 +229,13 @@ def build_voice(
         speakers=[speaker, alarm_speaker],
         test_speaker=test_speaker,
     )
+    # 호출어 일치 문턱은 설정 창에서 바꾸므로 감지기와 듣기 설정이 같은 것을 씁니다.
+    wake_phrase = WakePhrase(settings.wake.forms)
     wake_word = TranscribingWakeWordDetector(
         sample_rate=VAD_SAMPLE_RATE,
         speech_detector=wake_speech_detector,
         recognizer=recognizer or build_phrase_recognizer(settings.wake),
-        phrase=WakePhrase(settings.wake.forms),
+        phrase=wake_phrase,
         rules=build_wake_probe_rules(settings.wake, settings.voice),
     )
 
@@ -263,6 +265,8 @@ def build_voice(
             session=session,
             detectors=[speech_detector, wake_speech_detector],
             base_threshold=settings.wake.vad_threshold,
+            phrase=wake_phrase,
+            wake_match=settings.wake.match,
             other_sounds=ducker,
         ),
     )

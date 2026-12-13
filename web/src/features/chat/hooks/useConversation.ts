@@ -9,7 +9,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { loadSettledMessages } from "@/features/chat/lib/settledMessages";
-import { isSpokenTurnShown, showSpokenTurn, spokenTurnKey } from "@/features/chat/lib/spokenTurn";
+import {
+  isSpokenTurnShown,
+  shouldFollowSpokenTurn,
+  showSpokenTurn,
+  spokenTurnKey,
+} from "@/features/chat/lib/spokenTurn";
 import { applyTurnEvent } from "@/features/chat/lib/turnStream";
 import {
   requestLatestConversation,
@@ -161,14 +166,10 @@ export function useConversation(spoken: SpokenTurnFeed): ConversationView {
 
   // 말로 시작한 턴: 그 턴의 대화가 열려 있지 않으면 열고, 턴이 끝나면 기록된 메시지를 다시 읽습니다.
   useEffect(() => {
-    if (spokenTurn === null) {
+    if (!shouldFollowSpokenTurn(spokenTurn, currentConversationId, settledSpokenKey)) {
       return;
     }
     const isDone = spokenTurn.phase === "done";
-    const isOtherConversation = currentConversationId !== spokenTurn.conversationId;
-    if (!isDone && !isOtherConversation) {
-      return;
-    }
     const abortController = new AbortController();
 
     const follow = async (): Promise<void> => {
@@ -195,7 +196,7 @@ export function useConversation(spoken: SpokenTurnFeed): ConversationView {
 
     void follow();
     return () => abortController.abort();
-  }, [spokenTurn, currentConversationId]);
+  }, [spokenTurn, currentConversationId, settledSpokenKey]);
 
   const isSpokenShown = isSpokenTurnShown(state, spokenTurn, settledSpokenKey);
   const shownState = isSpokenShown ? showSpokenTurn(state, spokenTurn) : state;

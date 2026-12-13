@@ -24,7 +24,7 @@ from backend.app.services.web_operation_rules import (
     grade_for_click,
     grade_for_fill,
 )
-from backend.app.services.web_operation_service import WebOperationService
+from backend.app.services.web_operation_service import UnseenElementError, WebOperationService
 from backend.app.tools.base import (
     ActionSummary,
     GradeRaise,
@@ -63,6 +63,16 @@ _ELEMENT_PARAMETER = {
     "description": "요소의 번호. browser_open이나 browser_look이 알려 준 번호입니다.",
     "minimum": 1,
 }
+
+
+_REREAD = "페이지를 다시 읽었습니다. 번호가 새로 매겨졌으니 아래 번호로 다시 고르세요."
+# 페이지를 다시 읽어도 소용없는 실패(브라우저가 없거나 인터넷이 끊김, 막힌 주소).
+_NOT_RETRYABLE = (
+    WebOfflineError,
+    WebBrowserUnavailableError,
+    WebHostNotFoundError,
+    WebBlockedError,
+)
 
 
 def _failure(error: WebBrowserError) -> ToolError:
@@ -157,6 +167,27 @@ class _BrowserTool(Tool):
     def spec(self) -> ToolSpec:
         """도구의 등록 항목."""
         return self._spec
+
+    async def _failure_with_fresh_page(self, error: WebBrowserError) -> ToolOutput:
+        """
+        누르거나 넣지 못했을 때, 페이지를 다시 읽어 새 번호와 함께 실패를 돌려줍니다.
+
+        실패한 뒤에는 번호를 잊으므로, 다시 읽지 않으면 모델이 옛 번호를 짐작해 거듭 실패합니다.
+        다시 읽지 못하면 실패만 알립니다.
+        """
+        failure = _failure(error)
+        if isinstance(error, (*_NOT_RETRYABLE, UnseenElementError)):
+            raise failure from error
+        try:
+            view = await self._operations.look()
+        except WebBrowserError:
+            raise failure from error
+        return ToolOutput(
+            text=f"{failure}\n{_REREAD}\n{_page_text(view)}",
+            is_error=True,
+            summary=_shorten(str(failure)),
+            shows_page=True,
+        )
 
     def _element(self, arguments: dict[str, Any]) -> PageElement:
         """인자가 가리키는 요소를 마지막으로 본 페이지에서 찾습니다."""
@@ -284,7 +315,7 @@ class BrowserClickTool(_BrowserTool):
         try:
             return _output(await self._operations.click(int(arguments["element"])))
         except WebBrowserError as error:
-            raise _failure(error) from error
+            return await self._failure_with_fresh_page(error)
 
 
 class BrowserTypeTool(_BrowserTool):
@@ -352,5 +383,5 @@ class BrowserTypeTool(_BrowserTool):
                 ref, str(arguments["text"]), submit=bool(arguments.get("submit"))
             )
         except WebBrowserError as error:
-            raise _failure(error) from error
+            return await self._failure_with_fresh_page(error)
         return _output(view)

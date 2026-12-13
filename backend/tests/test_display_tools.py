@@ -14,6 +14,11 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
+from backend.app.schemas.display_options import (
+    DisplayOptionsAvailability,
+    DisplayOptionsBody,
+    DisplayOptionsView,
+)
 from backend.app.schemas.voice_status import (
     EVENT_DISPLAY,
     EVENT_WINDOW,
@@ -26,9 +31,15 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.status_stream_service import StatusStreamService
 from backend.app.services.tool_grading import decide_grade
 from backend.app.tools.base import Tool, ToolContext, ToolError
-from backend.app.tools.display_tools import SetListeningTool, SetScreenModeTool, ShowWindowTool
+from backend.app.tools.display_tools import (
+    MoveFridayScreenTool,
+    QuitFridayTool,
+    SetListeningTool,
+    SetScreenModeTool,
+    ShowWindowTool,
+)
 from backend.tests.voice_fakes import FakeAgentLink
-from shared.domain.display import FeatureWindow, ScreenMode
+from shared.domain.display import FeatureWindow, MarkMonitor, ScreenMode
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.host_audio import COMMAND_VOICE_SET_MUTED, VoiceMuteData
 from shared.protocol.host_control import (
@@ -37,6 +48,7 @@ from shared.protocol.host_control import (
     ControlResult,
 )
 from shared.protocol.host_link import CAPABILITY_DISPLAY, KIND_DISPLAY_SET_MODE
+from shared.protocol.host_quit import COMMAND_FRIDAY_QUIT, FridayQuitData
 
 _CONTEXT = ToolContext(
     turn_id="t1",
@@ -272,3 +284,130 @@ async def test_unmuting_from_the_chat_panel(
 async def test_listening_cannot_change_without_the_agent(control: HostControlService) -> None:
     with pytest.raises(ToolError, match="듣기를 바꾸지 못했습니다"):
         await SetListeningTool(host=control).run({"listening": False}, _CONTEXT)
+
+
+# ── 프라이데이 종료 ───────────────────────────────────────
+
+
+async def test_quitting_friday_asks_first_and_says_the_pc_stays_on(
+    control: HostControlService,
+) -> None:
+    tool = QuitFridayTool(host=control)
+
+    summary = await tool.summarize({})
+
+    # 말로 다시 켤 수 없으므로 승인을 받습니다. 사람이 앞에 있을 때의 일입니다.
+    assert tool.spec.base_grade is PermissionGrade.REVERSIBLE
+    assert tool.spec.location is ExecutionLocation.HOST_AGENT
+    assert not tool.spec.unattended_allowed
+    assert summary.title == "프라이데이 종료"
+    assert summary.impact is not None and "PC는 그대로" in summary.impact
+
+
+async def test_quitting_friday_sends_the_quit_and_tells_how_to_start_again(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    command, arguments, text = await _answered(
+        QuitFridayTool(host=control), {}, agent, FridayQuitData(delay_seconds=8)
+    )
+
+    assert (command, arguments) == (COMMAND_FRIDAY_QUIT, {})
+    assert text.startswith("8초 뒤에 프라이데이를 끕니다. PC는 끄지 않습니다.")
+    assert "FRIDAY" in text
+
+
+async def test_quitting_friday_fails_without_the_agent(control: HostControlService) -> None:
+    with pytest.raises(ToolError, match="프라이데이를 끄지 못했습니다"):
+        await QuitFridayTool(host=control).run({}, _CONTEXT)
+
+
+def test_quit_description_rules_out_pc_power_and_restart(control: HostControlService) -> None:
+    # "프라이데이 종료"가 PC 전원 끄기로 가서 PC가 꺼진 적이 있습니다.
+    tool = QuitFridayTool(host=control)
+
+    assert "control_power" in tool.spec.description
+    assert "재시작" in tool.spec.description
+
+
+@pytest.mark.parametrize(
+    ("request_text", "is_refused"),
+    [
+        ("프라이데이 재시작", True),
+        ("프라이데이 다시 시작해 줘", True),
+        ("프라이데이 종료", False),
+        ("프라이데이 꺼 줘", False),
+    ],
+)
+def test_restart_request_does_not_just_quit(
+    control: HostControlService, request_text: str, is_refused: bool
+) -> None:
+    # 다시 시작하는 기능은 없으므로, "재시작"에 끄기만 하고 말지 않습니다.
+    reason = QuitFridayTool(host=control).mismatch({}, request_text)
+
+    assert (reason is not None) == is_refused
+
+
+# ── 프라이데이 화면 옮기기 ─────────────────────────────────────
+
+
+class _Options:
+    """표시 창의 설정을 흉내 내는 가짜. 바꾸라고 받은 것을 적어 둡니다."""
+
+    def __init__(
+        self,
+        mark_monitor: MarkMonitor = MarkMonitor.PRIMARY,
+        availability: DisplayOptionsAvailability = DisplayOptionsAvailability.READY,
+    ) -> None:
+        self.mark_monitor = mark_monitor
+        self.availability = availability
+        self.changes: list[DisplayOptionsBody] = []
+
+    def _view(self) -> DisplayOptionsView:
+        if self.availability is not DisplayOptionsAvailability.READY:
+            return DisplayOptionsView(availability=self.availability)
+        return DisplayOptionsView(
+            availability=self.availability,
+            over_fullscreen=False,
+            capture_included=False,
+            mark_monitor=self.mark_monitor,
+        )
+
+    async def read(self) -> DisplayOptionsView:
+        return self._view()
+
+    async def update(self, body: DisplayOptionsBody) -> DisplayOptionsView:
+        self.changes.append(body)
+        if body.mark_monitor is not None and self.availability is DisplayOptionsAvailability.READY:
+            self.mark_monitor = body.mark_monitor
+        return self._view()
+
+
+async def test_friday_screen_moves_to_the_chosen_monitor() -> None:
+    options = _Options()
+    tool = MoveFridayScreenTool(options=options)
+
+    summary = await tool.summarize({"monitor": "second"})
+    output = await tool.run({"monitor": "second"}, _CONTEXT)
+
+    assert (summary.title, summary.target) == ("프라이데이 화면 옮기기", "2번 모니터")
+    assert options.changes == [DisplayOptionsBody(mark_monitor=MarkMonitor.SECOND)]
+    assert output.text.startswith("프라이데이 화면과 마크를 2번 모니터에 띄웁니다.")
+    assert tool.spec.base_grade is PermissionGrade.LIGHT
+
+
+async def test_other_monitor_is_the_one_not_in_use() -> None:
+    options = _Options(mark_monitor=MarkMonitor.SECOND)
+
+    output = await MoveFridayScreenTool(options=options).run({"monitor": "other"}, _CONTEXT)
+
+    assert options.mark_monitor is MarkMonitor.PRIMARY
+    assert output.summary == "주 모니터(1번)"
+
+
+async def test_friday_screen_cannot_move_without_the_host_agent() -> None:
+    options = _Options(availability=DisplayOptionsAvailability.HOST_OFFLINE)
+
+    with pytest.raises(ToolError, match="호스트 에이전트가 붙어 있지 않습니다"):
+        await MoveFridayScreenTool(options=options).run({"monitor": "other"}, _CONTEXT)
+
+    assert options.changes == []

@@ -27,7 +27,8 @@
 param(
     [switch]$Check,
     [switch]$List,
-    [string]$Skip = "",
+    # PowerShell 안에서 .\install.ps1 -Skip a,b로 부르면 배열로 오고, -File로 부르면 "a,b" 한 줄로 옵니다.
+    [string[]]$Skip = @(),
     [switch]$ResetDbPassword
 )
 
@@ -57,7 +58,7 @@ if ($List) { $command = "list" }
 
 $arguments = @("run", "--no-sync", "python", "-m", "deploy", $command)
 if ($command -eq "install") {
-    if ($Skip) { $arguments += @("--skip", $Skip) }
+    if ($Skip) { $arguments += @("--skip", ($Skip -join ",")) }
     if ($ResetDbPassword) { $arguments += "--reset-db-password" }
 }
 

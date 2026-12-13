@@ -11,6 +11,7 @@ import os
 import httpx
 
 from scheduler.watch.ports import HealthChecker, ManagedProcess, ProcessLauncher
+from scheduler.watch.process_tether import NoTether, ProcessTether
 from scheduler.watch.registry import ExecutionUnitSpec
 
 logger = logging.getLogger(__name__)
@@ -18,6 +19,12 @@ logger = logging.getLogger(__name__)
 
 class AsyncioProcessLauncher(ProcessLauncher):
     """asyncio의 자식 프로세스로 실행 단위를 띄우는 구현. 셸을 거치지 않습니다."""
+
+    def __init__(self, tether: ProcessTether | None = None) -> None:
+        """
+        @param tether: 띄운 프로세스를 작업 실행기의 수명에 묶는 구현. 없으면 묶지 않습니다.
+        """
+        self._tether: ProcessTether = tether or NoTether()
 
     async def start(self, spec: ExecutionUnitSpec) -> ManagedProcess:
         # 부모의 환경변수에 실행 단위가 선언한 값을 더해 넘깁니다.
@@ -28,6 +35,8 @@ class AsyncioProcessLauncher(ProcessLauncher):
             env=environment,
             stdin=asyncio.subprocess.DEVNULL,
         )
+        # 작업 실행기가 갑자기 끝나도 주인 없이 남지 않게 바로 묶습니다.
+        self._tether.attach(process.pid)
         return process
 
 

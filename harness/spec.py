@@ -105,10 +105,13 @@ class ToolSettings(_SpecPart):
 
     @param bundle: 도구 묶음의 이름. "none"이면 도구 없이 대화만 합니다.
     @param descriptions: 도구 설명의 버전
+    @param separate_step: 모델이 도구를 부르지 않고 말로만 답했을 때, 도구 실행 단계를 따로 부를지.
+        생각에서 도구를 쓰려 했거나 답이 일을 했다(하겠다)고 말할 때만 부릅니다.
     """
 
     bundle: str = "none"
     descriptions: str = "v1"
+    separate_step: bool = True
 
 
 class CompressionSettings(_SpecPart):

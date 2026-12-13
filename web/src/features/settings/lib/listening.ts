@@ -1,18 +1,61 @@
 /**
  * @file listening.ts
- * @description 듣기 설정(호출어 감도, 이어서 듣는 시간)을 읽고, 바꾸는 요청의 내용을 거르고, 고르는 칸의 값을 만듭니다.
+ * @description 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간)을 읽고, 바꾸는 요청의 내용을 거르고, 고르는 칸의 값을 만듭니다.
  * @module features/settings/lib/listening
  */
 
 import {
   FOLLOW_UP_MAX_SECONDS,
   LISTENING_AVAILABILITIES,
+  WAKE_MATCHES,
   WAKE_SENSITIVITIES,
   type ListeningAvailability,
   type ListeningPatch,
   type ListeningSettings,
+  type ThresholdRange,
+  type WakeMatch,
   type WakeSensitivity,
 } from "@/features/settings/types/listening";
+
+/** 백엔드가 받는 말소리 문턱의 범위. 백엔드(shared/domain/listening.py)와 같습니다. */
+const THRESHOLD_LIMITS: ThresholdRange = { min: 0.2, max: 0.8 };
+
+/**
+ * 값이 호출어 일치의 단계인지 확인합니다.
+ * @param {unknown} value - 확인할 값
+ * @returns {boolean} 정해 둔 단계 가운데 하나면 true
+ */
+export function isWakeMatch(value: unknown): value is WakeMatch {
+  return WAKE_MATCHES.some((level) => level === value);
+}
+
+/** 값이 0과 1 사이의 수인지 확인합니다. */
+function isProbability(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+/**
+ * 값이 설정 창에서 고를 수 있는 말소리 문턱인지 확인합니다.
+ * @param {unknown} value - 확인할 값
+ * @returns {boolean} 범위 안의 수면 true
+ */
+function isPickableThreshold(value: unknown): value is number {
+  return (
+    isProbability(value) && value >= THRESHOLD_LIMITS.min && value <= THRESHOLD_LIMITS.max
+  );
+}
+
+/** 백엔드가 준 문턱의 범위를 읽습니다. 모양이 다르면 null */
+function parseRange(value: unknown): ThresholdRange | null {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return null;
+  }
+  const [min, max] = value as unknown[];
+  if (!isProbability(min) || !isProbability(max) || min >= max) {
+    return null;
+  }
+  return { min, max };
+}
 
 /**
  * 값이 호출어 감도의 단계인지 확인합니다.
@@ -57,24 +100,32 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   const followUp = record.follow_up_seconds;
   const choices = record.follow_up_choices;
   const lowersOtherSounds = record.lowers_other_sounds;
+  const threshold = record.speech_threshold;
+  const match = record.wake_match;
+  const range = parseRange(record.speech_threshold_range);
 
   // 낱말과 고를 수 있는 값의 모양을 확인합니다.
   if (!isAvailability(availability) || !Array.isArray(choices)) {
     return null;
   }
-  if (!choices.every(isFollowUpSeconds)) {
+  if (!choices.every(isFollowUpSeconds) || range === null) {
     return null;
   }
   // 값은 볼 수 없을 때 비어 있습니다.
   const hasSensitivity = sensitivity === null || isWakeSensitivity(sensitivity);
   const hasFollowUp = followUp === null || isFollowUpSeconds(followUp);
   const hasOtherSounds = lowersOtherSounds === null || typeof lowersOtherSounds === "boolean";
-  if (!hasSensitivity || !hasFollowUp || !hasOtherSounds) {
+  const hasThreshold = threshold === null || isProbability(threshold);
+  const hasMatch = match === null || isWakeMatch(match);
+  if (!hasSensitivity || !hasFollowUp || !hasOtherSounds || !hasThreshold || !hasMatch) {
     return null;
   }
   return {
     availability,
     wakeSensitivity: sensitivity,
+    speechThreshold: threshold,
+    speechThresholdRange: range,
+    wakeMatch: match,
     followUpSeconds: followUp,
     followUpChoices: choices,
     lowersOtherSounds,
@@ -90,6 +141,12 @@ export function toListeningBody(patch: ListeningPatch): Record<string, unknown> 
   const body: Record<string, unknown> = {};
   if (patch.wakeSensitivity !== undefined) {
     body.wake_sensitivity = patch.wakeSensitivity;
+  }
+  if (patch.speechThreshold !== undefined) {
+    body.speech_threshold = patch.speechThreshold;
+  }
+  if (patch.wakeMatch !== undefined) {
+    body.wake_match = patch.wakeMatch;
   }
   if (patch.followUpSeconds !== undefined) {
     body.follow_up_seconds = patch.followUpSeconds;
@@ -109,6 +166,12 @@ export function toListeningBody(patch: ListeningPatch): Record<string, unknown> 
 function isPatchItemValid(name: string, value: unknown): boolean {
   if (name === "wake_sensitivity") {
     return isWakeSensitivity(value);
+  }
+  if (name === "speech_threshold") {
+    return isPickableThreshold(value);
+  }
+  if (name === "wake_match") {
+    return isWakeMatch(value);
   }
   if (name === "follow_up_seconds") {
     return isFollowUpSeconds(value) && Number.isInteger(value);

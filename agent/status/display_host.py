@@ -16,8 +16,8 @@ from collections.abc import Callable, Iterable
 from pydantic import ValidationError
 
 from agent.status.display_messages import DisplayOrders, WindowOrder
-from agent.status.pywebview_windows import build_window_host
 from agent.status.web_ready import is_web_ready
+from agent.status.webview2_windows import build_window_host
 from agent.status.window_backend import WindowBackend
 from shared.config.settings import (
     AgentDisplaySettings,

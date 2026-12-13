@@ -7,13 +7,16 @@
 import ast
 import io
 import json
+import logging
+import os
 import sys
 
 import numpy as np
+import pytest
 
 from engines.tts import cosyvoice_worker
 from engines.tts.cosyvoice_engine import WORKER_PATH
-from engines.tts.cosyvoice_worker import serve, to_pcm16
+from engines.tts.cosyvoice_worker import quiet_library_output, serve, to_pcm16
 
 
 class _Voice:
@@ -179,3 +182,15 @@ def test_options_are_read_from_arguments() -> None:
     assert (options.reference_audio, options.reference_text) == ("voice.wav", "voice.txt")
     assert options.speed == 1.1
     assert options.fp16 is True
+
+
+def test_library_chatter_is_quieted(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 문장마다 남기는 기록과 진행 막대가 콘솔 창에 찍히지 않게 합니다.
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "level", root.level)
+    monkeypatch.delenv("TQDM_DISABLE", raising=False)
+
+    quiet_library_output()
+
+    assert os.environ["TQDM_DISABLE"] == "1"
+    assert root.level == logging.ERROR

@@ -11,6 +11,7 @@
 """
 
 import asyncio
+import re
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
@@ -59,6 +60,7 @@ from harness.messages import (
     tool_message,
     user_message,
 )
+from harness.parsing.action_claim import claims_action, promises_action
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.sentence_splitter import SentenceSplitter
@@ -76,6 +78,15 @@ _LANGUAGE_NUDGE = (
 _FORMAT_NUDGE = (
     "직전 도구 호출의 형식이 틀려 실행하지 못했습니다. "
     "도구 이름과 인자를 정해진 형식대로 다시 적으세요."
+)
+# 도구 실행 단계에서 '할 일 없음'을 고를 수 있게 함께 주는 도구. 고르면 실행하지 않고 답을 그대로 둡니다.
+# 이것이 없으면 엔진이 도구 호출을 강제하므로, 할 일이 없는 요청에도 아무 도구나 부르게 됩니다.
+NO_ACTION_TOOL = ToolDefinition(
+    name="no_action",
+    description=(
+        "이번 요청에 실행할 일이 없을 때 부릅니다. "
+        "도구 없이 말로 답하면 되는 요청이었거나, 알맞은 도구가 없을 때입니다."
+    ),
 )
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
@@ -206,6 +217,7 @@ class _TurnState:
     last_request: ChatRequest | None = None
     language_retries: int = 0
     language_stripped: bool = False
+    tool_steps: int = 0
     answer: str = ""
     finished: bool = False
     crashed: bool = False
@@ -218,6 +230,11 @@ def _engine_stop_reason(error: EngineError) -> StopReason:
     if isinstance(error, EngineTimeoutError):
         return StopReason.ENGINE_TIMEOUT
     return StopReason.ENGINE_ERROR
+
+
+def _mentions_tool(text: str, name: str) -> bool:
+    """글에 도구 이름이 낱말로 나오는지 봅니다. 다른 이름의 일부(`open_program_list`)는 셈하지 않습니다."""
+    return re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(name)}(?![A-Za-z0-9_-])", text) is not None
 
 
 def _nudge_message(text: str) -> Message:
@@ -326,6 +343,7 @@ class TurnRunner:
             dropped_messages=state.context.dropped_messages if state.context is not None else 0,
             language_retries=state.language_retries,
             language_stripped=state.language_stripped,
+            tool_steps=state.tool_steps,
             outcome=outcome,
             stop_reason=stop_reason,
         )
@@ -405,6 +423,9 @@ class TurnRunner:
                         finish_reason = event.reason.value
 
                     for sentence in sentences:
+                        # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
+                        if self._leaks_special_token(sentence):
+                            continue
                         if is_clean(sentence, allowed):
                             text_parts.append(sentence)
                             yield AnswerDelta(sentence)
@@ -426,6 +447,8 @@ class TurnRunner:
                     if tracker.is_over_time():
                         outcome.over_time = True
                         for sentence in splitter.flush():
+                            if self._leaks_special_token(sentence):
+                                continue
                             cleaned = strip_foreign(sentence, allowed)
                             text_parts.append(cleaned)
                             yield AnswerDelta(cleaned)
@@ -508,6 +531,110 @@ class TurnRunner:
             )
             yield ToolFinished(call_id=call.id, is_error=result.is_error)
 
+    def _leaks_special_token(self, sentence: str) -> bool:
+        """답의 문장에 모델의 특수 토큰이 글로 들어 있는지 봅니다. 사용자에게 보이거나 읽히면 안 되는 글입니다."""
+        return any(special in sentence for special in self._engine.profile.neutralize)
+
+    def _tool_step_candidates(
+        self, tools: Sequence[ToolDefinition], state: _TurnState, outcome: _CallOutcome
+    ) -> tuple[ToolDefinition, ...]:
+        """
+        말로만 답한 뒤 도구 실행 단계를 따로 부를지 정하고, 그 단계에 줄 도구를 고릅니다.
+
+        작은 모델은 생각에서는 도구를 쓰기로 해 놓고, 생각이 끝난 뒤 첫머리에 글을 쓰기 시작하면
+        "메모장을 열겠습니다"처럼 말만 하고 턴을 끝내곤 합니다. 그 답은 그대로 두고 도구만 따로 받습니다.
+        생각에 이름이 나온 도구만 줍니다. 생각이 없거나 이미 도구를 쓴 턴이면, 답이 일을 했다(하겠다)고
+        말할 때 쓰지 않은 도구를 모두 줍니다.
+        이번 턴에 이미 쓴 도구는 주지 않습니다. 그 결과를 전하는 말에서 같은 일을 두 번 하지 않게 하면서도,
+        "찾아본 뒤 실행하기"처럼 다음 단계를 말로만 하고 멈춘 경우에는 남은 도구를 받아 이어 갑니다.
+        쓰지 않은 도구를 하나씩 쓰거나 '할 일 없음'에서 끝나므로, 단계가 끝없이 되풀이되지 않습니다.
+
+        @returns 도구 실행 단계에 줄 도구. 부르지 않으면 빈 튜플
+        """
+        if not tools or not self._spec.tools.separate_step:
+            return ()
+        if not self._engine.profile.can_require_tool:
+            return ()
+        if outcome.tool_calls or outcome.over_time:
+            return ()
+        used = {call.name for call in state.tool_calls}
+        unused = tuple(tool for tool in tools if tool.name not in used)
+        named = tuple(tool for tool in unused if _mentions_tool(outcome.reasoning, tool.name))
+        if named:
+            return named
+        # 생각에 도구 이름이 없어도 말로 일을 하겠다고 했으면 쓰지 않은 도구를 모두 줍니다.
+        # 도구를 이미 쓴 턴은 여러 단계의 일입니다: 다음 단계를 하겠다는 말만 셉니다("검색했습니다"처럼
+        # 끝난 일을 알리는 말까지 세면 다 끝난 뒤에도 도구를 또 부릅니다).
+        if state.tool_calls:
+            return unused if promises_action(outcome.text) else ()
+        # 생각이 있는 첫 단계에서는 주지 않습니다: "오늘은 여기까지 하겠습니다" 같은 인사말에 도구를
+        # 모두 주면 아무 도구나 고르는 일이 생깁니다. 생각이 없으면 한 일과 할 일을 모두 셉니다.
+        if not outcome.reasoning and claims_action(outcome.text):
+            return unused
+        return ()
+
+    async def _tool_step(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        context: AssembledContext,
+        candidates: Sequence[ToolDefinition],
+    ) -> tuple[ToolCall, ...]:
+        """
+        답과 따로 도구 실행 단계를 부릅니다. 엔진이 출력을 도구 호출로 묶으므로 글은 나오지 않습니다.
+
+        같은 입력에 고른 도구와 '할 일 없음'만 주고 하나를 고르게 합니다. '할 일 없음'을 골랐거나,
+        형식이 틀렸거나, 엔진이 답하지 않으면 실행할 것이 없는 것으로 보고 이미 낸 답을 그대로 둡니다.
+
+        @returns 실행할 도구 호출. 없으면 빈 튜플
+        """
+        chat_request = ChatRequest(
+            messages=context.messages,
+            tools=(*candidates, NO_ACTION_TOOL),
+            generation=self._generation(),
+            reasoning=request.reasoning,
+            require_tool=True,
+        )
+        accumulator = ToolCallAccumulator()
+        usage: Usage | None = None
+        finish_reason: str | None = None
+        first_token_ms: int | None = None
+        started = self._clock()
+        state.tool_steps += 1
+        try:
+            async with aclosing(self._engine.stream_chat(chat_request)) as stream:
+                async for event in stream:
+                    if first_token_ms is None and not isinstance(event, Finished):
+                        first_token_ms = int((self._clock() - started) * _MILLISECONDS)
+                    if isinstance(event, ToolCallDelta):
+                        accumulator.add(event)
+                    elif isinstance(event, Finished):
+                        usage = event.usage
+                        finish_reason = event.reason.value
+        except EngineError:
+            # 답은 이미 나갔으므로 턴을 실패로 돌리지 않습니다. 실행 기록에는 끝난 까닭 없이 남습니다.
+            return ()
+        finally:
+            state.model_calls.append(
+                ModelCallTrace(
+                    index=len(state.model_calls),
+                    prompt_tokens=usage.prompt_tokens if usage is not None else None,
+                    completion_tokens=usage.completion_tokens if usage is not None else None,
+                    cached_tokens=usage.cached_tokens if usage is not None else None,
+                    first_token_ms=first_token_ms,
+                    total_ms=int((self._clock() - started) * _MILLISECONDS),
+                    finish_reason=finish_reason,
+                    tool_step=True,
+                )
+            )
+
+        try:
+            calls = accumulator.build()
+        except ToolCallFormatError:
+            return ()
+        offered = {tool.name for tool in candidates}
+        return tuple(call for call in calls if call.name in offered)
+
     async def _loop(
         self,
         request: TurnRequest,
@@ -550,6 +677,12 @@ class TurnRunner:
                     return
                 extra_messages = [_nudge_message(_FORMAT_NUDGE)]
                 continue
+
+            # 말로만 답했는데 도구를 쓰려 했으면: 답은 그대로 두고 도구 실행 단계를 따로 불러,
+            # 받은 도구 호출을 그 답에 잇습니다. 한도에 닿았으면 부르지 않고 답만 남깁니다.
+            candidates = self._tool_step_candidates(tools, state, outcome)
+            if candidates and tracker.before_model_call() is None:
+                outcome.tool_calls = await self._tool_step(request, state, context, candidates)
 
             completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
             state.turn_messages.append(

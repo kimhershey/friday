@@ -455,7 +455,8 @@ async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
             await asyncio.wait_for(link_task, timeout=5.0)
             await executor.aclose()
 
-    assert opened.text == "실행했습니다: Google Chrome"
+    # 실행한 뒤 그 프로그램의 창이 앞에 온 것까지 알립니다.
+    assert opened.text == '실행했습니다: Google Chrome. "뉴스 - Chrome" 창이 맨 앞에 있습니다.'
     assert desktop.launched == ["chrome"]
     assert '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)' in listed.text
     # 창 배치(PC-07)와 미디어(PC-08)도 같은 길을 지납니다.

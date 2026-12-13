@@ -10,8 +10,9 @@
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
 from playwright.async_api import Error as PlaywrightError
@@ -28,6 +29,7 @@ from backend.app.adapters.playwright_web_browser import (
     settle,
     translate_error,
 )
+from backend.app.adapters.sign_in_chrome import installed_chrome, sign_in_command
 from backend.app.ports.web_browser import (
     PageElement,
     PageView,
@@ -37,6 +39,33 @@ from backend.app.ports.web_browser import (
 from shared.config.settings import BrowserSettings
 
 logger = logging.getLogger(__name__)
+
+SIGN_IN_OPEN = (
+    "로그인 창이 열려 있어 프라이데이가 브라우저를 조작하지 못합니다. "
+    "로그인을 마치고 그 Chrome 창을 닫으면 다시 조작할 수 있습니다."
+)
+_CHROME_NOT_FOUND = "로그인할 Chrome을 찾지 못했습니다."
+
+
+class _SignInProcess(Protocol):
+    """로그인할 Chrome 프로세스. 끝났는지만 봅니다."""
+
+    @property
+    def returncode(self) -> int | None: ...
+
+
+Spawn = Callable[[Sequence[str]], Awaitable[_SignInProcess]]
+
+
+async def _spawn_detached(command: Sequence[str]) -> _SignInProcess:
+    """셸을 거치지 않고 띄웁니다. 입출력은 잇지 않습니다."""
+    return await asyncio.create_subprocess_exec(
+        *command,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+
 
 # 요소 하나를 누르거나 채우는 시간 제한(초).
 _ACTION_SECONDS = 8.0
@@ -49,6 +78,10 @@ _KEPT_VISITS = 20
 _NO_PAGE = "아직 연 페이지가 없습니다. browser_open으로 사이트를 먼저 여세요."
 _NO_ELEMENT = "그 번호의 요소가 지금 페이지에 없습니다. browser_look으로 페이지를 다시 보세요."
 _NOT_DONE = "요소를 누르거나 채우지 못했습니다. 가려져 있거나 쓸 수 없는 상태입니다."
+# 요소가 http나 https 주소로 옮겨 가는 링크인지 봅니다.
+_IS_NAVIGATING_LINK = (
+    "element => element instanceof HTMLAnchorElement && /^https?:/i.test(element.href)"
+)
 
 # 페이지에서 본문과 조작할 수 있는 요소를 읽는 스크립트.
 # only가 없으면 요소에 번호를 새로 매겨 모두 돌려주고, 있으면 그 번호의 요소 하나만 지금 모습으로 돌려줍니다.
@@ -158,13 +191,24 @@ class PlaywrightOperatedBrowser:
     """Playwright로 Chrome 창 하나를 조작하는 어댑터. 처음 쓸 때 창을 띄웁니다."""
 
     def __init__(
-        self, settings: BrowserSettings, proxy: GuardedHttpProxy, profile_dir: Path
+        self,
+        settings: BrowserSettings,
+        proxy: GuardedHttpProxy,
+        profile_dir: Path,
+        *,
+        spawn: Spawn = _spawn_detached,
+        find_chrome: Callable[[BrowserSettings], Path | None] = installed_chrome,
     ) -> None:
         """
         @param settings: 브라우저의 위치와 시간 제한
         @param proxy: Chrome의 모든 접속이 지나는 프록시
         @param profile_dir: 프라이데이 전용 Chrome 프로필을 둘 곳
+        @param spawn: 로그인할 Chrome을 띄우는 구현. 테스트에서 바꿔 끼웁니다.
+        @param find_chrome: Chrome 실행 파일을 찾는 구현. 테스트에서 바꿔 끼웁니다.
         """
+        self._spawn = spawn
+        self._find_chrome = find_chrome
+        self._sign_in: _SignInProcess | None = None
         self._settings = settings
         self._proxy = proxy
         self._profile_dir = profile_dir
@@ -180,6 +224,9 @@ class PlaywrightOperatedBrowser:
         """조작하는 창이 없으면(사용자가 닫은 경우 포함) 띄웁니다."""
         if self._context is not None:
             return self._context
+        # 로그인 창이 같은 프로필을 쓰는 동안에는 띄울 수 없습니다.
+        if self._sign_in_is_open():
+            raise WebBrowserUnavailableError(SIGN_IN_OPEN)
         proxy_url = await self._proxy.start()
         try:
             if self._playwright is None:
@@ -260,6 +307,34 @@ class PlaywrightOperatedBrowser:
                 raise refusal_of(self._proxy, self._visited) or translate_error(error) from error
             return await self._view(page)
 
+    def _sign_in_is_open(self) -> bool:
+        return self._sign_in is not None and self._sign_in.returncode is None
+
+    async def open_sign_in(self) -> None:
+        """
+        사용자가 직접 로그인하도록 같은 프로필로 평범한 Chrome 창을 띄웁니다. 조작하던 창은 닫습니다.
+
+        이미 열려 있으면 같은 Chrome에 새 창을 하나 더 엽니다(Chrome이 넘겨받고 곧 끝납니다).
+        """
+        async with self._busy:
+            executable = self._find_chrome(self._settings)
+            if executable is None:
+                raise WebBrowserUnavailableError(_CHROME_NOT_FOUND)
+            # 두 Chrome이 한 프로필을 함께 쓸 수 없으므로 조작하던 창을 먼저 닫습니다.
+            if self._context is not None:
+                context = self._context
+                self._forget()
+                with contextlib.suppress(PlaywrightError):
+                    await context.close()
+            self._profile_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                process = await self._spawn(sign_in_command(executable, self._profile_dir))
+            except OSError as error:
+                logger.warning("로그인할 Chrome을 띄우지 못했습니다: %s", error)
+                raise WebBrowserUnavailableError(NOT_STARTED) from error
+            if not self._sign_in_is_open():
+                self._sign_in = process
+
     async def look(self) -> PageView:
         """지금 떠 있는 페이지를 다시 읽습니다."""
         async with self._busy:
@@ -293,7 +368,14 @@ class PlaywrightOperatedBrowser:
                 if await target.count() == 0:
                     raise WebBrowserError(_NO_ELEMENT)
                 self._tab_opened.clear()
-                await target.first.click(timeout=_ACTION_SECONDS * MILLISECONDS)
+                try:
+                    await target.first.click(timeout=_ACTION_SECONDS * MILLISECONDS)
+                except PlaywrightTimeoutError as error:
+                    # 다른 주소로 가는 링크가 미리보기 영상 같은 것에 가려졌으면 그 링크에 바로 누르기를
+                    # 보냅니다. 가린 것을 누르지 않고, 본 링크 자체를 누르는 것이라 결과가 같습니다.
+                    if not await target.first.evaluate(_IS_NAVIGATING_LINK):
+                        raise WebBrowserError(_NOT_DONE) from error
+                    await target.first.dispatch_event("click")
             except PlaywrightTimeoutError as error:
                 raise WebBrowserError(_NOT_DONE) from error
             except PlaywrightError as error:

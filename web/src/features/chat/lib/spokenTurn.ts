@@ -19,6 +19,28 @@ export function spokenTurnKey(turn: SpokenTurn): string {
 }
 
 /**
+ * 말로 시작한 턴의 대화를 다시 읽어 대화 판에 열지 정합니다.
+ *
+ * 기록된 메시지로 이미 바꿔 넣은 턴은 다시 따라가지 않습니다. 따라가면 사용자가 새 대화를 시작해도
+ * 마지막으로 말한 대화가 곧바로 다시 열려, 새 대화가 열리지 않는 것처럼 보입니다.
+ * @param {SpokenTurn | null} turn - 말로 시작한 턴. 없으면 null
+ * @param {string | null} conversationId - 대화 판에 열려 있는 대화. 새 대화면 null
+ * @param {string | null} settledKey - 기록된 메시지로 이미 바꿔 넣은 턴의 값
+ * @returns {boolean} 그 턴의 대화를 다시 읽어야 하면 true
+ */
+export function shouldFollowSpokenTurn(
+  turn: SpokenTurn | null,
+  conversationId: string | null,
+  settledKey: string | null,
+): turn is SpokenTurn {
+  if (turn === null || spokenTurnKey(turn) === settledKey) {
+    return false;
+  }
+  // 끝난 턴은 기록된 메시지로 바꿔 넣고, 다른 대화의 턴은 그 대화를 엽니다.
+  return turn.phase === "done" || conversationId !== turn.conversationId;
+}
+
+/**
  * 말로 시작한 턴을 지금 대화 판에 겹쳐 보일지 정합니다.
  * @param {ChatState} state - 대화 판의 상태
  * @param {SpokenTurn | null} turn - 말로 시작한 턴. 없으면 null

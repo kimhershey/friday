@@ -21,14 +21,16 @@ from backend.app.core.app import create_app
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.listening_settings_service import (
     FOLLOW_UP_KEY,
+    MATCH_KEY,
     OTHER_SOUNDS_KEY,
     SENSITIVITY_KEY,
+    THRESHOLD_KEY,
 )
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.listening import WakeSensitivity
+from shared.domain.listening import WakeMatch, WakeSensitivity, speech_threshold
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
     KIND_CONTROL_RESULT,
@@ -53,7 +55,12 @@ def _status(
     sensitivity: WakeSensitivity = WakeSensitivity.NORMAL, follow_up: float = 8.0
 ) -> ListeningStatusData:
     """호스트 에이전트가 알리는 상태."""
-    return ListeningStatusData(wake_sensitivity=sensitivity, follow_up_seconds=follow_up)
+    return ListeningStatusData(
+        wake_sensitivity=sensitivity,
+        follow_up_seconds=follow_up,
+        speech_threshold=speech_threshold(0.5, sensitivity),
+        wake_match=WakeMatch.STRICT,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +77,8 @@ async def _forget(db_engine: AsyncEngine) -> None:
         await settings.delete(SENSITIVITY_KEY)
         await settings.delete(FOLLOW_UP_KEY)
         await settings.delete(OTHER_SOUNDS_KEY)
+        await settings.delete(THRESHOLD_KEY)
+        await settings.delete(MATCH_KEY)
 
 
 @pytest.fixture
@@ -136,6 +145,9 @@ async def test_settings_come_from_the_host_agent(
         "follow_up_seconds": 12.0,
         "follow_up_choices": [0, 5, 8, 12],
         "lowers_other_sounds": None,
+        "speech_threshold": 0.35,
+        "speech_threshold_range": [0.2, 0.8],
+        "wake_match": "strict",
     }
 
 
@@ -173,6 +185,8 @@ async def test_a_changed_sensitivity_is_applied_and_remembered(
         "wake_sensitivity": "high",
         "follow_up_seconds": None,
         "lowers_other_sounds": None,
+        "speech_threshold": None,
+        "wake_match": None,
     }
     assert response.status_code == 200
     assert response.json()["wake_sensitivity"] == "high"
@@ -191,6 +205,8 @@ async def test_follow_up_can_be_turned_off(
         "wake_sensitivity": None,
         "follow_up_seconds": 0.0,
         "lowers_other_sounds": None,
+        "speech_threshold": None,
+        "wake_match": None,
     }
     assert response.json()["follow_up_seconds"] == 0.0
     assert await _stored(db_engine, FOLLOW_UP_KEY) == 0
@@ -258,6 +274,8 @@ async def test_remembered_settings_are_sent_when_the_agent_connects(
         "wake_sensitivity": "low",
         "follow_up_seconds": 12.0,
         "lowers_other_sounds": None,
+        "speech_threshold": None,
+        "wake_match": None,
     }
     assert host.is_connected is True
     link.disconnect()
@@ -303,9 +321,7 @@ async def test_listening_api_needs_the_web_token(app: FastAPI) -> None:
 async def test_lowering_other_sounds_is_applied_and_remembered(
     client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
 ) -> None:
-    lowered = ListeningStatusData(
-        wake_sensitivity=WakeSensitivity.NORMAL, follow_up_seconds=8.0, lowers_other_sounds=False
-    )
+    lowered = _status().model_copy(update={"lowers_other_sounds": False})
     changing = asyncio.create_task(client.put(_PATH, json={"lowers_other_sounds": False}))
     request = await _answer(agent, lowered)
     response = await changing
@@ -348,6 +364,8 @@ async def test_the_remembered_choice_about_other_sounds_is_sent_when_the_agent_c
         "wake_sensitivity": None,
         "follow_up_seconds": None,
         "lowers_other_sounds": False,
+        "speech_threshold": None,
+        "wake_match": None,
     }
     link.disconnect()
     await serving
@@ -358,3 +376,77 @@ async def test_a_value_that_is_not_a_flag_is_refused(client: httpx.AsyncClient) 
     response = await client.put(_PATH, json={"lowers_other_sounds": "yes"})
 
     assert response.status_code == 422
+
+
+# ── 말소리 문턱과 호출어 일치 ─────────────────────────────
+
+
+async def test_threshold_and_match_are_applied_and_remembered(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    accepted = _status().model_copy(
+        update={"wake_sensitivity": None, "speech_threshold": 0.42, "wake_match": WakeMatch.NORMAL}
+    )
+    changing = asyncio.create_task(
+        client.put(_PATH, json={"speech_threshold": 0.42, "wake_match": "normal"})
+    )
+    request = await _answer(agent, accepted)
+    response = await changing
+
+    assert request["arguments"]["speech_threshold"] == 0.42
+    assert request["arguments"]["wake_match"] == "normal"
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["speech_threshold"], body["wake_match"], body["wake_sensitivity"]) == (
+        0.42,
+        "normal",
+        None,
+    )
+    assert body["speech_threshold_range"] == [0.2, 0.8]
+    assert await _stored(db_engine, THRESHOLD_KEY) == 0.42
+    assert await _stored(db_engine, MATCH_KEY) == "normal"
+
+
+async def test_choosing_a_preset_remembers_its_threshold(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    changing = asyncio.create_task(client.put(_PATH, json={"wake_sensitivity": "high"}))
+    await _answer(agent, _status(WakeSensitivity.HIGH))
+    await changing
+
+    # 다시 알릴 때는 숫자가 감도보다 앞서므로, 감도를 골랐어도 그 문턱을 함께 적어 둡니다.
+    assert await _stored(db_engine, THRESHOLD_KEY) == 0.35
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"speech_threshold": 0.1}, {"speech_threshold": 0.9}, {"wake_match": "loose"}],
+)
+async def test_threshold_or_match_that_cannot_be_picked_is_refused(
+    client: httpx.AsyncClient, body: dict[str, Any]
+) -> None:
+    response = await client.put(_PATH, json=body)
+
+    assert response.status_code == 422
+
+
+async def test_remembered_threshold_and_match_are_sent_when_the_agent_connects(
+    app: FastAPI, db_engine: AsyncEngine
+) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        settings = SettingsRepository(session)
+        await settings.set(THRESHOLD_KEY, 0.42)
+        await settings.set(MATCH_KEY, "lenient")
+
+    host: HostConnectionService = app.state.host_connection_service
+    link = FakeAgentLink()
+    serving = asyncio.create_task(host.serve(link))
+    await link.hello(capabilities=(CAPABILITY_CONTROL,))
+    request = await _answer(link, _status())
+    await asyncio.sleep(0)
+
+    assert request["arguments"]["speech_threshold"] == 0.42
+    assert request["arguments"]["wake_match"] == "lenient"
+    link.disconnect()
+    await serving
+    await app.state.listening_settings_service.aclose()

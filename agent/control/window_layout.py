@@ -10,11 +10,14 @@ from collections.abc import Sequence
 
 from shared.protocol.host_control import ScreenRect, WindowPlacement
 
-# 화면의 반이나 사분의 일에 붙이는 배치와, 그때 차지하는 칸(가로 칸, 세로 칸). 세로 칸이 None이면 전체 높이입니다.
+# 화면의 반이나 사분의 일에 붙이는 배치와, 그때 차지하는 칸(가로 칸, 세로 칸).
+# 가로 칸이 None이면 전체 너비, 세로 칸이 None이면 전체 높이입니다.
 _LEFT, _RIGHT, _TOP, _BOTTOM = 0, 1, 0, 1
-_SNAPS: dict[WindowPlacement, tuple[int, int | None]] = {
+_SNAPS: dict[WindowPlacement, tuple[int | None, int | None]] = {
     WindowPlacement.LEFT: (_LEFT, None),
     WindowPlacement.RIGHT: (_RIGHT, None),
+    WindowPlacement.TOP: (None, _TOP),
+    WindowPlacement.BOTTOM: (None, _BOTTOM),
     WindowPlacement.TOP_LEFT: (_LEFT, _TOP),
     WindowPlacement.TOP_RIGHT: (_RIGHT, _TOP),
     WindowPlacement.BOTTOM_LEFT: (_LEFT, _BOTTOM),
@@ -31,7 +34,7 @@ def snap_rect(placement: WindowPlacement, area: ScreenRect) -> ScreenRect:
     """
     화면의 반이나 사분의 일에 붙일 때의 자리를 셈합니다.
 
-    @param placement: 붙이는 배치(왼쪽, 오른쪽, 네 귀퉁이)
+    @param placement: 붙이는 배치(왼쪽, 오른쪽, 위쪽, 아래쪽 절반과 네 귀퉁이)
     @param area: 창이 있는 모니터에서 작업 표시줄을 뺀 자리
     @returns: 창이 차지할 자리. 홀수 화소는 오른쪽과 아래쪽 칸이 가져가 틈이 생기지 않습니다.
     @raises ValueError: 붙이는 배치가 아닐 때
@@ -40,10 +43,12 @@ def snap_rect(placement: WindowPlacement, area: ScreenRect) -> ScreenRect:
         raise ValueError(f"붙이는 배치가 아닙니다: {placement}")
     column, row = _SNAPS[placement]
 
-    # 1) 가로: 왼쪽 칸은 반, 오른쪽 칸은 나머지.
-    left_width = area.width // 2
-    left = area.left if column == _LEFT else area.left + left_width
-    width = left_width if column == _LEFT else area.width - left_width
+    # 1) 가로: 왼쪽 칸은 반, 오른쪽 칸은 나머지. 나누지 않으면 전체 너비.
+    left, width = area.left, area.width
+    if column is not None:
+        left_width = area.width // 2
+        left = area.left if column == _LEFT else area.left + left_width
+        width = left_width if column == _LEFT else area.width - left_width
 
     # 2) 세로: 반으로 나누지 않으면 전체 높이.
     if row is None:
@@ -51,6 +56,21 @@ def snap_rect(placement: WindowPlacement, area: ScreenRect) -> ScreenRect:
     top_height = area.height // 2
     top = area.top if row == _TOP else area.top + top_height
     height = top_height if row == _TOP else area.height - top_height
+    return ScreenRect(left=left, top=top, width=width, height=height)
+
+
+def centered_rect(frame: ScreenRect, area: ScreenRect) -> ScreenRect:
+    """
+    창을 크기는 그대로 두고 모니터의 가운데로 옮길 때의 자리를 셈합니다.
+
+    @param frame: 창의 지금 자리
+    @param area: 창이 있는 모니터에서 작업 표시줄을 뺀 자리
+    @returns: 가운데의 자리. 모니터보다 큰 창은 모니터에 맞게 줄입니다.
+    """
+    width = min(frame.width, area.width)
+    height = min(frame.height, area.height)
+    left = area.left + (area.width - width) // 2
+    top = area.top + (area.height - height) // 2
     return ScreenRect(left=left, top=top, width=width, height=height)
 
 

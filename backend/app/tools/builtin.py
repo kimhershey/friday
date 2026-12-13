@@ -36,7 +36,14 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
-from backend.app.tools.display_tools import SetListeningTool, SetScreenModeTool, ShowWindowTool
+from backend.app.tools.display_tools import (
+    DisplayOptions,
+    MoveFridayScreenTool,
+    QuitFridayTool,
+    SetListeningTool,
+    SetScreenModeTool,
+    ShowWindowTool,
+)
 from backend.app.tools.document_tools import ReadDocumentTool
 from backend.app.tools.feedback_tools import RateLastAnswerTool
 from backend.app.tools.file_tools import (
@@ -85,6 +92,7 @@ def create_builtin_tools(
     schedules: ScheduleService,
     procedures: ProcedureService,
     jobs: UnfinishedJobs | None = None,
+    display_options: DisplayOptions | None = None,
     timezone: str,
 ) -> list[Tool]:
     """
@@ -101,10 +109,11 @@ def create_builtin_tools(
     @param schedules: 알람과 예약 서비스
     @param procedures: 저장한 절차의 서비스
     @param jobs: 끝나지 않은 작업을 읽는 서비스. PC를 끄기 전에 하던 작업을 알립니다.
+    @param display_options: 표시 창의 설정 서비스. 있으면 프라이데이 화면을 다른 모니터로 옮기는 도구를 더합니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
     @returns: 내장 도구의 목록
     """
-    return [
+    tools: list[Tool] = [
         CurrentTimeTool(default_timezone=timezone),
         SearchMemoriesTool(memory=memory),
         SaveMemoryTool(memory=memory),
@@ -148,8 +157,14 @@ def create_builtin_tools(
         SetScreenModeTool(display=display),
         ShowWindowTool(display=display),
         SetListeningTool(host=host),
+        QuitFridayTool(host=host),
         SetSpeechStyleTool(voice_output=voice_output),
     ]
+    if display_options is not None:
+        # 프라이데이 화면을 여닫는 도구 바로 뒤에 둡니다.
+        at = next(index for index, tool in enumerate(tools) if isinstance(tool, SetScreenModeTool))
+        tools.insert(at + 1, MoveFridayScreenTool(options=display_options))
+    return tools
 
 
 def create_document_tools(*, documents: DocumentService, settings: DocumentSettings) -> list[Tool]:

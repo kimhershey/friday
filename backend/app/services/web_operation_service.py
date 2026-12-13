@@ -16,6 +16,14 @@ _NO_ELEMENT = "그 번호의 요소가 없습니다. browser_look으로 페이�
 _CHANGED = "본 뒤에 페이지가 그 요소를 바꿨습니다. 수행하지 않았습니다. browser_look으로 페이지를 다시 보세요."
 
 
+class UnseenElementError(WebBrowserError):
+    """
+    마지막으로 본 페이지에 그 번호가 없거나, 본 뒤에 페이지가 그 요소를 바꿨습니다.
+
+    Chrome에서 아무것도 하지 않은 실패입니다. 모델이 페이지를 다시 보고 고르게 둡니다.
+    """
+
+
 class WebOperationService:
     """Chrome 창의 조작을 맡는 서비스."""
 
@@ -93,12 +101,12 @@ class WebOperationService:
         """
         seen = self.element(ref)
         if seen is None:
-            raise WebBrowserError(_NO_ELEMENT)
+            raise UnseenElementError(_NO_ELEMENT)
         now = await self._browser.describe(ref)
         if now != seen:
             # 본 것과 달라진 페이지입니다. 번호를 다시 매기도록 잊습니다.
             self._view = None
-            raise WebBrowserError(_CHANGED)
+            raise UnseenElementError(_CHANGED)
 
     async def _remember(self, loading: Awaitable[PageView]) -> PageView:
         """조작의 결과로 받은 페이지를 마지막으로 본 페이지로 적어 둡니다."""

@@ -1,6 +1,6 @@
 """
 @file host_listening.py
-@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 듣기 설정(호출어 감도, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-06, VR-17).
+@description 내부 통신 규약(CMN-PROTO-01) — 백엔드가 호스트 에이전트에 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 묻고 바꾸게 하는 메시지입니다(IF-03, UI-06, VR-17).
 @module shared.protocol.host_listening
 
 명령을 주고받는 틀(요청, 결과, 그만두기)은 `shared.protocol.host_control`의 것을 그대로 씁니다.
@@ -11,13 +11,15 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from shared.domain.listening import FOLLOW_UP_MAX_SECONDS, WakeSensitivity
+from shared.domain.listening import FOLLOW_UP_MAX_SECONDS, WakeMatch, WakeSensitivity
 
 # 명령 이름.
 COMMAND_LISTENING_STATUS = "listening.status"
 COMMAND_LISTENING_SET = "listening.set"
 
 FollowUpSeconds = Annotated[float, Field(ge=0, le=FOLLOW_UP_MAX_SECONDS)]
+# 말소리로 보는 확률의 문턱. 감도의 계산과 같은 범위입니다.
+SpeechThreshold = Annotated[float, Field(ge=0.05, le=0.95)]
 
 
 class _Message(BaseModel):
@@ -28,15 +30,19 @@ class ListeningStatusData(_Message):
     """
     듣기 설정의 지금 상태.
 
-    @param wake_sensitivity: 호출어 감도
+    @param wake_sensitivity: 호출어 감도. 문턱을 숫자로 따로 골랐으면 None
     @param follow_up_seconds: 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않습니다.
     @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지(VR-17).
         이 PC에서 다른 프로그램의 음량을 다룰 수 없으면 None
+    @param speech_threshold: 말소리로 보는 확률의 문턱. 낮을수록 작은 소리에도 반응합니다.
+    @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
     """
 
-    wake_sensitivity: WakeSensitivity
+    wake_sensitivity: WakeSensitivity | None
     follow_up_seconds: FollowUpSeconds
     lowers_other_sounds: bool | None = None
+    speech_threshold: SpeechThreshold
+    wake_match: WakeMatch
 
 
 class ListeningSetArguments(_Message):
@@ -47,8 +53,12 @@ class ListeningSetArguments(_Message):
     @param follow_up_seconds: 대답한 뒤 이어서 듣는 시간(초)
     @param lowers_other_sounds: 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮출지(VR-17).
         다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 흘려보냅니다.
+    @param speech_threshold: 말소리로 보는 확률의 문턱. 감도와 함께 적으면 이 값을 따릅니다.
+    @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들일지
     """
 
     wake_sensitivity: WakeSensitivity | None = None
     follow_up_seconds: FollowUpSeconds | None = None
     lowers_other_sounds: bool | None = None
+    speech_threshold: SpeechThreshold | None = None
+    wake_match: WakeMatch | None = None

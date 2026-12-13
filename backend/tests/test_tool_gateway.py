@@ -791,3 +791,28 @@ async def test_results_of_sensitive_tools_carry_the_mark(db_engine: AsyncEngine)
     # 모델에는 결과를 그대로 돌려주고, 학습 데이터로 모을 때 빼라는 표시만 붙입니다.
     assert (private.text, private.sensitive) == ("복사한 글", True)
     assert plain.sensitive is False
+
+
+# ── 사용자가 한 말과 맞지 않는 호출 ─────────────────────────────
+
+
+class _PickyTool(FakeTool):
+    """사용자가 한 말에 "PC"가 없으면 맞지 않는다고 하는 시험용 도구."""
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        return None if "PC" in request_text else "PC를 다루지 않았습니다."
+
+
+async def test_mismatched_call_is_sent_back_without_asking(db_engine: AsyncEngine) -> None:
+    tool = _PickyTool("power", PermissionGrade.REVERSIBLE, result="껐습니다.")
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        result = await kit.call("power", {})
+
+    # 승인 창을 띄우지 않고, 실행하지 않고, 모델에 까닭을 돌려줍니다.
+    assert (result.text, result.is_error) == ("PC를 다루지 않았습니다.", True)
+    assert tool.calls == []
+    assert kit.approvals.pending == ()
+    [record] = await kit.records()
+    assert record.outcome is ExecutionOutcome.INVALID

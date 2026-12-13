@@ -749,11 +749,18 @@ export const ko = {
       readsTypedAnswers: "글로 물은 답도 음성으로 듣기",
       readsTypedAnswersHint: "켜면 화면에 글로 물은 질문의 답도 소리 내어 읽습니다. 듣거나 답하는 중에는 읽지 않고, 화면에서 답을 멈추면 읽기도 멈춥니다.",
       listening: {
-        wakeSensitivity: "호출어 감도",
+        speechThreshold: "호출어 문턱(말소리 확률)",
+        thresholdPreset: "{value} · 감도 {preset}",
         sensitivityLevels: {
           low: "낮음",
           normal: "보통",
           high: "높음",
+        },
+        wakeMatch: "호출어 일치",
+        matchLevels: {
+          strict: "엄격 (정해 둔 말과 똑같을 때만)",
+          normal: "보통 (소리 하나 달라도)",
+          lenient: "너그러움 (소리 둘 달라도)",
         },
         followUp: "대답한 뒤 이어서 듣는 시간",
         seconds: "{seconds}초",
@@ -761,7 +768,7 @@ export const ko = {
         lowersOtherSounds: "프라이데이가 말할 때 다른 소리 낮추기",
         lowersOtherSoundsHint: "켜면 프라이데이가 말하는 동안 음악이나 영상처럼 소리를 내고 있는 다른 프로그램의 음량을 낮추고, 말이 끝나면 되돌립니다.",
         unknown: "확인 안 됨",
-        hint: "감도를 높이면 작은 목소리로 불러도 듣지만 주변 소리에도 더 자주 반응합니다. 이어서 듣는 시간 동안에는 \"프라이데이\"라고 부르지 않고 바로 말해도 듣습니다.",
+        hint: "문턱을 낮추면 작은 목소리로 불러도 듣지만 주변 소리에도 더 자주 반응합니다(감도 보통 0.50, 높음 0.35, 낮음 0.65). 호출어 일치를 너그럽게 하면 \"브라이데이\"처럼 조금 다르게 알아들어도 깨어나지만, 비슷한 말에 잘못 깨어날 수도 있습니다. 이어서 듣는 시간 동안에는 \"프라이데이\"라고 부르지 않고 바로 말해도 듣습니다.",
         notices: {
           request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
           backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
@@ -987,6 +994,17 @@ export const ko = {
       },
       engines: "추론 엔진과 모델 설정",
       enginesValue: "환경변수로 정함 · 보기만 가능",
+      browser: "프라이데이 브라우저",
+      browserHint:
+        "프라이데이가 웹을 다룰 때 쓰는 Chrome의 로그인 창입니다. 평소 Chrome의 로그인은 옮기지 않으니, 필요한 사이트(구글 포함)에만 이 창에서 직접 로그인한 뒤 창을 닫아 주세요. 로그인은 남습니다. 창이 열려 있는 동안 프라이데이는 브라우저를 조작하지 못합니다.",
+      browserAction: "로그인 창 열기",
+      browserOpening: "여는 중",
+      browserNotices: {
+        browser_unavailable: "Chrome을 띄우지 못했습니다. Chrome이 설치되어 있는지 확인해 주세요.",
+        request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+        backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+        fallback: "프라이데이 브라우저를 열지 못했습니다.",
+      },
     },
     backup: {
       loading: "가져오는 중입니다.",
