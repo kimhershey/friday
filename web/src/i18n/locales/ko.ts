@@ -982,6 +982,17 @@ export const ko = {
       },
       engines: "추론 엔진과 모델 설정",
       enginesValue: "환경변수로 정함 · 보기만 가능",
+      browser: "프라이데이 브라우저",
+      browserHint:
+        "프라이데이가 웹을 다룰 때 쓰는 Chrome의 로그인 창입니다. 평소 Chrome의 로그인은 옮기지 않으니, 필요한 사이트(구글 포함)에만 이 창에서 직접 로그인한 뒤 창을 닫아 주세요. 로그인은 남습니다. 창이 열려 있는 동안 프라이데이는 브라우저를 조작하지 못합니다.",
+      browserAction: "로그인 창 열기",
+      browserOpening: "여는 중",
+      browserNotices: {
+        browser_unavailable: "Chrome을 띄우지 못했습니다. Chrome이 설치되어 있는지 확인해 주세요.",
+        request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+        backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+        fallback: "프라이데이 브라우저를 열지 못했습니다.",
+      },
     },
     backup: {
       loading: "가져오는 중입니다.",

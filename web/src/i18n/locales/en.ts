@@ -986,6 +986,17 @@ export const en: LocaleStrings = {
       },
       engines: "Inference engine and model settings",
       enginesValue: "Set by environment variables · view only",
+      browser: "Friday browser",
+      browserHint:
+        "A sign-in window for the Chrome Friday uses for the web. Your usual Chrome sign-ins are not carried over, so sign in here only to the sites you need (Google included), then close the window. Sign-ins are kept. Friday cannot use the browser while this window is open.",
+      browserAction: "Open sign-in window",
+      browserOpening: "Opening",
+      browserNotices: {
+        browser_unavailable: "Could not start Chrome. Check that Chrome is installed.",
+        request_failed: "Could not reach the web server. Try again in a moment.",
+        backend_unreachable: "Could not reach the backend. Check that the backend is running.",
+        fallback: "Could not open the Friday browser.",
+      },
     },
     backup: {
       loading: "Loading.",

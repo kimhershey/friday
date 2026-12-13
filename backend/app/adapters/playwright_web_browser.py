@@ -214,6 +214,10 @@ def launch_options(settings: BrowserSettings, proxy_url: str, *, headless: bool)
     options: dict[str, Any] = {
         "headless": headless,
         "proxy": {"server": proxy_url, "bypass": _PROXY_EVERYTHING},
+        # Playwright는 기본으로 Chrome의 샌드박스를 끕니다(--no-sandbox). 그러면 페이지의 코드가
+        # 브라우저 밖으로 나올 길이 넓어지고, 창 위에 보안 경고가 뜹니다. 웹 페이지는 믿지 않는 내용이므로
+        # 샌드박스를 켭니다.
+        "chromium_sandbox": True,
     }
     # 실행 파일의 위치를 주었으면 그것을, 아니면 설치된 Chrome을 이름으로 찾습니다.
     if settings.chrome_path is not None:

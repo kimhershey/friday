@@ -36,6 +36,7 @@ from backend.app.routers import (
     approvals,
     audio_devices,
     backups,
+    browser_window,
     conversations,
     dataset_exports,
     display,
@@ -72,6 +73,7 @@ from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.audio_device_service import AudioDeviceService
 from backend.app.services.backup_service import BackupService
+from backend.app.services.browser_window_service import BrowserWindowService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
@@ -670,6 +672,7 @@ def create_app(
     app.state.speech_service = speech_service
     app.state.typed_answer_voice_service = typed_answer_voice_service
     app.state.display_service = display_service
+    app.state.browser_window_service = BrowserWindowService(operator=web_operator)
     app.state.ui_settings_service = ui_settings_service
     app.state.window_position_service = window_position_service
     app.state.permission_settings_service = permission_settings_service
@@ -712,6 +715,7 @@ def create_app(
     app.include_router(training_samples.router)
     app.include_router(dataset_exports.router)
     app.include_router(backups.router)
+    app.include_router(browser_window.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

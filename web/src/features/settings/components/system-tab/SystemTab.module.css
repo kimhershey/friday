@@ -1,0 +1,8 @@
+/* 설정 창의 시스템 탭: 프라이데이 브라우저를 띄우지 못했을 때의 알림. */
+
+.problem {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-danger);
+}

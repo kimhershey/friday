@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from backend.app.ports.web_browser import PageElement, PageView, WebOfflineError
+from backend.app.ports.web_browser import PageElement, PageView, WebBrowserError, WebOfflineError
 from backend.app.services.tool_grading import EXTERNAL_CONTENT_REASON, decide_grade
 from backend.app.services.web_address_guard import IpAddress, WebAddressGuard
 from backend.app.services.web_operation_rules import REASON_LOGIN, REASON_PAYMENT
@@ -258,3 +258,40 @@ async def test_element_the_page_swapped_after_it_was_seen_is_not_pressed() -> No
     # 다시 보기 전에는 앞에서 본 번호를 쓰지 못합니다.
     with pytest.raises(ToolError, match="그 번호의 요소가 없습니다"):
         await click.summarize({"element": 1})
+
+
+async def test_failed_click_comes_back_with_the_page_read_again() -> None:
+    # 미리보기 영상이 가린 경우처럼 누르지 못하면, 옛 번호를 짐작하지 않도록 새 번호를 함께 돌려줍니다.
+    browser = FakeOperatedBrowser(
+        click_error=WebBrowserError(
+            "요소를 누르거나 채우지 못했습니다. 가려져 있거나 쓸 수 없는 상태입니다."
+        ),
+        after_error=PageView(
+            url=_RESULT_URL,
+            title="귤 검색 결과",
+            text="제주 귤 3kg",
+            elements=(PageElement(ref=1, kind="link", label="제주 귤 3kg", navigates=True),),
+        ),
+    )
+    operations = await _opened(browser)
+    click = BrowserClickTool(operations=operations)
+
+    output = await click.run({"element": 8}, _CONTEXT)
+
+    assert output.is_error
+    assert output.shows_page
+    assert "가려져 있거나" in output.text
+    assert "번호가 새로 매겨졌으니" in output.text
+    assert '1. 링크 "제주 귤 3kg"' in output.text
+    # 다시 읽은 페이지의 번호를 바로 쓸 수 있습니다.
+    summary = await click.summarize({"element": 1})
+    assert summary.target == '링크 "제주 귤 3kg"'
+
+
+async def test_failed_click_while_offline_is_only_reported() -> None:
+    browser = FakeOperatedBrowser(click_error=WebOfflineError("끊김"))
+    operations = await _opened(browser)
+    click = BrowserClickTool(operations=operations)
+
+    with pytest.raises(ToolError):
+        await click.run({"element": 8}, _CONTEXT)
