@@ -44,6 +44,14 @@ class WindowBackend(Protocol):
         """
         ...
 
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        """
+        판의 창을 늘 다른 창 위에 둘지를 바꿉니다. 이미 만든 창에도 입힙니다(UX-01).
+
+        @param is_on_top: 늘 위에 두면 True
+        """
+        ...
+
     def destroy(self, key: str) -> None:
         """창을 닫습니다."""
         ...

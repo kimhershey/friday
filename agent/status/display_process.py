@@ -42,6 +42,7 @@ class ChildDisplayWindows:
         addresses: DisplayAddresses,
         is_capture_excluded: bool,
         restart_seconds: float,
+        are_panels_on_top: bool = True,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """
@@ -49,11 +50,13 @@ class ChildDisplayWindows:
         @param addresses: 창의 종류마다 여는 주소를 만드는 쪽
         @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 뺄지
         @param restart_seconds: 죽은 표시 창 프로세스를 다시 띄우기까지 두는 시간
+        @param are_panels_on_top: 판의 창을 늘 다른 창 위에 둘지
         @param clock: 흐른 시간을 재는 시계
         """
         self._command = tuple(command)
         self._addresses = addresses
         self._is_capture_excluded = is_capture_excluded
+        self._are_panels_on_top = are_panels_on_top
         self._restart_seconds = restart_seconds
         self._clock = clock
         self._process: subprocess.Popen[str] | None = None
@@ -80,6 +83,7 @@ class ChildDisplayWindows:
         orders = DisplayOrders(
             windows=tuple(self._addresses.order_of(window) for window in windows),
             is_capture_excluded=self._is_capture_excluded,
+            are_panels_on_top=self._are_panels_on_top,
             ready_url=self._addresses.ready_url,
         )
         # 죽어 있으면 간격을 두고 다시 띄웁니다. 새로 뜬 프로세스는 이 주문으로 창을 모두 다시 만듭니다.
@@ -94,6 +98,14 @@ class ChildDisplayWindows:
         @param is_excluded: 빼면 True
         """
         self._is_capture_excluded = is_excluded
+
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        """
+        판의 창을 늘 다른 창 위에 둘지를 바꿉니다. 다음 주문부터 실어 보냅니다.
+
+        @param is_on_top: 늘 위에 두면 True
+        """
+        self._are_panels_on_top = is_on_top
 
     def close(self) -> None:
         """표준 입력을 닫아 창을 모두 닫게 하고, 끝나기를 잠깐 기다립니다."""
@@ -156,6 +168,7 @@ def build_display_windows(
     addresses: DisplayAddresses,
     is_capture_excluded: bool,
     restart_seconds: float,
+    are_panels_on_top: bool = True,
     command: Sequence[str] | None = None,
 ) -> DisplayWindows | None:
     """
@@ -164,6 +177,7 @@ def build_display_windows(
     @param addresses: 창의 종류마다 여는 주소를 만드는 쪽
     @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 뺄지
     @param restart_seconds: 죽은 표시 창 프로세스를 다시 띄우기까지 두는 시간
+    @param are_panels_on_top: 판의 창을 늘 다른 창 위에 둘지
     @param command: 표시 창 프로세스의 실행 방법. 없으면 기본 실행 방법
     @returns: 표시 창. Windows가 아니고 실행 방법도 정하지 않았으면 None
     """
@@ -174,4 +188,5 @@ def build_display_windows(
         addresses=addresses,
         is_capture_excluded=is_capture_excluded,
         restart_seconds=restart_seconds,
+        are_panels_on_top=are_panels_on_top,
     )

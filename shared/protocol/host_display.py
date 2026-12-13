@@ -27,11 +27,13 @@ class DisplayOptionsData(_Message):
     @param over_fullscreen: 화면을 독점하는 프로그램(게임, 발표) 위에도 막과 마크를 띄우는지
     @param capture_included: 막과 마크의 창이 화면 캡처와 녹화에 찍히는지
     @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
+    @param panels_on_top: 판과 기능 창을 늘 다른 창 위에 두는지(UX-01). 이 값을 모르는 옛 호스트 에이전트는 적지 않습니다.
     """
 
     over_fullscreen: bool
     capture_included: bool
     mark_monitor: MarkMonitor
+    panels_on_top: bool = True
 
 
 class DisplayOptionsSetArguments(_Message):
@@ -41,8 +43,10 @@ class DisplayOptionsSetArguments(_Message):
     @param over_fullscreen: 화면을 독점하는 프로그램 위에도 막과 마크를 띄울지
     @param capture_included: 막과 마크의 창을 화면 캡처와 녹화에 넣을지
     @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
+    @param panels_on_top: 판과 기능 창을 늘 다른 창 위에 둘지(UX-01)
     """
 
     over_fullscreen: bool | None = None
     capture_included: bool | None = None
     mark_monitor: MarkMonitor | None = None
+    panels_on_top: bool | None = None

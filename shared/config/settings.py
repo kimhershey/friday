@@ -430,6 +430,10 @@ class AgentDisplaySettings(FridaySettings):
     # 마크와 프라이데이 화면을 띄울 모니터(UI-12): primary(주 모니터), second(모니터 2).
     # 위의 둘과 이 값은 처음 값이고, 설정 창의 화면 탭에서 바꾸면 그 값을 따릅니다.
     mark_monitor: MarkMonitor = MarkMonitor.PRIMARY
+    # 판과 기능 창을 저마다 작은 창으로 띄울지(UX-01~03). 끄면 예전처럼 주 모니터를 덮는 창 하나에 모두 그립니다.
+    panel_windows_enabled: bool = True
+    # 판의 창을 늘 다른 창 위에 둘지(UX-01). 처음 값이고, 설정 창의 화면 탭에서 바꾸면 그 값을 따릅니다.
+    panels_on_top: bool = True
     # 프라이데이 화면에서 판 밖의 클릭을 아래 창으로 넘길지(UI-15). 켜면 그 창을 늘 위에 둡니다.
     # 끄면 창 전체가 입력을 받고, 다른 창이 앞에 올 수 있습니다.
     click_through_enabled: bool = True

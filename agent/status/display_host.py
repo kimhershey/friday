@@ -54,6 +54,8 @@ class WindowReconciler:
         self._open: dict[str, WindowOrder] = {}
         # 창마다 화면 캡처에서 빼 두었는지. 주문의 값과 달라지면 이미 만든 창에도 입힙니다(UI-12).
         self._capture_excluded: dict[str, bool] = {}
+        # 판의 창을 늘 위에 두는지. 창을 그리는 도구의 처음 값과 같습니다(UX-01).
+        self._are_panels_on_top = True
         self._is_waiting = False
 
     @property
@@ -68,6 +70,14 @@ class WindowReconciler:
         @param orders: 떠 있어야 할 창 모두
         """
         wanted = {order.key: order for order in orders.windows}
+
+        # 0) 판의 창을 늘 위에 둘지가 달라졌으면 먼저 입힙니다. 새로 만드는 창도 이 값을 따릅니다.
+        if orders.are_panels_on_top != self._are_panels_on_top:
+            try:
+                self._backend.set_panels_on_top(orders.are_panels_on_top)
+                self._are_panels_on_top = orders.are_panels_on_top
+            except Exception:
+                logger.exception("판의 창을 늘 위에 둘지를 바꾸지 못했습니다")
 
         # 1) 주문에 없는 창은 닫습니다.
         for key in [key for key in self._open if key not in wanted]:

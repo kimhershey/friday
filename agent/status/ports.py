@@ -110,6 +110,8 @@ class WindowKind(StrEnum):
     VEIL = "veil"
     # 보조 모니터의 화면: 고른 판과 조작 중인 창의 표시. 판에서만 입력을 받습니다. 최대화 모드에서 띄웁니다(UI-11).
     SIDE = "side"
+    # 판의 창: 판이나 기능 창 하나를 그리는 작은 창. 내용의 크기를 따르고 끌어 옮깁니다(UX-01~03).
+    PANEL = "panel"
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,7 @@ class DisplayWindow:
 
     @param key: 창을 가리키는 이름. 같은 이름의 창은 다시 만들지 않고 옮기거나 감춥니다.
     @param kind: 창의 종류
-    @param rect: 창의 자리와 크기(실제 화소). 모니터 하나를 덮습니다.
+    @param rect: 창의 자리와 크기(실제 화소). 모니터 하나를 덮습니다. 판의 창에서는 처음 자리를 재는 모니터입니다.
     @param is_visible: 지금 보여야 하는지. 감춘 창도 만들어 두어 띄울 때 바로 보이게 합니다.
     """
 
@@ -149,6 +151,14 @@ class DisplayWindows(Protocol):
         막과 마크의 창을 화면 캡처에서 뺄지를 바꿉니다. 다음에 목록을 맞출 때 이미 만든 창에도 입힙니다(UI-12).
 
         @param is_excluded: 빼면 True
+        """
+        ...
+
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        """
+        판의 창을 늘 다른 창 위에 둘지를 바꿉니다. 다음에 목록을 맞출 때 이미 만든 창에도 입힙니다(UX-01).
+
+        @param is_on_top: 늘 위에 두면 True
         """
         ...
 
