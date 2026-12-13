@@ -1,14 +1,25 @@
 /* 대화 판의 메시지 목록: 사용자의 말은 왼쪽에 테두리로, 프라이데이의 답은 오른쪽에 옅은 바탕으로 놓습니다. */
 
+/* 목록의 틀: 새 글 단추를 목록의 아래쪽 가운데에 띄운다. 판의 자리가 좁으면 이 틀이 줄어든다.
+   넓혀 보기에서는 주 화면이 --frd-chat-list-grow(1)와 --frd-chat-list-max-height(none)를 정해 판의 남는 높이를 채운다. */
+.frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: var(--frd-chat-list-grow, 0) 1 auto;
+  min-height: 0;
+  margin-top: 10px;
+}
+
 .list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  /* 판의 자리가 좁으면 이 목록이 줄어들고, 넘치는 메시지는 굴려서 본다. */
-  flex: 0 1 auto;
+  /* 넘치는 메시지는 굴려서 본다. */
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: min(42vh, 360px);
-  margin: 10px 0 0;
+  max-height: var(--frd-chat-list-max-height, min(42vh, 360px));
+  margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -16,14 +27,40 @@
   scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
 }
 
+/* 위로 올려 읽는 동안 새 글이 오면 보이는 단추. */
+.latestButton {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  min-height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border: 1px solid var(--frd-accent);
+  border-radius: 0;
+  box-shadow: 0 4px 12px rgba(var(--frd-shadow-rgb), 0.4);
+  cursor: pointer;
+}
+
+.latestButton:focus-visible {
+  outline: 2px solid var(--frd-text);
+  outline-offset: 2px;
+}
+
 .empty {
+  flex: var(--frd-chat-list-grow, 0) 1 auto;
   margin: 10px 0 0;
   color: var(--frd-muted);
 }
 
+/* 말풍선의 폭. 넓혀 보기에서는 주 화면이 --frd-chat-bubble-max-width를 키운다. */
 .userItem,
 .assistantItem {
-  max-width: 300px;
+  max-width: var(--frd-chat-bubble-max-width, 300px);
 }
 
 .userItem {
@@ -45,7 +82,10 @@
 }
 
 .assistantCaption {
-  text-align: right;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--frd-speaker);

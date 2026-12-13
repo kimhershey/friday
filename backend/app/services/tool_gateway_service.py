@@ -297,6 +297,11 @@ class ToolGatewayService:
         spec = tool.spec
         attempt.title = spec.title
         attempt.location = spec.location
+        # 뜻이 분명한 잘못 적은 인자는 검증 전에 바로잡습니다(예: 모니터 번호 칸의 "second").
+        normalized = tool.normalize(call.arguments)
+        if normalized != call.arguments:
+            call = call.model_copy(update={"arguments": normalized})
+            attempt.call = call
         attempt.arguments = mask_secrets(call.arguments, spec.secret_fields)
 
         # 2. 형식 검증: 틀리면 실행하지 않고 무엇이 틀렸는지 모델에 알립니다.
@@ -306,6 +311,14 @@ class ToolGatewayService:
             attempt.result_summary = problems[0]
             lines = "\n".join(f"- {problem}" for problem in problems)
             return _error(f"{_INVALID_ARGUMENTS}\n{lines}")
+
+        # 사용자가 한 말과 맞지 않는 호출은 승인을 묻지 않고 모델에 돌려보냅니다.
+        request_text = attempt.state.request_text
+        mismatch = tool.mismatch(call.arguments, request_text) if request_text else None
+        if mismatch is not None:
+            attempt.outcome = ExecutionOutcome.INVALID
+            attempt.result_summary = mismatch
+            return _error(mismatch)
 
         # 3. 등급 판정: 기본 등급에서 인자와 상황에 따라 올리기만 합니다.
         decision = decide_grade(
@@ -363,7 +376,8 @@ class ToolGatewayService:
 
         # 7. 실행: 시간 제한 안에서 돌리고, 걸린 시간을 잽니다.
         output = await self._run(tool, attempt)
-        if spec.reads_external and not output.is_error:
+        # 실패했어도 다시 읽은 페이지를 담았으면 외부 내용을 읽은 것으로 봅니다.
+        if spec.reads_external and (not output.is_error or output.shows_page):
             attempt.state.has_external_content = True
         # 찾아본 웹 자료는 답 아래에 출처로 보이도록 턴에 적어 둡니다.
         if output.sources and not output.is_error:

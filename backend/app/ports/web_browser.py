@@ -192,6 +192,15 @@ class OperatedBrowser(Protocol):
         """
         ...
 
+    async def open_sign_in(self) -> None:
+        """
+        사용자가 사이트에 직접 로그인하도록 같은 프로필로 원격 조작 없는 Chrome 창을 띄웁니다.
+        그 창이 열려 있는 동안에는 조작하지 못하고, 닫으면 로그인 상태를 이어 씁니다.
+
+        @raises WebBrowserError: 창을 띄우지 못했을 때
+        """
+        ...
+
     async def aclose(self) -> None:
         """조작하는 창을 닫습니다."""
         ...

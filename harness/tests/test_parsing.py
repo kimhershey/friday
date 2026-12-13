@@ -7,6 +7,7 @@
 import pytest
 
 from harness.engines.ports import ReasoningDelta, TextDelta, ToolCallDelta
+from harness.parsing.action_claim import MAX_CLAIM_CHARACTERS, claims_action, promises_action
 from harness.parsing.language_check import (
     ALL_SCRIPTS,
     Script,
@@ -258,3 +259,53 @@ def test_sentences_with_a_secret_value_are_told_apart(sentence: str) -> None:
 )
 def test_ordinary_sentences_are_still_read(sentence: str) -> None:
     assert has_sensitive_value(sentence) is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "메모장을 열겠습니다.",
+        "마우스를 위로 5픽셀 올렸습니다.",
+        "알겠습니다. 바로 열어 드릴게요!",
+        "볼륨을 줄였어요",
+        "설정이 변경되었습니다.",
+        "창을 왼쪽 화면으로 옮겼습니다.",
+        "실행하겠습니다",
+        "'claude'라는 이름의 프로그램을 실행하려고 합니다. 설치되어 있는지 확인해 보겠습니다.",
+    ],
+)
+def test_short_answer_that_says_it_did_something_is_a_claim(answer: str) -> None:
+    assert claims_action(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "메모장을 찾지 못했습니다.",
+        "다시 답할게요.",
+        "말씀드리겠습니다.",
+        "설명하겠습니다.",
+        "프로그램 이름을 알려 주시면 도와드리겠습니다.",
+        "안녕하세요! 무엇을 도와드릴까요?",
+        "메모장을 열어 드릴까요?",
+        "잘 모르겠습니다.",
+        "네, 알겠습니다.",
+        "어제는 비가 왔습니다.",
+        "지금은 21시 14분이에요.",
+        "",
+    ],
+)
+def test_answers_that_do_not_claim_an_action(answer: str) -> None:
+    assert not claims_action(answer)
+
+
+def test_long_explanation_is_not_checked_for_claims() -> None:
+    answer = "순서대로 설명하겠습니다. " + "가" * MAX_CLAIM_CHARACTERS
+    assert not claims_action(answer)
+
+
+def test_promise_is_told_apart_from_a_report() -> None:
+    assert promises_action("유튜브를 열었습니다. 검색 버튼을 누르겠습니다.")
+    assert promises_action("바로 열게요")
+    assert not promises_action("유튜브에서 스텔라장을 검색했습니다.")
+    assert not promises_action("이름을 알려 주시면 도와드리겠습니다.")

@@ -628,3 +628,38 @@ async def test_shutdown_still_works_when_schedules_cannot_be_read(
 
     assert sent == {"action": "shutdown"}
     assert output.summary == "PC 종료 · 8초 뒤에"
+
+
+# ── 프라이데이 자신을 끄라는 말 ───────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("request_text", "action"),
+    [
+        ("프라이데이 종료", "shutdown"),
+        ("프라이데이 꺼 줘", "shutdown"),
+        ("프라이 데이 재시작", "restart"),
+    ],
+)
+def test_friday_alone_does_not_turn_off_the_pc(
+    tool: ControlPowerTool, request_text: str, action: str
+) -> None:
+    # "프라이데이 종료"로 PC가 꺼진 적이 있습니다. 승인을 묻기 전에 모델에 돌려보냅니다.
+    reason = tool.mismatch({"action": action}, request_text)
+
+    assert reason is not None
+    assert "quit_friday" in reason
+
+
+@pytest.mark.parametrize(
+    ("request_text", "action"),
+    [
+        ("프라이데이, 컴퓨터 꺼 줘", "shutdown"),
+        ("프라이데이 PC 재시작해", "restart"),
+        ("컴퓨터 꺼 줘", "shutdown"),
+        ("프라이데이 화면 잠가 줘", "lock"),
+        ("프라이데이 절전", "sleep"),
+    ],
+)
+def test_pc_requests_pass(tool: ControlPowerTool, request_text: str, action: str) -> None:
+    assert tool.mismatch({"action": action}, request_text) is None

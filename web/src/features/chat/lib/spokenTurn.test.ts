@@ -6,7 +6,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { isSpokenTurnShown, showSpokenTurn, spokenTurnKey } from "@/features/chat/lib/spokenTurn";
+import {
+  isSpokenTurnShown,
+  shouldFollowSpokenTurn,
+  showSpokenTurn,
+  spokenTurnKey,
+} from "@/features/chat/lib/spokenTurn";
 import type { ChatState, SpokenTurn } from "@/features/chat/types/chat";
 
 const IDLE_STATE: ChatState = {
@@ -67,5 +72,26 @@ describe("showSpokenTurn", () => {
       draftAnswer: "세 시예요. ",
       noticeCode: null,
     });
+  });
+});
+
+describe("shouldFollowSpokenTurn", () => {
+  const DONE: SpokenTurn = { ...TURN, phase: "done" };
+
+  it("끝난 턴은 기록된 메시지를 다시 읽는다", () => {
+    expect(shouldFollowSpokenTurn(DONE, "c1", null)).toBe(true);
+  });
+
+  it("다른 대화의 턴이면 그 대화를 연다", () => {
+    expect(shouldFollowSpokenTurn(TURN, "c2", null)).toBe(true);
+  });
+
+  it("열린 대화에서 이어지는 턴은 다시 읽지 않는다", () => {
+    expect(shouldFollowSpokenTurn(TURN, "c1", null)).toBe(false);
+    expect(shouldFollowSpokenTurn(null, "c1", null)).toBe(false);
+  });
+
+  it("이미 바꿔 넣은 턴은 새 대화를 시작해도 다시 열지 않는다", () => {
+    expect(shouldFollowSpokenTurn(DONE, null, spokenTurnKey(DONE))).toBe(false);
   });
 });

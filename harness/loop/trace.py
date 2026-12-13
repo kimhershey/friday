@@ -62,6 +62,7 @@ class ModelCallTrace(_TraceModel):
 
     @param first_token_ms: 첫 조각이 오기까지 걸린 시간
     @param discarded: 한국어 점검이나 형식 오류로 버리고 다시 부른 호출인지
+    @param tool_step: 답과 따로, 도구 호출만 받으려고 부른 호출인지
     """
 
     index: int = Field(ge=0)
@@ -72,6 +73,7 @@ class ModelCallTrace(_TraceModel):
     total_ms: int = Field(ge=0)
     finish_reason: str | None = None
     discarded: bool = False
+    tool_step: bool = False
 
 
 class ToolCallTrace(_TraceModel):
@@ -92,6 +94,7 @@ class TurnTrace(_TraceModel):
     @param dropped_messages: 예산 때문에 뺀 지난 메시지 수
     @param language_retries: 다른 나라 글자가 섞여 다시 생성한 횟수
     @param language_stripped: 다시 생성해도 섞여 나와 글자를 지웠는지
+    @param tool_steps: 답과 따로 부른 도구 실행 단계의 수
     """
 
     turn_id: str
@@ -109,6 +112,7 @@ class TurnTrace(_TraceModel):
     dropped_messages: int = 0
     language_retries: int = 0
     language_stripped: bool = False
+    tool_steps: int = 0
     outcome: TurnOutcome
     stop_reason: StopReason | None = None
 

@@ -1,7 +1,10 @@
-/* 대화 판의 입력 줄: 입력란, 보내기(강조색), 정지(위험색). 단추의 높이는 44px(시안의 .in, .bt). */
+/* 대화 판의 입력 줄: 입력란, 보내기(강조색), 정지(위험색). 단추의 높이는 44px(시안의 .in, .bt).
+   입력란은 한 줄일 때 44px이고 줄이 늘면 위로 자란다. 단추는 아래에 맞춘다. */
 
 .composer {
   display: flex;
+  flex: none;
+  align-items: flex-end;
   gap: 8px;
   margin-top: 12px;
 }
@@ -10,8 +13,13 @@
   flex: 1;
   min-width: 0;
   height: 44px;
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 11px 12px;
   font: inherit;
+  line-height: 20px;
+  resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
   color: var(--frd-text);
   background: rgba(var(--frd-text-rgb), 0.06);
   border: 1px solid rgba(var(--frd-accent-rgb), 0.4);

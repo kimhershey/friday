@@ -29,11 +29,17 @@ _REVISIONS = "SELECT version_num FROM alembic_version ORDER BY version_num"
 
 
 class DatabaseState(StrEnum):
-    """프라이데이의 계정으로 접속해 본 결과."""
+    """
+    프라이데이의 계정으로 접속해 본 결과.
+
+    오류 메시지가 한국어(lc_messages = Korean_Korea.949 등)인 Windows의 PostgreSQL은 접속을 거절할 때
+    asyncpg가 읽을 수 있는 오류를 주지 못하고 연결만 끊깁니다. 그때는 계정이 없는지, 암호가 다른지,
+    데이터베이스가 없는지 가릴 수 없으므로 LOGIN_FAILED로 봅니다.
+    """
 
     READY = "ready"
     NO_SERVER = "no_server"  # PostgreSQL에 닿지 못함
-    LOGIN_FAILED = "login_failed"  # 계정이 없거나 암호가 다름
+    LOGIN_FAILED = "login_failed"  # 계정이 없거나 암호가 다름(또는 거절 이유를 알 수 없음)
     NO_DATABASE = "no_database"  # 계정은 맞지만 데이터베이스가 없음
 
 
@@ -103,6 +109,7 @@ class PostgresAdmin:
         except (
             asyncpg.InvalidPasswordError,
             asyncpg.InvalidAuthorizationSpecificationError,
+            asyncpg.ConnectionDoesNotExistError,  # 서버가 받아 놓고 끊음: 거절당한 것
         ):
             return DatabaseState.LOGIN_FAILED
         except (OSError, TimeoutError, asyncpg.PostgresError):
@@ -156,6 +163,7 @@ class PostgresAdmin:
         except (
             asyncpg.InvalidPasswordError,
             asyncpg.InvalidAuthorizationSpecificationError,
+            asyncpg.ConnectionDoesNotExistError,  # 서버가 받아 놓고 끊음: 거절당한 것
         ) as error:
             raise DatabaseAdminError(
                 f"관리자 계정({admin_user})으로 접속하지 못했습니다. 암호를 확인하세요."
@@ -177,27 +185,19 @@ class PostgresAdmin:
     async def _prepare(
         self, connection: Any, account: DatabaseSettings, *, reset_password: bool
     ) -> PrepareOutcome:
-        """계정, 암호, 데이터베이스를 차례로 맞춥니다."""
+        """계정, 데이터베이스, 암호를 차례로 맞춥니다."""
         password = account.password.get_secret_value()
-        created_role = False
         changed_password = False
         password_mismatch = False
 
-        # 1) 계정. 이미 있으면, 허락받았을 때만 암호를 .env의 값으로 바꿉니다.
+        # 1) 계정
+        created_role = False
         role_exists = await connection.fetchval(_ROLE_EXISTS, account.user) is not None
         if not role_exists:
             await connection.execute(
                 await connection.fetchval(_CREATE_ROLE, account.user, password)
             )
             created_role = True
-        elif await self.probe(account) is DatabaseState.LOGIN_FAILED:
-            if reset_password:
-                await connection.execute(
-                    await connection.fetchval(_ALTER_ROLE, account.user, password)
-                )
-                changed_password = True
-            else:
-                password_mismatch = True
 
         # 2) 데이터베이스
         created_database = False
@@ -207,6 +207,17 @@ class PostgresAdmin:
                 await connection.fetchval(_CREATE_DATABASE, account.name, account.user)
             )
             created_database = True
+
+        # 3) 있던 계정의 암호. 데이터베이스가 생긴 뒤에 접속해 봐야, 거절된 까닭이 암호뿐입니다.
+        #    허락받았을 때만 암호를 .env의 값으로 바꿉니다.
+        if role_exists and await self.probe(account) is DatabaseState.LOGIN_FAILED:
+            if reset_password:
+                await connection.execute(
+                    await connection.fetchval(_ALTER_ROLE, account.user, password)
+                )
+                changed_password = True
+            else:
+                password_mismatch = True
 
         return PrepareOutcome(
             created_role=created_role,

@@ -14,11 +14,24 @@ role_order = "strict"
 # 엔진에 전용 처리기가 있는지는 V7에서 확인합니다. 없으면 generic으로 바꿉니다.
 tool_delivery = "engine"
 tool_result_role = "tool"
+# Gemma 4의 특수 토큰(llama.cpp의 /tokenize로 토큰 하나인 것을 확인). 밖에서 온 글에서는 무력화하고,
+# 모델의 답에 글로 새어 나오면(도구 호출을 여는 토큰 없이 쓴 호출 따위) 그 문장을 내보내지 않습니다.
 neutralize = [
-    "<start_of_turn>",
-    "<end_of_turn>",
-    "<start_of_image>",
-    "<end_of_image>",
+    "<|turn>",
+    "<turn|>",
+    "<|channel>",
+    "<channel|>",
+    "<|tool_call>",
+    "<tool_call|>",
+    "<|tool_response>",
+    "<tool_response|>",
+    "<|tool>",
+    "<tool|>",
+    "<|think|>",
+    '<|"|>',
+    "<|image>",
+    "<image|>",
+    "<|image|>",
     "<bos>",
     "<eos>",
 ]
@@ -27,7 +40,16 @@ neutralize = [
 source = "builtin"
 
 [reasoning]
+# Gemma 4의 내장 템플릿은 기본으로 생각(추론)부터 합니다. 끄는 옵션(enable_thinking)을 넘기지 않아 늘 생각하게 둡니다.
+# 생각을 끄면 작은 모델(gemma-4-E2B-it-Q8_0)은 도구를 부르지 않고 "하겠습니다"라고만 답합니다
+# (프라이데이의 시스템 프롬프트로 9번 중 0번, 켜면 9번 중 9번. llama.cpp b13075 --jinja에서 확인).
+# 대신 답마다 1~3초가 더 걸리고, 짧은 인사에도 생각에 수백 토큰을 써서 128토큰의 시험 대화는 통과하지 못합니다.
+# 엔진이 추론 내용을 reasoning_content로 따로 나눠 주므로 표시 문자열은 적지 않습니다.
 supported = false
+# 대화가 길어지면 템플릿이 지난 답의 생각을 지워 넣으므로, 모델이 그 모양을 따라 생각을 건너뛰고 말로만 답합니다
+# (지난 대화 22개가 붙은 실제 턴: 6번 중 0번 생각함, 지난 대화를 빼면 6번 중 6번).
+# 답의 첫머리에 생각을 여는 토큰을 미리 채우면 6번 중 6번 생각합니다. 도구 호출만 받는 요청에는 채우지 않습니다.
+prefill = "<|channel>thought\n"
 
 [image]
 tokens_per_image = 256

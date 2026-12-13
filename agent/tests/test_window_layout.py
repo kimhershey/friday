@@ -6,7 +6,13 @@
 
 import pytest
 
-from agent.control.window_layout import area_index, carried_rect, is_snap, snap_rect
+from agent.control.window_layout import (
+    area_index,
+    carried_rect,
+    centered_rect,
+    is_snap,
+    snap_rect,
+)
 from shared.protocol.host_control import ScreenRect, WindowPlacement
 
 
@@ -60,6 +66,8 @@ def test_only_the_side_placements_are_snaps() -> None:
         WindowPlacement.TOP_RIGHT,
         WindowPlacement.BOTTOM_LEFT,
         WindowPlacement.BOTTOM_RIGHT,
+        WindowPlacement.TOP,
+        WindowPlacement.BOTTOM,
     }
     with pytest.raises(ValueError, match="붙이는 배치가 아닙니다"):
         snap_rect(WindowPlacement.MAXIMIZE, _PRIMARY)
@@ -102,3 +110,11 @@ def test_carried_window_never_leaves_the_target_monitor() -> None:
 
 def test_carried_window_fills_a_monitor_it_filled_before() -> None:
     assert carried_rect(_PRIMARY, _PRIMARY, _SECOND) == _SECOND
+
+
+def test_centered_window_keeps_its_size_and_shrinks_only_to_fit() -> None:
+    small = ScreenRect(left=10, top=10, width=800, height=600)
+    huge = ScreenRect(left=0, top=0, width=5000, height=3000)
+
+    assert centered_rect(small, _PRIMARY) == ScreenRect(left=560, top=220, width=800, height=600)
+    assert centered_rect(huge, _PRIMARY) == _PRIMARY

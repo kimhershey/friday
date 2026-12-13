@@ -50,7 +50,12 @@ def clock() -> _Clock:
 @pytest.fixture
 def apps(desktop: FakeDesktop, clock: _Clock) -> AppManager:
     return AppManager(
-        desktop, refresh_seconds=300, close_wait_seconds=0.3, clock=clock, own_pid=_OWN_PID
+        desktop,
+        refresh_seconds=300,
+        close_wait_seconds=0.3,
+        launch_wait_seconds=0.3,
+        clock=clock,
+        own_pid=_OWN_PID,
     )
 
 
@@ -92,6 +97,39 @@ async def test_launch_finds_the_program_by_its_korean_name(
 
     assert (result.status, result.name) == (AppActionStatus.DONE, "Google Chrome")
     assert desktop.launched == ["chrome"]
+
+
+async def test_launch_brings_the_new_window_to_the_front(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.launch_opens["word"] = AppWindow(61, 600, "WINWORD.EXE", "문서1 - Word")
+
+    result = await apps.launch(AppNameArguments(name="워드"))
+
+    # 이어서 적는 글이 다른 창에 가지 않도록, 새 창을 앞으로 가져오고 그 제목을 알립니다.
+    assert desktop.focused == [61]
+    assert (result.window_count, result.window_title) == (1, "문서1 - Word")
+
+
+async def test_launch_into_an_open_window_reports_that_window(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    # 메모장처럼 이미 떠 있던 창에 탭으로 열리고, 그 창이 스스로 앞으로 오는 프로그램.
+    desktop.launch_fronts["notepad"] = 31
+
+    result = await apps.launch(AppNameArguments(name="메모장"))
+
+    assert desktop.focused == []
+    assert result.window_title == "제목 없음 - 메모장"
+
+
+async def test_launch_without_a_window_says_only_that_it_ran(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.launch(AppNameArguments(name="비주얼 스튜디오 코드"))
+
+    assert (result.status, result.name) == (AppActionStatus.DONE, "Visual Studio Code")
+    assert (result.window_count, result.window_title) == (0, None)
 
 
 async def test_launch_asks_when_several_programs_fit(
@@ -143,6 +181,9 @@ async def test_running_programs_are_grouped_by_program(apps: AppManager) -> None
         ("explorer.exe", 1, False),
     ]
     assert running.apps[0].title == "뉴스 - Chrome"
+    # 창이 여럿인 프로그램은 창마다의 제목을 알려 창 하나를 고를 수 있게 합니다.
+    assert running.apps[0].window_titles == ["뉴스 - Chrome", "메일 - Chrome"]
+    assert running.apps[1].window_titles == []
 
 
 async def test_focus_brings_the_front_window_of_the_program(
@@ -370,3 +411,148 @@ async def test_arrange_says_so_when_nothing_or_several_fit(
     )
     assert desktop.states == {}
     assert desktop.moves == []
+
+
+# ── 창 하나하나 고르기 ─────────────────────────────────────────
+
+
+async def test_one_of_several_windows_is_chosen_by_its_title(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(
+        WindowArrangeArguments(name="크롬", window="메일", placement=WindowPlacement.MINIMIZE)
+    )
+
+    assert desktop.states == {12: WindowShowState.MINIMIZED}
+    assert (result.status, result.window_title) == (AppActionStatus.DONE, "메일 - Chrome")
+    assert result.other_windows == ["뉴스 - Chrome"]
+
+
+async def test_without_a_title_the_front_window_of_the_program_is_used(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(
+        WindowArrangeArguments(name="크롬", placement=WindowPlacement.MAXIMIZE)
+    )
+
+    assert desktop.states == {11: WindowShowState.MAXIMIZED}
+    # 다른 창이 있다고 알려, 다른 창을 말했으면 다시 고르게 합니다.
+    assert result.other_windows == ["메일 - Chrome"]
+
+
+async def test_a_window_is_found_by_its_title_alone(apps: AppManager, desktop: FakeDesktop) -> None:
+    result = await apps.arrange(
+        WindowArrangeArguments(window="보고서", placement=WindowPlacement.RIGHT)
+    )
+
+    assert (result.name, result.window_title) == ("WINWORD.EXE", "보고서.docx - Word")
+    assert desktop.moves == [(21, ScreenRect(left=960, top=0, width=960, height=1040))]
+    assert result.other_windows == []
+
+
+async def test_a_title_that_fits_no_window_is_not_guessed(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    in_program = await apps.arrange(
+        WindowArrangeArguments(name="크롬", window="사진", placement=WindowPlacement.LEFT)
+    )
+    anywhere = await apps.arrange(
+        WindowArrangeArguments(window="사진", placement=WindowPlacement.LEFT)
+    )
+
+    # 프로그램 안에서 맞는 창이 없으면 그 프로그램의 창들을 후보로 돌려줍니다.
+    assert (in_program.status, in_program.candidates) == (
+        AppActionStatus.WHICH_WINDOW,
+        ["뉴스 - Chrome", "메일 - Chrome"],
+    )
+    assert anywhere.status is AppActionStatus.NOT_FOUND
+    assert desktop.moves == []
+
+
+# ── 화면 안에서 옮기기와 모니터 사이 옮기기 ─────────────────────
+
+
+@pytest.mark.parametrize(
+    ("placement", "expected"),
+    [
+        (WindowPlacement.TOP, ScreenRect(left=0, top=0, width=1920, height=520)),
+        (WindowPlacement.BOTTOM, ScreenRect(left=0, top=520, width=1920, height=520)),
+        (WindowPlacement.CENTER, ScreenRect(left=560, top=220, width=800, height=600)),
+    ],
+)
+async def test_window_moves_to_a_half_or_the_middle_of_its_monitor(
+    apps: AppManager, desktop: FakeDesktop, placement: WindowPlacement, expected: ScreenRect
+) -> None:
+    await apps.arrange(WindowArrangeArguments(name="워드", placement=placement))
+
+    assert desktop.moves == [(21, expected)]
+
+
+async def test_window_moves_to_the_monitor_with_that_number(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    there = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.MONITOR, monitor=2)
+    )
+    again = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.MONITOR, monitor=2)
+    )
+
+    assert there.monitor == 2
+    assert there.rect is not None and there.rect.left >= SECOND_AREA.left
+    # 이미 그 모니터에 있으면 옮기지 않습니다.
+    assert len(desktop.moves) == 1
+    assert again.monitor == 2
+
+
+async def test_a_monitor_number_that_does_not_exist_is_refused(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    with pytest.raises(ControlError, match="모니터가 2개라 3번 모니터는 없습니다"):
+        await apps.arrange(
+            WindowArrangeArguments(name="워드", placement=WindowPlacement.MONITOR, monitor=3)
+        )
+
+    assert desktop.moves == []
+    assert desktop.states == {}
+
+
+async def test_window_moves_to_the_previous_monitor(apps: AppManager, desktop: FakeDesktop) -> None:
+    third = ScreenRect(left=-1920, top=0, width=1920, height=1040)
+    desktop.areas = [PRIMARY_AREA, SECOND_AREA, third]
+
+    result = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.PREVIOUS_MONITOR)
+    )
+
+    # 주 모니터(1번)의 이전은 맨 끝의 모니터입니다.
+    assert result.monitor == 3
+    assert desktop.moves == [(21, ScreenRect(left=-1820, top=100, width=800, height=600))]
+
+
+async def test_moving_by_monitor_number_needs_the_number() -> None:
+    with pytest.raises(ValueError, match="모니터의 번호가 없습니다"):
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.MONITOR)
+
+
+async def test_window_is_carried_to_a_monitor_then_placed_there(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(
+        WindowArrangeArguments(name="워드", placement=WindowPlacement.LEFT, monitor=2)
+    )
+
+    # 2번 모니터로 옮긴 뒤 그 모니터의 왼쪽 절반에 둡니다.
+    assert result.monitor == 2
+    assert desktop.frames[21] == ScreenRect(left=1920, top=0, width=1280, height=1400)
+
+
+async def test_a_program_name_written_as_the_window_title_still_finds_it(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.arrange(
+        WindowArrangeArguments(window="워드", placement=WindowPlacement.MAXIMIZE)
+    )
+
+    assert (result.status, result.name) == (AppActionStatus.DONE, "WINWORD.EXE")
+    assert desktop.states == {21: WindowShowState.MAXIMIZED}

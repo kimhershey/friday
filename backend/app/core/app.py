@@ -36,6 +36,7 @@ from backend.app.routers import (
     approvals,
     audio_devices,
     backups,
+    browser_window,
     conversations,
     dataset_exports,
     display,
@@ -72,6 +73,7 @@ from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.audio_device_service import AudioDeviceService
 from backend.app.services.backup_service import BackupService
+from backend.app.services.browser_window_service import BrowserWindowService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.conversation_service import ConversationService
@@ -366,6 +368,13 @@ def create_app(
         quiet=quiet_hours_service,
         quiet_volume_ratio=settings.voice.quiet_volume_ratio,
     )
+    # 설정 창의 화면 탭: 전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터는 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
+    display_options_service = DisplayOptionsService(
+        session_factory=session_factory,
+        control=host_control_service,
+        connection=host_connection_service,
+    )
+    # 같은 서비스로 말을 들은 프라이데이 화면도 다른 모니터로 옮깁니다(move_friday_screen).
     procedure_service = ProcedureService(session_factory=session_factory)
     tool_registry = ToolRegistry(
         create_builtin_tools(
@@ -380,6 +389,7 @@ def create_app(
             schedules=schedule_service,
             procedures=procedure_service,
             jobs=UnfinishedJobReader(session_factory=session_factory),
+            display_options=display_options_service,
             timezone=settings.app.timezone,
         )
     )
@@ -592,13 +602,6 @@ def create_app(
         connection=host_connection_service,
     )
 
-    # 설정 창의 화면 탭: 전체 화면 프로그램 위에 띄울지, 화면 캡처에 넣을지, 마크를 띄울 모니터는 호스트 에이전트가 쓰고, 바꾼 값은 적어 두었다가 다시 붙을 때 알립니다.
-    display_options_service = DisplayOptionsService(
-        session_factory=session_factory,
-        control=host_control_service,
-        connection=host_connection_service,
-    )
-
     # 첫 설정 화면의 "자동 시작" 단계: Windows의 설정은 호스트 에이전트가, 시작할 때의 모드는 백엔드가 맡습니다.
     startup_service = StartupService(session_factory=session_factory, control=host_control_service)
 
@@ -674,6 +677,7 @@ def create_app(
     app.state.speech_service = speech_service
     app.state.typed_answer_voice_service = typed_answer_voice_service
     app.state.display_service = display_service
+    app.state.browser_window_service = BrowserWindowService(operator=web_operator)
     app.state.ui_settings_service = ui_settings_service
     app.state.window_position_service = window_position_service
     app.state.permission_settings_service = permission_settings_service
@@ -716,6 +720,7 @@ def create_app(
     app.include_router(training_samples.router)
     app.include_router(dataset_exports.router)
     app.include_router(backups.router)
+    app.include_router(browser_window.router)
     app.include_router(approvals.router)
     app.include_router(activities.router)
     app.include_router(tools.router)

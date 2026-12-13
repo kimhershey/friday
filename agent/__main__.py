@@ -51,6 +51,7 @@ from agent.control.windows_power_controller import build_power_controller
 from agent.control.windows_settings_controller import build_settings_controller
 from agent.control.windows_text_controller import build_text_controller
 from agent.link.backend_link import BackendLink
+from agent.link.quit_control import QuitControl
 from agent.link.scheduler_link import SchedulerLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.screen.own_windows import OwnWindows
@@ -146,6 +147,7 @@ from shared.protocol.host_listening import (
     COMMAND_LISTENING_STATUS,
     ListeningSetArguments,
 )
+from shared.protocol.host_quit import COMMAND_FRIDAY_QUIT
 from shared.protocol.host_screen import COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments
 from shared.protocol.host_startup import (
     COMMAND_STARTUP_SET,
@@ -391,6 +393,11 @@ async def run(
         connector=WebSocketConnector(), settings=settings.scheduler_link, on_alarms=on_alarms
     )
     parts.append(scheduler_link.run)
+    # 말이나 글로 한 "프라이데이 종료". 트레이의 "종료"와 같이 작업 실행기에 청합니다.
+    quit_control = QuitControl(
+        scheduler_link.request_quit, is_connected=lambda: scheduler_link.is_connected
+    )
+    executor.register(COMMAND_FRIDAY_QUIT, NoArguments, quit_control.quit)
 
     # 상태 표시와 긴급 정지: 트레이와 단축키로 음소거, 정지, 화면 모드, 종료를 다루고 창을 띄웁니다(HST-STAT).
     if has_status_panel:

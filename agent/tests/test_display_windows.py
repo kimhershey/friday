@@ -5,6 +5,7 @@
 """
 
 import json
+import sys
 from collections.abc import Sequence
 
 import pytest
@@ -14,8 +15,13 @@ from agent.status.display_host import WindowReconciler, serve
 from agent.status.display_messages import DisplayAddresses, DisplayOrders, WindowOrder
 from agent.status.display_plan import DisplayInputs, arrange_monitors, is_called, plan_windows
 from agent.status.ports import DisplayWindow, TrayView, WindowKind
-from agent.status.pywebview_windows import build_window_host
-from agent.status.windows_fullscreen import build_fullscreen_probe, is_busy_state
+from agent.status.webview2_windows import build_window_host
+from agent.status.window_backend import DISPLAY_WINDOW_CLASS
+from agent.status.windows_fullscreen import (
+    build_fullscreen_probe,
+    is_busy_state,
+    is_fullscreen_window,
+)
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
 from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
@@ -671,6 +677,7 @@ def test_orders_are_served_line_by_line_and_windows_close_when_the_input_ends() 
 # ── Windows에서만 쓰는 것 ───────────────────────────────────
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows가 아닌 곳에서만 봅니다")
 def test_there_are_no_windows_outside_windows() -> None:
     assert build_window_host("FRIDAY") is None
     assert build_fullscreen_probe() is None
@@ -682,6 +689,36 @@ def test_there_are_no_windows_outside_windows() -> None:
 )
 def test_only_fullscreen_states_count_as_busy(state: int, expected: bool) -> None:
     assert is_busy_state(state) is expected
+
+
+def test_a_covering_topmost_window_is_busy_only_if_the_front_window_is_fullscreen() -> None:
+    # Windows는 프라이데이의 막처럼 늘 위에 있는 창이 모니터를 덮어도 2를 알립니다.
+    assert is_busy_state(2, is_foreground_fullscreen=False) is False
+    assert is_busy_state(2, is_foreground_fullscreen=True) is True
+    # Direct3D 전체 화면과 발표 모드는 맨 앞의 창과 상관없이 바쁨입니다.
+    assert is_busy_state(3, is_foreground_fullscreen=False) is True
+    assert is_busy_state(4, is_foreground_fullscreen=False) is True
+
+
+_MONITOR = (0, 0, 3840, 2160)
+
+
+@pytest.mark.parametrize(
+    ("class_name", "window", "expected"),
+    [
+        ("GameWindow", (0, 0, 3840, 2160), True),
+        ("GameWindow", (-8, -8, 3848, 2168), True),
+        # 최대화한 창은 작업 표시줄을 비워 둡니다.
+        ("Chrome_WidgetWin_1", (-8, -8, 3848, 2088), False),
+        (DISPLAY_WINDOW_CLASS, (0, 0, 3840, 2160), False),
+        ("WorkerW", (0, 0, 3840, 2160), False),
+        ("Progman", (0, 0, 3840, 2160), False),
+    ],
+)
+def test_only_another_program_covering_its_monitor_counts_as_fullscreen(
+    class_name: str, window: tuple[int, int, int, int], expected: bool
+) -> None:
+    assert is_fullscreen_window(class_name, window, _MONITOR) is expected
 
 
 def _blocks(director: DisplayDirector) -> bool:

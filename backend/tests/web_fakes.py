@@ -76,6 +76,10 @@ class FakeOperatedBrowser:
     actions: list[tuple[str, ...]] = field(default_factory=list)
     current: PageView | None = None
     is_closed: bool = False
+    sign_in_error: WebBrowserError | None = None
+    # 누르기에서 낼 오류와, 그때 다시 읽으면 보일 페이지.
+    click_error: WebBrowserError | None = None
+    after_error: PageView | None = None
 
     def _shown(self) -> PageView:
         if self.current is None:
@@ -98,6 +102,12 @@ class FakeOperatedBrowser:
         self.current = page
         return page
 
+    async def open_sign_in(self) -> None:
+        """로그인 창을 띄운 것을 적습니다. 정해 둔 오류가 있으면 냅니다."""
+        if self.sign_in_error is not None:
+            raise self.sign_in_error
+        self.actions.append(("sign_in",))
+
     async def look(self) -> PageView:
         """지금 페이지를 돌려줍니다."""
         self.actions.append(("look",))
@@ -112,6 +122,10 @@ class FakeOperatedBrowser:
     async def click(self, ref: int) -> PageView:
         """누른 것을 적고, 정해 둔 다음 페이지로 갑니다."""
         self.actions.append(("click", str(ref)))
+        if self.click_error is not None:
+            if self.after_error is not None:
+                self.current = self.after_error
+            raise self.click_error
         return self._move(ref)
 
     async def fill(self, ref: int, text: str, *, submit: bool) -> PageView:
