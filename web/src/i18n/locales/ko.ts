@@ -118,6 +118,14 @@ export const ko = {
     inputPlaceholder: "글로 말하기",
     send: "보내기",
     stop: "정지",
+    newMessages: "새 글 ↓",
+    expand: "넓혀 보기",
+    shrink: "작게 보기",
+    copy: {
+      idle: "복사",
+      copied: "복사됨",
+      failed: "복사 못 함",
+    },
     sources: {
       caption: "출처",
     },
@@ -221,6 +229,8 @@ export const ko = {
       },
       actions: {
         cancel: "가져오기 취소",
+        confirmCancel: "정말 취소",
+        keepImporting: "계속 가져오기",
         archive: "보관",
         restore: "되살리기",
         delete: "지우기",
@@ -452,6 +462,8 @@ export const ko = {
       actions: {
         confirm: "맞음, 쓰기",
         delete: "지우기",
+        confirmDelete: "정말 지우기",
+        keep: "그대로 두기",
       },
     },
     notices: {
@@ -1093,6 +1105,8 @@ export const ko = {
     stepLine: "지금 단계: {step}",
     progressLabel: "{title}의 진행",
     cancel: "작업 취소",
+    confirmCancel: "정말 취소",
+    keepRunning: "계속하기",
     cancelNote:
       "작업 취소를 누르면 기다리던 작업은 바로 멈추고, 수행 중인 작업은 하던 단계를 마친 뒤에 멈춥니다.",
     finishedLine: "{time} · {duration} 걸림",

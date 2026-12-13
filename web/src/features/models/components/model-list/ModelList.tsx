@@ -2,6 +2,8 @@
  * @file ModelList.tsx
  * @description 모델 창(FW-01)의 가져온 모델 목록 — 상태를 보이고 취소, 보관, 되살리기, 지우기를 합니다.
  * @module features/models/components/model-list/ModelList
+ *
+ * 가져오기 취소와 지우기는 되돌릴 수 없으므로 한 번 더 눌러 확인합니다.
  */
 
 "use client";
@@ -51,10 +53,19 @@ function ModelRow({
   onDelete,
 }: ModelRowProps): ReactNode {
   const { strings, t } = useLocale();
+  // 가져오기 취소를 한 번 눌러 확인을 기다리는 중인지.
+  const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
   const labels = strings.models.imported;
   const isBusy = isImporting(model);
   const isCancelling = model.importProgress?.cancelRequested === true;
   const canDelete = !isBusy && !model.isInUse;
+  const asksCancelConfirm = isBusy && isConfirmingCancel && !isCancelling;
+
+  /** 확인까지 눌렀을 때 가져오기를 취소하고 확인 상태를 풉니다. */
+  const confirmCancel = (): void => {
+    setIsConfirmingCancel(false);
+    void onAction(model.id, "cancel-import");
+  };
 
   /** 상태 칸의 글과 색을 정합니다. 검증 중이면 지금 단계를 함께 적습니다. */
   const statusView = (): StatusView => {
@@ -105,15 +116,29 @@ function ModelRow({
       {failureText !== null && <p className={styles.failure}>{failureText}</p>}
       <div className={styles.actions}>
         {model.isInUse && <span className={styles.hint}>{labels.inUse}</span>}
-        {isBusy && (
+        {isBusy && !asksCancelConfirm && (
           <button
             type="button"
             className={styles.button}
             disabled={isCancelling}
-            onClick={() => void onAction(model.id, "cancel-import")}
+            onClick={() => setIsConfirmingCancel(true)}
           >
             {labels.actions.cancel}
           </button>
+        )}
+        {asksCancelConfirm && (
+          <>
+            <button type="button" className={styles.dangerButton} onClick={confirmCancel}>
+              {labels.actions.confirmCancel}
+            </button>
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => setIsConfirmingCancel(false)}
+            >
+              {labels.actions.keepImporting}
+            </button>
+          </>
         )}
         {model.status === "available" && (
           <button
