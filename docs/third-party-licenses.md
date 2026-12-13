@@ -31,8 +31,8 @@
 | Pillow | 호스트 에이전트가 트레이 아이콘의 그림을 그리고, 그림 파일을 읽어 줄임 | MIT-CMU |
 | pypdfium2 | 호스트 에이전트가 PDF의 쪽을 그림으로 그리고 글 층을 꺼냄. 꾸러미에 PDFium이 함께 듦 | Apache-2.0 또는 BSD-3-Clause(PDFium은 BSD-3-Clause와 Apache-2.0, 함께 든 다른 라이브러리는 꾸러미의 LICENSES에 있음) |
 | pystray | 호스트 에이전트가 Windows의 시스템 트레이에 아이콘과 메뉴를 띄움(Windows에서만 설치). 고치지 않고 설치해서만 씀 | LGPL-3.0 |
-| pywebview | 호스트 에이전트의 표시 창 프로세스가 프라이데이 화면과 상태 표시 화면을 창으로 띄움(Windows에서만 설치). Windows에 든 WebView2 런타임으로 그림 | BSD-3-Clause |
-| pythonnet, clr-loader, bottle, proxy_tools | pywebview가 Windows에서 함께 설치하는 것 | MIT |
+| pywebview | Windows에서만 설치. 표시 창 프로세스는 pywebview의 창은 쓰지 않고, 그 안에 든 WebView2의 .NET 어셈블리(Microsoft.Web.WebView2.Core, WebView2Loader)와 pythonnet만 써서 Windows에 든 WebView2 런타임을 직접 합성해 그림 | BSD-3-Clause |
+| pythonnet, clr-loader, bottle, proxy_tools | pywebview가 Windows에서 함께 설치하는 것. 표시 창은 이 가운데 pythonnet으로 .NET을 부름 | MIT |
 | Next.js | 웹 서버 | MIT |
 | React, React DOM | 화면 | MIT |
 | server-only | 서버 전용 코드 표시 | MIT |

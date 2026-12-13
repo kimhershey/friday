@@ -3,13 +3,16 @@
 @description 표시 창 관리(HST-STAT-04) — 표시 창 프로세스가 창을 그리는 도구에 바라는 약속입니다.
 @module agent.status.window_backend
 
-창을 주문에 맞추는 쪽(`display_host`)은 이 약속으로만 창을 다루고, 도구의 구현(`pywebview_windows`)은 조립에서 고릅니다.
+창을 주문에 맞추는 쪽(`display_host`)은 이 약속으로만 창을 다루고, 도구의 구현(`webview2_windows`)은 조립에서 고릅니다.
 """
 
 from collections.abc import Callable
 from typing import Protocol
 
 from agent.status.display_messages import WindowOrder
+
+# 표시 창의 창 종류 이름. 전체 화면 프로그램을 가릴 때 프라이데이의 창을 빼는 데도 씁니다.
+DISPLAY_WINDOW_CLASS = "FridayDisplayWindow"
 
 
 class WindowBackend(Protocol):
