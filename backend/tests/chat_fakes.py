@@ -11,9 +11,18 @@ from collections.abc import AsyncGenerator, Sequence
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.ports.chat_engines import EngineState
-from harness.engines.ports import ChatEngine, ChatRequest, EngineEvent, TextDelta
+from harness.engines.ports import (
+    ChatEngine,
+    ChatRequest,
+    EngineEvent,
+    Finished,
+    FinishReason,
+    TextDelta,
+    ToolCallDelta,
+)
 from harness.engines.profile import ModelProfile
 from harness.engines.scripted import Script, ScriptedEngine, text_script
+from harness.loop.turn_runner import NO_ACTION_TOOL
 from harness.prompts.loader import load_piece
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
@@ -23,13 +32,20 @@ from shared.domain.operating_mode import OperatingMode
 
 _FACT_PROMPT = load_piece("fact_extraction", "v1")
 _NO_FACTS = text_script("[]")
+# 도구 실행 단계의 대본이 없을 때의 답: '할 일 없음'을 골라 먼저 낸 답을 그대로 둡니다.
+_NO_ACTION: Script = [
+    ToolCallDelta(index=0, id="call_no_action", name=NO_ACTION_TOOL.name, arguments="{}"),
+    Finished(reason=FinishReason.TOOL_CALLS),
+]
 
 
 class _RoutingEngine(ScriptedEngine):
     """
-    대본대로 답하되, 사실 추출 요청은 따로 둔 대본으로 답하는 엔진.
+    대본대로 답하되, 사실 추출 요청과 도구 실행 단계는 따로 둔 대본으로 답하는 엔진.
 
     사실 추출은 답을 보낸 뒤에 따로 돌아 다음 턴과 순서가 섞일 수 있으므로, 대화의 대본과 나눕니다.
+    도구 실행 단계(`ChatRequest.require_tool`)는 답의 말씨("맞췄습니다", "적어 둘게요")에 따라 불리므로,
+    대화의 대본을 쓰지 않습니다. 따로 둔 대본이 없으면 '할 일 없음'을 고른 것으로 답합니다.
     """
 
     def __init__(
@@ -38,15 +54,28 @@ class _RoutingEngine(ScriptedEngine):
         scripts: list[Script],
         fact_scripts: list[Script],
         holds: list["AnswerHold"],
+        tool_step_scripts: list[Script],
     ) -> None:
         super().__init__(profile, scripts)
         # 목록을 함께 써서, 엔진을 새로 만들어도 남은 대본을 이어 씁니다.
         self.scripts = scripts
         self.fact_scripts = fact_scripts
         self.fact_requests: list[ChatRequest] = []
+        self.tool_step_scripts = tool_step_scripts
+        self.tool_step_requests: list[ChatRequest] = []
         self._holds = holds
 
     async def stream_chat(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
+        # 도구 실행 단계: 대본이 없으면 할 일이 없다고 답합니다.
+        if request.require_tool:
+            self.tool_step_requests.append(request)
+            step = self.tool_step_scripts.pop(0) if self.tool_step_scripts else _NO_ACTION
+            if isinstance(step, Exception):
+                raise step
+            for event in step:
+                yield event
+            return
+
         is_fact_request = request.messages[0].plain_text == _FACT_PROMPT
         if not is_fact_request:
             hold = self._holds.pop(0) if self._holds else None
@@ -91,6 +120,8 @@ class ScriptedEngines:
     def __init__(self, scripts: Sequence[Script] = ()) -> None:
         self.scripts = list(scripts)
         self.fact_scripts: list[Script] = []
+        # 도구 실행 단계(말로만 답했을 때 따로 부르는 호출)의 대본. 비어 있으면 '할 일 없음'으로 답합니다.
+        self.tool_step_scripts: list[Script] = []
         # 대화 호출 순서대로 쓰는 멈춤 장치.
         self.holds: list[AnswerHold] = []
         self.engine_state = EngineState.READY
@@ -99,7 +130,9 @@ class ScriptedEngines:
 
     def create(self, slot: str, profile: ModelProfile, model_alias: str) -> ChatEngine:
         self.created.append((slot, profile.id, model_alias))
-        engine = _RoutingEngine(profile, self.scripts, self.fact_scripts, self.holds)
+        engine = _RoutingEngine(
+            profile, self.scripts, self.fact_scripts, self.holds, self.tool_step_scripts
+        )
         self.engines.append(engine)
         return engine
 

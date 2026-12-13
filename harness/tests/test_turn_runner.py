@@ -19,12 +19,13 @@ from harness.engines.ports import (
     ToolDefinition,
     Usage,
 )
-from harness.engines.profile import ContextLength
+from harness.engines.profile import ContextLength, ToolDelivery
 from harness.engines.scripted import text_script
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
 from harness.loop.trace import StopReason, TurnOutcome
 from harness.loop.turn_runner import (
+    NO_ACTION_TOOL,
     AnswerDelta,
     AnswerRestarted,
     ReasoningChunk,
@@ -37,7 +38,7 @@ from harness.loop.turn_runner import (
     TurnStarted,
 )
 from harness.messages import Role, Source, ToolCall, Trust, user_message
-from harness.spec import ContextBudget, LoopLimits
+from harness.spec import ContextBudget, LoopLimits, ToolSettings
 from harness.tests.support import FakeClock, RunnerKit, make_input, make_profile, make_spec
 
 
@@ -410,3 +411,236 @@ async def test_no_input_is_recorded_for_a_cancelled_turn() -> None:
                 break
 
     assert kit.inputs.records == []
+
+
+def _spoken_script(reasoning: str, text: str) -> list[EngineEvent]:
+    """생각한 뒤 도구를 부르지 않고 말로만 답하는 대본을 만듭니다."""
+    return [ReasoningDelta(reasoning), TextDelta(text), Finished(reason=FinishReason.STOP)]
+
+
+async def test_spoken_answer_gets_its_tool_from_a_separate_step() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            _spoken_script("시각을 물었으니 `clock`을 부른다.", "시각을 확인하겠습니다."),
+            _tool_script(),
+            text_script("지금은 21시 14분이에요."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "지금 몇 시야?")
+
+    # 1. 응답: 먼저 낸 말은 버리지 않습니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["시각을 확인하겠습니다.", "지금은 21시 14분이에요."]
+    assert AnswerRestarted not in [type(event) for event in events]
+    # 2. 도구 실행: 생각에 나온 도구와 '할 일 없음'만 주고 도구 호출만 받습니다.
+    step = kit.engine.requests[1]
+    assert step.require_tool
+    assert [tool.name for tool in step.tools] == ["clock", NO_ACTION_TOOL.name]
+    assert len(tools.calls) == 1
+    # 받은 도구 호출은 먼저 낸 말에 이어 붙여, 한 번의 답에서 말하고 부른 것처럼 남깁니다.
+    assert [message.role for message in result.new_messages] == [
+        Role.USER,
+        Role.ASSISTANT,
+        Role.TOOL,
+        Role.ASSISTANT,
+    ]
+    assert result.new_messages[1].text == "시각을 확인하겠습니다."
+    assert result.new_messages[1].tool_calls[0].name == "clock"
+    assert result.answer == "지금은 21시 14분이에요."
+    assert result.trace.tool_steps == 1
+    assert [call.tool_step for call in result.trace.model_calls] == [False, True, False]
+
+
+async def test_choosing_no_action_keeps_the_spoken_answer() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            _spoken_script("`clock`은 필요 없다. 인사만 하면 된다.", "안녕하세요."),
+            _tool_script(name=NO_ACTION_TOOL.name),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "안녕")
+
+    assert tools.calls == []
+    assert result.answer == "안녕하세요."
+    assert result.trace.tool_steps == 1
+    assert result.new_messages[1].tool_calls == ()
+
+
+async def test_claim_without_reasoning_offers_every_tool() -> None:
+    kit = RunnerKit(
+        [text_script("시계를 열겠습니다."), _tool_script(), text_script("21시 14분이에요.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "시계 열어 줘")
+
+    assert [tool.name for tool in kit.engine.requests[1].tools] == ["clock", NO_ACTION_TOOL.name]
+    assert result.answer == "21시 14분이에요."
+
+
+async def test_tool_step_is_not_called_when_nothing_points_to_a_tool() -> None:
+    plain = RunnerKit(
+        [_spoken_script("더하기만 하면 된다.", "15입니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+    _, plain_result = await _run(plain, "7 더하기 8은?")
+    assert plain_result.trace.tool_steps == 0
+    assert len(plain.engine.requests) == 1
+
+    # 이번 턴에 이미 쓴 도구는 결과를 전하는 말이므로 다시 실행하지 않습니다.
+    after_tool = RunnerKit(
+        [_tool_script(), _spoken_script("`clock` 결과를 전한다.", "시계를 열었습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+    _, after_result = await _run(after_tool, "시계 열어 줘")
+    assert after_result.trace.tool_steps == 0
+    assert len(after_tool.engine.requests) == 2
+
+
+class _TwoTools(_EchoTools):
+    """찾기와 실행, 도구 두 개를 주는 제공자."""
+
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
+        return (
+            ToolDefinition(name="find", description="찾습니다."),
+            ToolDefinition(name="launch", description="실행합니다."),
+        )
+
+
+async def test_next_step_spoken_after_a_tool_gets_only_the_unused_tools() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _tool_script(name="find"),
+            _spoken_script("`find`로 찾았으니 이제 `launch`로 실행한다.", "실행하겠습니다."),
+            _tool_script(name="launch"),
+            text_script("실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아서 실행해 줘")
+
+    assert [call.name for call in tools.calls] == ["find", "launch"]
+    # 이미 쓴 `find`는 생각에 나왔어도 주지 않습니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert result.answer == "실행했습니다."
+    assert result.trace.tool_steps == 1
+
+
+async def test_tool_step_can_be_turned_off_or_unavailable() -> None:
+    script = [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다.")]
+    off = make_spec(tools_bundle="core").model_copy(
+        update={"tools": ToolSettings(bundle="core", separate_step=False)}
+    )
+    turned_off = RunnerKit(script, spec=off, tools=_EchoTools())
+    # 도구를 글 규약으로 넘기는 프로필은 엔진에 도구 호출을 강제할 수 없습니다.
+    text_delivery = RunnerKit(
+        script,
+        spec=make_spec(tools_bundle="core"),
+        profile=make_profile(tool_delivery=ToolDelivery.TEXT),
+        tools=_EchoTools(),
+    )
+
+    for kit in (turned_off, text_delivery):
+        _, result = await _run(kit, "시계 열어 줘")
+        assert result.answer == "시계를 열겠습니다."
+        assert result.trace.tool_steps == 0
+        assert len(kit.engine.requests) == 1
+
+
+async def test_engine_failure_in_tool_step_keeps_the_answer() -> None:
+    kit = RunnerKit(
+        [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다."), EngineUnavailableError("꺼짐")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "시계 열어 줘")
+
+    assert result.outcome is TurnOutcome.COMPLETED
+    assert result.answer == "시계를 열겠습니다."
+    assert result.trace.model_calls[1].tool_step
+
+
+async def test_tool_call_written_as_text_is_not_shown_and_the_step_runs_it() -> None:
+    tools = _EchoTools()
+    leaked = 'clock{zone:<|"|>서울<|"|>}<tool_call|>'
+    kit = RunnerKit(
+        [
+            _spoken_script("`clock`을 부른다.", leaked),
+            _tool_script(),
+            text_script("21시 14분이에요."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        profile=make_profile(neutralize=("<tool_call|>", '<|"|>')),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "몇 시야?")
+
+    shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
+    assert shown == "21시 14분이에요."
+    assert result.new_messages[1].text == ""
+    assert len(tools.calls) == 1
+
+
+async def test_next_step_claimed_without_naming_a_tool_gets_every_unused_tool() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _tool_script(name="find"),
+            _spoken_script("찾았으니 이제 실행 단추를 누른다.", "실행 단추를 누르겠습니다."),
+            _tool_script(name="launch"),
+            text_script("실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    await _run(kit, "찾아서 실행해 줘")
+
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert [call.name for call in tools.calls] == ["find", "launch"]
+
+
+async def test_first_answer_with_reasoning_but_no_tool_name_is_left_alone() -> None:
+    kit = RunnerKit(
+        [_spoken_script("인사에 답한다.", "네, 오늘은 여기까지 하겠습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "고마워, 오늘은 여기까지 할게")
+
+    assert result.trace.tool_steps == 0
+    assert len(kit.engine.requests) == 1
+
+
+async def test_report_of_finished_steps_does_not_call_more_tools() -> None:
+    kit = RunnerKit(
+        [
+            _tool_script(name="find"),
+            _tool_script(name="launch"),
+            _spoken_script("다 했다. 결과를 알린다.", "찾아서 실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_TwoTools(),
+    )
+
+    _, result = await _run(kit, "찾아서 실행해 줘")
+
+    assert result.trace.tool_steps == 0
+    assert result.answer == "찾아서 실행했습니다."

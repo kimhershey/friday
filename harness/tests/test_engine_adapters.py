@@ -39,7 +39,12 @@ from harness.engines.ports import (
     ToolCallDelta,
     ToolDefinition,
 )
-from harness.engines.profile import GenerationDefaults, ReasoningControl, ToolDelivery
+from harness.engines.profile import (
+    GenerationDefaults,
+    ModelProfile,
+    ReasoningControl,
+    ToolDelivery,
+)
 from harness.messages import system_message, user_message
 from harness.tests.support import make_profile
 
@@ -172,6 +177,51 @@ def test_payload_follows_profile_and_generation_settings() -> None:
     assert "model" not in llama
     assert llama["cache_prompt"] is True
     assert (llama["top_k"], llama["min_p"], llama["repeat_penalty"]) == (20, 0.05, 1.05)
+
+
+def test_tool_step_asks_the_engine_for_a_tool_call_only() -> None:
+    client = _client(lambda request: httpx.Response(200))
+    tools = (ToolDefinition(name="clock", description="시각"),)
+    engine = OpenAICompatibleEngine(client=client, profile=make_profile())
+
+    required = engine.build_payload(
+        ChatRequest(messages=_REQUEST.messages, tools=tools, require_tool=True)
+    )
+    usual = engine.build_payload(ChatRequest(messages=_REQUEST.messages, tools=tools))
+
+    assert required["tool_choice"] == "required"
+    assert "tool_choice" not in usual
+    assert make_profile().can_require_tool
+    assert not make_profile(tool_delivery=ToolDelivery.TEXT).can_require_tool
+
+
+def test_answer_is_prefilled_to_open_reasoning() -> None:
+    client = _client(lambda request: httpx.Response(200))
+    tools = (ToolDefinition(name="clock", description="시각"),)
+    always = make_profile(reasoning=ReasoningControl(prefill="<think>"))
+    switchable = make_profile(
+        reasoning=ReasoningControl(
+            supported=True, template_option="enable_thinking", prefill="<think>"
+        )
+    )
+
+    def last(profile: ModelProfile, request: ChatRequest) -> dict[str, object]:
+        payload = OpenAICompatibleEngine(client=client, profile=profile).build_payload(request)
+        messages: list[dict[str, object]] = payload["messages"]
+        return messages[-1]
+
+    usual = ChatRequest(messages=_REQUEST.messages, tools=tools)
+    # 늘 생각하는 모델: 답의 첫머리에 생각을 여는 토큰을 채웁니다.
+    assert last(always, usual) == {"role": "assistant", "content": "<think>"}
+    # 도구 호출만 받는 요청에는 채우지 않습니다(엔진의 문법과 부딪힘).
+    tool_only = ChatRequest(messages=_REQUEST.messages, tools=tools, require_tool=True)
+    assert last(always, tool_only)["role"] == "user"
+    # 켜고 끌 수 있는 모델: 켠 요청에만 채웁니다.
+    assert last(switchable, usual)["role"] == "user"
+    thinking = ChatRequest(messages=_REQUEST.messages, tools=tools, reasoning=True)
+    assert last(switchable, thinking)["content"] == "<think>"
+    # 앞채움이 없는 프로필은 그대로입니다.
+    assert last(make_profile(), usual)["role"] == "user"
 
 
 def test_tools_are_not_sent_when_profile_does_not_use_engine_delivery() -> None:

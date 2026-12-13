@@ -78,6 +78,19 @@ def _finish_reason(raw: str | None) -> FinishReason:
         return FinishReason.OTHER
 
 
+def _should_prefill(request: ChatRequest, profile: ModelProfile) -> bool:
+    """
+    답의 첫머리를 미리 채울지 정합니다.
+
+    추론을 켜고 끌 수 있는 프로필에서 끈 요청에는 채우지 않습니다. 도구 호출만 받는 요청은 엔진이
+    출력을 문법으로 묶는데, 앞채움한 글이 그 문법에 맞지 않아 엔진이 요청을 받지 않으므로 채우지 않습니다.
+    """
+    reasoning = profile.reasoning
+    if reasoning.prefill is None or request.require_tool:
+        return False
+    return request.reasoning or not reasoning.supported
+
+
 def _usage(raw: dict[str, Any] | None) -> Usage | None:
     """엔진이 준 토큰 사용량을 읽습니다."""
     if not raw:
@@ -123,8 +136,12 @@ class OpenAICompatibleEngine:
         """
         profile = self._profile
         generation = request.generation
+        messages = convert_messages(request.messages, profile, request.image_urls)
+        if _should_prefill(request, profile):
+            # 마지막 assistant 메시지는 엔진이 답의 첫머리로 이어 씁니다(앞채움).
+            messages.append({"role": "assistant", "content": profile.reasoning.prefill})
         payload: dict[str, Any] = {
-            "messages": convert_messages(request.messages, profile, request.image_urls),
+            "messages": messages,
             "stream": True,
             "stream_options": {"include_usage": True},
         }
@@ -154,6 +171,9 @@ class OpenAICompatibleEngine:
                 }
                 for tool in request.tools
             ]
+            # 도구 실행 단계: 엔진이 출력을 도구 호출로 묶어 글로 답하지 못하게 합니다.
+            if request.require_tool:
+                payload["tool_choice"] = "required"
 
         # 추론 제어: 프로필에 템플릿 옵션이 있으면 켜고 끄는 값을 넘깁니다.
         option = profile.reasoning.template_option

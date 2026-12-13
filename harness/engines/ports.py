@@ -44,6 +44,8 @@ class ChatRequest:
     @param generation: 생성 설정. 프로필의 기본값에 실행 명세를 덮어쓴 값
     @param reasoning: 깊은 추론을 켤지
     @param image_urls: 이미지의 저장 키와, 엔진에 넘길 데이터 주소. 부르는 쪽이 Data Storage에서 읽어 채웁니다.
+    @param require_tool: 글 없이 도구 호출만 받을지. 엔진이 출력을 도구 호출로 묶습니다.
+        도구를 엔진에 목록으로 넘기는 프로필(`ModelProfile.can_require_tool`)에서만 씁니다.
     """
 
     messages: Sequence[Message]
@@ -51,6 +53,7 @@ class ChatRequest:
     generation: GenerationDefaults = field(default_factory=GenerationDefaults)
     reasoning: bool = False
     image_urls: Mapping[str, str] = field(default_factory=dict)
+    require_tool: bool = False
 
 
 class FinishReason(StrEnum):

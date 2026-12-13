@@ -91,12 +91,16 @@ class ReasoningControl(_ProfilePart):
     @param template_option: 켜고 끄는 대화 템플릿 옵션의 이름. 없으면 엔진에 넘기지 않습니다.
     @param open_marker: 답 안에서 추론 내용이 시작되는 표시. 엔진이 따로 나눠 주면 비워 둡니다.
     @param close_marker: 추론 내용이 끝나는 표시
+    @param prefill: 답의 첫머리에 미리 채워 두는 글(생각을 여는 토큰). 대화가 길어지면 지난 답의 모양을 따라
+        생각을 건너뛰는 모델에 씁니다. 엔진이 이어 쓴 생각을 추론 내용으로 나눠 줘야 합니다.
+        추론을 끈 요청과, 도구 호출만 받는 요청(엔진의 문법과 부딪힘)에는 채우지 않습니다.
     """
 
     supported: bool = False
     template_option: str | None = None
     open_marker: str | None = None
     close_marker: str | None = None
+    prefill: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _check_markers(self) -> Self:
@@ -185,7 +189,7 @@ class ModelProfile(_ProfilePart):
     @param verified: 실제 모델로 검증(V7)을 마쳤는지. False면 값이 출발점일 뿐입니다.
     @param engines: 호환 엔진
     @param inputs: 입력 종류
-    @param neutralize: 외부 글에서 바꿔야 하는 특수 토큰 문자열
+    @param neutralize: 모델의 특수 토큰 문자열. 외부 글에서는 무력화하고, 답에 글로 새어 나오면 그 문장을 내보내지 않습니다.
     @param match: 모델 이름에 이 글이 들어 있으면 이 프로필을 연결합니다(가져올 때, 소문자).
     """
 
@@ -227,3 +231,8 @@ class ModelProfile(_ProfilePart):
     def supports_tools(self) -> bool:
         """도구 호출을 쓰는지."""
         return self.tool_delivery is not ToolDelivery.NONE
+
+    @property
+    def can_require_tool(self) -> bool:
+        """글 없이 도구 호출만 받도록 엔진에 시킬 수 있는지. 도구를 엔진에 목록으로 넘길 때만 됩니다."""
+        return self.tool_delivery in (ToolDelivery.ENGINE, ToolDelivery.GENERIC)
