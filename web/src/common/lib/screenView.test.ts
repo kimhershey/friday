@@ -6,7 +6,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { VEIL_VIEW, WINDOW_VIEW, hasView } from "@/common/lib/screenView";
+import {
+  PANEL_IDS,
+  VEIL_VIEW,
+  WINDOW_VIEW,
+  hasView,
+  readPanelId,
+} from "@/common/lib/screenView";
 
 describe("hasView", () => {
   it("정확히 적힌 보기만 받습니다", () => {
@@ -20,5 +26,21 @@ describe("hasView", () => {
     expect(hasView(undefined, WINDOW_VIEW)).toBe(false);
     expect(hasView(["window", "window"], WINDOW_VIEW)).toBe(false);
     expect(hasView("", WINDOW_VIEW)).toBe(false);
+  });
+});
+
+describe("readPanelId", () => {
+  it("아는 판의 이름만 읽습니다", () => {
+    for (const panelId of PANEL_IDS) {
+      expect(readPanelId(panelId)).toBe(panelId);
+    }
+    expect(readPanelId("calculator")).toBeNull();
+    expect(readPanelId("Chat")).toBeNull();
+  });
+
+  it("적지 않았거나 여러 번 적었으면 읽지 않습니다", () => {
+    expect(readPanelId(undefined)).toBeNull();
+    expect(readPanelId(null)).toBeNull();
+    expect(readPanelId(["chat", "chat"])).toBeNull();
   });
 });

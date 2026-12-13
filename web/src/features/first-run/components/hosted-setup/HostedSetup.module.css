@@ -1,0 +1,8 @@
+/* 판마다 창을 따로 띄울 때의 첫 설정 화면: 창 가득 그리고, 낮은 모니터에서는 이 안에서 굴린다. */
+
+.screen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}

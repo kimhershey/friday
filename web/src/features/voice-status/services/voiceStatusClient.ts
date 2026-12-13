@@ -5,6 +5,7 @@
  */
 
 import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
+import { openSharedEventStream } from "@/common/services/sharedEventStream";
 import type { ApiResult } from "@/common/types/api";
 import {
   parseLevelSample,
@@ -35,6 +36,12 @@ const EVENT_DISPLAY = "display";
 const EVENT_LEVEL = "level";
 const EVENT_TURN = "turn";
 
+/**
+ * 지나가면 그만인 사건. 백엔드가 지금 값으로 남겨 두지 않는 것(keep=False)과 같아야 합니다.
+ * 스트림을 나눠 받는 창 가운데 뒤늦게 뜬 창에는 이 사건의 지난 값을 전하지 않습니다.
+ */
+const PASSING_EVENTS: readonly string[] = [EVENT_LEVEL, EVENT_TURN, "window"];
+
 export type VoiceStatusStreamHandlers = {
   /** 음성 상태가 왔을 때 */
   onVoice: (status: VoiceStatus) => void;
@@ -59,16 +66,12 @@ export type VoiceStatusStreamHandlers = {
 export type StatusEventHandlers = Readonly<Record<string, (data: unknown) => void>>;
 
 /**
- * 사건의 내용을 JSON으로 읽어 정해진 모양으로 바꿉니다.
- * @param {Event} event - 스트림에서 받은 사건
+ * 사건의 내용(JSON 글)을 읽어 정해진 모양으로 바꿉니다.
+ * @param {string} raw - 스트림에 실려 온 글
  * @param {(data: unknown) => T | null} parse - 모양을 확인해 읽는 함수
  * @returns {T | null} 읽은 값. 읽지 못하면 null
  */
-function readEvent<T>(event: Event, parse: (data: unknown) => T | null): T | null {
-  const raw: unknown = (event as MessageEvent).data;
-  if (typeof raw !== "string") {
-    return null;
-  }
+function readEvent<T>(raw: string, parse: (data: unknown) => T | null): T | null {
   try {
     return parse(JSON.parse(raw));
   } catch {
@@ -77,79 +80,67 @@ function readEvent<T>(event: Event, parse: (data: unknown) => T | null): T | nul
 }
 
 /**
- * 상태 스트림을 열고, 끊기면 다시 엽니다.
+ * 상태 스트림을 받습니다. 끊기면 다시 이어집니다.
+ *
+ * 프라이데이의 창이 여럿 떠 있어도 스트림은 하나만 열고 창끼리 나눠 받습니다(common/services/sharedEventStream).
  * @param {VoiceStatusStreamHandlers} handlers - 사건마다 불릴 함수
- * @returns {() => void} 스트림을 닫는 함수
+ * @returns {() => void} 그만 받는 함수
  */
 export function openVoiceStatusStream(handlers: VoiceStatusStreamHandlers): () => void {
-  let source: EventSource | null = null;
-  let retryTimer: number | null = null;
-  let isClosed = false;
+  const extraEvents = handlers.extraEvents ?? {};
 
-  const connect = (): void => {
-    const stream = new EventSource(STREAM_API_PATH);
-    source = stream;
-
-    // 사건마다 모양을 확인하고, 읽은 것만 넘깁니다.
-    stream.addEventListener(EVENT_VOICE, (event) => {
-      const status = readEvent(event, parseVoiceStatus);
+  /** 사건마다 모양을 확인하고, 읽은 것만 넘깁니다. */
+  const takeEvent = (name: string, raw: string): void => {
+    if (name === EVENT_VOICE) {
+      const status = readEvent(raw, parseVoiceStatus);
       if (status !== null) {
         handlers.onVoice(status);
       }
-    });
-    stream.addEventListener(EVENT_DISPLAY, (event) => {
-      const mode = readEvent(event, parseScreenMode);
+      return;
+    }
+    if (name === EVENT_DISPLAY) {
+      const mode = readEvent(raw, parseScreenMode);
       if (mode !== null) {
         handlers.onScreenMode(mode);
       }
-      const secondaryView = readEvent(event, parseSecondaryView);
+      const secondaryView = readEvent(raw, parseSecondaryView);
       if (secondaryView !== null) {
         handlers.onSecondaryView(secondaryView);
       }
-    });
-    stream.addEventListener(EVENT_LEVEL, (event) => {
-      const sample = readEvent(event, parseLevelSample);
+      return;
+    }
+    if (name === EVENT_LEVEL) {
+      const sample = readEvent(raw, parseLevelSample);
       if (sample !== null) {
         handlers.onLevel(sample);
       }
-    });
-
-    stream.addEventListener(EVENT_TURN, (event) => {
-      const turn = readEvent(event, parseVoiceTurn);
+      return;
+    }
+    if (name === EVENT_TURN) {
+      const turn = readEvent(raw, parseVoiceTurn);
       if (turn !== null) {
         handlers.onTurn(turn);
       }
-    });
-
+      return;
+    }
     // 다른 기능의 사건은 내용을 읽기만 해서 그대로 넘깁니다.
-    for (const [name, handle] of Object.entries(handlers.extraEvents ?? {})) {
-      stream.addEventListener(name, (event) => {
-        const data = readEvent<{ value: unknown }>(event, (value) => ({ value }));
-        if (data !== null) {
-          handle(data.value);
-        }
-      });
+    if (!Object.hasOwn(extraEvents, name)) {
+      return;
     }
-
-    // 끊기면 알리고, 브라우저가 스스로 다시 잇지 않는 경우(오류 상태의 답)에는 직접 다시 엽니다.
-    stream.addEventListener("error", () => {
-      handlers.onDown();
-      if (stream.readyState !== EventSource.CLOSED || isClosed) {
-        return;
-      }
-      retryTimer = window.setTimeout(connect, RECONNECT_DELAY_MS);
-    });
+    const data = readEvent<{ value: unknown }>(raw, (value) => ({ value }));
+    if (data !== null) {
+      extraEvents[name](data.value);
+    }
   };
 
-  connect();
-
-  return () => {
-    isClosed = true;
-    if (retryTimer !== null) {
-      window.clearTimeout(retryTimer);
-    }
-    source?.close();
-  };
+  return openSharedEventStream(
+    {
+      path: STREAM_API_PATH,
+      transientEvents: PASSING_EVENTS,
+      reconnectDelayMs: RECONNECT_DELAY_MS,
+    },
+    { onEvent: takeEvent, onDown: handlers.onDown },
+  );
 }
 
 /**

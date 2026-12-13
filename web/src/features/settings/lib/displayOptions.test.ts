@@ -17,6 +17,7 @@ const READY = {
   over_fullscreen: false,
   capture_included: true,
   mark_monitor: "second",
+  panels_on_top: true,
 };
 
 describe("parseDisplayOptions", () => {
@@ -26,6 +27,7 @@ describe("parseDisplayOptions", () => {
       overFullscreen: false,
       captureIncluded: true,
       markMonitor: "second",
+      panelsOnTop: true,
     });
   });
 
@@ -35,6 +37,7 @@ describe("parseDisplayOptions", () => {
       over_fullscreen: null,
       capture_included: null,
       mark_monitor: null,
+      panels_on_top: null,
     };
 
     expect(parseDisplayOptions(offline)).toEqual({
@@ -42,6 +45,7 @@ describe("parseDisplayOptions", () => {
       overFullscreen: null,
       captureIncluded: null,
       markMonitor: null,
+      panelsOnTop: null,
     });
   });
 
@@ -50,6 +54,7 @@ describe("parseDisplayOptions", () => {
     ["an unknown availability", { ...READY, availability: "sleeping" }],
     ["a text flag", { ...READY, over_fullscreen: "yes" }],
     ["a missing flag", { ...READY, capture_included: undefined }],
+    ["a text choice for keeping panels on top", { ...READY, panels_on_top: "yes" }],
     ["an unknown monitor", { ...READY, mark_monitor: "third" }],
     ["a missing monitor", { ...READY, mark_monitor: undefined }],
   ])("does not accept %s", (_name, raw) => {
@@ -61,6 +66,7 @@ describe("toDisplayOptionsBody", () => {
   it("sends only the changed items in the backend's words", () => {
     expect(toDisplayOptionsBody({ overFullscreen: true })).toEqual({ over_fullscreen: true });
     expect(toDisplayOptionsBody({ captureIncluded: false })).toEqual({ capture_included: false });
+    expect(toDisplayOptionsBody({ panelsOnTop: false })).toEqual({ panels_on_top: false });
     expect(toDisplayOptionsBody({ markMonitor: "second" })).toEqual({ mark_monitor: "second" });
   });
 });
@@ -77,6 +83,7 @@ describe("sanitizeDisplayOptionsPatch", () => {
     ["an unknown item", { capture_excluded: true }],
     ["a text flag", { over_fullscreen: "true" }],
     ["a number flag", { capture_included: 1 }],
+    ["a text choice for keeping panels on top", { panels_on_top: "no" }],
     ["an unknown monitor", { mark_monitor: "third" }],
     ["a monitor number", { mark_monitor: 2 }],
   ])("refuses %s", (_name, body) => {

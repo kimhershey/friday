@@ -1,6 +1,6 @@
 /**
  * @file displayOptions.ts
- * @description 설정 창의 화면 탭이 다루는 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터)의 모양입니다. 백엔드(backend/app/schemas/display_options.py)와 같습니다.
+ * @description 설정 창의 화면 탭이 다루는 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터, 판을 늘 위에 두기)의 모양입니다. 백엔드(backend/app/schemas/display_options.py)와 같습니다.
  * @module features/settings/types/displayOptions
  */
 
@@ -22,6 +22,8 @@ export type DisplayOptions = {
   captureIncluded: boolean | null;
   /** 마크와 프라이데이 화면을 띄울 모니터. 볼 수 없으면 null */
   markMonitor: MarkMonitor | null;
+  /** 판과 기능 창을 늘 다른 창 위에 두는지(UX-01). 볼 수 없으면 null */
+  panelsOnTop: boolean | null;
 };
 
 /** 표시 창의 설정에서 바꿀 항목. 적은 것만 바뀝니다. */
@@ -29,4 +31,5 @@ export type DisplayOptionsPatch = {
   overFullscreen?: boolean;
   captureIncluded?: boolean;
   markMonitor?: MarkMonitor;
+  panelsOnTop?: boolean;
 };

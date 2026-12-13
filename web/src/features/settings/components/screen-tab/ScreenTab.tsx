@@ -35,6 +35,7 @@ import {
   CaptureIncludedRow,
   MarkMonitorRow,
   OverFullscreenRow,
+  PanelsOnTopRow,
 } from "./DisplayOptionRows";
 import styles from "./ScreenTab.module.css";
 
@@ -193,6 +194,7 @@ export function ScreenTab({
           {pickLabel(notices, visualContent.noticeCode, notices.fallback)}
         </p>
       )}
+      <PanelsOnTopRow view={displayOptions} />
       <OverFullscreenRow view={displayOptions} />
       <SelectRow
         label={labels.motion}

@@ -1,6 +1,6 @@
 /**
  * @file displayOptions.ts
- * @description 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터)을 읽고, 바꾸는 요청의 내용을 거릅니다.
+ * @description 표시 창의 설정(전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함, 마크를 띄울 모니터, 판을 늘 위에 두기)을 읽고, 바꾸는 요청의 내용을 거릅니다.
  * @module features/settings/lib/displayOptions
  */
 
@@ -46,6 +46,7 @@ export function parseDisplayOptions(data: unknown): DisplayOptions | null {
   const overFullscreen = record.over_fullscreen;
   const captureIncluded = record.capture_included;
   const markMonitor = record.mark_monitor;
+  const panelsOnTop = record.panels_on_top;
 
   // 낱말과 값의 모양을 확인합니다. 값은 볼 수 없을 때 비어 있습니다.
   if (!isAvailability(availability)) {
@@ -54,10 +55,13 @@ export function parseDisplayOptions(data: unknown): DisplayOptions | null {
   if (!isFlagOrEmpty(overFullscreen) || !isFlagOrEmpty(captureIncluded)) {
     return null;
   }
+  if (!isFlagOrEmpty(panelsOnTop)) {
+    return null;
+  }
   if (markMonitor !== null && !isMarkMonitor(markMonitor)) {
     return null;
   }
-  return { availability, overFullscreen, captureIncluded, markMonitor };
+  return { availability, overFullscreen, captureIncluded, markMonitor, panelsOnTop };
 }
 
 /**
@@ -76,6 +80,9 @@ export function toDisplayOptionsBody(patch: DisplayOptionsPatch): Record<string,
   if (patch.markMonitor !== undefined) {
     body.mark_monitor = patch.markMonitor;
   }
+  if (patch.panelsOnTop !== undefined) {
+    body.panels_on_top = patch.panelsOnTop;
+  }
   return body;
 }
 
@@ -86,7 +93,7 @@ export function toDisplayOptionsBody(patch: DisplayOptionsPatch): Record<string,
  * @returns {boolean} 아는 항목이고 쓸 수 있는 값이면 true
  */
 function isPatchItemValid(name: string, value: unknown): boolean {
-  if (name === "over_fullscreen" || name === "capture_included") {
+  if (name === "over_fullscreen" || name === "capture_included" || name === "panels_on_top") {
     return typeof value === "boolean";
   }
   if (name === "mark_monitor") {

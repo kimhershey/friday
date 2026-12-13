@@ -1,0 +1,53 @@
+/* 판마다 따로 띄운 창 안의 자리 잡기(UX-01~03). 창의 크기는 내용의 크기라, 높이의 한도는 모니터의 크기(--frd-avail-height)에서 센다. */
+
+/* 대화 판: 창의 높이 한도 안에서 메시지 목록이 줄어들도록 세로로 쌓는다. */
+.chat,
+.chatExpanded {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 넓혀 보기: 메시지 목록이 남는 높이를 채우고 말풍선도 넓어진다(MessageList.module.css가 읽는 값). */
+.chatExpanded {
+  --frd-chat-list-grow: 1;
+  --frd-chat-list-max-height: none;
+  --frd-chat-bubble-max-width: 480px;
+}
+
+.chat > *,
+.chatExpanded > * {
+  flex: 1 1 auto;
+}
+
+/* 단추 줄: 포커스 테두리(단추 밖 4px)가 창에 잘리지 않게 둘레를 띄운다. */
+.dock {
+  padding: 4px;
+}
+
+/* 알림 판과 승인 판: 위에서부터 쌓는다(시안 Notice: 너비 536px, 승인 판 500px). */
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* 알림 판의 자리. 카드가 많으면 이 안에서 굴린다. */
+.noticeSlot {
+  min-height: 0;
+  max-height: calc(var(--frd-avail-height, 900px) * 0.5);
+  overflow-y: auto;
+}
+
+.noticeSlot:empty,
+.approvalSlot:empty {
+  display: none;
+}
+
+.approvalSlot {
+  align-self: flex-end;
+  width: 500px;
+  max-width: 100%;
+}

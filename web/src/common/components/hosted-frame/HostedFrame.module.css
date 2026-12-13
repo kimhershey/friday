@@ -1,0 +1,48 @@
+/* 판이나 기능 창 하나를 작은 창 가득 그리는 틀: 창의 왼쪽 위에 붙어 내용만큼 차지하고, 바탕은 비워 뒤가 비친다(UX-01~03). */
+
+:global(html):has(.frame),
+:global(body):has(.frame) {
+  background: transparent;
+  overflow: hidden;
+}
+
+.frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-height: 0;
+}
+
+/* 내용: 높이 한도가 있으면 그 안에서 줄어들 수 있게 세로로 쌓는다. */
+.content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 손잡이 줄: 제목 줄이 없는 내용(단추 줄, 알림 카드)을 잡아 옮긴다. 내용이 비면 창을 띄우지 않으므로 함께 사라진다. */
+.grip {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  height: 16px;
+  margin-bottom: 4px;
+  color: var(--frd-accent);
+  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+}
+
+/* 잡아 끌 수 있는 자리는 옮기는 손 모양으로 알린다. 그 안의 단추는 제 모양을 따른다. */
+.frame :global([data-window-drag]) {
+  cursor: move;
+  user-select: none;
+}
+
+.frame :global([data-window-drag] button) {
+  cursor: pointer;
+}

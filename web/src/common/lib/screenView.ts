@@ -18,6 +18,24 @@ export const SIDE_VIEW = "side";
 /** 상태 표시 화면에서 마크 없이 막만 그리는 보기. 주 모니터가 아닌 모니터에 씁니다. */
 export const VEIL_VIEW = "veil";
 
+/** 판이나 기능 창 하나만 작은 창 안에 그리는 보기(UX-01~03). 어느 판인지는 `id`로 적습니다. */
+export const PANEL_VIEW = "panel";
+
+/** 판의 이름을 적는 주소의 이름 */
+export const PANEL_ID_PARAM = "id";
+
+/**
+ * 저마다 작은 창에 그리는 판의 이름. 호스트 에이전트(shared/domain/display.py의 PANEL_WINDOW_IDS)와 같습니다.
+ * - system, recent, chat: 시스템 판, 최근 수행 판, 대화 판
+ * - dock: 메뉴와 최소화 단추
+ * - notices: 알림 판과 승인 판
+ * - float: 메뉴와 기능 창(한 번에 하나)
+ * - setup: 첫 설정 화면
+ */
+export const PANEL_IDS = ["system", "recent", "chat", "dock", "notices", "float", "setup"] as const;
+
+export type PanelId = (typeof PANEL_IDS)[number];
+
 /** 주소에서 읽은 값 하나. 같은 이름을 여러 번 적으면 목록이 됩니다. */
 export type SearchValue = string | string[] | undefined;
 
@@ -29,4 +47,16 @@ export type SearchValue = string | string[] | undefined;
  */
 export function hasView(value: SearchValue, view: string): boolean {
   return typeof value === "string" && value === view;
+}
+
+/**
+ * 주소에 적힌 판의 이름을 읽습니다. 한 번만, 아는 이름으로 적혀 있어야 합니다.
+ * @param {SearchValue | null} value - 주소에서 읽은 값
+ * @returns {PanelId | null} 판의 이름. 모르는 이름이면 null
+ */
+export function readPanelId(value: SearchValue | null): PanelId | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  return PANEL_IDS.find((panelId) => panelId === value) ?? null;
 }

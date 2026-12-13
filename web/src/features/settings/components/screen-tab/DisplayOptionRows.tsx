@@ -1,6 +1,6 @@
 /**
  * @file DisplayOptionRows.tsx
- * @description 설정 창의 화면 탭 — 마크를 띄울 모니터, 전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함을 고르는 줄입니다(UI-12). 값은 호스트 에이전트가 쥐고 있고, 바꾸면 다시 띄우지 않고 따릅니다.
+ * @description 설정 창의 화면 탭 — 마크를 띄울 모니터, 판을 늘 위에 두기, 전체 화면 프로그램 위에 띄우기, 화면 캡처에 포함을 고르는 줄입니다(UI-12, UX-01). 값은 호스트 에이전트가 쥐고 있고, 바꾸면 다시 띄우지 않고 따릅니다.
  * @module features/settings/components/screen-tab/DisplayOptionRows
  */
 
@@ -66,6 +66,29 @@ export function MarkMonitorRow({ view }: DisplayOptionRowProps): ReactNode {
       options={choices}
       isDisabled={!isReady}
       onChange={changeMonitor}
+    />
+  );
+}
+
+/**
+ * 판과 기능 창을 늘 다른 창 위에 두기의 줄을 그립니다(UX-01).
+ * @param {DisplayOptionRowProps} props - 표시 창의 설정과 동작
+ * @returns {ReactNode} 켜고 끄는 줄. 값을 받기 전에는 그리지 않습니다.
+ */
+export function PanelsOnTopRow({ view }: DisplayOptionRowProps): ReactNode {
+  const { strings } = useLocale();
+  const { options } = view;
+  if (options === null) {
+    return null;
+  }
+  const isReady = options.availability === "ready" && options.panelsOnTop !== null;
+
+  return (
+    <CheckRow
+      label={strings.settings.screen.display.panelsOnTop}
+      isChecked={options.panelsOnTop === true}
+      isDisabled={!isReady}
+      onChange={(isChecked) => view.change({ panelsOnTop: isChecked })}
     />
   );
 }
