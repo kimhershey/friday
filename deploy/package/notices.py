@@ -29,6 +29,8 @@ _OSI_PREFIX = "OSI Approved :: "
 # 라이선스의 글 전체를 적어 둔 패키지는 이름으로 줄여 적습니다.
 _LONGEST_LICENSE_NAME = 80
 _ENCODING = "utf-8"
+# METADATA에 라이선스의 이름이 없는 패키지. 패키지에 든 LICENSE 파일을 읽어 확인한 값입니다.
+_KNOWN_LICENSES = {"clr-loader": "MIT"}
 
 
 @dataclass(frozen=True, order=True)
@@ -77,7 +79,10 @@ def read_python_license(metadata_text: str) -> PackageNotice:
     first_line = lines[0].strip() if lines else ""
     if first_line and len(first_line) <= _LONGEST_LICENSE_NAME:
         return PackageNotice(name, version, first_line)
-    return PackageNotice(name, version, _UNKNOWN)
+
+    # 4) 라이선스를 파일로만 넣어 둔 패키지는 확인해 적어 둔 값을 씁니다.
+    known = _KNOWN_LICENSES.get(name.lower().replace("_", "-"), _UNKNOWN)
+    return PackageNotice(name, version, known)
 
 
 def collect_python_notices(python_dir: Path) -> list[PackageNotice]:

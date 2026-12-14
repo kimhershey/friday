@@ -130,6 +130,8 @@ async def test_initialize_creates_the_data_folder_with_a_password_file(tmp_path:
     assert all(_PASSWORD not in argument for argument in command)
     assert runner.password_file is not None
     assert _exists(runner.password_file) is False
+    # Windows의 initdb가 읽을 수 있게, 임시 폴더가 아니라 자료 폴더의 곁에 둡니다.
+    assert runner.password_file.parent == layout.data_dir.parent
 
 
 async def test_initialize_failure_is_reported_without_the_password(tmp_path: Path) -> None:

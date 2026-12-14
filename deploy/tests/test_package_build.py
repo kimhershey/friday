@@ -237,6 +237,10 @@ def test_python_license_falls_back_to_classifiers_then_license() -> None:
     assert read_python_license(missing).license == "UNKNOWN"
 
 
+def test_python_license_known_only_from_its_file_is_filled_in() -> None:
+    assert read_python_license("Name: clr_loader\nVersion: 0.2.10\n").license == "MIT"
+
+
 def test_npm_license_is_read_and_helper_files_are_skipped() -> None:
     assert read_npm_license('{"name": "next", "version": "16.0.0", "license": "MIT"}') == (
         PackageNotice("next", "16.0.0", "MIT")

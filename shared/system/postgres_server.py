@@ -10,7 +10,8 @@ PostgreSQL의 프로그램을 부르는 곳은 여기 하나입니다(규칙 7).
 서버는 이 PC 안의 주소에서만 듣고, 암호로만 접속을 받습니다(scram-sha-256).
 """
 
-import tempfile
+import os
+import secrets
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -23,7 +24,10 @@ from shared.system.commands import CommandResult
 _INITDB = "initdb"
 _PG_CTL = "pg_ctl"
 _VERSION_FILE = "PG_VERSION"
-_PASSWORD_FILE = "password.txt"  # noqa: S105 - 파일의 이름이지 값이 아닙니다.
+# 암호를 initdb에 넘기는 잠깐 쓰는 파일의 이름(뒤에 무작위 글자가 붙습니다). 값이 아니라 이름입니다.
+_PASSWORD_FILE_PREFIX = ".initdb-"  # noqa: S105
+_PASSWORD_FILE_MODE = 0o600
+_PASSWORD_FILE_TOKEN_BYTES = 8
 _ENCODING = "utf-8"
 _AUTH_METHOD = "scram-sha-256"
 # 오류 메시지를 영어로 두어야 접속을 거절한 까닭을 읽을 수 있습니다(한국어 Windows에서는 메시지가 깨져 연결만 끊깁니다).
@@ -91,6 +95,13 @@ class PostgresServerLayout:
     stop_timeout_seconds: float
 
 
+def _write_private_file(path: Path, text: str) -> None:
+    """이 사용자만 읽고 쓰는 새 파일에 글을 씁니다. 같은 이름의 파일이 있으면 실패합니다."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _PASSWORD_FILE_MODE)
+    with os.fdopen(descriptor, "w", encoding=_ENCODING) as stream:
+        stream.write(text)
+
+
 class PostgresServer:
     """
     내장 PostgreSQL 하나를 만들고 띄우고 내리는 구현.
@@ -112,16 +123,22 @@ class PostgresServer:
         """
         자료 폴더를 처음 만듭니다. 처음 만드는 계정이 이 서버의 관리자입니다.
 
-        암호는 잠깐 쓰는 파일로 `initdb`에 넘기고 곧 지웁니다. 명령줄과 로그에는 남기지 않습니다(규칙 8).
+        암호는 자료 폴더의 곁에 잠깐 두는 파일로 `initdb`에 넘기고 곧 지웁니다. 명령줄과 로그에는 남기지 않습니다(규칙 8).
 
         @param superuser: 처음 만드는 계정의 이름
         @param password: 그 계정의 암호
         @raises PostgresServerError: 만들지 못했을 때
         """
-        self._layout.data_dir.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="friday-initdb-") as folder:
-            password_file = Path(folder) / _PASSWORD_FILE
-            password_file.write_text(password, encoding=_ENCODING)
+        parent = self._layout.data_dir.parent
+        parent.mkdir(parents=True, exist_ok=True)
+
+        # 암호 파일은 자료 폴더의 곁에 둡니다. Windows의 initdb는 관리자 권한을 내려놓고 다시 뜨는데,
+        # 그 프로세스는 임시 폴더(만든 사람만 읽게 잠긴 폴더)를 읽지 못합니다.
+        password_file = (
+            parent / f"{_PASSWORD_FILE_PREFIX}{secrets.token_hex(_PASSWORD_FILE_TOKEN_BYTES)}"
+        )
+        try:
+            _write_private_file(password_file, password)
             result = await self._runner.run(
                 [
                     self._program(_INITDB),
@@ -136,6 +153,8 @@ class PostgresServer:
                 ],
                 timeout_seconds=_INIT_TIMEOUT_SECONDS,
             )
+        finally:
+            password_file.unlink(missing_ok=True)
         if not result.succeeded:
             raise PostgresServerError(
                 f"DB의 자료 폴더를 만들지 못했습니다.\n{result.tail()}".rstrip()
