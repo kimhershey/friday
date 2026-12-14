@@ -1415,14 +1415,12 @@ if sys.platform == "win32":
                 return True
             if message == WM_LBUTTONDOWN and not is_dragging:
                 scale = _window_scale(window.handle)
-                x = _signed_word(lparam) / scale
-                y = _signed_word(lparam >> 16) / scale
-                if not window.drag.hits(x, y):
+                pressed = (_signed_word(lparam), _signed_word(lparam >> 16))
+                if not window.drag.hits(pressed[0] / scale, pressed[1] / scale):
                     return False
-                cursor = wintypes.POINT()
-                _user32.GetCursorPos(ctypes.byref(cursor))
-                left, top = _window_origin(window.handle)
-                self._grab = (cursor.x - left, cursor.y - top)
+                # 잡은 자리는 누른 그 점입니다(창에 테두리가 없어 창의 왼쪽 위에서 잰 값과 같음). 지금의 마우스
+                # 자리로 재면, 누른 뒤 이 메시지를 처리하기까지 마우스가 움직인 만큼 창이 뒤처집니다.
+                self._grab = pressed
                 self._dragging_key = window.key
                 _user32.SetCapture(window.handle)
                 return True
