@@ -798,6 +798,7 @@ export const en: LocaleStrings = {
         mute: "Mute on and off",
         stop: "Emergency stop",
         screen_mode: "Switch the screen mode",
+        panels: "Set the panels aside and bring them back",
       },
       stopHint: "Cannot be left empty",
       none: "None",

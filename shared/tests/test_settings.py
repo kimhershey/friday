@@ -170,6 +170,12 @@ def test_hotkeys_are_normalized_and_may_be_left_empty() -> None:
     assert status.hotkey_call == "ctrl+alt+f"
     assert status.hotkey_screen_mode == ""
     assert status.hotkey_stop == "ctrl+alt+backspace"
+    assert status.hotkey_panels == "ctrl+alt+p"
+
+
+def test_the_panels_hotkey_cannot_share_a_key_with_another_action() -> None:
+    with pytest.raises(ValidationError):
+        AgentStatusSettings(hotkey_panels="ctrl+alt+h")
 
 
 def test_hotkey_that_is_not_a_key_combination_is_rejected() -> None:

@@ -794,6 +794,7 @@ export const ko = {
         mute: "음소거 켜고 끄기",
         stop: "긴급 정지",
         screen_mode: "화면 모드 바꾸기",
+        panels: "판 비켜 두기와 다시 보기",
       },
       stopHint: "비워 둘 수 없음",
       none: "없음",

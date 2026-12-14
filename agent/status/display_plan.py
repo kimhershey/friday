@@ -11,6 +11,8 @@
 - 화면을 독점하는 프로그램이 앞에 있으면, 최소화·음성 모드에서는 막과 마크를 띄우지 않습니다.
 - 판마다 창을 따로 띄울 때(UX-01~03)는 프라이데이 화면 대신 판의 창들을 둡니다. 판의 창은 최대화 모드에서만
   보이고, 주 모니터의 상태 표시 화면이 최대화 모드 내내 마크를 그립니다(막은 호출된 동안에만 화면이 그림).
+- 판을 비켜 둔 동안(UX-01)에는 판의 창과 보조 모니터의 화면을 감추고 마크만 남깁니다. 프라이데이 화면 하나로
+  그릴 때는 마크도 그 창이 그리므로 비켜 두지 않습니다.
 창은 감췄을 때도 목록에 둡니다. 미리 만들어 두어야 호출됐을 때 바로 보입니다.
 """
 
@@ -43,6 +45,7 @@ class DisplayInputs:
     @param is_fullscreen_busy: 화면을 독점하는 프로그램이 앞에 있는지
     @param secondary: 보조 모니터에 띄울 것(UI-11)
     @param uses_panel_windows: 판과 기능 창을 저마다 작은 창으로 띄울지(UX-01~03)
+    @param are_panels_hidden: 판과 기능 창을 잠깐 비켜 두었는지(UX-01). 판마다 창을 따로 띄울 때만 따릅니다.
     """
 
     mode: ScreenMode
@@ -51,6 +54,7 @@ class DisplayInputs:
     is_fullscreen_busy: bool = False
     secondary: SecondaryView = SecondaryView.NONE
     uses_panel_windows: bool = False
+    are_panels_hidden: bool = False
 
 
 def is_called(state: VoiceState, listening: ListeningState | None) -> bool:
@@ -95,13 +99,16 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
     # 1) 프라이데이 화면: 주 모니터를 덮고 최대화 모드에서만 보입니다. 판마다 창을 따로 띄울 때는
     #    판의 창들이 그 자리를 대신합니다. 판의 창의 자리는 내용을 듣고 정하므로, 여기서는 모니터만 알립니다.
     primary = inputs.monitors[0]
+    # 비켜 둔 동안에는 판의 창과 보조 모니터의 화면을 감추고, 마크(상태 표시 화면)만 남깁니다.
+    is_set_aside = inputs.uses_panel_windows and inputs.are_panels_hidden
+    shows_panels = is_maximized and not is_set_aside
     if inputs.uses_panel_windows:
         windows = [
             DisplayWindow(
                 key=panel_key(panel_id),
                 kind=WindowKind.PANEL,
                 rect=primary,
-                is_visible=is_maximized,
+                is_visible=shows_panels,
             )
             for panel_id in PANEL_WINDOW_IDS
         ]
@@ -123,7 +130,7 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
                 key=SIDE_WINDOW_KEY,
                 kind=WindowKind.SIDE,
                 rect=inputs.monitors[_SIDE_MONITOR_INDEX],
-                is_visible=is_maximized,
+                is_visible=shows_panels,
             )
         )
 

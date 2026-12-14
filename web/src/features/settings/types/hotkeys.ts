@@ -4,8 +4,8 @@
  * @module features/settings/types/hotkeys
  */
 
-/** 단축키로 시키는 일: 부르기, 음소거 켜고 끄기, 긴급 정지, 화면 모드 바꾸기. */
-export const HOTKEY_ACTIONS = ["call", "mute", "stop", "screen_mode"] as const;
+/** 단축키로 시키는 일: 부르기, 음소거 켜고 끄기, 긴급 정지, 화면 모드 바꾸기, 판 비켜 두기. */
+export const HOTKEY_ACTIONS = ["call", "mute", "stop", "screen_mode", "panels"] as const;
 
 export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
 

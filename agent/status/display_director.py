@@ -76,6 +76,8 @@ class DisplayDirector:
         self._surveyed_at: float | None = None
         self._called_at: float | None = None
         self._shown: tuple[DisplayWindow, ...] | None = None
+        # 판과 기능 창을 잠깐 비켜 두었는지(UX-01). 켜져 있는 동안만의 것이라 적어 두지 않습니다.
+        self._are_panels_hidden = False
 
     @property
     def over_fullscreen(self) -> bool:
@@ -96,6 +98,19 @@ class DisplayDirector:
     def are_panels_on_top(self) -> bool:
         """판과 기능 창을 늘 다른 창 위에 두는지(UX-01)."""
         return self._are_panels_on_top
+
+    @property
+    def are_panels_hidden(self) -> bool:
+        """판과 기능 창을 잠깐 비켜 두었는지(UX-01)."""
+        return self._are_panels_hidden
+
+    def set_panels_hidden(self, are_hidden: bool) -> None:
+        """
+        판과 기능 창을 비켜 두거나 다시 봅니다(UX-01). 다음에 창을 정할 때부터 따릅니다.
+
+        @param are_hidden: 비켜 두면 True
+        """
+        self._are_panels_hidden = are_hidden
 
     def blocks_automatic_screen(self) -> bool:
         """
@@ -182,6 +197,7 @@ class DisplayDirector:
             is_fullscreen_busy=self._is_fullscreen_busy,
             secondary=secondary if self._shows_side else SecondaryView.NONE,
             uses_panel_windows=self._uses_panel_windows,
+            are_panels_hidden=self._are_panels_hidden,
         )
         plan = plan_windows(inputs, over_fullscreen=self._over_fullscreen)
 
