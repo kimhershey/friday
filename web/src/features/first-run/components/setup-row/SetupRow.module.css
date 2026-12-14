@@ -7,7 +7,7 @@
   gap: 10px;
   min-height: 30px;
   padding: 4px 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .row {

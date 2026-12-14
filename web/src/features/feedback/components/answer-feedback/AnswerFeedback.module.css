@@ -20,7 +20,7 @@
   color: var(--frd-muted);
   background: none;
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
@@ -57,7 +57,7 @@
   color: var(--frd-muted);
   background: none;
   border: 1px solid rgba(var(--frd-muted-rgb), 0.45);
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
@@ -85,8 +85,9 @@
 .form {
   margin-top: 4px;
   padding: 8px 10px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 .formLabel {
@@ -103,8 +104,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
   resize: vertical;
 }
 
@@ -125,8 +126,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .code {
@@ -166,14 +167,15 @@
   min-height: 30px;
   padding: 0 10px;
   font: inherit;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .textButton {
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .primaryButton {
@@ -181,6 +183,7 @@
   color: var(--frd-on-accent);
   background: var(--frd-accent);
   border: 1px solid var(--frd-accent);
+  border-radius: var(--frd-radius-control);
 }
 
 .primaryButton:disabled {

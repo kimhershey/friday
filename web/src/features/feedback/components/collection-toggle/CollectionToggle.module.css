@@ -28,7 +28,7 @@
   margin: 11px 2px;
   background: rgba(var(--frd-panel-rgb), 0.6);
   border: 1px solid rgba(var(--frd-muted-rgb), 0.8);
-  border-radius: 0;
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -40,6 +40,7 @@
   width: 14px;
   height: 14px;
   background: var(--frd-muted);
+  border-radius: 50%;
 }
 
 .toggle:checked {

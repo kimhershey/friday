@@ -1,18 +1,44 @@
-/* 주 화면의 최근 수행 판: 시각, 한 일, 결과를 한 줄씩(시안 Hud의 최근 수행). */
+/* 주 화면의 최근 수행 판: 세로줄을 따라 놓인 점, 한 일, 결과, 시각을 한 줄씩(시안 3판의 .tlw). */
 
 .list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 
+/* 점들을 잇는 세로줄 */
+.list::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--frd-line);
+}
+
 .row {
+  position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  min-height: 30px;
+}
+
+/* 결과의 점: 세로줄을 가리도록 판의 바탕색으로 채운다. */
+.marker {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-right: 2px;
+  background: rgb(var(--frd-surface-bottom-rgb));
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: 50%;
 }
 
 .time {
@@ -33,6 +59,7 @@
 .result {
   flex: none;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .ok {

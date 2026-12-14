@@ -1,52 +1,73 @@
-/* 시스템 판의 줄: 왼쪽에 이름, 오른쪽에 상태. 상태는 색과 글자로 함께 적는다. */
+/* 시스템 판의 줄: 왼쪽에 아이콘과 이름, 오른쪽에 상태. 상태는 색 점과 글자로 함께 적는다(시안 3판). */
 
 .summaryRow,
 .followingRow,
 .row {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
+  min-height: 26px;
 }
 
 .summaryRow {
-  margin-top: 10px;
-}
-
-.followingRow {
-  margin-top: 6px;
+  min-height: 34px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .list {
   margin: 8px 0 0;
   padding: 6px 0 0;
   list-style: none;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .row {
-  margin-top: 6px;
-}
-
-.row:first-child {
-  margin-top: 0;
+  font-size: 12px;
 }
 
 .label {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
   color: var(--frd-muted);
 }
 
 /* 모델의 이름은 길 수 있어 한 줄에서 줄인다. */
 .modelName {
   min-width: 0;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* 상태: 색 점과 글자 */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .stateOk {
   color: var(--frd-ok);
+}
+
+.stateOk .dot {
+  box-shadow: 0 0 0 3px rgba(var(--frd-ok-rgb), 0.2);
 }
 
 .stateDown {

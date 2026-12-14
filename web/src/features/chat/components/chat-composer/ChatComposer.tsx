@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./ChatComposer.module.css";
@@ -42,7 +43,7 @@ type ChatComposerProps = {
 };
 
 /**
- * 입력란, 보내기 단추, 정지 단추를 그립니다.
+ * 입력란과 그 안의 보내기 단추, 정지 단추를 그립니다.
  * @param {ChatComposerProps} props - 바쁜지, 보내기, 정지
  * @returns {ReactNode} 입력 줄
  */
@@ -101,53 +102,31 @@ export function ChatComposer({ isBusy, onSend, onStop }: ChatComposerProps): Rea
       <label className={styles.visuallyHidden} htmlFor={inputId}>
         {labels.inputLabel}
       </label>
-      <textarea
-        ref={inputRef}
-        id={inputId}
-        className={styles.input}
-        rows={1}
-        autoComplete="off"
-        maxLength={MAX_INPUT_CHARACTERS}
-        placeholder={labels.inputPlaceholder}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <button
-        type="submit"
-        className={styles.sendButton}
-        aria-label={labels.send}
-        disabled={!canSend}
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+      <div className={styles.field}>
+        <textarea
+          ref={inputRef}
+          id={inputId}
+          className={styles.input}
+          rows={1}
+          autoComplete="off"
+          maxLength={MAX_INPUT_CHARACTERS}
+          placeholder={labels.inputPlaceholder}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+        <button
+          type="submit"
+          className={styles.sendButton}
+          aria-label={labels.send}
+          title={labels.send}
+          disabled={!canSend}
         >
-          <path d="M5 12h14" />
-          <path d="M13 6l6 6-6 6" />
-        </svg>
-      </button>
+          <Icon name="send" size={17} strokeWidth={2} />
+        </button>
+      </div>
       <button type="button" className={styles.stopButton} disabled={!isBusy} onClick={onStop}>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="6" y="6" width="12" height="12" rx="1.5" />
-        </svg>
+        <Icon name="stop" size={14} strokeWidth={2} />
         <span>{labels.stop}</span>
       </button>
     </form>

@@ -1,6 +1,6 @@
 /**
  * @file MenuWindow.tsx
- * @description 주 화면의 메뉴(HD-04) — 기능 창을 고르는 목록입니다. 아직 열 수 없는 창은 표시만 합니다.
+ * @description 주 화면의 메뉴(HD-04) — 기능 창을 고르는 아이콘 타일의 목록입니다(시안 3판). 아직 열 수 없는 창은 표시만 합니다.
  * @module features/hud/components/menu-window/MenuWindow
  */
 
@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { Icon, type IconName } from "@/common/components/icon/Icon";
 import {
   AVAILABLE_WINDOWS,
   FEATURE_WINDOWS,
@@ -17,6 +18,20 @@ import {
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./MenuWindow.module.css";
+
+/** 기능 창마다 타일에 그리는 아이콘. */
+const WINDOW_ICONS: Readonly<Record<FeatureWindowId, IconName>> = {
+  models: "box",
+  memory: "bookmark",
+  approvals: "shield",
+  jobs: "tasks",
+  activity: "activity",
+  tools: "plug",
+  schedules: "alarm",
+  trainingData: "database",
+  settings: "sliders",
+  gesture: "hand",
+};
 
 type MenuWindowProps = {
   /** 고른 기능 창을 엽니다. */
@@ -57,8 +72,13 @@ export function MenuWindow({ onOpen }: MenuWindowProps): ReactNode {
                 disabled={tag !== null}
                 onClick={() => onOpen(windowId)}
               >
-                <span className={styles.name}>{item.name}</span>
-                <span className={styles.description}>{item.description}</span>
+                <span className={styles.icon}>
+                  <Icon name={WINDOW_ICONS[windowId]} size={19} />
+                </span>
+                <span className={styles.text}>
+                  <span className={styles.name}>{item.name}</span>
+                  <span className={styles.description}>{item.description}</span>
+                </span>
                 {tag !== null && <span className={styles.tag}>{tag}</span>}
               </button>
             </li>

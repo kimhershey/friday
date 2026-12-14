@@ -1,4 +1,4 @@
-/* 대화 판의 메시지 목록: 사용자의 말은 왼쪽에 테두리로, 프라이데이의 답은 오른쪽에 옅은 바탕으로 놓습니다. */
+/* 대화 판의 메시지 목록: 사용자의 말은 왼쪽의 무채색 말풍선으로, 프라이데이의 답은 오른쪽의 강조색 말풍선으로 놓습니다(시안 3판의 .bb). */
 
 /* 목록의 틀: 새 글 단추를 목록의 아래쪽 가운데에 띄운다. 판의 자리가 좁으면 이 틀이 줄어든다.
    넓혀 보기에서는 주 화면이 --frd-chat-list-grow(1)와 --frd-chat-list-max-height(none)를 정해 판의 남는 높이를 채운다. */
@@ -14,7 +14,7 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   /* 넘치는 메시지는 굴려서 본다. */
   flex: 1 1 auto;
   min-height: 0;
@@ -24,7 +24,7 @@
   overflow-y: auto;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
+  scrollbar-color: rgba(var(--frd-muted-rgb), 0.45) transparent;
 }
 
 /* 위로 올려 읽는 동안 새 글이 오면 보이는 단추. */
@@ -41,7 +41,7 @@
   color: var(--frd-on-accent);
   background: var(--frd-accent);
   border: 1px solid var(--frd-accent);
-  border-radius: 0;
+  border-radius: 999px;
   box-shadow: 0 4px 12px rgba(var(--frd-shadow-rgb), 0.4);
   cursor: pointer;
 }
@@ -88,20 +88,27 @@
   gap: 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
   color: var(--frd-speaker);
 }
 
 .userText,
 .assistantText {
-  margin-top: 3px;
-  padding: 6px 10px;
+  margin-top: 4px;
+  padding: 9px 13px;
   white-space: pre-wrap;
+  border-radius: 15px;
 }
 
+/* 말풍선의 꼬리 쪽 모서리만 덜 둥글다. */
 .userText {
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.35);
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line);
+  border-bottom-left-radius: 5px;
 }
 
 .assistantText {
-  background: rgba(var(--frd-accent-rgb), 0.1);
+  background: rgba(var(--frd-accent-rgb), 0.15);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.26);
+  border-bottom-right-radius: 5px;
 }

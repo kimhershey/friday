@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { copyText } from "@/features/chat/services/clipboardClient";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -53,8 +54,17 @@ export function CopyButton({ text }: CopyButtonProps): ReactNode {
   };
 
   return (
-    <button type="button" className={styles.button} onClick={() => void handleClick()}>
-      <span aria-live="polite">{strings.chat.copy[state]}</span>
+    <button
+      type="button"
+      className={styles.button}
+      title={strings.chat.copy.idle}
+      onClick={() => void handleClick()}
+    >
+      <Icon name={state === "copied" ? "check" : "copy"} size={14} />
+      {/* 평소에는 아이콘만 보이고 글은 화면 읽기 프로그램에만 들립니다. 복사한 뒤에는 결과를 글로도 보입니다. */}
+      <span aria-live="polite" className={state === "idle" ? styles.visuallyHidden : undefined}>
+        {strings.chat.copy[state]}
+      </span>
     </button>
   );
 }

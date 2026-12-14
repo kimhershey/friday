@@ -1,57 +1,85 @@
-/* 판: 테마의 바탕색 위에 옅은 테두리와 모서리 꺾쇠 두 개를 그린다(시안 hud.css의 .hp). 자리가 좁으면 내용 가운데 줄어들 수 있는 것이 줄도록 세로로 쌓는다. */
+/* 판: 둥근 모서리와 위가 조금 밝은 바탕, 안쪽 윗줄의 빛을 그린다(시안 3판의 .pn). 자리가 좁으면 내용 가운데 줄어들 수 있는 것이 줄도록 세로로 쌓는다. */
 
 .panel {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 14px;
-  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  padding: 14px 16px 16px;
+  background: var(--frd-surface);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-panel);
+  box-shadow: inset 0 1px 0 var(--frd-highlight);
 }
 
-.panel::before,
-.panel::after {
+/* 위 가운데의 짧은 줄: 제목 줄을 잡아 옮길 수 있음을 알린다. */
+.panel::before {
   content: "";
   position: absolute;
-  width: 12px;
-  height: 12px;
+  left: 50%;
+  top: 6px;
+  width: 30px;
+  height: 3px;
+  margin-left: -15px;
+  background: rgba(var(--frd-muted-rgb), 0.38);
+  border-radius: 2px;
   pointer-events: none;
-}
-
-.panel::before {
-  left: -1px;
-  top: -1px;
-  border-left: 1.5px solid var(--frd-accent);
-  border-top: 1.5px solid var(--frd-accent);
-}
-
-.panel::after {
-  right: -1px;
-  bottom: -1px;
-  border-right: 1.5px solid var(--frd-accent);
-  border-bottom: 1.5px solid var(--frd-accent);
 }
 
 .header {
   display: flex;
   flex: none;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+/* 제목 앞의 아이콘: 강조색의 옅은 바탕 위에 놓는다. */
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--frd-accent-soft);
+  background: rgba(var(--frd-accent-rgb), 0.15);
+  border-radius: 9px;
 }
 
 .title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 2px;
-  color: var(--frd-accent);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--frd-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .aside {
+  display: flex;
+  flex: none;
+  align-items: center;
   font-size: 12px;
   color: var(--frd-muted);
+}
+
+/* 글자로 받은 짧은 상태: 둥근 이름표 */
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--frd-accent-soft);
+  background: rgba(var(--frd-accent-rgb), 0.14);
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  border-radius: 999px;
 }
 
 /* 제목 줄 오른쪽: 상태 글자와 접는 단추를 나란히 둔다(UX-02). */
@@ -59,26 +87,27 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .foldButton {
-  display: flex;
+  display: grid;
   flex: none;
-  justify-content: center;
-  align-items: center;
-  width: 20px;
-  height: 20px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  color: var(--frd-accent);
+  color: var(--frd-muted);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  border: 0;
+  border-radius: 9px;
   cursor: pointer;
 }
 
 .foldButton:hover {
-  background: rgba(var(--frd-accent-rgb), 0.1);
+  color: var(--frd-text);
+  background: var(--frd-field);
 }
 
 .foldButton:focus-visible {

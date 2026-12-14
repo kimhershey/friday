@@ -29,7 +29,7 @@
   color: var(--frd-on-accent);
   background: var(--frd-accent);
   border: 1px solid var(--frd-accent);
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

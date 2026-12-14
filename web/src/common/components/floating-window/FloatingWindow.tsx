@@ -15,6 +15,7 @@
 
 import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { useIsHostedWindow } from "@/common/components/hosted-frame/HostedWindowContext";
 import {
   nudgeStepOf,
@@ -140,11 +141,18 @@ export function FloatingWindow({
         </h2>
         {onOpenMenu !== undefined && (
           <button type="button" className={styles.barButton} onClick={onOpenMenu}>
+            <Icon name="grid" size={15} />
             {labels.menu}
           </button>
         )}
-        <button type="button" className={styles.barButton} onClick={onClose}>
-          {labels.close}
+        <button
+          type="button"
+          className={styles.closeButton}
+          aria-label={labels.close}
+          title={labels.close}
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
         </button>
       </div>
       <div className={styles.body}>{children}</div>

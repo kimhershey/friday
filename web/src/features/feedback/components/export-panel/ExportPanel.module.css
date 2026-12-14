@@ -2,8 +2,9 @@
 
 .card {
   padding: 10px 12px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 .cardRow {
@@ -31,7 +32,7 @@
 .section {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .heading {
@@ -64,7 +65,7 @@
   gap: 8px;
   margin-top: 6px;
   padding: 8px 10px;
-  background: rgba(var(--frd-text-rgb), 0.06);
+  background: var(--frd-field);
 }
 
 .lines {
@@ -99,8 +100,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .input::placeholder {
@@ -114,18 +115,20 @@
   font: inherit;
   color: var(--frd-text);
   background: none;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .button {
   min-height: 36px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .quietButton {
   min-height: 30px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
 }
 
 .button:disabled {
@@ -146,7 +149,8 @@
   display: flex;
   align-items: center;
   max-width: 100%;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-small);
 }
 
 .phraseText {
@@ -165,7 +169,7 @@
   color: var(--frd-muted);
   background: none;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

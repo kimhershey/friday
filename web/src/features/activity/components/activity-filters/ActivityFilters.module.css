@@ -18,8 +18,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .search {

@@ -1,6 +1,9 @@
-/* 메뉴의 목록: 이름 104px, 설명, 오른쪽 표시. 한 줄의 높이는 44px 이상(시안 hud.css의 .mi, .tg). */
+/* 메뉴의 목록: 아이콘 타일을 두 줄로 놓는다. 타일에는 아이콘, 이름과 설명, 오른쪽 표시(시안 3판의 .tile). 좁으면 한 줄로 선다. */
 
 .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -9,53 +12,83 @@
 .item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 8px;
+  height: 100%;
+  min-height: 66px;
+  padding: 8px 12px;
   font: inherit;
   text-align: left;
   color: var(--frd-text);
-  background: none;
-  border: 0;
-  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.12);
-  border-radius: 0;
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line-soft);
+  border-radius: var(--frd-radius-card);
   cursor: pointer;
 }
 
 .item:hover:not(:disabled) {
-  background: rgba(var(--frd-accent-rgb), 0.1);
+  border-color: rgba(var(--frd-accent-rgb), 0.5);
 }
 
 .item:disabled {
   cursor: default;
 }
 
-.item:disabled .name {
+.item:disabled .name,
+.item:disabled .icon {
   color: var(--frd-muted);
+}
+
+.item:disabled .icon {
+  background: rgba(var(--frd-muted-rgb), 0.14);
 }
 
 .item:focus-visible {
   outline: 2px solid var(--frd-accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: var(--frd-accent-soft);
+  background: rgba(var(--frd-accent-rgb), 0.15);
+  border-radius: 12px;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .name {
-  flex: none;
-  width: 104px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
+/* 설명은 두 줄까지 보이고 넘치면 줄인다. */
 .description {
-  flex: 1;
-  min-width: 0;
+  display: -webkit-box;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--frd-muted);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .tag {
   flex: none;
-  padding: 1px 6px;
-  font-size: 12px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--frd-muted);
-  border: 1px solid rgba(var(--frd-muted-rgb), 0.6);
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line-soft);
+  border-radius: 999px;
 }

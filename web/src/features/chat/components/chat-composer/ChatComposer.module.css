@@ -1,4 +1,4 @@
-/* 대화 판의 입력 줄: 입력란, 보내기(강조색), 정지(위험색). 단추의 높이는 44px(시안의 .in, .bt).
+/* 대화 판의 입력 줄: 둥근 입력 칸 안에 보내기 단추(강조색)를 두고, 옆에 정지 단추(위험색)를 둔다(시안 3판의 .cf, .snd, .stp).
    입력란은 한 줄일 때 44px이고 줄이 늘면 위로 자란다. 단추는 아래에 맞춘다. */
 
 .composer {
@@ -9,21 +9,38 @@
   margin-top: 12px;
 }
 
+/* 입력 칸: 입력란과 보내기 단추를 한 테두리 안에 담는다. */
+.field {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0 4px 0 14px;
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line);
+  border-radius: 15px;
+}
+
+.field:focus-within {
+  border-color: rgba(var(--frd-accent-rgb), 0.75);
+  box-shadow: 0 0 0 3px rgba(var(--frd-accent-rgb), 0.18);
+}
+
 .input {
   flex: 1;
   min-width: 0;
   height: 44px;
   min-height: 44px;
-  padding: 11px 12px;
+  padding: 12px 8px 12px 0;
   font: inherit;
   line-height: 20px;
   resize: none;
   scrollbar-width: thin;
-  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
+  scrollbar-color: rgba(var(--frd-muted-rgb), 0.45) transparent;
   color: var(--frd-text);
-  background: rgba(var(--frd-text-rgb), 0.06);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  background: none;
+  border: 0;
+  outline: 0;
 }
 
 .input::placeholder {
@@ -37,28 +54,31 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 44px;
+  gap: 7px;
   font: inherit;
   font-weight: 600;
   white-space: nowrap;
-  border-radius: 0;
   cursor: pointer;
 }
 
 .sendButton {
-  width: 44px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 4px;
   padding: 0;
   color: var(--frd-on-accent);
   background: var(--frd-accent);
-  border: 1px solid var(--frd-accent);
+  border: 0;
+  border-radius: 11px;
 }
 
 .stopButton {
-  padding: 0 12px;
+  height: 46px;
+  padding: 0 14px;
   color: var(--frd-danger);
-  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
-  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+  background: rgba(var(--frd-danger-rgb), 0.1);
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.45);
+  border-radius: 15px;
 }
 
 .sendButton:disabled,
@@ -67,7 +87,6 @@
   cursor: default;
 }
 
-.input:focus-visible,
 .sendButton:focus-visible,
 .stopButton:focus-visible {
   outline: 2px solid var(--frd-accent);

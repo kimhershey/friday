@@ -13,7 +13,7 @@
   gap: 8px;
   min-height: 40px;
   padding: 2px;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .head {
@@ -41,8 +41,8 @@
   font: inherit;
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
-  border-radius: 0;
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
@@ -61,5 +61,5 @@
   padding-top: 8px;
   font-size: 12px;
   color: var(--frd-muted);
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }

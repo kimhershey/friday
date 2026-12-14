@@ -25,8 +25,8 @@ type StateLabelProps = {
 
 const TONE_CLASSES: Readonly<Record<VoiceState, string>> = {
   idle: styles.toneAccent,
-  listening: styles.toneAttention,
-  thinking: styles.toneAttention,
+  listening: styles.toneListening,
+  thinking: styles.toneThinking,
   speaking: styles.toneSpeaking,
   working: styles.toneAccent,
   approval: styles.toneApproval,

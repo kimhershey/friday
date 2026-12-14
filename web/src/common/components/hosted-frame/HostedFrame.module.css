@@ -30,11 +30,14 @@
   flex: none;
   justify-content: center;
   align-items: center;
-  height: 16px;
+  align-self: center;
+  width: 56px;
+  height: 14px;
   margin-bottom: 4px;
-  color: var(--frd-accent);
-  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  color: var(--frd-muted);
+  background: var(--frd-surface);
+  border: 1px solid var(--frd-line);
+  border-radius: 999px;
 }
 
 /* 잡아 끌 수 있는 자리는 옮기는 손 모양으로 알린다. 그 안의 단추는 제 모양을 따른다. */
@@ -56,10 +59,10 @@
   display: flex;
   justify-content: flex-end;
   align-items: flex-end;
-  width: 16px;
-  height: 16px;
-  padding: 2px;
-  color: var(--frd-accent);
+  width: 20px;
+  height: 20px;
+  padding: 0 5px 5px 0;
+  color: rgba(var(--frd-muted-rgb), 0.7);
   background: none;
   border: none;
   cursor: nwse-resize;

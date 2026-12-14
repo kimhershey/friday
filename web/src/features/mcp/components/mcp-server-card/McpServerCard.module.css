@@ -3,8 +3,9 @@
 .card {
   margin-top: 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 /* 검토가 필요한 서버는 테두리를 짙게 합니다. */
@@ -108,20 +109,22 @@
   min-height: 36px;
   padding: 0 12px;
   font: inherit;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .button {
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .quietButton {
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
 }
 
 .primaryButton {
@@ -129,6 +132,7 @@
   color: var(--frd-on-accent);
   background: var(--frd-accent);
   border: 1px solid var(--frd-accent);
+  border-radius: var(--frd-radius-control);
 }
 
 .button:disabled,

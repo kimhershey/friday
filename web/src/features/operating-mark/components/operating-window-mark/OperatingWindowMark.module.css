@@ -61,7 +61,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--frd-text);
-  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha-strong));
+  background: var(--frd-surface-strong);
   border: 1px solid color-mix(in srgb, var(--frd-state-label) 60%, transparent);
 }
 

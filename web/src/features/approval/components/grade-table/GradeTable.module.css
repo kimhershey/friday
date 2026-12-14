@@ -14,7 +14,7 @@
 }
 
 .row {
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .name {
@@ -57,7 +57,7 @@
   padding-top: 8px;
   font-size: 12px;
   color: var(--frd-muted);
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .link {

@@ -1,4 +1,4 @@
-/* 주 화면의 틀: 화면 전체를 덮고, 네 귀퉁이에 꺾쇠를 그리고, 판들을 가장자리에 놓는다(시안 Shell: 왼쪽 24px, 위 84px, 시스템 판과 최근 수행 판 250px, 대화 판 380px). */
+/* 주 화면의 틀: 화면 전체를 덮고, 판들을 가장자리에 놓는다(시안 Shell: 왼쪽 24px, 위 84px, 시스템 판과 최근 수행 판 250px, 대화 판 380px). */
 
 .screen {
   position: relative;
@@ -20,40 +20,6 @@
   z-index: -1;
 }
 
-.corner {
-  position: absolute;
-  width: 28px;
-  height: 28px;
-  pointer-events: none;
-}
-
-.cornerTopLeft {
-  left: 10px;
-  top: 10px;
-  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-}
-
-.cornerTopRight {
-  right: 10px;
-  top: 10px;
-  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-  border-top: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-}
-
-.cornerBottomLeft {
-  left: 10px;
-  bottom: 10px;
-  border-left: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-}
-
-.cornerBottomRight {
-  right: 10px;
-  bottom: 10px;
-  border-right: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-  border-bottom: 2px solid rgba(var(--frd-accent-rgb), 0.7);
-}
 
 /* 왼쪽 열은 화면의 높이를 넘지 않는다. 낮은 화면에서는 대화 판의 메시지 목록이 줄어 글을 적는 칸이 화면 안에 남는다. */
 .leftColumn {
@@ -145,15 +111,27 @@
 }
 
 .restoreButton {
-  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
   padding: 0 16px;
   font: inherit;
   font-weight: 600;
   color: var(--frd-text);
-  background: rgba(var(--frd-panel-rgb), var(--frd-panel-alpha));
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
-  border-radius: 0;
+  background: var(--frd-surface);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-panel);
+  box-shadow: inset 0 1px 0 var(--frd-highlight);
   cursor: pointer;
+}
+
+.restoreButton svg {
+  color: var(--frd-accent-soft);
+}
+
+.restoreButton:hover {
+  border-color: var(--frd-line-strong);
 }
 
 .restoreButton:focus-visible {

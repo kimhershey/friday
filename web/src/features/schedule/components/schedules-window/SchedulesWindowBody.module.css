@@ -2,13 +2,15 @@
 
 .tabs {
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.35);
+  gap: 2px;
+  padding: 4px;
+  background: var(--frd-field);
+  border-radius: 13px;
 }
 
 .tab {
   max-width: 70%;
-  height: 44px;
+  height: 36px;
   padding: 0 14px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -17,15 +19,15 @@
   color: var(--frd-muted);
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
+  border-radius: 10px;
   cursor: pointer;
 }
 
 .tabActive {
-  font-weight: 600;
-  color: var(--frd-text);
-  border-bottom-color: var(--frd-accent);
+  font-weight: 700;
+  color: var(--frd-accent-soft);
+  background: var(--frd-tab-active);
+  box-shadow: 0 1px 3px rgba(var(--frd-shadow-rgb), 0.22);
 }
 
 .tab:focus-visible {

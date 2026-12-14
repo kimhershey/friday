@@ -3,8 +3,9 @@
 .row {
   margin-top: 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 .header {
@@ -84,7 +85,8 @@
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-small);
   background: var(--frd-select);
 }
 
@@ -106,8 +108,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .select:focus-visible,

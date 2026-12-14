@@ -5,6 +5,7 @@
   padding: 6px 10px;
   font-size: 12px;
   border: 1px dashed rgba(var(--frd-accent-rgb), 0.45);
+  border-radius: var(--frd-radius-card);
 }
 
 .title {

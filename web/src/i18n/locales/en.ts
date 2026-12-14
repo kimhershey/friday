@@ -34,6 +34,7 @@ export const en: LocaleStrings = {
       gpu: {
         label: "GPU memory",
         total: "/ {total} GB",
+        free: "{free} GB free",
         aria: "GPU memory {percent} percent used",
         unknown: "Unknown",
         unknownAria: "GPU memory unknown",
