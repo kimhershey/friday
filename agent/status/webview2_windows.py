@@ -395,9 +395,11 @@ if sys.platform == "win32":
     from agent.status.panel_layout import (
         DragRegions,
         MonitorArea,
-        layout_panels,
+        PanelSpot,
+        panel_size,
         parse_drag_regions,
         parse_panel_frame,
+        place_panels,
     )
     from agent.status.solid_regions import GateBoard, InputGate, parse_solid_report
     from agent.status.window_backend import WindowBackend
@@ -426,6 +428,8 @@ if sys.platform == "win32":
     _SWP_NOZORDER = 0x0004
     _SWP_NOACTIVATE = 0x0010
     _DEFAULT_DPI = 96
+    # 두 배율을 같다고 보는 차이.
+    _SCALE_TOLERANCE = 0.001
     _MDT_EFFECTIVE_DPI = 0
     _MONITOR_DEFAULTTONULL = 0
     _MONITOR_DEFAULTTONEAREST = 2
@@ -718,10 +722,6 @@ if sys.platform == "win32":
         _user32.GetWindowRect(handle, ctypes.byref(rect))
         return (rect.left, rect.top)
 
-    def _window_scale(handle: int) -> float:
-        """창이 놓인 모니터의 배율을 읽습니다."""
-        return (int(_user32.GetDpiForWindow(handle)) or _DEFAULT_DPI) / _DEFAULT_DPI
-
     def _is_mouse_button_down() -> bool:
         """마우스 단추가 하나라도 눌려 있는지 봅니다."""
         return any(_user32.GetAsyncKeyState(key) & _KEY_IS_DOWN for key in _MOUSE_BUTTON_KEYS)
@@ -915,6 +915,8 @@ if sys.platform == "win32":
         # 지금 놓아 둔 자리와 크기, 실제로 띄워 두었는지
         rect: ScreenRect | None = None
         is_shown: bool = False
+        # 창의 크기를 정한 배율. 창 안의 화면도 이 배율로 그립니다(Windows가 보는 창의 배율과 다를 수 있음).
+        scale: float = 1.0
 
     class _CompositionBackend:
         """WebView2를 직접 합성한 창으로 `WindowBackend` 약속을 지킵니다. 공개 함수는 아무 스레드에서나 부릅니다."""
@@ -1110,6 +1112,15 @@ if sys.platform == "win32":
             is_panel = window.kind is WindowKind.PANEL
             width, height = _PANEL_INITIAL_SIZE if is_panel else (order.width, order.height)
             controller.Bounds = dotnet.drawing.Rectangle(0, 0, width, height)
+            if is_panel:
+                # 판의 창은 두 모니터에 걸칠 수 있어, 화면을 그리는 배율을 Windows에 맡기지 않고 창의 크기를
+                # 정한 배율로 직접 맞춥니다(맡기면 걸친 넓이에 따라 창의 크기와 다른 배율로 그려질 수 있음).
+                try:
+                    controller.ShouldDetectMonitorScaleChanges = False
+                except Exception:
+                    logger.exception(
+                        "화면의 배율을 직접 정하도록 바꾸지 못했습니다: %s", window.key
+                    )
             controller.IsVisible = True
             self._composition.commit()
 
@@ -1266,7 +1277,7 @@ if sys.platform == "win32":
                 distance = read_nudge(payload)
                 if distance is None or window.rect is None or not window.is_shown:
                     return
-                scale = _window_scale(window.handle)
+                scale = window.scale
                 left, top = _window_origin(window.handle)
                 self._settle_panel(
                     window, (left + round(distance[0] * scale), top + round(distance[1] * scale))
@@ -1290,29 +1301,30 @@ if sys.platform == "win32":
                 if window.kind is WindowKind.PANEL
             }
             home = self._home_area()
-            rects: dict[str, ScreenRect] = {}
+            spots: dict[str, PanelSpot] = {}
             if home is not None:
                 frames = {
                     key: window.frame
                     for key, window in panels.items()
                     if window.is_wanted and window.frame is not None
                 }
-                rects = layout_panels(
+                spots = place_panels(
                     frames,
                     home,
                     lambda x, y: _monitor_area(x, y, nearest=False),
                     lambda x, y: _monitor_area(x, y, nearest=True),
                 )
             for key, window in panels.items():
-                rect = rects.get(key)
-                if rect is None:
+                spot = spots.get(key)
+                if spot is None:
                     if window.is_shown:
                         _user32.ShowWindow(window.handle, _SW_HIDE)
                         window.is_shown = False
                     continue
                 # 끌고 있는 창은 마우스를 따라가는 중이라 건드리지 않습니다.
-                if key != self._dragging_key and rect != window.rect:
-                    self._move_panel(window, rect)
+                is_moved = spot.rect != window.rect or spot.scale != window.scale
+                if key != self._dragging_key and is_moved:
+                    self._move_panel(window, spot)
                 if not window.is_shown:
                     self._show_panel(window)
 
@@ -1329,9 +1341,11 @@ if sys.platform == "win32":
             _user32.ShowWindow(window.handle, _SW_SHOW)
             _user32.SetForegroundWindow(window.handle)
 
-        def _move_panel(self, window: _Window, rect: ScreenRect) -> None:
-            """판의 창을 정한 자리와 크기로 옮기고, 그 안의 화면도 같은 크기로 맞춥니다."""
+        def _move_panel(self, window: _Window, spot: PanelSpot) -> None:
+            """판의 창을 정한 자리와 크기로 옮기고, 그 안의 화면도 같은 크기와 배율로 맞춥니다."""
+            rect = spot.rect
             window.rect = rect
+            self._set_view_scale(window, spot.scale)
             # 순서는 건드리지 않습니다. 내용의 크기가 바뀔 때마다 다른 판 위로 올라오면 안 됩니다.
             _user32.SetWindowPos(
                 window.handle,
@@ -1343,6 +1357,17 @@ if sys.platform == "win32":
                 _SWP_NOACTIVATE | _SWP_NOZORDER,
             )
             self._fit_view(window, rect.width, rect.height)
+
+        def _set_view_scale(self, window: _Window, scale: float) -> None:
+            """창 안의 화면을 그리는 배율을 창의 크기를 정한 배율로 맞춥니다."""
+            window.scale = scale
+            if window.controller is None:
+                return
+            try:
+                if abs(float(window.controller.RasterizationScale) - scale) > _SCALE_TOLERANCE:
+                    window.controller.RasterizationScale = scale
+            except Exception:
+                logger.exception("화면의 배율을 맞추지 못했습니다: %s", window.key)
 
         def _fit_view(self, window: _Window, width: int, height: int) -> None:
             if window.controller is not None and self._dotnet is not None:
@@ -1405,16 +1430,13 @@ if sys.platform == "win32":
             """
             is_dragging = self._dragging_key == window.key
             if message == _WM_DPICHANGED:
-                # 끌어서 배율이 다른 모니터로 넘어가면 Windows가 권하는 크기를 따릅니다. 주문으로 옮길 때는
-                # 놓일 모니터의 배율로 이미 크기를 정했으므로 따르지 않습니다.
-                if is_dragging:
-                    self._follow_dpi_change(window, wparam, lparam)
-                else:
-                    # 모니터의 배율을 바꿨을 때는 새 배율로 크기를 다시 정합니다.
+                # 창의 크기와 배율은 창의 왼쪽 위 귀퉁이가 놓인 모니터로 직접 정하므로, Windows가 권하는 크기는
+                # 따르지 않습니다. 끄는 중이 아니면(설정에서 모니터의 배율을 바꿨을 때) 새 배율로 다시 정합니다.
+                if not is_dragging:
                     self._layout_panels_now()
                 return True
             if message == WM_LBUTTONDOWN and not is_dragging:
-                scale = _window_scale(window.handle)
+                scale = window.scale
                 pressed = (_signed_word(lparam), _signed_word(lparam >> 16))
                 if not window.drag.hits(pressed[0] / scale, pressed[1] / scale):
                     return False
@@ -1430,15 +1452,7 @@ if sys.platform == "win32":
                 # 잡은 자리가 마우스 아래에 그대로 있게 창을 옮깁니다.
                 cursor = wintypes.POINT()
                 _user32.GetCursorPos(ctypes.byref(cursor))
-                _user32.SetWindowPos(
-                    window.handle,
-                    None,
-                    cursor.x - self._grab[0],
-                    cursor.y - self._grab[1],
-                    0,
-                    0,
-                    _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE,
-                )
+                self._drag_panel_to(window, cursor.x, cursor.y)
                 return True
             if message == WM_LBUTTONUP:
                 _user32.ReleaseCapture()
@@ -1453,26 +1467,47 @@ if sys.platform == "win32":
             # 끄는 동안의 다른 마우스 메시지는 화면에 넘기지 않습니다.
             return message in FORWARDED_MOUSE_MESSAGES
 
-        def _follow_dpi_change(self, window: _Window, wparam: int, lparam: int) -> None:
-            rect = wintypes.RECT.from_address(lparam)
-            width = rect.right - rect.left
-            height = rect.bottom - rect.top
-            old_scale = _window_scale(window.handle)
-            new_scale = ((wparam & 0xFFFF) or _DEFAULT_DPI) / _DEFAULT_DPI
+        def _drag_panel_to(self, window: _Window, cursor_x: int, cursor_y: int) -> None:
+            """
+            끄는 창을 마우스의 자리에 맞춰 옮깁니다.
+
+            창의 왼쪽 위 귀퉁이가 배율이 다른 모니터로 넘어가면 그 배율로 크기를 다시 정하고, 잡은 곳이 마우스
+            아래에 남게 잡은 자리도 같은 비율로 맞춥니다. 놓았을 때 자리를 정하는 기준(`place_panels`)과 같아서
+            놓는 순간에 크기가 바뀌지 않습니다.
+            """
+            left = cursor_x - self._grab[0]
+            top = cursor_y - self._grab[1]
+            area = _monitor_area(left, top, nearest=True)
+            is_rescaled = (
+                area is not None
+                and window.frame is not None
+                and abs(area.scale - window.scale) > _SCALE_TOLERANCE
+            )
+            if not is_rescaled or area is None or window.frame is None:
+                _user32.SetWindowPos(
+                    window.handle,
+                    None,
+                    left,
+                    top,
+                    0,
+                    0,
+                    _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE,
+                )
+                return
+            ratio = area.scale / window.scale
+            self._grab = (round(self._grab[0] * ratio), round(self._grab[1] * ratio))
+            width, height = panel_size(window.frame, area.scale)
+            self._set_view_scale(window, area.scale)
             _user32.SetWindowPos(
                 window.handle,
                 None,
-                rect.left,
-                rect.top,
+                cursor_x - self._grab[0],
+                cursor_y - self._grab[1],
                 width,
                 height,
                 _SWP_NOZORDER | _SWP_NOACTIVATE,
             )
             self._fit_view(window, width, height)
-            # 창의 크기가 바뀐 만큼 잡은 자리도 맞춰, 잡은 곳이 마우스 아래에 남게 합니다.
-            if old_scale > 0:
-                ratio = new_scale / old_scale
-                self._grab = (round(self._grab[0] * ratio), round(self._grab[1] * ratio))
 
         def _apply_cursor(self, window: _Window) -> None:
             if window.controller is None:

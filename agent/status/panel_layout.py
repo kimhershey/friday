@@ -106,6 +106,19 @@ class MonitorArea:
 
 
 @dataclass(frozen=True)
+class PanelSpot:
+    """
+    창 하나를 놓을 곳.
+
+    @param rect: 자리와 크기(실제 화소)
+    @param scale: 그 크기를 정한 배율. 창 안의 화면도 이 배율로 그립니다.
+    """
+
+    rect: ScreenRect
+    scale: float
+
+
+@dataclass(frozen=True)
 class DragRegions:
     """
     창을 끌어 옮길 수 있는 자리(제목 줄)와 그 안의 구멍(단추). 창의 왼쪽 위를 0으로 하는 CSS 화소입니다.
@@ -254,6 +267,17 @@ def _scaled(length: int, scale: float) -> int:
     return max(1, round(length * scale))
 
 
+def panel_size(frame: PanelFrame, scale: float) -> tuple[int, int]:
+    """
+    창의 크기를 실제 화소로 셈합니다.
+
+    @param frame: 화면이 알린 내용의 크기
+    @param scale: 창이 놓인 모니터의 배율
+    @returns: 너비와 높이(실제 화소)
+    """
+    return _scaled(frame.width, scale), _scaled(frame.height, scale)
+
+
 def _home_left(frame: PanelFrame, area: MonitorArea, width: int) -> int:
     rect = area.rect
     if frame.home.align is HomeAlign.CENTER:
@@ -315,12 +339,12 @@ def _area_of_place(
     return near if is_across and is_down else None
 
 
-def layout_panels(
+def place_panels(
     frames: Mapping[str, PanelFrame],
     home: MonitorArea,
     area_at: Callable[[int, int], MonitorArea | None],
     near_at: Callable[[int, int], MonitorArea | None] | None = None,
-) -> dict[str, ScreenRect]:
+) -> dict[str, PanelSpot]:
     """
     창마다 놓을 자리와 크기를 정합니다.
 
@@ -329,9 +353,9 @@ def layout_panels(
     @param area_at: 기억해 둔 자리가 놓인 모니터를 찾는 함수. 그 자리에 모니터가 없으면 None
     @param near_at: 그 자리에서 가장 가까운 모니터를 찾는 함수. 창의 왼쪽 위 귀퉁이만 화면 밖으로 나간
         창(왼쪽이나 위로 조금 넘긴 창)을 그 모니터의 창으로 보는 데 씁니다. 없으면 그런 창은 처음 자리로 갑니다.
-    @returns: 띄울 창의 자리와 크기(실제 화소). 내용이 없는 창은 들어 있지 않습니다.
+    @returns: 띄울 창의 자리와 크기(실제 화소), 그 크기를 정한 배율. 내용이 없는 창은 들어 있지 않습니다.
     """
-    rects: dict[str, ScreenRect] = {}
+    spots: dict[str, PanelSpot] = {}
     homeless: dict[str, PanelFrame] = {}
 
     # 1) 옮긴 창: 기억해 둔 자리에, 그 자리 모니터의 배율로 놓습니다. 모니터가 없어졌으면 처음 자리로 돌립니다.
@@ -345,7 +369,9 @@ def layout_panels(
         width = _scaled(frame.width, area.scale)
         height = _scaled(frame.height, area.scale)
         left, top = _clamp_into(frame.place[0], frame.place[1], width, area)
-        rects[key] = ScreenRect(left=left, top=top, width=width, height=height)
+        spots[key] = PanelSpot(
+            rect=ScreenRect(left=left, top=top, width=width, height=height), scale=area.scale
+        )
 
     # 2) 옮기지 않은 창: 처음 자리에 놓습니다. 같은 쌓음의 창은 차례대로 아래로 이어 놓습니다.
     next_top: dict[str, int] = {}
@@ -364,5 +390,22 @@ def layout_panels(
         left, top = _fit_home(left, top, width, height, home)
         if stack is not None:
             next_top[stack] = top + height + round(STACK_GAP * home.scale)
-        rects[key] = ScreenRect(left=left, top=top, width=width, height=height)
-    return rects
+        spots[key] = PanelSpot(
+            rect=ScreenRect(left=left, top=top, width=width, height=height), scale=home.scale
+        )
+    return spots
+
+
+def layout_panels(
+    frames: Mapping[str, PanelFrame],
+    home: MonitorArea,
+    area_at: Callable[[int, int], MonitorArea | None],
+    near_at: Callable[[int, int], MonitorArea | None] | None = None,
+) -> dict[str, ScreenRect]:
+    """
+    창마다 놓을 자리와 크기만 정합니다. 받는 값은 `place_panels`와 같습니다.
+
+    @returns: 띄울 창의 자리와 크기(실제 화소). 내용이 없는 창은 들어 있지 않습니다.
+    """
+    spots = place_panels(frames, home, area_at, near_at)
+    return {key: spot.rect for key, spot in spots.items()}

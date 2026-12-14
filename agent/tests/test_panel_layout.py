@@ -15,8 +15,10 @@ from agent.status.panel_layout import (
     PanelFrame,
     PanelHome,
     layout_panels,
+    panel_size,
     parse_drag_regions,
     parse_panel_frame,
+    place_panels,
 )
 from shared.protocol.host_control import ScreenRect
 
@@ -282,3 +284,29 @@ def test_a_tall_stack_is_pulled_up_instead_of_running_off_the_monitor() -> None:
     rects = layout_panels({"panel-chat": _frame("chat", height=400, home=home)}, _MAIN, _area_at)
 
     assert rects["panel-chat"].top == 2088 - 600
+
+
+# ── 창의 크기를 정한 배율 ───────────────────────────────────
+
+
+def test_each_window_carries_the_scale_of_the_monitor_its_corner_is_on() -> None:
+    frames = {
+        "home": _frame("system"),
+        "left": _frame("chat", place=(-500, 300)),
+        # 왼쪽 위 귀퉁이는 왼쪽 모니터에 있고 창의 대부분은 주 모니터에 걸쳐 있습니다.
+        "across": _frame("recent", place=(-100, 300)),
+    }
+
+    spots = place_panels(frames, _MAIN, _area_at, _near_at)
+
+    assert spots["home"].scale == 1.5
+    assert spots["left"].scale == 1.0
+    assert spots["across"].scale == 1.0
+    assert spots["across"].rect == ScreenRect(left=-100, top=300, width=300, height=200)
+
+
+def test_the_size_of_a_window_follows_the_scale() -> None:
+    frame = _frame("recent", width=250, height=69)
+
+    assert panel_size(frame, 1.5) == (375, 104)
+    assert panel_size(frame, 1.0) == (250, 69)
