@@ -8,6 +8,7 @@
     python -m deploy install              되어 있지 않은 단계를 맞춥니다
     python -m deploy install --skip autostart,power
     python -m deploy check                바꾸지 않고 보기만 합니다
+    python -m deploy prepare              설치 파일로 설치한 프라이데이가 뜨기 전의 준비(설정 파일, 내장 DB, 테이블)
 
 끝난 부호: 0은 꼭 있어야 하는 단계가 모두 풀림, 1은 남은 단계가 있음.
 """
@@ -19,7 +20,7 @@ import os
 import sys
 from collections.abc import Sequence
 
-from deploy.catalog import InstallOptions, build_steps
+from deploy.catalog import InstallOptions, build_runtime_steps, build_steps
 from deploy.postgres_admin import PostgresAdmin
 from deploy.step import InstallStep, StepReport, StepStatus, is_complete, run_steps
 from shared.config.paths import PROJECT_ROOT
@@ -90,6 +91,10 @@ def _parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="설치 단계의 목록을 봅니다")
     commands.add_parser("check", help="바꾸지 않고, 설치가 되어 있는지 봅니다")
+    commands.add_parser(
+        "prepare",
+        help="설치 파일로 설치한 프라이데이가 뜨기 전에 설정 파일, 내장 DB, 테이블을 맞춥니다",
+    )
     install = commands.add_parser("install", help="되어 있지 않은 단계를 맞춥니다")
     install.add_argument("--skip", default="", help="건너뛸 단계의 이름(쉼표로 이음)")
     install.add_argument(
@@ -103,6 +108,21 @@ def _parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
         help="DB 계정이 이미 있으면 암호를 .env의 값으로 바꿉니다",
     )
     return parser.parse_args(argv)
+
+
+def _prepare(options: InstallOptions) -> int:
+    """
+    설치 파일로 설치한 프라이데이가 뜨기 전의 준비를 합니다. 실행 파일이 뜰 때마다 부릅니다.
+
+    @param options: 사용자가 정한 것
+    @returns: 끝난 부호. 0은 준비가 끝남, 1은 남은 단계가 있음
+    """
+    steps = build_runtime_steps(options, runner=SubprocessRunner(), admin=PostgresAdmin())
+    reports = asyncio.run(run_steps(steps, apply=True, report=_print_report))
+    if not is_complete(reports):
+        _say("\n준비가 끝나지 않았습니다. 위의 '할 일'과 '실패'를 확인하세요.")
+        return _EXIT_INCOMPLETE
+    return 0
 
 
 def _summarize(reports: Sequence[StepReport], *, applied: bool) -> int:
@@ -138,6 +158,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ask_admin_password=_ask_admin_password,
         say=_say,
     )
+    if arguments.command == "prepare":
+        return _prepare(options)
     steps = build_steps(options, runner=SubprocessRunner(), admin=PostgresAdmin())
 
     if arguments.command == "list":

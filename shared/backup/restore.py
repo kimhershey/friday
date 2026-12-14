@@ -33,7 +33,13 @@ from shared.backup.archive import (
     read_manifest,
 )
 from shared.backup.postgres_dumper import PostgresDumper
-from shared.config.settings import BackupSettings, DatabaseSettings, StorageSettings
+from shared.config.settings import (
+    BackupSettings,
+    DatabaseServerSettings,
+    DatabaseSettings,
+    LoggingSettings,
+    StorageSettings,
+)
 from shared.db.engine import create_engine, create_session_factory, session_scope
 from shared.db.migrate import upgrade_all
 from shared.db.repositories.jobs_repository import JobsRepository
@@ -46,6 +52,12 @@ from shared.ports.data_storage import DataStorage
 from shared.ports.database_dump import DatabaseDumper, DatabaseDumpError
 from shared.storage.keys import InvalidStorageKeyError, StorageKey
 from shared.storage.local_file_storage import LocalFileStorage
+from shared.system.commands import SubprocessRunner
+from shared.system.postgres_server import (
+    PostgresServerError,
+    build_postgres_server,
+    running_server,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +310,24 @@ async def _run(archive: Path, *, replace: bool) -> RestoreReport:
     database = DatabaseSettings()
     register_secret(database.password.get_secret_value())
     backup = BackupSettings()
+    # 함께 설치된 PostgreSQL을 쓰는 설치에서는 프라이데이를 멈추면 DB도 내려가 있으므로, 되살리는 동안 띄워 둡니다.
+    server = build_postgres_server(
+        server=DatabaseServerSettings(),
+        database=database,
+        logging=LoggingSettings(),
+        runner=SubprocessRunner(),
+    )
+    try:
+        async with running_server(server):
+            return await _restore(archive, database, backup, replace=replace)
+    except PostgresServerError as error:
+        raise RestoreError(str(error)) from error
+
+
+async def _restore(
+    archive: Path, database: DatabaseSettings, backup: BackupSettings, *, replace: bool
+) -> RestoreReport:
+    """DB에 붙어 복원기를 조립하고 돌립니다."""
     database_url: URL = database.url
     engine = create_engine(database)
     try:

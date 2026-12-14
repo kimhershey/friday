@@ -2,6 +2,8 @@
 
 새 PC에 프라이데이를 설치하고, 설치한 뒤에 점검하고, 백업으로 되살리는 방법입니다. 목표 운영체제는 Windows 11입니다.
 
+설치 파일(`FridaySetup-<판>.exe`) 하나로 설치하는 방법은 [packaging.md](packaging.md)에 있습니다. 이 문서는 저장소를 받아 소스에서 설치하는 방법입니다.
+
 > 설치 단계의 로직은 Linux에서 빈 폴더와 빈 DB로 처음부터 돌려 확인했습니다. Windows에서만 쓰는 부분(`install.ps1`, 로그온 작업, 전원 설정)은 아직 실제 PC에서 확인하지 못했습니다. 맨 아래의 "확인하지 못한 것"을 함께 보세요.
 
 ## 1. 준비물
@@ -99,7 +101,7 @@ uv run python -m deploy check
 5. 메뉴의 모델 창에서 모델 파일(GGUF)을 가져오고 자리에 넣습니다.
 6. 마이크와 스피커는 Windows의 기본 장치를 씁니다. 다른 장치를 쓰려면 `.env`의 `FRIDAY_AGENT_AUDIO_INPUT_DEVICE`, `FRIDAY_AGENT_AUDIO_OUTPUT_DEVICE`에 장치 이름(일부만 적어도 됩니다)을 적습니다. Windows의 설정에서 데스크톱 앱의 마이크 접근이 켜져 있어야 합니다.
 7. 호출어 "프라이데이"를 가리는 작은 음성 인식 모델(`FRIDAY_AGENT_WAKE_MODEL`, 기본 `small`, 500MB쯤)은 설치의 `speech-models` 단계가 `var/wake-model`에 받아 둡니다. 그 단계를 건너뛰었거나 받지 못했으면 호스트 에이전트가 처음 뜰 때 한 번 내려받고, 이때만 인터넷이 필요합니다. 내려받지 못하면 로그에 "호출어를 들을 수 없습니다"가 남고, PC 제어와 화면의 글 대화는 그대로 됩니다.
-8. 말을 글로 바꾸는 음성 인식 서버는 작업 실행기가 함께 띄웁니다. 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)은 설치의 `speech-models` 단계가 `var/stt-model`에 받아 둡니다. 받아 두지 않았으면 서버가 처음 뜰 때 한 번 내려받으며, 이때만 인터넷이 필요합니다. 내려받는 동안에는 말을 알아듣지 못하고, 내려받지 못하면 간격을 늘려 가며 다시 시도합니다. GPU에서 돌리려면 NVIDIA 드라이버와 함께 CUDA 12용 cuBLAS와 cuDNN 9 라이브러리를 Windows가 찾을 수 있는 곳(PATH)에 두어야 합니다(faster-whisper의 설치 안내를 따릅니다). GPU가 없으면 CPU로 돌고 느려집니다. GPU로 띄우는 동안에는 음성 인식의 몫으로 GPU 메모리 예산에서 3GB를 떼어 둡니다(`FRIDAY_GPU_STT_RESERVED_MB`). CPU로 돌리려면 `FRIDAY_STT_DEVICE=cpu`로 둡니다.
+8. 말을 글로 바꾸는 음성 인식 서버는 작업 실행기가 함께 띄웁니다. 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)은 설치의 `speech-models` 단계가 `var/stt-model`에 받아 둡니다. 받아 두지 않았으면 서버가 처음 뜰 때 한 번 내려받으며, 이때만 인터넷이 필요합니다. 내려받는 동안에는 말을 알아듣지 못하고, 내려받지 못하면 간격을 늘려 가며 다시 시도합니다. GPU에서 돌리려면 NVIDIA 드라이버와 함께 CUDA 12용 cuBLAS와 cuDNN 9 라이브러리를 Windows가 찾을 수 있는 곳(PATH)에 두어야 합니다(faster-whisper의 설치 안내를 따릅니다). GPU가 없거나, 장치가 `auto`인데 이 라이브러리들을 찾지 못하면 CPU로 돌고 느려집니다(찾지 못한 파일은 `var/logs/stt.log`에 적힙니다). GPU로 띄우는 동안에는 음성 인식의 몫으로 GPU 메모리 예산에서 3GB를 떼어 둡니다(`FRIDAY_GPU_STT_RESERVED_MB`). CPU로 돌리려면 `FRIDAY_STT_DEVICE=cpu`로 둡니다.
 9. 프라이데이가 소리로 답하게 하려면 음성 합성(CosyVoice 2)을 따로 준비합니다. 준비하지 않으면 음성 합성 서버를 띄우지 않고, 답은 화면의 대화 판에 글로 나옵니다. 그동안 말로 물으면 말 대신 짧은 안내음이 나고, 주 화면의 알림 판에 음성으로 들려주지 못했다는 카드가 뜹니다. 안내음을 끄려면 `FRIDAY_AGENT_AUDIO_FAILURE_TONE_VOLUME=0`으로 둡니다. 아래의 "음성 합성 준비"를 따릅니다.
 10. 스피커로 들을 때는 프라이데이가 말하는 중에 "프라이데이"라고 불러 끼어듭니다. 헤드셋을 쓰면 `FRIDAY_AGENT_VOICE_BARGE_IN_ON_SPEECH=true`로 두어 아무 말로나 끼어들 수 있습니다. 스피커로 낸 프라이데이의 소리는 마이크에서 지웁니다(반향 제거, `FRIDAY_AGENT_AUDIO_ECHO_CANCELLATION`). 스피커로 들으면서도 말소리로 끼어들고 싶으면, 프라이데이가 제 목소리에 스스로 끊기지 않는지 먼저 확인한 뒤에 위의 값을 true로 둡니다.
 

@@ -27,3 +27,7 @@ var/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 설치 파일을 만들 때 생기는 것 (런타임 패키지, 내려받은 파일, 설치 파일)
+build/
+dist/

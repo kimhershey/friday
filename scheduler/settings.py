@@ -12,6 +12,7 @@ from shared.config.settings import (
     AutoScoreSettings,
     BackendEndpointSettings,
     BackupSettings,
+    DatabaseServerSettings,
     DatabaseSettings,
     EngineLinkSettings,
     FeedbackSettings,
@@ -61,6 +62,7 @@ class SchedulerSettings:
     @param auto_score: 쉬는 시간에 자동 점수를 매기는 방식(TR-10)
     @param backup: 백업을 만드는 방식(NF-19)
     @param startup: 뜰 때 하는 준비(DB의 변경 이력 올리기)
+    @param database_server: 프라이데이가 직접 띄우고 내리는 내장 PostgreSQL. 함께 설치된 것이 없으면 쓰지 않습니다.
     """
 
     app: AppSettings
@@ -86,6 +88,7 @@ class SchedulerSettings:
     auto_score: AutoScoreSettings
     backup: BackupSettings
     startup: StartupSettings
+    database_server: DatabaseServerSettings
 
 
 def load_scheduler_settings() -> SchedulerSettings:
@@ -118,4 +121,5 @@ def load_scheduler_settings() -> SchedulerSettings:
         auto_score=AutoScoreSettings(),
         backup=BackupSettings(),
         startup=StartupSettings(),
+        database_server=DatabaseServerSettings(),
     )

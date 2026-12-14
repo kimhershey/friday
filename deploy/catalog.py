@@ -5,6 +5,9 @@
 
 설치(`python -m deploy install`)와 설치 뒤 점검(`python -m deploy check`)이 같은 목록을 씁니다.
 단계를 더할 때는 `build_steps`의 목록에 한 줄을 더합니다. 2단계의 카메라 점검(DEP-INST-04)도 그렇게 더합니다.
+
+설치 파일로 설치한 프라이데이는 실행 파일이 뜰 때마다 `build_runtime_steps`의 짧은 목록을 돌립니다
+(`python -m deploy prepare`). 준비물이 함께 설치되어 있으므로 설정 파일, 내장 DB, 테이블, 저장 폴더만 맞춥니다.
 """
 
 import os
@@ -16,6 +19,7 @@ from pathlib import Path
 from deploy.postgres_admin import DatabaseAdmin
 from deploy.step import InstallStep
 from deploy.steps.database import DatabaseStep
+from deploy.steps.database_server import DatabaseServerStep, choose_database_port
 from deploy.steps.env_setup import EnvFileStep
 from deploy.steps.speech_models import SpeechModelNeed, SpeechModelsStep
 from deploy.steps.storage import StorageStep
@@ -23,17 +27,21 @@ from deploy.steps.tools import ChromeStep, InferenceServerStep, RequiredToolsSte
 from deploy.steps.web_build import WebBuildStep
 from deploy.steps.windows_setup import AutostartStep, WakeTimerStep
 from deploy.whisper_models import FasterWhisperModelStore, SpeechModelStore
+from shared.config.paths import DATA_ROOT
 from shared.config.settings import (
     AgentWakeSettings,
     BackupSettings,
     BrowserSettings,
+    DatabaseServerSettings,
     DatabaseSettings,
     InferenceServerSettings,
+    LoggingSettings,
     StorageSettings,
     SttEngineSettings,
 )
 from shared.db.migrate import script_heads, upgrade_all
 from shared.system.commands import CommandRunner
+from shared.system.postgres_server import PostgresServer, ServerCommandRunner, build_postgres_server
 from shared.system.power_config import WindowsPowerConfig
 from shared.system.task_scheduler import WindowsTaskScheduler, build_friday_logon_task
 
@@ -110,7 +118,7 @@ def build_steps(
     return [
         # 꼭 있어야 하는 단계
         RequiredToolsStep(runner=runner, dump_programs=_dump_programs),
-        EnvFileStep(env_path=root / ".env", example_path=root / ".env.example"),
+        EnvFileStep(env_path=DATA_ROOT / ".env", example_path=root / ".env.example"),
         WebBuildStep(runner=runner, web_dir=root / "web"),
         DatabaseStep(
             admin=admin,
@@ -140,4 +148,75 @@ def build_steps(
             is_windows=is_windows,
         ),
         WakeTimerStep(power=WindowsPowerConfig(runner), is_windows=is_windows),
+    ]
+
+
+_PRODUCTION = "production"
+
+
+def _first_runtime_values() -> dict[str, str]:
+    """
+    설치 파일로 설치한 프라이데이의 `.env`를 처음 만들 때, 예시의 값 대신 적을 값.
+
+    @returns: 변수 이름과 값. 실행 환경은 운영으로, DB 포트는 비어 있는 포트로 둡니다.
+    """
+    return {
+        "FRIDAY_ENV": _PRODUCTION,
+        "FRIDAY_DB_PORT": str(choose_database_port()),
+    }
+
+
+def load_database_server(runner: ServerCommandRunner) -> PostgresServer | None:
+    """
+    `.env`를 읽어 내장 DB의 어댑터를 만듭니다.
+
+    @param runner: 바깥 프로그램을 부르는 실행기
+    @returns: 어댑터. 프라이데이가 DB를 직접 띄우지 않는 설치면 None
+    """
+    return build_postgres_server(
+        server=DatabaseServerSettings(),
+        database=DatabaseSettings(),
+        logging=LoggingSettings(),
+        runner=runner,
+    )
+
+
+def build_runtime_steps(
+    options: InstallOptions,
+    *,
+    runner: ServerCommandRunner,
+    admin: DatabaseAdmin,
+) -> list[InstallStep]:
+    """
+    설치 파일로 설치한 프라이데이가 뜨기 전에 맞추는 단계를 하는 순서대로 만듭니다.
+
+    Python, Node.js, PostgreSQL, llama-server와 웹 화면의 빌드는 함께 설치되어 있으므로 확인하지 않습니다.
+
+    @param options: 사용자가 정한 것
+    @param runner: 바깥 프로그램을 부르는 실행기
+    @param admin: PostgreSQL에 일을 시키는 어댑터
+    @returns: 준비 단계의 목록
+    """
+    root = options.project_root
+    return [
+        EnvFileStep(
+            env_path=DATA_ROOT / ".env",
+            example_path=root / ".env.example",
+            first_values=_first_runtime_values,
+        ),
+        DatabaseServerStep(
+            load_server=lambda: load_database_server(runner),
+            load_account=DatabaseSettings,
+            admin=admin,
+        ),
+        DatabaseStep(
+            admin=admin,
+            load_account=DatabaseSettings,
+            migrate=lambda account: upgrade_all(account.url),
+            script_heads=script_heads,
+            admin_user=options.admin_user,
+            ask_admin_password=options.ask_admin_password,
+            reset_password=options.reset_db_password,
+        ),
+        StorageStep(load_root=lambda: StorageSettings().resolved_root),
     ]

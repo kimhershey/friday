@@ -1,16 +1,167 @@
-# Windows 설치 파일 빌드: 런타임 패키지(Friday.exe와 런타임 폴더)를 만들고 설치 파일로 묶는다.
+# 설치 파일 빌드: Windows 서버에서 런타임 패키지를 모아 설치 파일(FridaySetup-<판>.exe)로 묶고,
+# 그 설치 파일을 실제로 설치해 프라이데이가 뜨는지 본 뒤 제거합니다(deploy/windows/installer/smoke_test.ps1).
+#
+# - PR: 설치와 관련된 파일이 바뀌면 빌드와 설치 시험을 돌리고, 설치 파일을 이 실행의 산출물로 남깁니다.
+# - 직접 실행(workflow_dispatch): 같은 일을 하고, "release"를 켜고 main에서 돌리면 초안(draft) 릴리스에 올립니다.
+#   초안은 저장소에 쓸 수 있는 사람에게만 보입니다. 공개는 사람이 GitHub에서 직접 합니다.
 name: package
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "설치 파일을 초안(draft) 릴리스에 올립니다. main에서 돌릴 때만 올라갑니다."
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/package.yml"
+      - "deploy/**"
+      - "shared/config/**"
+      - "shared/system/**"
+      - "scheduler/__main__.py"
+      - "scheduler/startup.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "web/package.json"
+      - "web/package-lock.json"
 
 permissions:
   contents: read
 
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows:
-    name: windows installer
+  build:
+    name: build and install test (windows)
     runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
-      - run: echo "준비 중"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # 설치 파일을 묶는 Inno Setup. 서버에 이미 있으면 그것을 씁니다.
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue
+          if (-not $found) {
+            choco install innosetup --no-progress -y
+            $found = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe"
+          }
+          $found | ForEach-Object { Write-Host $_.FullName $_.VersionInfo.ProductVersion }
+
+      - run: uv sync --locked
+
+      - name: 판 번호
+        id: version
+        shell: pwsh
+        run: |
+          $version = uv run python -c "from deploy.package.__main__ import read_project_version; from shared.config.paths import PROJECT_ROOT; print(read_project_version(PROJECT_ROOT))"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "FRIDAY $version"
+
+      # 내려받는 구성 요소(PostgreSQL, llama-server, CUDA 런타임)는 판과 체크섬이 고정돼 있어, 받은 파일을 다음 실행에서 다시 씁니다.
+      - uses: actions/cache@v4
+        with:
+          path: build/package/downloads
+          key: package-downloads-${{ hashFiles('deploy/package/components.py') }}
+
+      - name: 런타임 패키지와 설치 파일 만들기
+        run: uv run python -m deploy.package
+
+      - name: 만든 것
+        shell: pwsh
+        run: |
+          Get-ChildItem dist | Format-Table Name, @{ Name = 'MB'; Expression = { [math]::Round($_.Length / 1MB, 1) } }
+          Get-Content dist\*.sha256
+          Get-ChildItem build\package\Friday\runtime -Directory | ForEach-Object {
+            $size = (Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum
+            Write-Host ("{0,-10} {1,8:N0} MB" -f $_.Name, ($size / 1MB))
+          }
+
+      # 릴리스에 올릴 수 있는 파일은 하나에 2GiB 미만입니다.
+      - name: 설치 파일 크기 확인
+        shell: pwsh
+        run: |
+          $installer = Get-Item dist\FridaySetup-*.exe
+          if ($installer.Length -ge 2GB) {
+            throw "설치 파일이 2GiB를 넘습니다: $([math]::Round($installer.Length / 1GB, 2)) GiB"
+          }
+
+      - name: 설치 시험
+        shell: pwsh
+        run: |
+          $installer = (Get-Item dist\FridaySetup-*.exe).FullName
+          ./deploy/windows/installer/smoke_test.ps1 -Installer $installer -WorkDir (Join-Path $env:RUNNER_TEMP 'friday-smoke')
+
+      - name: 설치 시험의 로그 남기기
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-logs
+          # .env에는 비밀 값이 있으므로 로그 폴더와 설치 기록만 올립니다.
+          path: |
+            ${{ runner.temp }}/friday-smoke/data/var/logs/
+            ${{ runner.temp }}/friday-smoke/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: 설치 파일 남기기
+        uses: actions/upload-artifact@v4
+        with:
+          name: friday-setup
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: draft release
+    # 초안 릴리스는 직접 실행에서 켰을 때, main의 코드로만 올립니다.
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: friday-setup
+          path: dist
+      - name: 초안 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v${VERSION}"
+          notes="deploy/windows/installer/RELEASE_NOTES.md"
+          if gh release view "$tag" --json isDraft --jq .isDraft > state.txt 2>/dev/null; then
+            # 이미 있는 릴리스는 초안일 때만 파일을 바꿉니다. 공개된 릴리스는 건드리지 않습니다.
+            if [ "$(cat state.txt)" != "true" ]; then
+              echo "::error::${tag} 릴리스가 이미 공개돼 있습니다. 판 번호를 올린 뒤 다시 실행하세요."
+              exit 1
+            fi
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --draft --target "$GITHUB_SHA" --title "FRIDAY ${VERSION}" --notes-file "$notes"
+          else
+            gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "FRIDAY ${VERSION}" --notes-file "$notes"
+          fi

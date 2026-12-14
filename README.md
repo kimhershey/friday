@@ -50,7 +50,7 @@
 
 ## 설치와 실행
 
-준비물, 설치, 자동 시작, 백업과 복원은 [docs/install.md](docs/install.md)에 있습니다. 줄이면 다음과 같습니다.
+준비물, 설치, 자동 시작, 백업과 복원은 [docs/install.md](docs/install.md)에 있습니다. 설치 파일 하나로 설치하는 방법과 설치 파일을 만드는 방법은 [docs/packaging.md](docs/packaging.md)에 있습니다. 줄이면 다음과 같습니다.
 
 - 준비물: [uv](https://docs.astral.sh/uv/)(Python 3.12 이상), Node.js 22 이상, PostgreSQL 16 이상, 그리고 Chrome과 llama.cpp의 `llama-server`. 목표 운영체제는 Windows 11이고, 개발과 자동 검증은 Linux에서도 됩니다.
 - 설치(Windows):
