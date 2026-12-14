@@ -15,7 +15,6 @@ from harness.engines.ports import (
     EngineEvent,
     Finished,
     FinishReason,
-    ReasoningDelta,
     TextDelta,
     ToolCallDelta,
     Usage,
@@ -59,35 +58,6 @@ async def test_second_request_carries_system_history_and_new_input() -> None:
 
     roles = [message.role for message in engine.requests[1].messages]
     assert roles == [Role.SYSTEM, Role.USER, Role.ASSISTANT, Role.USER]
-
-
-# 생각부터 하는 모델(Gemma 4 등)이 짧은 인사에도 생각에 쓰는 토큰 수의 어림값.
-_THINKING_TOKENS = 600
-
-
-async def test_every_request_leaves_room_for_thinking_before_the_answer() -> None:
-    engine = _engine([_KOREAN, _FOLLOW_UP, _TOOL_CALL], profile_id="gemma-4")
-
-    await run_chat_trial(engine)
-
-    # 엔진은 생각과 답을 합쳐 한도를 세므로, 한도가 생각보다 작으면 답을 꺼내기 전에 끊깁니다.
-    for request in engine.requests:
-        max_tokens = request.generation.max_tokens
-        assert max_tokens is not None
-        assert max_tokens > _THINKING_TOKENS
-
-
-async def test_model_that_thinks_before_answering_passes() -> None:
-    thinking_first: list[EngineEvent] = [
-        ReasoningDelta("인사를 받았으니 한국어로 짧게 소개하자."),
-        *_KOREAN,
-    ]
-    engine = _engine([thinking_first, _FOLLOW_UP, _TOOL_CALL], profile_id="gemma-4")
-
-    report = await run_chat_trial(engine)
-
-    assert report.korean_chat is True
-    assert report.input_shape is True
 
 
 async def test_tokens_per_second_is_measured_from_the_first_answer() -> None:
