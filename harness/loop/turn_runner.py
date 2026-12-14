@@ -88,6 +88,11 @@ NO_ACTION_TOOL = ToolDefinition(
         "도구 없이 말로 답하면 되는 요청이었거나, 알맞은 도구가 없을 때입니다."
     ),
 )
+# 이번 턴에 이미 성공한 호출을 또 요청했을 때 실행하는 대신 돌려주는 글. 같은 호출은 실패했을 때만 다시 합니다.
+_ALREADY_DONE = (
+    "[알림] 이번 요청에서 같은 도구를 같은 인자로 이미 불러 성공했으므로 다시 실행하지 않았습니다. "
+    "앞의 결과를 이어 다음 일을 하거나, 다 했으면 사용자에게 답하세요."
+)
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
@@ -494,7 +499,12 @@ class TurnRunner:
         tracker: LimitTracker,
         stop: list[StopReason],
     ) -> AsyncGenerator[TurnEvent]:
-        """모델이 요청한 도구를 순서대로 실행하고 결과를 이번 턴의 메시지에 더합니다."""
+        """
+        모델이 요청한 도구를 순서대로 실행하고 결과를 이번 턴의 메시지에 더합니다.
+
+        같은 도구를 같은 인자로 다시 부르면 앞선 호출이 실패했을 때만 실행합니다. 성공했던 호출은
+        실행하지 않고 그렇다고 알립니다(메모장을 켜라는 말 한 번에 메모장이 여러 개 뜨지 않게).
+        """
         turn_index = request.input_message.meta.turn_index
 
         for call in calls:
@@ -503,6 +513,17 @@ class TurnRunner:
             if reason is not None:
                 stop.append(reason)
                 return
+
+            # 이미 성공한 호출은 실행하지 않고, 모델이 앞의 결과로 이어 가게 알립니다.
+            if tracker.has_succeeded(call):
+                state.turn_messages.append(
+                    tool_message(
+                        call.id,
+                        _ALREADY_DONE,
+                        meta=MessageMeta(created_at=self._now(), turn_index=turn_index),
+                    )
+                )
+                continue
 
             yield ToolStarted(call)
             started = self._clock()
@@ -513,6 +534,9 @@ class TurnRunner:
                     duration_ms=int((self._clock() - started) * _MILLISECONDS),
                     is_error=result.is_error,
                 )
+            )
+            tracker.record_result(
+                call, is_error=result.is_error, is_repeatable=result.is_repeatable
             )
 
             text = result.text

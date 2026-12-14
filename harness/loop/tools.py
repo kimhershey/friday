@@ -26,6 +26,9 @@ class ToolResult:
     @param source: 출처(내장 도구, MCP 도구, 외부 자료)
     @param trust: 신뢰 여부. MCP 도구와 외부 자료는 신뢰하지 않습니다.
     @param sensitive: 사용자의 사적인 내용이 담길 수 있는 결과인지. 학습 데이터로 모으지 않습니다(TR-13).
+    @param is_repeatable: 성공한 뒤에도 같은 인자로 다시 불러 실행해도 되는지. 아무것도 바꾸지 않는 조회와,
+        지금 화면이나 페이지에 따라 하는 일이 달라지는 조작(요소 번호로 누르기 따위)만 True입니다.
+        False면 같은 턴에서 같은 호출은 실패했을 때만 다시 실행합니다.
     """
 
     text: str
@@ -33,6 +36,7 @@ class ToolResult:
     source: Source = Source.BUILTIN_TOOL
     trust: Trust = Trust.TRUSTED
     sensitive: bool = False
+    is_repeatable: bool = False
 
 
 class ToolProvider(Protocol):

@@ -28,7 +28,14 @@ from backend.app.services.tool_grading import GradeDecision, decide_grade, refus
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.turn_progress import TurnProgress, TurnStep
 from backend.app.services.voice_session_service import VoiceSessionService
-from backend.app.tools.base import ActionSummary, Tool, ToolContext, ToolError, ToolOutput
+from backend.app.tools.base import (
+    ActionSummary,
+    Tool,
+    ToolContext,
+    ToolError,
+    ToolOutput,
+    ToolSpec,
+)
 from harness.engines.ports import ToolDefinition
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
@@ -40,6 +47,7 @@ from shared.domain.tools import (
     ExecutionOutcome,
     PermissionGrade,
     RequestChannel,
+    ToolGroup,
     needs_approval,
 )
 from shared.domain.voice import VoiceActivity
@@ -504,6 +512,7 @@ class ToolGatewayService:
             trust=trust,
             # 사적인 내용이 담길 수 있는 결과는 표시해 두어, 학습 데이터로 모을 때 뺍니다(TR-13).
             sensitive=spec.sensitive,
+            is_repeatable=_is_repeatable(spec),
         )
 
     async def _record(self, attempt: _Attempt) -> None:
@@ -537,6 +546,22 @@ class ToolGatewayService:
             await self._activities.record(record)
         except (SQLAlchemyError, OSError):
             logger.exception("도구 게이트웨이: 활동 기록을 남기지 못했습니다")
+
+
+# 같은 인자라도 지금 화면이나 페이지에 따라 하는 일이 달라지는 도구의 묶음(요소 번호, 좌표로 다룸).
+_STATE_DEPENDENT_GROUPS = frozenset({ToolGroup.BROWSER, ToolGroup.SCREEN})
+
+
+def _is_repeatable(spec: ToolSpec) -> bool:
+    """
+    성공한 뒤에도 같은 호출을 다시 실행해도 되는 도구인지 봅니다.
+
+    조회는 아무것도 바꾸지 않고, 화면·웹 조작은 같은 인자라도 다른 곳을 다룰 수 있어 다시 실행합니다.
+    그 밖의 도구(프로그램 실행, 글 적기 따위)는 같은 턴에서 실패했을 때만 다시 실행합니다.
+    """
+    if spec.base_grade is PermissionGrade.READ:
+        return True
+    return spec.group in _STATE_DEPENDENT_GROUPS
 
 
 def _error(text: str) -> ToolResult:

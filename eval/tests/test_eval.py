@@ -191,7 +191,8 @@ async def test_unfinished_turn_fails_as_efficiency(tmp_path: Path) -> None:
 
     failure = report.results[0].failures[0]
     assert (failure.check, failure.failure_class) == ("completed", FailureClass.EFFICIENCY)
-    assert [call.name for call in tools.calls] == ["clock"] * 3
+    # 성공한 같은 호출은 다시 실행하지 않으므로, 되풀이를 요청해도 실행은 한 번입니다.
+    assert [call.name for call in tools.calls] == ["clock"]
 
 
 def test_change_is_accepted_when_target_improves_and_others_hold() -> None:

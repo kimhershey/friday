@@ -91,3 +91,26 @@ def test_format_error_gets_one_retry() -> None:
 
     assert tracker.allow_format_retry()
     assert not tracker.allow_format_retry()
+
+
+def test_only_a_call_that_succeeded_is_remembered() -> None:
+    tracker = _tracker(LoopLimits())
+    failed = _call("open_program", program="메모장")
+    other = _call("open_program", program="계산기")
+
+    tracker.record_result(failed, is_error=True)
+    tracker.record_result(other, is_error=False)
+
+    # 실패한 호출은 다시 해도 되고, 성공한 호출은 같은 인자일 때만 이미 한 것으로 봅니다.
+    assert not tracker.has_succeeded(failed)
+    assert tracker.has_succeeded(_call("open_program", program="계산기"))
+
+
+def test_a_repeatable_call_is_not_remembered_even_when_it_succeeded() -> None:
+    tracker = _tracker(LoopLimits())
+    click = _call("browser_click", element=1)
+
+    # 지금 페이지에 따라 하는 일이 달라지는 조작과 조회는 성공했어도 다시 실행합니다.
+    tracker.record_result(click, is_error=False, is_repeatable=True)
+
+    assert not tracker.has_succeeded(click)

@@ -280,6 +280,44 @@ async def test_same_tool_call_repeated_stops_the_turn() -> None:
     _, result = await _run(kit, "몇 시야?")
 
     assert result.stop_reason is StopReason.REPEATED_TOOL_CALL
+    # 성공한 호출은 다시 실행하지 않으므로 한 번만 실행됩니다.
+    assert len(tools.calls) == 1
+
+
+async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            _tool_script("clock", '{"zone": "서울"}'),
+            _tool_script("clock", '{"zone": "서울"}'),
+            text_script("지금은 21시 14분이에요."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "지금 몇 시야?")
+
+    # 같은 호출을 또 요청해도 실행하지 않고, 이미 했다고 모델에 알립니다(메모장이 여러 개 뜨지 않게).
+    assert len(tools.calls) == 1
+    assert sum(isinstance(event, ToolStarted) for event in events) == 1
+    third_request = kit.engine.requests[2].messages
+    assert third_request[-1].role is Role.TOOL
+    assert third_request[-1].text.startswith("[알림] 이번 요청에서 같은 도구를 같은 인자로 이미")
+    assert result.answer == "지금은 21시 14분이에요."
+
+
+async def test_a_call_that_failed_is_run_again() -> None:
+    tools = _EchoTools(ToolResult(text="시계를 읽지 못했습니다.", is_error=True))
+    kit = RunnerKit(
+        [_tool_script(), _tool_script(), text_script("시각을 알 수 없어요.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    await _run(kit, "지금 몇 시야?")
+
+    # 실패한 호출만 다시 실행합니다.
     assert len(tools.calls) == 2
 
 

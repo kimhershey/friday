@@ -44,6 +44,8 @@ class LimitTracker:
         self._recent_calls: list[str] = []
         self._sequence_warned = False
         self._warning_pending = False
+        # 이번 턴에 성공한 호출의 서명. 같은 호출은 실패했을 때만 다시 실행합니다.
+        self._succeeded: set[str] = set()
 
     @property
     def elapsed_seconds(self) -> float:
@@ -108,6 +110,27 @@ class LimitTracker:
             self._sequence_warned = True
             self._warning_pending = True
         return None
+
+    def has_succeeded(self, call: ToolCall) -> bool:
+        """
+        같은 도구를 같은 인자로 이번 턴에 이미 불러 성공했는지 봅니다.
+
+        @param call: 모델이 요청한 도구 호출
+        @returns 성공한 적이 있으면 True. 그러면 다시 실행하지 않습니다.
+        """
+        return _signature(call) in self._succeeded
+
+    def record_result(self, call: ToolCall, *, is_error: bool, is_repeatable: bool = False) -> None:
+        """
+        도구 호출의 결과를 적어 둡니다. 성공한 호출만 다시 실행하지 않도록 기억합니다.
+
+        @param call: 실행한 도구 호출
+        @param is_error: 실패했는지
+        @param is_repeatable: 성공했어도 같은 호출을 다시 실행해도 되는지(조회, 지금 화면에 따른 조작)
+        """
+        if is_error or is_repeatable:
+            return
+        self._succeeded.add(_signature(call))
 
     def take_repeat_warning(self) -> bool:
         """
