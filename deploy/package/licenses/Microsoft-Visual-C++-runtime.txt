@@ -1,0 +1,18 @@
+Microsoft Visual C++ runtime libraries
+
+The folders runtime\pgsql\bin and runtime\llama may contain Microsoft Visual
+C++ runtime libraries (for example vcruntime140.dll, vcruntime140_1.dll and
+msvcp140.dll). PostgreSQL and llama-server need them to run. They are
+redistributable files of Microsoft Visual Studio ("Distributable Code") and
+are placed next to the programs that use them, unmodified, following
+Microsoft's guidance for app-local deployment:
+
+    https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+
+These libraries are not open source. They are licensed under the Microsoft
+Visual Studio license terms:
+
+    https://visualstudio.microsoft.com/license-terms/
+
+They are separate works from FRIDAY and are loaded only by the bundled
+PostgreSQL and llama-server programs, which run as their own processes.

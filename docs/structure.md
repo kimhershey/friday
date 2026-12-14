@@ -145,6 +145,8 @@ deploy/
   steps/         단계 하나하나(준비물, .env와 비밀 값, 웹 빌드, DB, 저장 폴더, 자동 시작, 깨우기 타이머)
   commands.py, postgres_admin.py  바깥 프로그램을 부르는 한 곳, PostgreSQL에 계정과 데이터베이스를 만드는 어댑터
   windows/       install.ps1, 작업 스케줄러(schtasks)와 전원 설정(powercfg) 어댑터
+  package/       설치 파일 만들기(`python -m deploy.package`): 런타임 패키지를 모으고 Inno Setup으로 묶음. 설치된 프라이데이에는 담지 않음
+  windows/launcher/, windows/installer/  Friday.exe의 소스(C#), 설치 스크립트(friday.iss), 설치 시험(smoke_test.ps1)
 web/src/
   app/           페이지 진입(주 화면 `/`, 상태 표시 화면 `/overlay`), 라우팅, API route
   features/<domain>/{components,hooks,lib,services,types}

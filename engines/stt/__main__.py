@@ -7,11 +7,13 @@
 모델은 그 뒤에 올립니다. 모델을 올리지 못하면 0이 아닌 코드로 끝나고, 다시 띄우는 일은 작업 실행기가 합니다.
 """
 
+import logging
 import sys
 
 from engines.serve import serve_engine
 from engines.stt.app import create_app
 from engines.stt.faster_whisper_engine import FasterWhisperEngine, WhisperOptions
+from engines.stt.gpu_libraries import choose_device
 from shared.config.settings import (
     LoggingSettings,
     SpeechLinkSettings,
@@ -19,6 +21,8 @@ from shared.config.settings import (
     VoiceSettings,
 )
 from shared.logging.setup import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def build_engine(settings: SttEngineSettings) -> FasterWhisperEngine:
@@ -28,9 +32,16 @@ def build_engine(settings: SttEngineSettings) -> FasterWhisperEngine:
     @param settings: 음성 인식 서버의 설정
     @returns: 음성 인식 엔진
     """
+    # auto일 때 GPU 라이브러리가 없으면 CPU로 돌립니다(없는 채 GPU로 올리면 받아 적다가 죽습니다).
+    device, missing = choose_device(settings.device)
+    if missing:
+        logger.warning(
+            "GPU 라이브러리를 찾지 못해 음성 인식을 CPU로 돌립니다: %s", ", ".join(missing)
+        )
+
     options = WhisperOptions(
         model=settings.model,
-        device=settings.device,
+        device=device,
         compute_type=settings.compute_type,
         cache_dir=settings.resolved_model_cache_dir,
         language=settings.language or None,

@@ -581,6 +581,7 @@ class SttEngineSettings(FridaySettings):
     model_cache_dir: Path = Path("var/stt-model")
     # 돌릴 장치(auto, cuda, cpu)와 셈의 정밀도(default, float16, int8 등).
     # auto는 GPU를 쓸 수 있으면 GPU로, 아니면 CPU로 돌립니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+    # Windows에서는 auto일 때 cuBLAS와 cuDNN을 찾지 못하면 CPU로 돌립니다(engines/stt/gpu_libraries.py).
     device: Annotated[str, Field(min_length=1)] = "auto"
     compute_type: Annotated[str, Field(min_length=1)] = "default"
     # 받아 적는 말의 언어 부호. 비우면 모델이 알아냅니다.

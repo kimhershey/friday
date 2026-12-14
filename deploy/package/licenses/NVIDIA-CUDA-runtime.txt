@@ -1,0 +1,15 @@
+NVIDIA CUDA runtime libraries
+
+The folder runtime\llama contains NVIDIA CUDA runtime libraries (for example
+cudart64_12.dll, cublas64_12.dll and cublasLt64_12.dll). They are
+redistributable components of the NVIDIA CUDA Toolkit and are distributed
+here unmodified, as published with the llama.cpp Windows release, so that
+llama-server can run on NVIDIA GPUs.
+
+These libraries are not open source. They are licensed under the NVIDIA
+Software License Agreement and the CUDA Supplement:
+
+    https://docs.nvidia.com/cuda/eula/index.html
+
+They are separate programs from FRIDAY. FRIDAY starts llama-server as its own
+process and talks to it over a local network port.
