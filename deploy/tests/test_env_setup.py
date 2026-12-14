@@ -16,6 +16,7 @@ from deploy.env_file import (
     missing_secrets,
     read_values,
     repeated_tokens,
+    set_values,
 )
 from deploy.step import StepStatus
 from deploy.steps.env_setup import EnvFileStep
@@ -129,3 +130,44 @@ async def test_repeated_tokens_are_left_for_the_user(tmp_path: Path) -> None:
 
     assert result.status is StepStatus.ACTION
     assert (tmp_path / ".env").read_text(encoding="utf-8") == text
+
+
+def test_set_values_replaces_existing_lines_and_appends_new_ones() -> None:
+    changed = set_values(_EXAMPLE, {"FRIDAY_DB_HOST": "localhost", "FRIDAY_ENV": "production"})
+
+    values = read_values(changed)
+    assert values["FRIDAY_DB_HOST"] == "localhost"
+    assert values["FRIDAY_ENV"] == "production"
+    # 주석과 다른 줄은 그대로입니다.
+    assert "# DB" in changed
+    assert "# FRIDAY_ENGINE_LLAMA_SERVER_PATH=" in changed
+
+
+async def test_first_values_are_written_only_when_the_env_file_is_created(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text(_EXAMPLE, encoding="utf-8")
+    data_dir = tmp_path / "data"
+    step = EnvFileStep(
+        env_path=data_dir / ".env",
+        example_path=tmp_path / ".env.example",
+        make_token=lambda: "token",
+        make_password=lambda: "made-password",
+        first_values=lambda: {"FRIDAY_DB_PORT": "55432", "FRIDAY_DB_HOST": "localhost"},
+    )
+
+    # 1) 처음 만들 때는 데이터 폴더도 만들고, 설치 방식에 맞는 값을 적습니다.
+    result = await step.apply()
+
+    assert result.status is StepStatus.DONE
+    values = read_values((data_dir / ".env").read_text(encoding="utf-8"))
+    assert values["FRIDAY_DB_PORT"] == "55432"
+    assert values["FRIDAY_DB_HOST"] == "localhost"
+    assert values["FRIDAY_DB_PASSWORD"] == "made-password"
+
+    # 2) 이미 있는 .env의 값은 사용자가 고쳤을 수 있으므로 다시 적지 않습니다.
+    edited = (data_dir / ".env").read_text(encoding="utf-8").replace("55432", "55440")
+    (data_dir / ".env").write_text(edited.replace("made-password", ""), encoding="utf-8")
+
+    await step.apply()
+
+    values = read_values((data_dir / ".env").read_text(encoding="utf-8"))
+    assert values["FRIDAY_DB_PORT"] == "55440"

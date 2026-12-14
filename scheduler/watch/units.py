@@ -10,6 +10,7 @@
 import shutil
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from scheduler.settings import SchedulerSettings
 from scheduler.watch.registry import ExecutionUnitSpec, UnitRegistry
@@ -28,12 +29,16 @@ class UnitCommandError(RuntimeError):
     """실행 단위의 실행 방법을 정하지 못했을 때의 오류."""
 
 
-def _default_web_command(host: str, port: int) -> tuple[str, ...]:
+def _default_web_command(host: str, port: int, configured_node: Path | None) -> tuple[str, ...]:
     """
     웹 서버의 기본 실행 방법. 셸이나 npm을 거치지 않고 node로 직접 띄워,
     멈출 때 자식 프로세스가 남지 않게 합니다.
+
+    @param host: 웹 서버가 들을 주소
+    @param port: 웹 서버가 들을 포트
+    @param configured_node: 설정에서 정한 Node.js의 위치(함께 설치된 것 포함). 없으면 PATH에서 찾습니다.
     """
-    node_path = shutil.which("node")
+    node_path = str(configured_node) if configured_node is not None else shutil.which("node")
     if node_path is None:
         raise UnitCommandError(
             "node를 찾지 못했습니다. Node.js를 설치하거나 실행 방법을 지정하세요."
@@ -83,7 +88,7 @@ def build_default_registry(
     )
 
     # EU-01 웹 서버.
-    web_command = watch.web_command or _default_web_command(web.host, web.port)
+    web_command = watch.web_command or _default_web_command(web.host, web.port, watch.node_path)
     registry.register(
         ExecutionUnitSpec(
             unit_id="EU-01",

@@ -27,6 +27,7 @@ class FakeRunner:
         self._answer = answer
         self.calls: list[list[str]] = []
         self.cwds: list[Path | None] = []
+        self.quiet_calls: list[list[str]] = []
 
     def find(self, name: str) -> str | None:
         return self._programs.get(name)
@@ -44,6 +45,19 @@ class FakeRunner:
         if self._answer is None:
             return CommandResult(exit_code=0, output="")
         return self._answer(argv)
+
+    async def run_without_output(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout_seconds: float = 60.0,
+    ) -> CommandResult:
+        # 출력을 받지 않는 부름도 같은 자리에 적습니다. 출력은 늘 비어 있습니다.
+        result = await self.run(argv, cwd=cwd, env=env, timeout_seconds=timeout_seconds)
+        self.quiet_calls.append(list(argv))
+        return CommandResult(exit_code=result.exit_code, output="")
 
 
 def ok(output: str = "") -> CommandResult:

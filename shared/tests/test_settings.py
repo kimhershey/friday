@@ -12,8 +12,11 @@ from pydantic import ValidationError
 from shared.config.settings import (
     AgentStatusSettings,
     BackendEndpointSettings,
+    BackupSettings,
+    DatabaseServerSettings,
     DatabaseSettings,
     GpuSettings,
+    InferenceServerSettings,
     LoggingSettings,
     SpeechServerSettings,
     SttEngineSettings,
@@ -185,3 +188,63 @@ def test_the_emergency_stop_key_cannot_be_left_empty() -> None:
 def test_one_key_cannot_do_two_things() -> None:
     with pytest.raises(ValidationError):
         AgentStatusSettings(hotkey_call="ctrl+alt+m")
+
+
+def _bundle(tmp_path: Path, *programs: str) -> Path:
+    """프로그램 몇 개가 놓인 런타임 폴더를 만듭니다."""
+    runtime = tmp_path / "runtime"
+    for program in programs:
+        target = runtime / program
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("", encoding="utf-8")
+    return runtime
+
+
+def test_bundled_programs_are_the_defaults_when_installed_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _bundle(
+        tmp_path, "llama/llama-server", "node/node", "pgsql/bin/pg_dump", "pgsql/bin/pg_restore"
+    )
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(runtime))
+    # .env에 빈 값으로 적혀 있어도 함께 설치된 것을 씁니다.
+    monkeypatch.setenv("FRIDAY_ENGINE_LLAMA_SERVER_PATH", "")
+    monkeypatch.setenv("FRIDAY_WATCH_NODE_PATH", " ")
+    monkeypatch.setenv("FRIDAY_DB_SERVER_BIN_DIR", "")
+
+    assert (
+        InferenceServerSettings(_env_file=None).llama_server_path == runtime / "llama/llama-server"
+    )
+    assert WatchSettings(_env_file=None).node_path == runtime / "node/node"
+    backup = BackupSettings(_env_file=None)
+    assert backup.pg_dump_path == str(runtime / "pgsql/bin/pg_dump")
+    assert backup.pg_restore_path == str(runtime / "pgsql/bin/pg_restore")
+    server = DatabaseServerSettings(_env_file=None)
+    assert server.bin_dir == runtime / "pgsql/bin"
+    assert server.is_managed is True
+
+
+def test_configured_locations_win_over_bundled_programs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _bundle(tmp_path, "llama/llama-server", "pgsql/bin/pg_dump")
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(runtime))
+    own_server = tmp_path / "own" / "llama-server"
+    own_dump = str(tmp_path / "own" / "pg_dump")
+
+    engine = InferenceServerSettings(llama_server_path=own_server, _env_file=None)
+    backup = BackupSettings(pg_dump_path=own_dump, _env_file=None)
+
+    assert engine.llama_server_path == own_server
+    assert backup.pg_dump_path == own_dump
+
+
+def test_nothing_is_bundled_when_running_from_the_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FRIDAY_RUNTIME_DIR", raising=False)
+
+    assert InferenceServerSettings(_env_file=None).llama_server_path is None
+    assert WatchSettings(_env_file=None).node_path is None
+    assert BackupSettings(_env_file=None).pg_dump_path == "pg_dump"
+    assert DatabaseServerSettings(_env_file=None).is_managed is False

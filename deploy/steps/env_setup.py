@@ -5,7 +5,7 @@
 """
 
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from deploy.env_file import (
@@ -13,6 +13,7 @@ from deploy.env_file import (
     fill_values,
     missing_secrets,
     repeated_tokens,
+    set_values,
 )
 from deploy.step import StepResult, StepStatus
 from shared.protocol.service_token import generate_service_token
@@ -34,6 +35,7 @@ class EnvFileStep:
     @param example_path: `.env.example`의 위치
     @param make_token: 서비스 토큰을 만드는 함수
     @param make_password: DB 암호를 만드는 함수
+    @param first_values: `.env`를 처음 만들 때만 예시의 값 대신 적을 값을 주는 함수. 이미 있는 `.env`는 건드리지 않습니다.
     """
 
     id = "env"
@@ -47,11 +49,13 @@ class EnvFileStep:
         example_path: Path,
         make_token: Callable[[], str] = generate_service_token,
         make_password: Callable[[], str] = _generate_password,
+        first_values: Callable[[], Mapping[str, str]] | None = None,
     ) -> None:
         self._env_path = env_path
         self._example_path = example_path
         self._make_token = make_token
         self._make_password = make_password
+        self._first_values = first_values
 
     async def check(self) -> StepResult:
         """`.env`가 있고 비밀 값이 모두 채워져 있는지 봅니다."""
@@ -85,12 +89,17 @@ class EnvFileStep:
         if repeated:
             return await self.check()
 
-        # 3) 비어 있는 값만 만들어 넣습니다.
+        # 3) 처음 만들 때는 설치 방식에 맞는 값을 먼저 적습니다.
+        if created and self._first_values is not None:
+            text = set_values(text, self._first_values())
+
+        # 4) 비어 있는 값만 만들어 넣습니다.
         missing = missing_secrets(text)
         new_values = {
             key: self._make_password() if key == DATABASE_PASSWORD_KEY else self._make_token()
             for key in missing
         }
+        self._env_path.parent.mkdir(parents=True, exist_ok=True)
         self._env_path.write_text(fill_values(text, new_values), encoding=_ENCODING)
 
         made = ".env를 만들고 " if created else ""

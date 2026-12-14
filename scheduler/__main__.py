@@ -3,7 +3,8 @@
 @description 작업 실행기 본체(EU-04)의 실행 진입점입니다. 저장소 루트에서 `python -m scheduler`로 띄웁니다.
 @module scheduler.__main__
 
-뜰 때 DB의 변경 이력을 최신으로 올린 뒤, 프로세스 감시, GPU 관리자, 작업 큐, 예약 시계 등을 함께 돌립니다.
+뜰 때 내장 DB(함께 설치된 PostgreSQL)가 있으면 띄우고 DB의 변경 이력을 최신으로 올린 뒤,
+프로세스 감시, GPU 관리자, 작업 큐, 예약 시계 등을 함께 돌립니다. 끝날 때 내장 DB를 내립니다.
 """
 
 import asyncio
@@ -13,9 +14,11 @@ from types import FrameType
 
 from scheduler.assembly import build_scheduler_parts
 from scheduler.settings import SchedulerSettings, load_scheduler_settings
-from scheduler.startup import prepare_database
+from scheduler.startup import prepare_database, start_database_server, stop_database_server
 from shared.db.migrate import upgrade_all
 from shared.logging.setup import configure_logging
+from shared.system.commands import SubprocessRunner
+from shared.system.postgres_server import build_postgres_server
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +53,22 @@ async def run(settings: SchedulerSettings) -> None:
     _install_stop_signals(stop_event)
     logger.info("작업 실행기 시작")
     database_url = settings.database.url
+    database_server = build_postgres_server(
+        server=settings.database_server,
+        database=settings.database,
+        logging=settings.logging,
+        runner=SubprocessRunner(),
+    )
     try:
+        # 함께 설치된 PostgreSQL이 있으면 먼저 띄웁니다.
+        await start_database_server(database_server)
         # 백엔드를 띄우기 전에 DB의 변경 이력을 최신으로 올립니다.
         await prepare_database(lambda: upgrade_all(database_url), settings.startup, stop_event)
         await parts.run(stop_event)
     finally:
         await parts.aclose()
+        # 띄운 실행 단위가 모두 내려간 뒤에 DB를 내립니다.
+        await stop_database_server(database_server)
         logger.info("작업 실행기 종료")
 
 

@@ -20,6 +20,7 @@ from shared.config.settings import (
     AutoScoreSettings,
     BackendEndpointSettings,
     BackupSettings,
+    DatabaseServerSettings,
     DatabaseSettings,
     EngineLinkSettings,
     FeedbackSettings,
@@ -172,6 +173,8 @@ def build_scheduler_settings(**overrides: Any) -> SchedulerSettings:
         "auto_score": AutoScoreSettings(_env_file=None),
         "backup": BackupSettings(_env_file=None),
         "startup": StartupSettings(_env_file=None),
+        # 시험에서는 내장 DB를 띄우지 않습니다.
+        "database_server": DatabaseServerSettings(enabled=False, _env_file=None),
     }
     values.update(overrides)
     return SchedulerSettings(**values)

@@ -18,7 +18,13 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
-from shared.config.paths import PROJECT_ROOT, resolve_project_path
+from shared.config.paths import (
+    DATA_ROOT,
+    bundled_directory,
+    bundled_program,
+    prefer_bundled_program,
+    resolve_project_path,
+)
 from shared.domain.display import MarkMonitor
 from shared.domain.hotkey import parse_key_combo
 from shared.domain.listening import WakeMatch
@@ -72,11 +78,19 @@ def ensure_loopback_host(host: str) -> str:
     return host
 
 
+# 함께 설치된 런타임 폴더 안에서 프로그램이 놓이는 곳. 설치 파일을 만드는 쪽(deploy.package)과 같은 값입니다.
+_BUNDLED_POSTGRES = "pgsql/bin"
+_BUNDLED_LLAMA = "llama"
+_BUNDLED_NODE = "node"
+_LLAMA_SERVER_PROGRAM = "llama-server"
+_NODE_PROGRAM = "node"
+
+
 class FridaySettings(BaseSettings):
-    """모든 설정 묶음의 공통 기반. 저장소 루트의 .env와 프로세스 환경변수를 읽습니다."""
+    """모든 설정 묶음의 공통 기반. 데이터 폴더(따로 정하지 않았으면 저장소 루트)의 .env와 프로세스 환경변수를 읽습니다."""
 
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / ".env",
+        env_file=DATA_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
         frozen=True,
@@ -155,6 +169,47 @@ class DatabaseSettings(FridaySettings):
             port=self.port,
             database=self.name,
         )
+
+
+class DatabaseServerSettings(FridaySettings):
+    """
+    프라이데이가 직접 띄우고 내리는 내장 PostgreSQL.
+
+    설치 파일로 설치하면 PostgreSQL이 함께 놓이고, 작업 실행기가 뜰 때 띄우고 끝날 때 내립니다.
+    저장소를 받아 그대로 돌릴 때처럼 함께 설치된 것이 없으면 쓰지 않고, 따로 깔아 둔 PostgreSQL에 접속합니다.
+
+    @param enabled: 내장 PostgreSQL을 쓸지. 따로 깔아 둔 PostgreSQL을 쓰려면 false로 둡니다.
+    @param bin_dir: PostgreSQL의 프로그램(`pg_ctl`, `initdb`)이 있는 폴더. 비워 두면 함께 설치된 것을 씁니다.
+    @param data_dir: DB의 자료가 놓이는 폴더
+    @param start_timeout_seconds: 뜨기를 기다리는 시간
+    @param stop_timeout_seconds: 내려가기를 기다리는 시간
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_DB_SERVER_")
+
+    enabled: bool = True
+    bin_dir: Path | None = Field(default_factory=lambda: bundled_directory(_BUNDLED_POSTGRES))
+    data_dir: Path = Path("var/pgdata")
+    start_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 60.0
+    stop_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
+
+    @field_validator("bin_dir", mode="before")
+    @classmethod
+    def _empty_bin_dir_is_bundled(cls, value: object) -> object:
+        # 비워 둔 환경변수는 함께 설치된 PostgreSQL로 읽습니다.
+        if isinstance(value, str) and not value.strip():
+            return bundled_directory(_BUNDLED_POSTGRES)
+        return value
+
+    @property
+    def is_managed(self) -> bool:
+        """프라이데이가 PostgreSQL을 직접 띄우고 내리는지."""
+        return self.enabled and self.bin_dir is not None
+
+    @property
+    def resolved_data_dir(self) -> Path:
+        """데이터 폴더 기준으로 푼 DB 자료의 폴더."""
+        return resolve_project_path(self.data_dir)
 
 
 class StorageSettings(FridaySettings):
@@ -1010,19 +1065,29 @@ class InferenceServerSettings(FridaySettings):
     """
     대화·시각 추론 서버(EU-08, llama.cpp 서버)를 띄우는 방법.
 
-    실행 파일의 위치는 PC마다 다르므로 환경변수로 받습니다. 비워 두면 추론 서버를 띄우지 않고,
-    대화 모델의 가져오기는 시험 적재에서 멈춥니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5).
+    실행 파일의 위치는 PC마다 다르므로 환경변수로 받습니다. 비워 두면 함께 설치된 llama-server를 쓰고,
+    그것도 없으면 추론 서버를 띄우지 않아 대화 모델의 가져오기는 시험 적재에서 멈춥니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5).
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_ENGINE_")
 
-    llama_server_path: Path | None = None
+    llama_server_path: Path | None = Field(
+        default_factory=lambda: bundled_program(_BUNDLED_LLAMA, _LLAMA_SERVER_PROGRAM)
+    )
     llama_server_args: list[str] = ["--n-gpu-layers", "999", "--jinja"]
     load_timeout_seconds: Annotated[float, Field(gt=0)] = 300.0
     reconcile_seconds: Annotated[float, Field(gt=0, le=60)] = 2.0
     nvidia_smi_path: Path | None = None
 
-    @field_validator("llama_server_path", "nvidia_smi_path", mode="before")
+    @field_validator("llama_server_path", mode="before")
+    @classmethod
+    def _empty_llama_server_is_bundled(cls, value: object) -> object:
+        # 비워 둔 환경변수는 함께 설치된 llama-server로 읽습니다. 함께 설치된 것이 없으면 None입니다.
+        if isinstance(value, str) and not value.strip():
+            return bundled_program(_BUNDLED_LLAMA, _LLAMA_SERVER_PROGRAM)
+        return value
+
+    @field_validator("nvidia_smi_path", mode="before")
     @classmethod
     def _empty_path_is_none(cls, value: object) -> object:
         # 비워 둔 환경변수가 현재 디렉터리로 읽히지 않게 합니다.
@@ -1051,6 +1116,12 @@ class BackupSettings(FridaySettings):
     keep: Annotated[int, Field(ge=1, le=365)] = 7
     tick_seconds: Annotated[float, Field(gt=0, le=3600)] = 300.0
     timeout_seconds: Annotated[float, Field(gt=0, le=86400)] = 1800.0
+
+    @field_validator("pg_dump_path", "pg_restore_path")
+    @classmethod
+    def _prefer_bundled_postgres(cls, value: str) -> str:
+        # 이름만 적혀 있으면 함께 설치된 PostgreSQL의 프로그램을 씁니다. 내장 DB와 같은 판이어야 하기 때문입니다.
+        return prefer_bundled_program(_BUNDLED_POSTGRES, value)
 
 
 class StartupSettings(FridaySettings):
@@ -1089,6 +1160,10 @@ class WatchSettings(FridaySettings):
     failure_window_seconds: Annotated[float, Field(gt=0)] = 300.0
     stop_timeout_seconds: Annotated[float, Field(gt=0)] = 10.0
     web_command: list[str] | None = None
+    # 웹 서버를 띄울 Node.js의 위치. 비워 두면 함께 설치된 것을 쓰고, 그것도 없으면 PATH에서 찾습니다.
+    node_path: Path | None = Field(
+        default_factory=lambda: bundled_program(_BUNDLED_NODE, _NODE_PROGRAM)
+    )
     backend_command: list[str] | None = None
     agent_command: list[str] | None = None
     # 뜰 때마다 화면 토큰을 만들어 웹 서버와 호스트 에이전트에 줄지(NF-08). 끄면 이 PC의 어느 브라우저로도
@@ -1098,3 +1173,11 @@ class WatchSettings(FridaySettings):
     failure_dialog_enabled: bool = True
     # 같은 구성 요소의 알림 창을 다시 띄우기까지 두는 간격(초). 계속 멈추는 동안 창이 몇 분마다 뜨지 않게 합니다.
     failure_dialog_repeat_seconds: Annotated[float, Field(ge=0)] = 3600.0
+
+    @field_validator("node_path", mode="before")
+    @classmethod
+    def _empty_node_path_is_bundled(cls, value: object) -> object:
+        # 비워 둔 환경변수는 함께 설치된 Node.js로 읽습니다. 함께 설치된 것이 없으면 None입니다.
+        if isinstance(value, str) and not value.strip():
+            return bundled_program(_BUNDLED_NODE, _NODE_PROGRAM)
+        return value

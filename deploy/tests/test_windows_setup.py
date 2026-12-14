@@ -108,6 +108,24 @@ def test_logon_task_uses_the_running_python_and_the_logged_on_user(tmp_path: Pat
     assert current_windows_user({"USERNAME": "solo"}) == "solo"
 
 
+def test_logon_task_starts_the_installed_launcher_when_there_is_one(tmp_path: Path) -> None:
+    # 설치 파일로 설치한 프라이데이는 실행 파일이 자기 위치를 환경변수로 알려 줍니다.
+    environment = {
+        "USERNAME": "tester",
+        "FRIDAY_LAUNCHER_PATH": "C:\\Users\\tester\\AppData\\Local\\Programs\\Friday\\Friday.exe",
+    }
+
+    task = build_friday_logon_task(tmp_path, environment)
+
+    assert task.command.endswith("Friday.exe")
+    assert task.arguments == ""
+    assert task.working_directory == "C:\\Users\\tester\\AppData\\Local\\Programs\\Friday"
+    # 인자가 없는 작업은 인자의 줄 없이 적고, 다시 읽으면 빈 인자로 읽힙니다.
+    xml = build_task_xml(task)
+    assert "<Arguments>" not in xml
+    assert read_task_action(xml) == (task.command, "", task.working_directory)
+
+
 async def test_register_hands_schtasks_a_utf16_xml_file() -> None:
     seen: dict[str, str] = {}
 

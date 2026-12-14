@@ -1,7 +1,9 @@
 """
 @file startup.py
-@description 작업 실행기 — 뜰 때 DB의 변경 이력을 최신으로 올립니다. 새 버전을 받은 뒤에 따로 명령을 돌리지 않아도 됩니다.
+@description 작업 실행기 — 뜰 때 내장 DB를 띄우고 DB의 변경 이력을 최신으로 올립니다. 새 버전을 받은 뒤에 따로 명령을 돌리지 않아도 됩니다.
 @module scheduler.startup
+
+설치 파일로 설치한 프라이데이는 PostgreSQL을 함께 놓습니다. 그때는 작업 실행기가 뜰 때 띄우고 끝날 때 내립니다.
 
 작업 실행기가 가장 먼저 뜨고 백엔드를 띄우므로, 백엔드가 뜨기 전에 여기서 올립니다.
 DB가 아직 뜨지 않았으면 정해 둔 시간까지 다시 해 보고, 그래도 안 되면 올리지 못한 채로 시작합니다.
@@ -16,6 +18,7 @@ from collections.abc import Callable
 from alembic.util.exc import CommandError
 
 from shared.config.settings import StartupSettings
+from shared.system.postgres_server import PostgresServer, PostgresServerError
 
 logger = logging.getLogger(__name__)
 
@@ -63,3 +66,42 @@ async def prepare_database(
 
     logger.error("DB의 변경 이력을 올리지 못한 채로 시작합니다")
     return False
+
+
+async def start_database_server(server: PostgresServer | None) -> bool:
+    """
+    내장 DB를 띄웁니다. 띄우지 못해도 작업 실행기는 이어서 뜨고, 시스템 판의 데이터베이스 줄에 문제가 보입니다.
+
+    @param server: 내장 DB의 어댑터. 프라이데이가 DB를 직접 띄우지 않는 설치면 None
+    @returns: 떠 있으면 True. 내장 DB를 쓰지 않거나 띄우지 못했으면 False
+    """
+    if server is None:
+        return False
+    if not server.is_initialized:
+        logger.error(
+            "내장 DB의 자료 폴더가 아직 없습니다. 프라이데이의 실행 파일로 시작하면 처음에 만듭니다"
+        )
+        return False
+    try:
+        await server.start()
+    except PostgresServerError as error:
+        logger.error("%s", error)
+        return False
+    logger.info("내장 DB를 띄웠습니다")
+    return True
+
+
+async def stop_database_server(server: PostgresServer | None) -> None:
+    """
+    내장 DB를 내립니다. 내리지 못해도 오류를 올리지 않고 로그에 남깁니다.
+
+    @param server: 내장 DB의 어댑터. 프라이데이가 DB를 직접 띄우지 않는 설치면 None
+    """
+    if server is None or not server.is_initialized:
+        return
+    try:
+        await server.stop()
+    except PostgresServerError as error:
+        logger.error("%s", error)
+        return
+    logger.info("내장 DB를 내렸습니다")

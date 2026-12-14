@@ -84,3 +84,27 @@ def fill_values(text: str, new_values: Mapping[str, str]) -> str:
     # 예시 파일에 줄이 없던 변수는 끝에 더합니다.
     lines.extend(f"{key}={value}" for key, value in remaining.items())
     return "\n".join(lines) + "\n"
+
+
+def set_values(text: str, values: Mapping[str, str]) -> str:
+    """
+    변수의 값을 바꿔 적습니다. 값이 이미 있어도 바꾸고, 줄이 없는 변수는 끝에 더합니다.
+
+    `.env`를 처음 만들 때 예시 파일의 값을 설치 방식에 맞는 값으로 바꾸는 데 씁니다.
+
+    @param text: `.env`의 내용
+    @param values: 변수 이름과 적을 값
+    @returns: 바꾼 뒤의 내용. 주석과 줄의 순서는 그대로입니다.
+    """
+    remaining = dict(values)
+    lines: list[str] = []
+    for line in text.splitlines():
+        match = _ASSIGNMENT.match(line.strip())
+        if match is None or match.group("key") not in remaining:
+            lines.append(line)
+            continue
+        key = match.group("key")
+        lines.append(f"{key}={remaining.pop(key)}")
+
+    lines.extend(f"{key}={value}" for key, value in remaining.items())
+    return "\n".join(lines) + "\n"

@@ -20,6 +20,7 @@ from pathlib import Path, PureWindowsPath
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
+from shared.config.paths import LAUNCHER_PATH_VARIABLE
 from shared.system.commands import CommandRunner
 
 _PROGRAM = "schtasks"
@@ -63,8 +64,7 @@ _TASK_TEMPLATE = """<?xml version="1.0" encoding="UTF-16"?>
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>{command}</Command>
-      <Arguments>{arguments}</Arguments>
+      <Command>{command}</Command>{arguments_element}
       <WorkingDirectory>{working_directory}</WorkingDirectory>
     </Exec>
   </Actions>
@@ -107,12 +107,26 @@ def current_windows_user(environment: Mapping[str, str]) -> str:
 
 def build_friday_logon_task(project_root: Path, environment: Mapping[str, str]) -> LogonTask:
     """
-    로그온하면 작업 실행기를 띄우는 작업을 만듭니다. 지금 돌고 있는 Python으로 띄웁니다.
+    로그온하면 프라이데이를 띄우는 작업을 만듭니다.
+
+    설치 파일로 설치한 프라이데이는 실행 파일(`Friday.exe`)을 띄웁니다. 실행 파일이 데이터 폴더와 런타임
+    폴더를 알려 주고 내장 DB를 준비하기 때문입니다. 저장소를 받아 그대로 돌릴 때는 지금 돌고 있는
+    Python으로 작업 실행기를 띄웁니다.
 
     @param project_root: 저장소 루트
     @param environment: 환경변수
     @returns: 등록할 작업
     """
+    launcher = environment.get(LAUNCHER_PATH_VARIABLE, "").strip()
+    if launcher:
+        return LogonTask(
+            name=FRIDAY_TASK_NAME,
+            description=_FRIDAY_TASK_DESCRIPTION,
+            user=current_windows_user(environment),
+            command=launcher,
+            arguments="",
+            working_directory=str(PureWindowsPath(launcher).parent),
+        )
     return LogonTask(
         name=FRIDAY_TASK_NAME,
         description=_FRIDAY_TASK_DESCRIPTION,
@@ -154,11 +168,15 @@ def build_task_xml(task: LogonTask) -> str:
     @param task: 등록할 작업
     @returns: XML 글
     """
+    # 인자가 없으면 줄을 넣지 않습니다. 빈 줄은 작업 스케줄러가 받지 않을 수 있습니다.
+    arguments_element = ""
+    if task.arguments:
+        arguments_element = f"\n      <Arguments>{escape(task.arguments)}</Arguments>"
     return _TASK_TEMPLATE.format(
         description=escape(task.description),
         user=escape(task.user),
         command=escape(task.command),
-        arguments=escape(task.arguments),
+        arguments_element=arguments_element,
         working_directory=escape(task.working_directory),
     )
 

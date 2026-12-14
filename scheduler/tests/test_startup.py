@@ -1,15 +1,17 @@
 """
 @file test_startup.py
-@description 작업 실행기가 뜰 때 DB의 변경 이력을 올리는 준비가, DB가 늦게 뜨거나 이력이 맞지 않을 때 어떻게 하는지 확인합니다.
+@description 작업 실행기가 뜰 때 내장 DB를 띄우고 DB의 변경 이력을 올리는 준비가, DB가 늦게 뜨거나 이력이 맞지 않을 때 어떻게 하는지 확인합니다.
 @module scheduler.tests.test_startup
 """
 
 import asyncio
+from typing import cast
 
 from alembic.util.exc import CommandError
 
-from scheduler.startup import prepare_database
+from scheduler.startup import prepare_database, start_database_server, stop_database_server
 from shared.config.settings import StartupSettings
+from shared.system.postgres_server import PostgresServer, PostgresServerError
 
 
 def _settings(**values: object) -> StartupSettings:
@@ -89,3 +91,50 @@ async def test_stops_waiting_when_asked_to_stop() -> None:
     )
 
     assert done is False
+
+
+class _FakeServer:
+    """띄우고 내린 것을 적어 두는 내장 DB."""
+
+    def __init__(self, *, initialized: bool = True, fail: bool = False) -> None:
+        self.is_initialized = initialized
+        self.fail = fail
+        self.events: list[str] = []
+
+    async def start(self) -> None:
+        if self.fail:
+            raise PostgresServerError("내장 DB를 띄우지 못했습니다.")
+        self.events.append("start")
+
+    async def stop(self) -> None:
+        if self.fail:
+            raise PostgresServerError("내장 DB를 내리지 못했습니다.")
+        self.events.append("stop")
+
+
+async def test_bundled_database_is_started_and_stopped() -> None:
+    server = _FakeServer()
+
+    started = await start_database_server(cast(PostgresServer, server))
+    await stop_database_server(cast(PostgresServer, server))
+
+    assert started is True
+    assert server.events == ["start", "stop"]
+
+
+async def test_nothing_happens_without_a_bundled_database() -> None:
+    assert await start_database_server(None) is False
+    await stop_database_server(None)
+
+
+async def test_scheduler_keeps_going_when_the_bundled_database_does_not_start() -> None:
+    # 자료 폴더가 아직 없거나 띄우지 못해도 오류를 올리지 않습니다. 시스템 판에 문제가 보입니다.
+    not_created = _FakeServer(initialized=False)
+    broken = _FakeServer(fail=True)
+
+    assert await start_database_server(cast(PostgresServer, not_created)) is False
+    assert await start_database_server(cast(PostgresServer, broken)) is False
+    await stop_database_server(cast(PostgresServer, not_created))
+    await stop_database_server(cast(PostgresServer, broken))
+
+    assert not_created.events == []
