@@ -559,6 +559,7 @@ if sys.platform == "win32":
                 self.check_focus()
                 if self.drag == "auto":
                     self.check_drag()
+                    self.check_drag_across()
                 self.results["memory"] = self.measure(known)
             finally:
                 self.close_windows()
@@ -766,9 +767,9 @@ if sys.platform == "win32":
             handle = self.handle("panel-recent")
 
             def is_inside() -> bool:
-                rect = window_rect(handle)
-                center = rect[0] + rect[2] // 2
-                return bool(full[0] <= center < full[0] + full[2])
+                # 창의 크기와 배율은 왼쪽 위 귀퉁이가 놓인 모니터를 따릅니다.
+                left = window_rect(handle)[0]
+                return bool(full[0] <= left < full[0] + full[2])
 
             direction = -1 if full[0] < self.monitors[0]["full"][0] else 1
             for _ in range(40):
@@ -964,6 +965,94 @@ if sys.platform == "win32":
                 "제목 줄 안의 단추는 눌리고 창은 그대로",
                 clicked and window_rect(handle) == rect,
                 {"clicks": self.board.get("system").get("clicks"), "rect": window_rect(handle)},
+            )
+            _user32.SetCursorPos(*cursor_before)
+            self.board.tell("system", {"frame": {"place": None}})
+            time.sleep(4.0)
+
+        def check_drag_across(self) -> None:
+            """마우스로 배율이 다른 모니터까지 끌면 그 배율로 크기가 바뀌고, 잡은 곳이 마우스 아래에 남습니다."""
+            main_scale = self.monitors[0]["scale"]
+            other = next((m for m in self.monitors[1:] if m["scale"] != main_scale), None)
+            if other is None:
+                self.note("배율이 다른 모니터까지 끌기", True, "배율이 다른 모니터가 없어 건너뜀")
+                return
+            handle = self.handle("panel-system")
+            before = window_rect(handle)
+            cursor_before = cursor_position()
+            grab_css = (60, 18)
+            grab = (
+                before[0] + round(grab_css[0] * main_scale),
+                before[1] + round(grab_css[1] * main_scale),
+            )
+            target = (other["work"][0] + 400, other["work"][1] + 300)
+            _user32.SetCursorPos(*grab)
+            time.sleep(0.3)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, None)
+            try:
+                steps = 60
+                for step in range(1, steps + 1):
+                    _user32.SetCursorPos(
+                        grab[0] + (target[0] - grab[0]) * step // steps,
+                        grab[1] + (target[1] - grab[1]) * step // steps,
+                    )
+                    time.sleep(0.02)
+                time.sleep(0.4)
+                held = window_rect(handle)
+            finally:
+                _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, None)
+            time.sleep(1.5)
+            after = window_rect(handle)
+            cursor_after = cursor_position()
+            is_undisturbed = (
+                abs(cursor_after[0] - target[0]) <= 3 and abs(cursor_after[1] - target[1]) <= 3
+            )
+            frame = INITIAL_FRAMES["system"]
+            want_size = [
+                round(frame["width"] * other["scale"]),
+                round(frame["height"] * other["scale"]),
+            ]
+            want_origin = [
+                target[0] - round(grab_css[0] * other["scale"]),
+                target[1] - round(grab_css[1] * other["scale"]),
+            ]
+            report = self.board.get("system")
+            detail = {
+                "held": held,
+                "after": after,
+                "want_origin": want_origin,
+                "want_size": want_size,
+                "dpr": report.get("dpr"),
+                "undisturbed": is_undisturbed,
+            }
+            self.results["drag_across"] = detail
+            self.note(
+                "배율이 다른 모니터까지 끌면 그 배율로 크기가 바뀜",
+                abs(after[2] - want_size[0]) <= 2 and abs(after[3] - want_size[1]) <= 2,
+                detail,
+            )
+            self.note(
+                "끄는 동안 바뀐 크기가 놓은 뒤에도 그대로임",
+                held[2:] == after[2:]
+                and abs(held[0] - after[0]) <= 2
+                and abs(held[1] - after[1]) <= 2,
+                {"held": held, "after": after},
+            )
+            self.note(
+                "잡은 곳이 마우스 아래에 남음",
+                abs(after[0] - want_origin[0]) <= 3 and abs(after[1] - want_origin[1]) <= 3,
+                {"after": after[:2], "want": want_origin},
+            )
+            self.note(
+                "끌어 넘긴 창 안의 배율도 그 모니터의 배율",
+                abs(float(report.get("dpr", 0)) - other["scale"]) < 0.01,
+                report.get("dpr"),
+            )
+            color = self.shot("05-dragged-across-system", "system")
+            self.note(
+                "끌어 넘긴 뒤에도 그려짐(표식의 색)",
+                color is not None and is_close(color, MARKER_COLOR),
+                color,
             )
             _user32.SetCursorPos(*cursor_before)
             self.board.tell("system", {"frame": {"place": None}})
