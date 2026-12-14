@@ -26,6 +26,8 @@ MAX_PLACE = 100_000
 MAX_DRAG_RECTS = 40
 # 같은 쌓음에 든 창 사이의 틈(CSS 화소). 한 화면에 그리던 때의 판 사이 틈과 같습니다.
 STACK_GAP = 14
+# 소수 계산의 오차로 한 화소가 더해지지 않게 올림 전에 빼는 값.
+_ROUNDING_SLACK = 1e-6
 # 옮긴 창이 화면 밖으로 나가도 다시 잡을 수 있게 화면 안에 남기는 길이(CSS 화소).
 _KEEP_VISIBLE = 80
 _KEEP_TITLE = 40
@@ -263,8 +265,13 @@ def parse_drag_regions(payload: object) -> DragRegions | None:
 
 
 def _scaled(length: int, scale: float) -> int:
-    """CSS 화소의 길이를 실제 화소로 바꿉니다. 0이 되지 않게 합니다."""
-    return max(1, round(length * scale))
+    """
+    CSS 화소의 길이를 실제 화소로 바꿉니다. 0이 되지 않게 합니다.
+
+    반 화소로 떨어지면 올립니다(배율 150퍼센트에서 홀수 길이). 내리면 창이 내용보다 작아져 아래나 오른쪽
+    끝의 테두리가 잘립니다.
+    """
+    return max(1, math.ceil(length * scale - _ROUNDING_SLACK))
 
 
 def panel_size(frame: PanelFrame, scale: float) -> tuple[int, int]:

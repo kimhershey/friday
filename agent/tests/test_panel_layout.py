@@ -310,3 +310,11 @@ def test_the_size_of_a_window_follows_the_scale() -> None:
 
     assert panel_size(frame, 1.5) == (375, 104)
     assert panel_size(frame, 1.0) == (250, 69)
+
+
+def test_a_half_pixel_is_rounded_up_so_the_last_edge_is_not_cut() -> None:
+    # 배율 150퍼센트에서 홀수 길이는 반 화소로 떨어집니다(593 × 1.5 = 889.5).
+    frame = _frame("chat", width=593, height=297)
+
+    assert panel_size(frame, 1.5) == (890, 446)
+    assert panel_size(frame, 1.25) == (742, 372)
