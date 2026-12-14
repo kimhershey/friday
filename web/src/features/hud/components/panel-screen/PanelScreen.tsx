@@ -16,6 +16,7 @@ import { HostedChatPanel } from "@/features/hud/components/hosted-panels/HostedC
 import { HostedDock } from "@/features/hud/components/hosted-panels/HostedDock";
 import { HostedFloat } from "@/features/hud/components/hosted-panels/HostedFloat";
 import { HostedNotices } from "@/features/hud/components/hosted-panels/HostedNotices";
+import { HostedSideMonitorPanel } from "@/features/hud/components/hosted-panels/HostedSideMonitorPanel";
 import { HostedSidePanel } from "@/features/hud/components/hosted-panels/HostedSidePanel";
 
 type PanelScreenProps = {
@@ -31,6 +32,10 @@ type PanelScreenProps = {
 export function PanelScreen({ panelId }: PanelScreenProps): ReactNode {
   if (panelId === "system" || panelId === "recent") {
     return <HostedSidePanel panelId={panelId} />;
+  }
+  // 보조 모니터의 작업 판과 활동 기록 판(UI-11)
+  if (panelId === "side_jobs" || panelId === "side_activity") {
+    return <HostedSideMonitorPanel panelId={panelId} />;
   }
   if (panelId === "chat") {
     return <HostedChatPanel />;

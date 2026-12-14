@@ -13,6 +13,9 @@
   보이고, 주 모니터의 상태 표시 화면이 최대화 모드 내내 마크를 그립니다(막은 호출된 동안에만 화면이 그림).
 - 판을 비켜 둔 동안(UX-01)에는 판의 창과 보조 모니터의 화면을 감추고 마크만 남깁니다. 프라이데이 화면 하나로
   그릴 때는 마크도 그 창이 그리므로 비켜 두지 않습니다.
+- 판마다 창을 따로 띄우고 보조 모니터에 판을 띄우기로 골랐으면, 보조 모니터의 작업 판과 활동 기록 판도 저마다
+  작은 창으로 띄웁니다. 그 창들은 보조 모니터를 처음 자리의 기준으로 삼고, 보조 모니터의 화면은 조작 중인 창의
+  표시만 그립니다.
 창은 감췄을 때도 목록에 둡니다. 미리 만들어 두어야 호출됐을 때 바로 보입니다.
 """
 
@@ -23,6 +26,7 @@ from agent.status.display_messages import panel_key
 from agent.status.ports import DisplayWindow, WindowKind
 from shared.domain.display import (
     PANEL_WINDOW_IDS,
+    SIDE_PANEL_WINDOW_IDS,
     MarkMonitor,
     ScreenMode,
     SecondaryView,
@@ -131,14 +135,28 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
     # 2) 보조 모니터의 화면: 띄울 것을 골랐고 모니터가 더 있으면, 주 모니터 다음의 모니터에 둡니다.
     has_side_monitor = len(inputs.monitors) > _SIDE_MONITOR_INDEX
     if inputs.secondary is not SecondaryView.NONE and has_side_monitor:
+        side_monitor = inputs.monitors[_SIDE_MONITOR_INDEX]
         windows.append(
             DisplayWindow(
                 key=SIDE_WINDOW_KEY,
                 kind=WindowKind.SIDE,
-                rect=inputs.monitors[_SIDE_MONITOR_INDEX],
+                rect=side_monitor,
                 is_visible=shows_panels,
             )
         )
+        # 판마다 창을 따로 띄우면 보조 모니터의 판도 저마다 작은 창으로 띄워 끌어 옮길 수 있게 합니다.
+        # 창의 자리는 내용을 듣고 정하므로, 여기서는 처음 자리를 재는 보조 모니터만 알립니다.
+        has_side_panels = inputs.secondary is SecondaryView.PANELS
+        if inputs.uses_panel_windows and has_side_panels:
+            windows.extend(
+                DisplayWindow(
+                    key=panel_key(panel_id),
+                    kind=WindowKind.PANEL,
+                    rect=side_monitor,
+                    is_visible=shows_panels,
+                )
+                for panel_id in SIDE_PANEL_WINDOW_IDS
+            )
 
     # 3) 상태 표시 화면: 모니터마다 하나. 최대화 모드의 주 모니터는 프라이데이 화면이 대신 그립니다.
     #    판마다 창을 따로 띄울 때는 프라이데이 화면이 없으므로, 주 모니터의 상태 표시 화면을 최대화 모드

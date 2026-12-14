@@ -234,6 +234,23 @@ def test_a_moved_window_leaves_its_stack_and_uses_the_scale_of_its_monitor() -> 
     assert rects["panel-recent"].top == 42
 
 
+def test_each_unmoved_window_sits_at_the_home_of_its_own_monitor() -> None:
+    home = PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="left")
+    frames = {
+        "panel-system": _frame("system", home=home),
+        "panel-side_jobs": _frame("side_jobs", home=home),
+    }
+
+    # 보조 모니터의 판은 보조 모니터에서, 나머지는 기본 모니터에서 처음 자리를 잽니다.
+    spots = place_panels(frames, _MAIN, _area_at, homes={"panel-side_jobs": _LEFT})
+
+    assert spots["panel-system"].rect == ScreenRect(left=36, top=126, width=450, height=300)
+    assert spots["panel-system"].scale == 1.5
+    # 쌓음의 이름이 같아도 모니터가 다르면 서로 이어 놓지 않습니다.
+    assert spots["panel-side_jobs"].rect == ScreenRect(left=-1056, top=84, width=300, height=200)
+    assert spots["panel-side_jobs"].scale == 1.0
+
+
 def test_a_window_whose_monitor_is_gone_returns_home() -> None:
     rects = layout_panels({"panel-chat": _frame("chat", place=(9000, 100))}, _MAIN, _area_at)
 

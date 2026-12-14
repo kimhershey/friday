@@ -1,0 +1,10 @@
+/* 보조 모니터의 작업 판과 활동 기록 판을 따로 띄운 창 안의 자리 잡기(UI-11, UX-01~03). */
+
+/* 판의 내용이 길면 판 안에서 굴린다. 창의 높이 한도는 창을 그리는 틀이 모니터의 크기에서 센다. */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-accent-rgb), 0.4) transparent;
+}

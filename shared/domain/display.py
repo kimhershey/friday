@@ -117,15 +117,25 @@ PANEL_WINDOW_IDS: tuple[str, ...] = (
     "setup",
 )
 
+# 보조 모니터에 판마다 따로 띄우는 작은 창의 이름(UI-11, UX-01~03). 보조 모니터에 판을 띄우기로 골랐을 때만 둡니다.
+# 기능 창(jobs, activity)과 이름이 겹치지 않게 앞에 side_를 붙입니다. 웹의 판 이름과 짝을 이룹니다.
+# - side_jobs: 작업 판
+# - side_activity: 활동 기록 판
+SIDE_PANEL_WINDOW_IDS: tuple[str, ...] = ("side_jobs", "side_activity")
+
 # 자리를 기억하는 창의 이름: 메뉴와 기능 창들, 그리고 판들. float 창은 그 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
-PLACED_WINDOW_NAMES: frozenset[str] = FLOATING_WINDOW_NAMES | (
-    frozenset(PANEL_WINDOW_IDS) - {"float"}
+PLACED_WINDOW_NAMES: frozenset[str] = (
+    FLOATING_WINDOW_NAMES
+    | (frozenset(PANEL_WINDOW_IDS) - {"float"})
+    | frozenset(SIDE_PANEL_WINDOW_IDS)
 )
 
-# 접은 상태와 크기를 기억하는 창의 이름(UX-02): 메뉴와 기능 창들, 그리고 제목 줄이 있는 판 셋.
+# 접은 상태와 크기를 기억하는 창의 이름(UX-02): 메뉴와 기능 창들, 제목 줄이 있는 판 셋, 보조 모니터의 판들.
 # 단추 줄(dock), 알림 판(notices), 첫 설정 화면(setup)은 내용만큼만 차지합니다.
-SHAPED_WINDOW_NAMES: frozenset[str] = FLOATING_WINDOW_NAMES | frozenset(
-    {"system", "recent", "chat"}
+SHAPED_WINDOW_NAMES: frozenset[str] = (
+    FLOATING_WINDOW_NAMES
+    | frozenset({"system", "recent", "chat"})
+    | frozenset(SIDE_PANEL_WINDOW_IDS)
 )
 
 # 창의 크기로 받는 값의 한도(CSS 화소). 모니터보다 큰 값은 띄울 때 화면이 안으로 맞춥니다.

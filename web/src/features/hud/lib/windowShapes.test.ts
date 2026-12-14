@@ -23,6 +23,8 @@ describe("isShapedWindowName", () => {
     expect(isShapedWindowName("recent")).toBe(true);
     expect(isShapedWindowName("chat")).toBe(true);
     expect(isShapedWindowName("settings")).toBe(true);
+    expect(isShapedWindowName("side_jobs")).toBe(true);
+    expect(isShapedWindowName("side_activity")).toBe(true);
   });
 
   it("rejects the windows without a shape", () => {

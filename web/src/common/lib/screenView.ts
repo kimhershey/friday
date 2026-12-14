@@ -15,6 +15,12 @@ export const WINDOW_VIEW = "window";
 /** 보조 모니터에 고른 판과 조작 중인 창의 표시만 그리는 보기(UI-11). 프라이데이 화면의 주소에 씁니다. */
 export const SIDE_VIEW = "side";
 
+/**
+ * 판마다 창을 따로 띄울 때 보조 모니터에 조작 중인 창의 표시만 그리는 보기(UI-11, UX-01~03).
+ * 작업 판과 활동 기록 판은 저마다의 작은 창(side_jobs, side_activity)이 그립니다.
+ */
+export const SIDE_MARK_VIEW = "side_mark";
+
 /** 상태 표시 화면에서 마크 없이 막만 그리는 보기. 주 모니터가 아닌 모니터에 씁니다. */
 export const VEIL_VIEW = "veil";
 
@@ -31,10 +37,24 @@ export const PANEL_ID_PARAM = "id";
  * - notices: 알림 판과 승인 판
  * - float: 메뉴와 기능 창(한 번에 하나)
  * - setup: 첫 설정 화면
+ * - side_jobs, side_activity: 보조 모니터의 작업 판과 활동 기록 판(SIDE_PANEL_WINDOW_IDS)
  */
-export const PANEL_IDS = ["system", "recent", "chat", "dock", "notices", "float", "setup"] as const;
+export const PANEL_IDS = [
+  "system",
+  "recent",
+  "chat",
+  "dock",
+  "notices",
+  "float",
+  "setup",
+  "side_jobs",
+  "side_activity",
+] as const;
 
 export type PanelId = (typeof PANEL_IDS)[number];
+
+/** 보조 모니터에 저마다 작은 창으로 띄우는 판의 이름 */
+export type SideMonitorPanelId = Extract<PanelId, "side_jobs" | "side_activity">;
 
 /** 주소에서 읽은 값 하나. 같은 이름을 여러 번 적으면 목록이 됩니다. */
 export type SearchValue = string | string[] | undefined;

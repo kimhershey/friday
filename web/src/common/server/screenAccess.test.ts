@@ -163,6 +163,7 @@ describe("screenPathOf", () => {
   it("그 화면에 있는 보기만 주소에 싣습니다", () => {
     expect(screenPathOf("main", "window")).toBe("/?view=window");
     expect(screenPathOf("main", "side")).toBe("/?view=side");
+    expect(screenPathOf("main", "side_mark")).toBe("/?view=side_mark");
     expect(screenPathOf("overlay", "veil")).toBe("/overlay?view=veil");
   });
 
@@ -177,6 +178,7 @@ describe("screenPathOf", () => {
   it("판 하나만 그리는 보기에는 아는 판의 이름을 함께 싣습니다", () => {
     expect(screenPathOf("main", "panel", "chat")).toBe("/?view=panel&id=chat");
     expect(screenPathOf("main", "panel", "float")).toBe("/?view=panel&id=float");
+    expect(screenPathOf("main", "panel", "side_jobs")).toBe("/?view=panel&id=side_jobs");
   });
 
   it("판의 이름이 없거나 모르는 이름이면 그 보기를 버립니다", () => {

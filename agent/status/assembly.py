@@ -80,6 +80,7 @@ def build_display_director(settings: AgentSettings) -> DisplayDirector | None:
             web_base_url=settings.web_endpoint.http_base_url,
             main_token=main_token.get_secret_value() if main_token is not None else None,
             overlay_token=overlay_token.get_secret_value() if overlay_token is not None else None,
+            uses_panel_windows=display.panel_windows_enabled,
         ),
         is_capture_excluded=display.capture_excluded,
         restart_seconds=display.restart_seconds,

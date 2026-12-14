@@ -1283,15 +1283,22 @@ if sys.platform == "win32":
                     window, (left + round(distance[0] * scale), top + round(distance[1] * scale))
                 )
 
-        def _home_area(self) -> MonitorArea | None:
-            """처음 자리를 재는 모니터(판의 창의 주문에 적힌 모니터)의 자리와 배율을 읽습니다."""
+        def _home_areas(self) -> dict[str, MonitorArea]:
+            """
+            판의 창마다 처음 자리를 재는 모니터(창의 주문에 적힌 모니터)의 자리와 배율을 읽습니다.
+            주 모니터의 판은 주 모니터에서, 보조 모니터의 판은 보조 모니터에서 잽니다.
+            """
+            areas: dict[str, MonitorArea] = {}
             for key, window in self._windows.items():
                 order = self._places.get(key)
-                if window.kind is WindowKind.PANEL and order is not None:
-                    return _monitor_area(
-                        order.left + order.width // 2, order.top + order.height // 2, nearest=True
-                    )
-            return None
+                if window.kind is not WindowKind.PANEL or order is None:
+                    continue
+                area = _monitor_area(
+                    order.left + order.width // 2, order.top + order.height // 2, nearest=True
+                )
+                if area is not None:
+                    areas[key] = area
+            return areas
 
         def _layout_panels_now(self) -> None:
             """판의 창마다 자리와 크기를 다시 정해 옮기고, 내용이 있는 창만 띄웁니다."""
@@ -1300,7 +1307,9 @@ if sys.platform == "win32":
                 for key, window in self._windows.items()
                 if window.kind is WindowKind.PANEL
             }
-            home = self._home_area()
+            homes = self._home_areas()
+            # 처음 자리의 모니터를 읽지 못한 창은 다른 판의 모니터(주문의 첫 판)에서 잽니다.
+            home = next(iter(homes.values()), None)
             spots: dict[str, PanelSpot] = {}
             if home is not None:
                 frames = {
@@ -1313,6 +1322,7 @@ if sys.platform == "win32":
                     home,
                     lambda x, y: _monitor_area(x, y, nearest=False),
                     lambda x, y: _monitor_area(x, y, nearest=True),
+                    homes=homes,
                 )
             for key, window in panels.items():
                 spot = spots.get(key)

@@ -28,7 +28,13 @@ from agent.status.windows_fullscreen import (
     is_fullscreen_window,
 )
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
-from shared.domain.display import PANEL_WINDOW_IDS, MarkMonitor, ScreenMode, SecondaryView
+from shared.domain.display import (
+    PANEL_WINDOW_IDS,
+    SIDE_PANEL_WINDOW_IDS,
+    MarkMonitor,
+    ScreenMode,
+    SecondaryView,
+)
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -130,6 +136,53 @@ def test_panels_set_aside_leave_only_the_mark() -> None:
     assert all(not visible[panel_key(panel_id)] for panel_id in PANEL_WINDOW_IDS)
     assert visible["side"] is False
     assert visible["overlay-0"] is True
+
+
+def test_side_panels_get_their_own_windows_on_the_secondary_monitor() -> None:
+    windows = _plan(ScreenMode.MAXIMIZED, called=False, panels=True, secondary=SecondaryView.PANELS)
+    by_key = {window.key: window for window in windows}
+    side_keys = [panel_key(panel_id) for panel_id in SIDE_PANEL_WINDOW_IDS]
+
+    # 보조 모니터의 작업 판과 활동 기록 판은 저마다 작은 창이 되어, 보조 모니터에서 처음 자리를 잽니다.
+    assert all(by_key[key].kind is WindowKind.PANEL for key in side_keys)
+    assert all(by_key[key].rect == _SECOND for key in side_keys)
+    assert all(by_key[key].is_visible for key in side_keys)
+    # 주 모니터의 판은 그대로 주 모니터에 둡니다. 보조 모니터의 화면은 조작 중인 창의 표시를 그리려 남깁니다.
+    assert all(by_key[panel_key(panel_id)].rect == _PRIMARY for panel_id in PANEL_WINDOW_IDS)
+    assert by_key["side"].rect == _SECOND
+
+
+@pytest.mark.parametrize(
+    ("secondary", "panels", "monitors"),
+    [
+        (SecondaryView.MARK_ONLY, True, (_PRIMARY, _SECOND)),
+        (SecondaryView.NONE, True, (_PRIMARY, _SECOND)),
+        (SecondaryView.PANELS, False, (_PRIMARY, _SECOND)),
+        (SecondaryView.PANELS, True, (_PRIMARY,)),
+    ],
+)
+def test_side_panel_windows_appear_only_when_chosen_with_panel_windows_and_a_second_monitor(
+    secondary: SecondaryView, panels: bool, monitors: tuple[ScreenRect, ...]
+) -> None:
+    windows = _plan(
+        ScreenMode.MAXIMIZED, called=False, monitors=monitors, panels=panels, secondary=secondary
+    )
+    keys = {window.key for window in windows}
+
+    assert keys.isdisjoint(panel_key(panel_id) for panel_id in SIDE_PANEL_WINDOW_IDS)
+
+
+def test_side_panel_windows_are_set_aside_with_the_other_panels() -> None:
+    windows = _plan(
+        ScreenMode.MAXIMIZED,
+        called=False,
+        panels=True,
+        set_aside=True,
+        secondary=SecondaryView.PANELS,
+    )
+    visible = _visible(windows)
+
+    assert all(not visible[panel_key(panel_id)] for panel_id in SIDE_PANEL_WINDOW_IDS)
 
 
 def test_setting_aside_does_not_hide_the_single_screen_window() -> None:
@@ -534,6 +587,25 @@ def test_a_panel_window_opens_the_page_of_its_own_panel() -> None:
     assert url == (
         "http://127.0.0.1:3000/api/screen-session?screen=main&view=panel&id=chat"
         f"&token={_MAIN_TOKEN}"
+    )
+
+
+def test_the_side_window_draws_only_the_mark_when_panels_have_their_own_windows() -> None:
+    addresses = DisplayAddresses(
+        web_base_url="http://127.0.0.1:3000",
+        main_token=_MAIN_TOKEN,
+        overlay_token=_OVERLAY_TOKEN,
+        uses_panel_windows=True,
+    )
+    base = "http://127.0.0.1:3000/api/screen-session"
+
+    # 보조 모니터의 판은 저마다의 창이 그리므로, 보조 모니터의 화면은 조작 중인 창의 표시만 그립니다.
+    assert (
+        addresses.url_of(WindowKind.SIDE)
+        == f"{base}?screen=main&view=side_mark&token={_MAIN_TOKEN}"
+    )
+    assert addresses.url_of(WindowKind.PANEL, "panel-side_jobs") == (
+        f"{base}?screen=main&view=panel&id=side_jobs&token={_MAIN_TOKEN}"
     )
 
 
