@@ -9,6 +9,8 @@
 - 인식은 시간이 걸리므로 다른 스레드에서 하고, `detect`는 토막을 받아 두고 바로 돌아옵니다.
   결과가 나온 뒤의 첫 토막에서 알립니다.
 - 말 한 번에 한 번만 인식합니다. 호출어가 아니었으면 그 말이 끝날 때까지 다시 보지 않습니다.
+- 처음 켰을 때는 인식 모델을 내려받고 읽느라 몇 분이 걸릴 수 있습니다. 그동안(`is_ready`가 False)은
+  말을 인식에 맡기지 않고 넘기며, 화면이 "호출어 준비 중"을 보일 수 있게 준비 여부를 알려 줍니다.
 - 인식을 기다리는 동안 이어진 말이 잘리지 않게, 그 말의 소리를 결과가 나올 때까지만 들고 있습니다.
   호출어였으면 호출어부터 지금까지의 소리를 함께 내주고(VR-03), 아니었으면 바로 버립니다.
   저장하지 않고, 호출어가 아닌 말은 이 프로세스 밖으로 나가지 않습니다(NF-07).
@@ -129,6 +131,18 @@ class TranscribingWakeWordDetector:
         # 결과를 기다리는 동안 새 말이 시작됐으면 그 말이 시작되는 토막의 자리.
         self._next_speech_at: int | None = None
         self._has_reported_failure = False
+        # 모델을 미리 읽는 일. 읽는 동안은 호출어를 가리지 못합니다. 미리 읽지 않았으면 None
+        self._warming: Future[str] | None = None
+        self._has_reported_preparing = False
+
+    @property
+    def is_ready(self) -> bool:
+        """
+        호출어를 가릴 준비가 됐는지. 모델을 미리 읽는 중이면 False입니다.
+
+        읽다가 실패했어도 True입니다. 준비 중이 아니라 쓸 수 없는 것이고, 그 까닭은 로그에 남습니다.
+        """
+        return self._warming is None or self._warming.done()
 
     def detect(self, frame: bytes) -> WakeHit | None:
         """
@@ -166,8 +180,14 @@ class TranscribingWakeWordDetector:
 
         # 4) 첫머리가 다 모였거나 말이 일찍 끝났으면 인식기에 맡깁니다.
         is_enough = self._seconds_held() >= self._rules.probe_seconds
-        if is_enough or not self._gate.is_open:
-            self._probe()
+        has_ended = not self._gate.is_open
+        if not is_enough and not has_ended:
+            return None
+        # 모델을 아직 읽는 중이면 맡기지 않고 넘깁니다.
+        if not self.is_ready:
+            self._skip_while_preparing()
+            return None
+        self._probe()
         return None
 
     def warm_up(self) -> None:
@@ -180,6 +200,8 @@ class TranscribingWakeWordDetector:
         silence = bytes(_PCM_SAMPLE_BYTES * self._sample_rate // 10)
         warming = self._worker.submit(self._recognizer.transcribe, silence, self._sample_rate)
         warming.add_done_callback(_report_warm_up)
+        self._warming = warming
+        self._has_reported_preparing = False
 
     def reset(self) -> None:
         """지금까지 들은 것을 잊습니다. 맡겨 둔 인식의 결과도 버립니다."""
@@ -193,6 +215,19 @@ class TranscribingWakeWordDetector:
         """인식에 쓰던 스레드를 정리합니다."""
         self.reset()
         self._worker.shutdown(wait=False, cancel_futures=True)
+
+    def _skip_while_preparing(self) -> None:
+        """
+        모델을 읽는 동안 들어온 말을 가리지 않고 넘깁니다.
+
+        인식에 맡기면 모델을 다 읽을 때까지 뒤에 줄을 서다 기다리는 시간을 넘겨 버려지고,
+        로그에는 인식이 느린 것처럼 남습니다. 그래서 맡기지 않고, 그 까닭을 처음 한 번만 남깁니다.
+        """
+        if not self._has_reported_preparing:
+            logger.info("호출어를 가리는 인식 모델을 아직 읽는 중이라 들어온 말을 가리지 않습니다.")
+        self._has_reported_preparing = True
+        self._frames.clear()
+        self._stage = _Stage.JUDGED if self._gate.is_open else _Stage.IDLE
 
     def _probe(self) -> None:
         """모은 첫머리를 인식기에 맡깁니다. 소리는 결과가 나올 때까지만 들고 있습니다."""

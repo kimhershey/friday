@@ -147,10 +147,13 @@ class VoiceListening(_Message):
 
     @param state: 지금의 듣기 상태
     @param follow_up_seconds: 후속 대기일 때, 호출어 없이 기다리는 시간(초). 그 밖에는 None
+    @param wake_ready: 호출어를 가릴 준비가 됐는지. 처음 켰을 때 호출어 모델을 내려받고 읽는 동안은
+        False이고, 준비가 되면 다시 보냅니다. 알리지 않는 옛 에이전트는 준비된 것으로 봅니다.
     """
 
     state: ListeningState
     follow_up_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
+    wake_ready: bool = True
 
 
 class AudioLevels(_Message):

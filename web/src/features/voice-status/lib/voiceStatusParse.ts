@@ -59,7 +59,14 @@ export function parseVoiceStatus(data: unknown): VoiceStatus | null {
   }
   const seconds: unknown = data.follow_up_seconds;
   const hasFollowUp = typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0;
-  return { state, followUpSeconds: hasFollowUp ? seconds : null, work: parseWork(data.work) };
+  // 알리지 않는 옛 백엔드는 준비된 것으로 봅니다.
+  const wakePreparing = data.wake_preparing === true;
+  return {
+    state,
+    followUpSeconds: hasFollowUp ? seconds : null,
+    work: parseWork(data.work),
+    wakePreparing,
+  };
 }
 
 /**

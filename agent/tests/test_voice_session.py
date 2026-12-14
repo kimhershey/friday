@@ -188,6 +188,21 @@ async def test_reports_standby_once_connected(voice: _Voice) -> None:
     assert voice.link.sent == [(KIND_VOICE_LISTENING, VoiceListening(state=ListeningState.STANDBY))]
 
 
+async def test_wake_readiness_is_reported_and_reported_again_when_it_changes(
+    voice: _Voice,
+) -> None:
+    # 처음 켰을 때 호출어 모델을 읽는 동안은 준비되지 않았다고 알립니다.
+    voice.wake_word.is_ready = False
+    await voice.microphone.hear(_QUIET, _QUIET)
+    voice.wake_word.is_ready = True
+    await voice.microphone.hear(_QUIET, _QUIET)
+
+    assert voice.link.payloads(KIND_VOICE_LISTENING) == [
+        VoiceListening(state=ListeningState.STANDBY, wake_ready=False),
+        VoiceListening(state=ListeningState.STANDBY, wake_ready=True),
+    ]
+
+
 async def test_nothing_leaves_the_pc_before_the_wake_word(voice: _Voice) -> None:
     await voice.microphone.hear(_QUIET, _SPEECH, _SPEECH, _SPEECH, _QUIET, _QUIET, _QUIET)
 

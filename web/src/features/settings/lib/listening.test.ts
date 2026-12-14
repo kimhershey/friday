@@ -10,6 +10,8 @@ import {
   followUpOptions,
   parseListeningSettings,
   sanitizeListeningPatch,
+  stepToThreshold,
+  thresholdToStep,
   toListeningBody,
 } from "@/features/settings/lib/listening";
 
@@ -149,5 +151,14 @@ describe("followUpOptions", () => {
 
   it("works before the current value is known", () => {
     expect(followUpOptions([5, 8], null)).toEqual([5, 8]);
+  });
+});
+
+describe("말소리 문턱과 미는 칸의 눈금", () => {
+  it("0.01 단위로 오가고, 떠도는 소수 오차를 남기지 않는다", () => {
+    expect(thresholdToStep(0.35)).toBe(35);
+    expect(stepToThreshold(35)).toBe(0.35);
+    expect(stepToThreshold(thresholdToStep(0.2))).toBe(0.2);
+    expect(stepToThreshold(34.6)).toBe(0.35);
   });
 });

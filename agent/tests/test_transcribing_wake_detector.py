@@ -278,3 +278,43 @@ def test_a_failing_recognizer_does_not_wake(rig: _RigMaker) -> None:
     bench.wait_for_recognizer()
 
     assert not any(bench.hear(*[SILENCE_FRAME] * 3))
+
+
+def _is_ready(bench: _Rig) -> bool:
+    """감지기가 호출어를 가릴 준비가 됐는지 지금 값을 읽습니다."""
+    return bench.detector.is_ready
+
+
+def test_ready_until_warm_up_starts_and_again_once_it_finishes(rig: _RigMaker) -> None:
+    bench = rig("")
+    before = _is_ready(bench)
+
+    bench.hold_recognizer()
+    bench.detector.warm_up()
+    # 모델을 읽는 동안은 호출어를 가리지 못합니다(처음 켰을 때 몇 분 걸릴 수 있음).
+    while_warming = _is_ready(bench)
+
+    bench.wait_for_recognizer()
+    after = _is_ready(bench)
+
+    assert (before, while_warming, after) == (True, False, True)
+
+
+def test_speech_while_warming_up_is_not_queued_and_later_calls_wake(rig: _RigMaker) -> None:
+    # 첫 답은 미리 읽기(조용한 소리)에, 둘째 답은 준비된 뒤의 부름에 갑니다.
+    bench = rig("", "프라이데이")
+    bench.hold_recognizer()
+    bench.detector.warm_up()
+
+    during = bench.hear(*_speech(12), *[SILENCE_FRAME] * 5)
+    bench.wait_for_recognizer()
+
+    # 준비 중의 말은 인식에 맡기지 않습니다. 미리 읽은 소리 하나만 인식기에 갔습니다.
+    assert not any(during)
+    assert len(bench.recognizer.heard) == 1
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    after = bench.hear(*_speech(2))
+
+    assert after[0] is not None

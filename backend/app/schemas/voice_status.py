@@ -56,11 +56,14 @@ class VoiceStatus(_Schema):
     @param state: 여덟 가지 상태 가운데 하나
     @param follow_up_seconds: 후속 대기 중이면 호출어 없이 기다리는 시간(초). 그 밖에는 None
     @param work: 수행 중이면 지금 하는 일. 그 밖에는 None
+    @param wake_preparing: 호스트 에이전트가 호출어 모델을 내려받고 읽는 중이라 아직 호출어를 듣지 못하는지.
+        처음 켰을 때 몇 분이 걸릴 수 있어, 화면이 "호출어 준비 중"을 보입니다.
     """
 
     state: VoiceState
     follow_up_seconds: float | None = None
     work: WorkStatus | None = None
+    wake_preparing: bool = False
 
 
 class OperatingWindow(_Schema):

@@ -64,6 +64,8 @@ export type VoiceStatus = {
   followUpSeconds: number | null;
   /** 수행 중이면 지금 하는 일. 그 밖에는 null */
   work: WorkStatus | null;
+  /** 호출어 모델을 내려받고 읽는 중이라 아직 호출어를 듣지 못하면 true */
+  wakePreparing: boolean;
 };
 
 export type LevelSample = {
@@ -92,6 +94,7 @@ export const UNAVAILABLE_STATUS: VoiceStatus = {
   state: "unavailable",
   followUpSeconds: null,
   work: null,
+  wakePreparing: false,
 };
 
 /** 호출 전이라 최소화·음성 모드에서 마크를 띄우지 않는 상태(대기, 음소거, 연결 끊김). */

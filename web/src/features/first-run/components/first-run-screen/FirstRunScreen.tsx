@@ -35,7 +35,12 @@ import { useLocale } from "@/i18n/useLocale";
 import styles from "./FirstRunScreen.module.css";
 
 /** 음성 상태의 첫 값을 받기 전에는 마크를 기다리는 모습으로 둡니다. */
-const WAITING_STATUS: VoiceStatus = { state: "idle", followUpSeconds: null, work: null };
+const WAITING_STATUS: VoiceStatus = {
+  state: "idle",
+  followUpSeconds: null,
+  work: null,
+  wakePreparing: false,
+};
 
 type FirstRunScreenProps = {
   /** 웹 서버가 화면을 처음 그릴 때 읽어 둔 첫 설정의 상태 */
@@ -116,7 +121,9 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
         </div>
 
         <div id={panelId} role="tabpanel" aria-labelledby={`${idPrefix}-${activeStep}`}>
-          {activeStep === "audio" && <AudioStep wakeCount={wakeCount} />}
+          {activeStep === "audio" && (
+            <AudioStep wakeCount={wakeCount} isWakePreparing={voiceStatus.wakePreparing} />
+          )}
           {activeStep === "models" && (
             <ModelsStep
               status={view.status}

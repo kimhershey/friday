@@ -74,6 +74,8 @@ class VoiceSessionService:
         # 호스트 에이전트가 알린 듣기 상태. 연결이 없거나 아직 알리지 않았으면 None입니다.
         self._listening: ListeningState | None = None
         self._follow_up_seconds: float | None = None
+        # 호스트 에이전트가 호출어를 가릴 준비가 됐는지. 알리지 않는 옛 에이전트는 준비된 것으로 봅니다.
+        self._wake_ready = True
         # 지금 하고 있는 일들. 가장 늦게 시작한 일을 화면에 보입니다.
         self._activities: dict[int, _Activity] = {}
         self._next_activity_id = 0
@@ -136,7 +138,14 @@ class VoiceSessionService:
         # 하는 일의 이름은 화면에 수행 중으로 보일 때만 붙입니다.
         is_working = current is not None and state is VoiceState.WORKING
         work = current.work if current is not None and is_working else None
-        return VoiceStatus(state=state, follow_up_seconds=follow_up_seconds, work=work)
+        # 호출어 준비 중은 호스트 에이전트가 듣기 상태를 알린 동안에만 보입니다.
+        wake_preparing = self._listening is not None and not self._wake_ready
+        return VoiceStatus(
+            state=state,
+            follow_up_seconds=follow_up_seconds,
+            work=work,
+            wake_preparing=wake_preparing,
+        )
 
     def _refresh(self) -> None:
         """상태를 다시 정하고, 바뀌었으면 화면에 알립니다."""
@@ -152,6 +161,7 @@ class VoiceSessionService:
         # 새로 붙은 호스트 에이전트는 소리 장치가 준비되면 듣기 상태를 알립니다. 그때까지는 모르는 상태입니다.
         self._listening = None
         self._follow_up_seconds = None
+        self._wake_ready = True
         logger.info("음성 세션: 호스트 에이전트 %s", "붙음" if is_connected else "떨어짐")
         self._refresh()
 
@@ -160,6 +170,7 @@ class VoiceSessionService:
     ) -> None:
         self._listening = payload.state
         self._follow_up_seconds = payload.follow_up_seconds
+        self._wake_ready = payload.wake_ready
         self._refresh()
 
     async def _on_levels(

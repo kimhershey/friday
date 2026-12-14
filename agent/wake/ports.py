@@ -44,6 +44,11 @@ class WakeWordDetector(Protocol):
         """지금까지 들은 것을 잊습니다."""
         ...
 
+    @property
+    def is_ready(self) -> bool:
+        """호출어를 가릴 준비가 됐는지. 처음 켰을 때 모델을 읽는 동안은 False입니다."""
+        ...
+
 
 class SpeechDetector(Protocol):
     """말소리 감지(HST-WAKE-02). 토막마다 말소리인지 아닌지만 가립니다."""

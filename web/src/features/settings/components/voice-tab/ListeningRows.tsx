@@ -15,7 +15,12 @@ import {
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
 import type { ListeningSettingsView } from "@/features/settings/hooks/useListeningSettings";
-import { followUpOptions, isWakeMatch } from "@/features/settings/lib/listening";
+import {
+  followUpOptions,
+  isWakeMatch,
+  stepToThreshold,
+  thresholdToStep,
+} from "@/features/settings/lib/listening";
 import { WAKE_MATCHES } from "@/features/settings/types/listening";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -23,18 +28,6 @@ import styles from "./VoiceTab.module.css";
 
 /** 값을 볼 수 없을 때 고르는 칸에 놓는 빈 값. */
 const UNKNOWN_VALUE = "";
-/** 문턱(0~1)을 미는 칸의 눈금(1~100)으로 옮기는 배수. 0.01 단위로 고릅니다. */
-const STEPS_PER_UNIT = 100;
-
-/** 미는 칸의 눈금을 문턱으로 바꿉니다. */
-function toThreshold(step: number): number {
-  return Math.round(step) / STEPS_PER_UNIT;
-}
-
-/** 문턱을 미는 칸의 눈금으로 바꿉니다. */
-function toStep(threshold: number): number {
-  return Math.round(threshold * STEPS_PER_UNIT);
-}
 
 type ListeningRowsProps = {
   /** 듣기 설정과 그것을 바꾸는 동작 */
@@ -95,7 +88,7 @@ export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
   /** 손을 뗀 문턱을 저장합니다. 그대로면 보내지 않습니다. */
   const commitThreshold = (step: number): void => {
     setPreviewStep(null);
-    const chosen = toThreshold(step);
+    const chosen = stepToThreshold(step);
     if (threshold === null || chosen === threshold) {
       return;
     }
@@ -104,7 +97,7 @@ export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
 
   /** 문턱 옆에 보이는 글. 세 단계의 감도와 같으면 그 이름을 붙입니다. */
   const thresholdText = (step: number): string => {
-    const value = toThreshold(step).toFixed(2);
+    const value = stepToThreshold(step).toFixed(2);
     const preset = previewStep === null ? settings.wakeSensitivity : null;
     return preset === null
       ? value
@@ -127,9 +120,9 @@ export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
     ) : (
       <RangeRow
         label={labels.speechThreshold}
-        valueText={thresholdText(previewStep ?? toStep(threshold))}
-        value={previewStep ?? toStep(threshold)}
-        range={{ min: toStep(range.min), max: toStep(range.max) }}
+        valueText={thresholdText(previewStep ?? thresholdToStep(threshold))}
+        value={previewStep ?? thresholdToStep(threshold)}
+        range={{ min: thresholdToStep(range.min), max: thresholdToStep(range.max) }}
         onPreview={setPreviewStep}
         onCommit={commitThreshold}
       />

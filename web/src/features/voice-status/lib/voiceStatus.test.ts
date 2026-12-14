@@ -63,12 +63,21 @@ describe("받은 값 읽기", () => {
       state: "listening",
       followUpSeconds: 8,
       work: null,
+      wakePreparing: false,
     });
     expect(parseVoiceStatus({ state: "idle", follow_up_seconds: null })).toEqual({
       state: "idle",
       followUpSeconds: null,
       work: null,
+      wakePreparing: false,
     });
+  });
+
+  it("호출어 준비 중을 읽고, 알리지 않거나 모양이 다르면 준비된 것으로 본다", () => {
+    expect(parseVoiceStatus({ state: "idle", wake_preparing: true })?.wakePreparing).toBe(true);
+    expect(parseVoiceStatus({ state: "idle", wake_preparing: false })?.wakePreparing).toBe(false);
+    expect(parseVoiceStatus({ state: "idle" })?.wakePreparing).toBe(false);
+    expect(parseVoiceStatus({ state: "idle", wake_preparing: "yes" })?.wakePreparing).toBe(false);
   });
 
   it("수행 중이면 하는 일의 이름과 시작한 시각을 읽고, 모양이 다르면 일을 비운다", () => {
@@ -109,7 +118,7 @@ describe("받은 값 읽기", () => {
     });
 
     expect(snapshot).toEqual({
-      voice: { state: "muted", followUpSeconds: null, work: null },
+      voice: { state: "muted", followUpSeconds: null, work: null, wakePreparing: false },
       screenMode: "minimized",
     });
   });

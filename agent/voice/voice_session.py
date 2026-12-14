@@ -155,6 +155,8 @@ class VoiceSession:
         self._playing_id: str | None = None
         # 백엔드가 말하기마다 따로 정해 준 후속 대기의 길이(승인을 묻는 말).
         self._follow_ups: dict[str, float] = {}
+        # 백엔드에 마지막으로 알린 호출어 준비 여부. 바뀌면 듣기 상태와 함께 다시 알립니다.
+        self._reported_wake_ready = wake_word.is_ready
 
     @property
     def listening_state(self) -> ListeningState:
@@ -282,6 +284,7 @@ class VoiceSession:
             return
         if self._machine.state is ListeningState.MUTED:
             return
+        await self._report_wake_readiness()
 
         # 2) 감지기에 넘기고, 듣기 상태가 정한 일을 합니다.
         seconds = len(frame) / (PCM_SAMPLE_BYTES * self._microphone.sample_rate)
@@ -326,6 +329,12 @@ class VoiceSession:
         await self._player.stop_all()
         return False
 
+    async def _report_wake_readiness(self) -> None:
+        """호출어 준비 여부가 마지막으로 알린 것과 달라졌으면 지금 듣기 상태와 함께 다시 알립니다."""
+        if self._wake_word.is_ready == self._reported_wake_ready:
+            return
+        await self._apply([self._machine.report()])
+
     def _reset_detectors(self) -> None:
         self._wake_word.reset()
         self._speech_detector.reset()
@@ -341,7 +350,11 @@ class VoiceSession:
     async def _apply_one(self, effect: Effect) -> bool:
         match effect:
             case ReportState(state=state, follow_up_seconds=follow_up_seconds):
-                message = VoiceListening(state=state, follow_up_seconds=follow_up_seconds)
+                wake_ready = self._wake_word.is_ready
+                self._reported_wake_ready = wake_ready
+                message = VoiceListening(
+                    state=state, follow_up_seconds=follow_up_seconds, wake_ready=wake_ready
+                )
                 return await self._send(KIND_VOICE_LISTENING, message)
             case BeginUtterance(utterance_id=utterance_id):
                 start = UtteranceStart(

@@ -65,9 +65,15 @@ def _sync(websocket: WebSocketTestSession) -> None:
 
 
 def _listening(
-    websocket: WebSocketTestSession, state: ListeningState, follow_up_seconds: float | None = None
+    websocket: WebSocketTestSession,
+    state: ListeningState,
+    follow_up_seconds: float | None = None,
+    *,
+    wake_ready: bool = True,
 ) -> None:
-    payload = VoiceListening(state=state, follow_up_seconds=follow_up_seconds)
+    payload = VoiceListening(
+        state=state, follow_up_seconds=follow_up_seconds, wake_ready=wake_ready
+    )
     websocket.send_text(Envelope.wrap(KIND_VOICE_LISTENING, payload).encode())
     _sync(websocket)
 
@@ -94,6 +100,7 @@ def test_voice_is_unavailable_until_the_host_agent_reports_listening(
         "state": "unavailable",
         "follow_up_seconds": None,
         "work": None,
+        "wake_preparing": False,
     }
 
     with client.websocket_connect(HOST_LINK_PATH, headers=agent_headers) as websocket:
@@ -112,6 +119,7 @@ def test_voice_is_unavailable_until_the_host_agent_reports_listening(
             "state": "listening",
             "follow_up_seconds": 8.0,
             "work": None,
+            "wake_preparing": False,
         }
 
         _listening(websocket, ListeningState.MUTED)
@@ -119,10 +127,29 @@ def test_voice_is_unavailable_until_the_host_agent_reports_listening(
             "state": "muted",
             "follow_up_seconds": None,
             "work": None,
+            "wake_preparing": False,
         }
 
     # 연결이 사라지면 다시 쓸 수 없는 상태입니다.
     assert _voice(client, web_headers)["state"] == "unavailable"
+
+
+def test_wake_preparing_is_shown_until_the_host_agent_is_ready(
+    client: TestClient, agent_headers: dict[str, str], web_headers: dict[str, str]
+) -> None:
+    with client.websocket_connect(HOST_LINK_PATH, headers=agent_headers) as websocket:
+        _hello(websocket)
+        # 처음 켰을 때 호출어 모델을 내려받고 읽는 동안은 준비 중으로 보입니다.
+        _listening(websocket, ListeningState.STANDBY, wake_ready=False)
+        assert _voice(client, web_headers)["wake_preparing"] is True
+
+        _listening(websocket, ListeningState.STANDBY)
+        assert _voice(client, web_headers)["wake_preparing"] is False
+
+        _listening(websocket, ListeningState.STANDBY, wake_ready=False)
+
+    # 연결이 사라지면 준비 중도 지웁니다(쓸 수 없는 상태로 보입니다).
+    assert _voice(client, web_headers)["wake_preparing"] is False
 
 
 def test_a_new_connection_forgets_the_previous_listening_state(

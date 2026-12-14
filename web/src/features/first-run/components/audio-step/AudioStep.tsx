@@ -1,6 +1,6 @@
 /**
  * @file AudioStep.tsx
- * @description 첫 설정의 마이크와 스피커 단계 — 마이크로 소리가 들어오는지 보이고, 장치를 고르고, 시험 소리를 내고, 호출어를 불러 보게 합니다(UI-18).
+ * @description 첫 설정의 마이크와 스피커 단계 — 마이크로 소리가 들어오는지 보이고, 장치를 고르고, 시험 소리를 내고, 호출어를 불러 보며 말소리 문턱을 맞추게 합니다(UI-18).
  * @module features/first-run/components/audio-step/AudioStep
  */
 
@@ -9,6 +9,7 @@
 import { useId, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
+import { WakeThresholdRow } from "@/features/first-run/components/wake-threshold-row/WakeThresholdRow";
 import { useAudioDevices } from "@/features/first-run/hooks/useAudioDevices";
 import {
   deviceLabel,
@@ -72,14 +73,16 @@ function DeviceSelect(props: DeviceSelectProps): ReactNode {
 type AudioStepProps = {
   /** 호출어를 알아들은 횟수(0~3) */
   wakeCount: number;
+  /** 호출어 모델을 내려받고 읽는 중이라 아직 부를 수 없으면 true */
+  isWakePreparing: boolean;
 };
 
 /**
  * 마이크와 스피커 단계를 그립니다.
- * @param {AudioStepProps} props - 호출어를 알아들은 횟수
+ * @param {AudioStepProps} props - 호출어를 알아들은 횟수, 호출어 준비 중인지
  * @returns {ReactNode} 마이크 줄, 스피커 줄, 호출어를 불러 보는 칸
  */
-export function AudioStep({ wakeCount }: AudioStepProps): ReactNode {
+export function AudioStep({ wakeCount, isWakePreparing }: AudioStepProps): ReactNode {
   const { strings } = useLocale();
   const view = useAudioDevices();
   const idPrefix = useId();
@@ -93,6 +96,11 @@ export function AudioStep({ wakeCount }: AudioStepProps): ReactNode {
   const isLocked = !isReady || view.isSelecting;
   const wakeSlots = Array.from({ length: WAKE_TRIAL_TARGET }, (_unused, index) => index);
   const wakeKey = String(wakeCount);
+  // 호출어 모델을 준비하는 동안은 불러도 듣지 못하므로, 진행 대신 준비 중임을 알립니다.
+  let wakeText = pickLabel(labels.wake.progress, wakeKey, "");
+  if (isWakePreparing) {
+    wakeText = labels.wake.preparing;
+  }
 
   /** 장치를 바꿉니다. */
   const select = (kind: AudioDeviceKind) => (name: string) => view.select(kind, name);
@@ -159,8 +167,9 @@ export function AudioStep({ wakeCount }: AudioStepProps): ReactNode {
           ))}
         </div>
         <p className={styles.cardText} aria-live="polite">
-          {pickLabel(labels.wake.progress, wakeKey, "")}
+          {wakeText}
         </p>
+        <WakeThresholdRow />
       </div>
     </div>
   );

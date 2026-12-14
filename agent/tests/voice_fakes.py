@@ -127,6 +127,7 @@ class FakeWakeWord:
     def __init__(self) -> None:
         self.frame_count = 0
         self.reset_count = 0
+        self.is_ready = True
 
     def detect(self, frame: bytes) -> WakeHit | None:
         self.frame_count += 1

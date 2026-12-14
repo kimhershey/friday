@@ -19,6 +19,26 @@ import {
 
 /** 백엔드가 받는 말소리 문턱의 범위. 백엔드(shared/domain/listening.py)와 같습니다. */
 const THRESHOLD_LIMITS: ThresholdRange = { min: 0.2, max: 0.8 };
+/** 문턱(0~1)을 미는 칸의 눈금(1~100)으로 옮기는 배수. 0.01 단위로 고릅니다. */
+const STEPS_PER_UNIT = 100;
+
+/**
+ * 미는 칸의 눈금을 말소리 문턱으로 바꿉니다.
+ * @param {number} step - 미는 칸의 눈금
+ * @returns {number} 문턱(0.01 단위)
+ */
+export function stepToThreshold(step: number): number {
+  return Math.round(step) / STEPS_PER_UNIT;
+}
+
+/**
+ * 말소리 문턱을 미는 칸의 눈금으로 바꿉니다.
+ * @param {number} threshold - 문턱(0~1)
+ * @returns {number} 미는 칸의 눈금
+ */
+export function thresholdToStep(threshold: number): number {
+  return Math.round(threshold * STEPS_PER_UNIT);
+}
 
 /**
  * 값이 호출어 일치의 단계인지 확인합니다.

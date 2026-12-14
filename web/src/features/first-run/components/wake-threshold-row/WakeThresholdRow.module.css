@@ -1,0 +1,13 @@
+/* 첫 설정의 호출어 칸 안에 놓는 말소리 문턱 줄과 설명. */
+
+.block {
+  margin-top: 8px;
+  border-top: 1px solid var(--frd-line-soft);
+}
+
+.hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}

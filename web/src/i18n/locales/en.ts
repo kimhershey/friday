@@ -1836,6 +1836,11 @@ export const en: LocaleStrings = {
           "2": "Heard two of three. Call once more.",
           "3": "Heard all three.",
         },
+        preparing:
+          "Getting ready to hear the wake word. The first start can take a few minutes while the model downloads. Call once this message changes.",
+        threshold: "Speech threshold",
+        thresholdHint:
+          "If FRIDAY doesn't hear you, try lowering the threshold. Lower reacts to quieter voices; higher ignores more background noise. Changes apply right away and can also be made in the Voice tab of Settings.",
       },
     },
     pc: {
