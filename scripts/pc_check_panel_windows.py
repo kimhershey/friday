@@ -757,7 +757,11 @@ if sys.platform == "win32":
             if len(self.monitors) < 2:
                 self.note("둘째 모니터로 넘기기", True, "모니터가 하나뿐이라 건너뜀")
                 return
-            other = self.monitors[1]
+            # 배율이 다른 모니터가 있으면 그쪽으로 넘겨 봅니다(크기를 다시 맞추는지 보려는 것).
+            main_scale = self.monitors[0]["scale"]
+            others = self.monitors[1:]
+            other = next((m for m in others if m["scale"] != main_scale), others[0])
+            self.results["other_monitor_chosen"] = other
             full = other["full"]
             handle = self.handle("panel-recent")
 
@@ -837,21 +841,75 @@ if sys.platform == "win32":
             )
             self.note("자리를 지우면 처음 자리와 크기로 돌아옴", back, window_rect(handle))
 
+        def click_hole(self, panel_id: str) -> None:
+            """판의 창의 제목 줄 안 단추를 마우스로 한 번 누릅니다."""
+            handle = self.handle(f"panel-{panel_id}")
+            rect = window_rect(handle)
+            scale = scale_of_window(handle)
+            width_css = INITIAL_FRAMES[panel_id]["width"]
+            _user32.SetCursorPos(
+                rect[0] + round((width_css - 40) * scale), rect[1] + round(18 * scale)
+            )
+            time.sleep(0.3)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, None)
+            time.sleep(0.08)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, None)
+            time.sleep(0.4)
+
         def check_focus(self) -> None:
-            """기능 창을 열면 그 창이 입력을 받습니다(닫았다가 다시 열어 봅니다)."""
+            """
+            기능 창을 열면 그 창이 입력을 받습니다(닫았다가 다시 열어 봅니다).
+
+            Windows는 맨 앞에 있지 않은 프로그램이 스스로 앞으로 나오는 것을 막습니다. 그래서 실제처럼 메뉴 단추의
+            창을 마우스로 누른 뒤에 여는 경우와, 아무것도 누르지 않고 여는 경우(말로 열 때)를 따로 적습니다.
+            """
             floating = INITIAL_FRAMES["float"]
+            float_handle = self.handle("panel-float")
+
+            def reopen() -> int:
+                self.board.tell("float", {"frame": {"width": 0, "height": 0}})
+                self.wait(lambda: not self.state("float")["visible"])
+                self.board.tell(
+                    "float", {"frame": {"width": floating["width"], "height": floating["height"]}}
+                )
+                self.wait(lambda: self.state("float")["visible"])
+                time.sleep(0.8)
+                return int(_user32.GetForegroundWindow() or 0)
+
+            foreground = reopen()
+            self.results["focus_without_click"] = {
+                "is_foreground": foreground == float_handle,
+                "foreground": foreground,
+                "float": float_handle,
+            }
+            if self.drag != "auto":
+                self.note(
+                    "메뉴 단추를 누른 뒤 연 기능 창이 입력을 받음",
+                    True,
+                    "마우스를 쓰지 않아 건너뜀",
+                )
+                return
+            cursor_before = cursor_position()
+            clicks_before = int(self.board.get("dock").get("clicks", 0))
             self.board.tell("float", {"frame": {"width": 0, "height": 0}})
             self.wait(lambda: not self.state("float")["visible"])
-            self.board.tell(
-                "float", {"frame": {"width": floating["width"], "height": floating["height"]}}
+            self.click_hole("dock")
+            dock_clicked = self.wait(
+                lambda: int(self.board.get("dock").get("clicks", 0)) == clicks_before + 1, 3.0
             )
-            self.wait(lambda: self.state("float")["visible"])
-            time.sleep(0.8)
-            foreground = int(_user32.GetForegroundWindow() or 0)
+            dock_foreground = int(_user32.GetForegroundWindow() or 0)
+            foreground = reopen()
+            _user32.SetCursorPos(*cursor_before)
             self.note(
-                "기능 창을 열면 앞으로 와 입력을 받음",
-                foreground == self.handle("panel-float"),
-                {"foreground": foreground, "float": self.handle("panel-float")},
+                "메뉴 단추를 누른 뒤 연 기능 창이 입력을 받음",
+                foreground == float_handle,
+                {
+                    "foreground": foreground,
+                    "float": float_handle,
+                    "dock": self.handle("panel-dock"),
+                    "dock_clicked": dock_clicked,
+                    "foreground_after_dock_click": dock_foreground,
+                },
             )
 
         def check_drag(self) -> None:
