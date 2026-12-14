@@ -293,6 +293,26 @@ async def test_completing_is_kept_and_keeps_the_first_time(
     assert read.json()["completed_at"] == completed_at
 
 
+@pytest.mark.db
+async def test_completion_answers_without_asking_outside(
+    db_engine: AsyncEngine, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    speech = FakeSpeechProbe({})
+    async with _client(_app(db_engine, tmp_path, speech=speech)) as client:
+        before = await client.get(f"{_PATH}/completion")
+        asked_before = list(speech.asked)
+        completed = await client.post(f"{_PATH}/complete")
+        speech.asked.clear()
+        after = await client.get(f"{_PATH}/completion")
+
+    assert before.status_code == 200
+    assert before.json() == {"completed_at": None}
+    assert after.json() == {"completed_at": completed.json()["completed_at"]}
+    # 마쳤는지는 DB만 봅니다. 음성 서버가 늦어도 화면을 처음 그리는 일이 밀리지 않습니다.
+    assert asked_before == []
+    assert speech.asked == []
+
+
 async def test_setup_needs_the_web_token(tmp_path: Path) -> None:
     # 토큰은 DB에 가기 전에 봅니다. DB가 내려가 있어도 401입니다.
     app = create_app(
@@ -304,4 +324,5 @@ async def test_setup_needs_the_web_token(tmp_path: Path) -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as anonymous:
         assert (await anonymous.get(_PATH)).status_code == 401
+        assert (await anonymous.get(f"{_PATH}/completion")).status_code == 401
         assert (await anonymous.post(f"{_PATH}/complete")).status_code == 401

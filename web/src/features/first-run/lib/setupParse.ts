@@ -186,3 +186,19 @@ export function parseSetupStatus(data: unknown): SetupStatus | null {
   }
   return { completedAt, pc, models };
 }
+
+/**
+ * 백엔드가 준, 첫 설정을 마쳤는지의 답을 읽습니다.
+ * @param {unknown} data - 답의 JSON
+ * @returns {{ completedAt: string | null } | null} 마친 시각(아직이면 null). 모양이 다르면 null
+ */
+export function parseSetupCompletion(data: unknown): { completedAt: string | null } | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const completedAt = data.completed_at;
+  if (!isTextOrNull(completedAt)) {
+    return null;
+  }
+  return { completedAt };
+}
