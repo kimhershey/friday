@@ -21,7 +21,13 @@ from dataclasses import dataclass
 
 from agent.status.display_messages import panel_key
 from agent.status.ports import DisplayWindow, WindowKind
-from shared.domain.display import PANEL_WINDOW_IDS, MarkMonitor, ScreenMode, SecondaryView
+from shared.domain.display import (
+    PANEL_WINDOW_IDS,
+    MarkMonitor,
+    ScreenMode,
+    SecondaryView,
+    mark_monitor_index,
+)
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -165,10 +171,11 @@ def arrange_monitors(
     @returns: 마크를 띄울 모니터부터 놓은 자리. 고른 모니터가 없으면 그대로
     """
     arranged = tuple(monitors)
-    if mark_monitor is not MarkMonitor.SECOND or len(arranged) < 2:
+    chosen = mark_monitor_index(mark_monitor)
+    if chosen == 0 or chosen >= len(arranged):
         return arranged
-    # 모니터 2를 맨 앞으로 옮깁니다. 주 모니터가 그 다음이라 보조 모니터의 화면은 주 모니터에 뜹니다.
-    return (arranged[1], arranged[0], *arranged[2:])
+    # 고른 모니터를 맨 앞으로 옮깁니다. 주 모니터가 그 다음이라 보조 모니터의 화면은 주 모니터에 뜹니다.
+    return (arranged[chosen], *arranged[:chosen], *arranged[chosen + 1 :])
 
 
 def same_monitors(first: Sequence[ScreenRect], second: Sequence[ScreenRect]) -> bool:

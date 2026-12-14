@@ -95,6 +95,11 @@ class DisplayDirector:
         return self._mark_monitor
 
     @property
+    def monitors(self) -> tuple[ScreenRect, ...]:
+        """마지막으로 읽은 모니터들의 자리. 주 모니터가 먼저입니다. 아직 읽지 못했으면 비어 있습니다."""
+        return self._monitors
+
+    @property
     def are_panels_on_top(self) -> bool:
         """판과 기능 창을 늘 다른 창 위에 두는지(UX-01)."""
         return self._are_panels_on_top

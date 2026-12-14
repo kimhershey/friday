@@ -15,8 +15,7 @@ import {
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
 import type { DisplayOptionsView } from "@/features/settings/hooks/useDisplayOptions";
-import { isMarkMonitor } from "@/features/settings/lib/displayOptions";
-import { MARK_MONITORS } from "@/features/settings/types/displayOptions";
+import { isMarkMonitor, listMarkMonitors } from "@/features/settings/lib/displayOptions";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./ScreenTab.module.css";
@@ -35,21 +34,29 @@ type DisplayOptionRowProps = {
  * @returns {ReactNode} 고르는 줄. 값을 받기 전에는 그리지 않습니다.
  */
 export function MarkMonitorRow({ view }: DisplayOptionRowProps): ReactNode {
-  const { strings } = useLocale();
+  const { strings, t } = useLocale();
   const labels = strings.settings.screen.display;
   const { options } = view;
   if (options === null) {
     return null;
   }
 
-  // 볼 수 없으면 "확인 안 됨" 하나만 놓습니다.
+  // 볼 수 없으면 "확인 안 됨" 하나만 놓습니다. 볼 수 있으면 꽂혀 있는 모니터를 번호와 크기로 늘어놓습니다(UX-03).
   const isReady = options.availability === "ready" && options.markMonitor !== null;
   let choices: SelectOption[] = [{ value: UNKNOWN_VALUE, label: labels.unknown }];
   if (isReady) {
-    choices = MARK_MONITORS.map((monitor) => ({
-      value: monitor,
-      label: labels.markMonitors[monitor],
-    }));
+    choices = listMarkMonitors(options.monitors, options.markMonitor).map(({ monitor, size }) => {
+      const name = labels.markMonitors[monitor];
+      if (size === null) {
+        return { value: monitor, label: name };
+      }
+      const label = t("settings.screen.display.markMonitorSize", {
+        name,
+        width: size.width,
+        height: size.height,
+      });
+      return { value: monitor, label };
+    });
   }
 
   /** 고른 모니터를 저장합니다. */

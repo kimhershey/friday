@@ -892,7 +892,10 @@ export const ko = {
         markMonitors: {
           primary: "주 모니터",
           second: "모니터 2",
+          third: "모니터 3",
+          fourth: "모니터 4",
         },
+        markMonitorSize: "{name} · {width}×{height}",
         panelsOnTop: "판과 기능 창을 늘 다른 창 위에 두기",
         overFullscreen: "전체 화면 프로그램 위에 띄우기",
         captureIncluded: "화면 캡처에 포함",

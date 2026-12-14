@@ -40,6 +40,7 @@ from shared.protocol.host_display import (
     COMMAND_DISPLAY_OPTIONS_SET,
     COMMAND_DISPLAY_OPTIONS_STATUS,
     DisplayOptionsData,
+    MonitorSize,
 )
 from shared.protocol.service_token import build_authorization_value
 from shared.storage.local_file_storage import LocalFileStorage
@@ -57,6 +58,7 @@ def _status(
     capture_included: bool = False,
     mark_monitor: MarkMonitor = MarkMonitor.PRIMARY,
     panels_on_top: bool = True,
+    monitors: tuple[MonitorSize, ...] = (),
 ) -> DisplayOptionsData:
     """호스트 에이전트가 알리는 상태."""
     return DisplayOptionsData(
@@ -64,6 +66,7 @@ def _status(
         capture_included=capture_included,
         mark_monitor=mark_monitor,
         panels_on_top=panels_on_top,
+        monitors=monitors,
     )
 
 
@@ -135,17 +138,29 @@ async def test_options_come_from_the_host_agent(
     client: httpx.AsyncClient, agent: FakeAgentLink
 ) -> None:
     reading = asyncio.create_task(client.get(_PATH))
-    request = await _answer(agent, _status(over_fullscreen=True, mark_monitor=MarkMonitor.SECOND))
+    monitors = (
+        MonitorSize(width=3840, height=2160),
+        MonitorSize(width=2560, height=1600),
+        MonitorSize(width=1920, height=1080),
+    )
+    status = _status(over_fullscreen=True, mark_monitor=MarkMonitor.THIRD, monitors=monitors)
+    request = await _answer(agent, status)
     response = await reading
 
     assert request["command"] == COMMAND_DISPLAY_OPTIONS_STATUS
     assert response.status_code == 200
+    # 꽂혀 있는 모니터들의 크기도 함께 알려, 설정 창이 번호와 크기로 고르게 합니다(UX-03).
     assert response.json() == {
         "availability": "ready",
         "over_fullscreen": True,
         "capture_included": False,
-        "mark_monitor": "second",
+        "mark_monitor": "third",
         "panels_on_top": True,
+        "monitors": [
+            {"width": 3840, "height": 2160},
+            {"width": 2560, "height": 1600},
+            {"width": 1920, "height": 1080},
+        ],
     }
 
 
@@ -159,6 +174,7 @@ async def test_no_host_agent_is_reported(client: httpx.AsyncClient) -> None:
         "capture_included": None,
         "mark_monitor": None,
         "panels_on_top": None,
+        "monitors": [],
     }
 
 
@@ -222,7 +238,7 @@ async def test_every_option_can_be_changed_at_once(
     response = await changing
 
     assert request["arguments"] == body
-    assert response.json() == {"availability": "ready", **body}
+    assert response.json() == {"availability": "ready", **body, "monitors": []}
     # 끈 값도 고른 값이므로 적어 둡니다.
     assert await _stored(db_engine, OVER_FULLSCREEN_KEY) is False
     assert await _stored(db_engine, CAPTURE_INCLUDED_KEY) is True
@@ -236,7 +252,7 @@ async def test_every_option_can_be_changed_at_once(
         {"over_fullscreen": "yes"},
         {"over_fullscreen": 1},
         {"capture_included": "true"},
-        {"mark_monitor": "third"},
+        {"mark_monitor": "fifth"},
         {"mark_monitor": 2},
         {"panels_on_top": "no"},
         {"capture_excluded": True},
@@ -311,7 +327,7 @@ async def test_a_broken_remembered_value_is_not_sent(
     async with session_scope(create_session_factory(db_engine)) as session:
         settings = SettingsRepository(session)
         await settings.set(OVER_FULLSCREEN_KEY, "yes")
-        await settings.set(MARK_MONITOR_KEY, "third")
+        await settings.set(MARK_MONITOR_KEY, "fifth")
 
     host: HostConnectionService = app.state.host_connection_service
     link = FakeAgentLink()

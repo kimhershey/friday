@@ -204,7 +204,18 @@ def test_the_chosen_mark_monitor_comes_first() -> None:
         _PRIMARY,
         third,
     )
-    # 모니터가 하나뿐이면 주 모니터에 띄웁니다.
+    # 모니터 3을 고르면 그 모니터가 맨 앞이고, 나머지는 순서 그대로 뒤따릅니다(UX-03).
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.THIRD) == (
+        third,
+        _PRIMARY,
+        _SECOND,
+    )
+    # 고른 모니터가 꽂혀 있지 않으면 주 모니터에 띄웁니다.
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.FOURTH) == (
+        _PRIMARY,
+        _SECOND,
+        third,
+    )
     assert arrange_monitors((_PRIMARY,), MarkMonitor.SECOND) == (_PRIMARY,)
     assert arrange_monitors((), MarkMonitor.SECOND) == ()
 

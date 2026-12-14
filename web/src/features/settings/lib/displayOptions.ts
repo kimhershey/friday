@@ -11,6 +11,7 @@ import {
   type DisplayOptionsAvailability,
   type DisplayOptionsPatch,
   type MarkMonitor,
+  type MonitorSize,
 } from "@/features/settings/types/displayOptions";
 
 /**
@@ -30,6 +31,57 @@ function isAvailability(value: unknown): value is DisplayOptionsAvailability {
 /** 값이 켜고 끄는 값이거나, 볼 수 없어 비어 있는지 확인합니다. */
 function isFlagOrEmpty(value: unknown): value is boolean | null {
   return value === null || typeof value === "boolean";
+}
+
+/**
+ * 값이 모니터 하나의 크기인지 확인합니다.
+ * @param {unknown} value - 확인할 값
+ * @returns {boolean} 너비와 높이가 1 이상의 정수면 true
+ */
+function isMonitorSize(value: unknown): value is MonitorSize {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { width, height } = value as Record<string, unknown>;
+  const isLength = (length: unknown): boolean => Number.isInteger(length) && Number(length) >= 1;
+  return isLength(width) && isLength(height);
+}
+
+/**
+ * 꽂혀 있는 모니터들의 크기를 읽습니다. 적지 않았으면(옛 백엔드) 알 수 없는 것으로 봅니다.
+ * @param {unknown} value - 모니터들의 JSON
+ * @returns {MonitorSize[] | null} 읽은 크기들. 모양이 다르면 null
+ */
+function parseMonitors(value: unknown): MonitorSize[] | null {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value) || !value.every(isMonitorSize)) {
+    return null;
+  }
+  return value.map((monitor) => ({ width: monitor.width, height: monitor.height }));
+}
+
+/**
+ * 한 모니터를 고르는 낱말과, 알려 준 크기를 짝짓습니다(UX-03).
+ *
+ * 꽂혀 있는 모니터만 고르게 하되, 지금 고른 모니터가 꽂혀 있지 않으면 그것도 목록에 남겨 고른 값이 보이게 합니다.
+ * 크기를 알 수 없으면(옛 호스트 에이전트) 앞서처럼 주 모니터와 모니터 2를 내놓습니다.
+ * @param {MonitorSize[]} monitors - 꽂혀 있는 모니터들의 크기. 주 모니터가 먼저
+ * @param {MarkMonitor | null} chosen - 지금 고른 모니터
+ * @returns {{ monitor: MarkMonitor; size: MonitorSize | null }[]} 고를 수 있는 모니터와 그 크기
+ */
+export function listMarkMonitors(
+  monitors: MonitorSize[],
+  chosen: MarkMonitor | null,
+): { monitor: MarkMonitor; size: MonitorSize | null }[] {
+  const knownCount = monitors.length === 0 ? 2 : monitors.length;
+  return MARK_MONITORS.filter(
+    (monitor, index) => index < knownCount || monitor === chosen,
+  ).map((monitor) => ({
+    monitor,
+    size: monitors[MARK_MONITORS.indexOf(monitor)] ?? null,
+  }));
 }
 
 /**
@@ -61,7 +113,11 @@ export function parseDisplayOptions(data: unknown): DisplayOptions | null {
   if (markMonitor !== null && !isMarkMonitor(markMonitor)) {
     return null;
   }
-  return { availability, overFullscreen, captureIncluded, markMonitor, panelsOnTop };
+  const monitors = parseMonitors(record.monitors);
+  if (monitors === null) {
+    return null;
+  }
+  return { availability, overFullscreen, captureIncluded, markMonitor, panelsOnTop, monitors };
 }
 
 /**

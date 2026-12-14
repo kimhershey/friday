@@ -10,7 +10,11 @@ import logging
 
 from agent.status.display_director import DisplayDirector
 from shared.protocol.host_control import NoArguments
-from shared.protocol.host_display import DisplayOptionsData, DisplayOptionsSetArguments
+from shared.protocol.host_display import (
+    DisplayOptionsData,
+    DisplayOptionsSetArguments,
+    MonitorSize,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,4 +72,9 @@ class DisplayOptionsControl:
             capture_included=not director.is_capture_excluded,
             mark_monitor=director.mark_monitor,
             panels_on_top=director.are_panels_on_top,
+            # 설정 창이 모니터를 번호와 크기로 고르게 합니다(UX-03).
+            monitors=tuple(
+                MonitorSize(width=monitor.width, height=monitor.height)
+                for monitor in director.monitors
+            ),
         )

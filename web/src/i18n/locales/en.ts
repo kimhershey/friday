@@ -896,7 +896,10 @@ export const en: LocaleStrings = {
         markMonitors: {
           primary: "Main monitor",
           second: "Monitor 2",
+          third: "Monitor 3",
+          fourth: "Monitor 4",
         },
+        markMonitorSize: "{name} · {width}×{height}",
         panelsOnTop: "Keep panels and windows above other windows",
         overFullscreen: "Show over full-screen programs",
         captureIncluded: "Include in screen capture",

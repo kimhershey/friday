@@ -52,13 +52,27 @@ class MarkMonitor(StrEnum):
     """
     마크와 프라이데이 화면을 띄울 모니터(UI-12). 보조 모니터의 화면은 그 다음 모니터에 띄웁니다.
 
-    고른 모니터가 없으면(모니터가 하나뿐이면) 주 모니터에 띄웁니다.
+    고른 모니터가 없으면(모니터가 그만큼 없으면) 주 모니터에 띄웁니다.
+    낱말의 순서가 모니터의 순서입니다(주 모니터가 맨 앞, 나머지는 Windows가 알려 주는 순서).
     """
 
     # Windows의 주 모니터.
     PRIMARY = "primary"
     # 주 모니터 다음의 모니터(모니터 2).
     SECOND = "second"
+    # 모니터 3과 모니터 4(UX-03). 모니터가 넷을 넘으면 그 뒤의 것은 고를 수 없습니다.
+    THIRD = "third"
+    FOURTH = "fourth"
+
+
+def mark_monitor_index(monitor: MarkMonitor) -> int:
+    """
+    마크를 띄울 모니터의 낱말을 모니터의 순서로 바꿉니다.
+
+    @param monitor: 마크를 띄울 모니터
+    @returns: 주 모니터가 0인 순서
+    """
+    return list(MarkMonitor).index(monitor)
 
 
 class FeatureWindow(StrEnum):
