@@ -1,6 +1,6 @@
 /**
  * @file memory.test.ts
- * @description 기억 목록과 기억 설정을 읽는 것, 목록을 나누고 거르는 것, 날짜와 건수를 적는 것을 확인합니다.
+ * @description 기억 목록과 기억 설정을 읽는 것, 목록을 나누고 거르는 것, 날짜와 건수를 적는 것, 최대 건수 칸을 읽는 것을 확인합니다.
  * @module features/memory/lib/memory.test
  */
 
@@ -13,13 +13,19 @@ import {
 } from "@/features/memory/lib/memoryParse";
 import {
   captionKind,
+  countOverLimit,
   filterMemories,
   formatCount,
   formatMonthDay,
   formatMonthDayClock,
+  parseLimitInput,
   splitMemories,
 } from "@/features/memory/lib/memoryView";
-import type { MemoryItem } from "@/features/memory/types/memory";
+import {
+  MEMORY_LIMIT_MAX,
+  MEMORY_LIMIT_MIN,
+  type MemoryItem,
+} from "@/features/memory/types/memory";
 
 const RAW_MEMORY = {
   id: "0b0f6f0e-6a55-4f0e-9a43-0d2f3f6f9a11",
@@ -98,15 +104,49 @@ describe("parseMemoryBoard", () => {
 });
 
 describe("parseMemorySettings", () => {
-  it("reads both switches", () => {
-    expect(parseMemorySettings({ auto_save: true, auto_use: false })).toEqual({
-      autoSave: true,
-      autoUse: false,
-    });
+  it("reads both switches and the limit", () => {
+    const raw = { auto_save: true, auto_use: false, max_count: 200 };
+
+    expect(parseMemorySettings(raw)).toEqual({ autoSave: true, autoUse: false, maxCount: 200 });
   });
 
   it("refuses a missing switch", () => {
-    expect(parseMemorySettings({ auto_save: true })).toBeNull();
+    expect(parseMemorySettings({ auto_save: true, max_count: 200 })).toBeNull();
+  });
+
+  it("refuses a missing limit", () => {
+    expect(parseMemorySettings({ auto_save: true, auto_use: true })).toBeNull();
+  });
+});
+
+describe("parseLimitInput", () => {
+  it("reads a whole number inside the range", () => {
+    expect(parseLimitInput(" 200 ")).toBe(200);
+    expect(parseLimitInput(String(MEMORY_LIMIT_MIN))).toBe(MEMORY_LIMIT_MIN);
+    expect(parseLimitInput(String(MEMORY_LIMIT_MAX))).toBe(MEMORY_LIMIT_MAX);
+  });
+
+  it("refuses numbers outside the range", () => {
+    expect(parseLimitInput(String(MEMORY_LIMIT_MIN - 1))).toBeNull();
+    expect(parseLimitInput(String(MEMORY_LIMIT_MAX + 1))).toBeNull();
+  });
+
+  it("refuses text that is not a whole number", () => {
+    expect(parseLimitInput("")).toBeNull();
+    expect(parseLimitInput("20.5")).toBeNull();
+    expect(parseLimitInput("-20")).toBeNull();
+    expect(parseLimitInput("스무 건")).toBeNull();
+  });
+});
+
+describe("countOverLimit", () => {
+  it("counts the memories that a lower limit would evict", () => {
+    expect(countOverLimit(30, 20)).toBe(10);
+  });
+
+  it("is zero when the limit is not exceeded", () => {
+    expect(countOverLimit(30, 30)).toBe(0);
+    expect(countOverLimit(5, 200)).toBe(0);
   });
 });
 

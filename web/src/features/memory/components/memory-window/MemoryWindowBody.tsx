@@ -3,7 +3,7 @@
  * @description 기억 창(FW-02)의 내용 — 기억 설정의 스위치, 건수, 기억 목록과 확인 대기의 두 탭을 그립니다.
  * @module features/memory/components/memory-window/MemoryWindowBody
  *
- * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
+ * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다. 탭 안의 목록은 여덟 줄 높이까지만 보이고, 넘으면 목록 안에서 스크롤됩니다.
  */
 
 "use client";
@@ -47,7 +47,7 @@ export function MemoryWindowBody(): ReactNode {
   };
 
   return (
-    <div>
+    <div className={styles.window}>
       {settings !== null && <MemoryToggles settings={settings} onChange={changeSetting} />}
       {board !== null && (
         <p className={styles.count}>

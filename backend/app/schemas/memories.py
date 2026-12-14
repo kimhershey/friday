@@ -10,9 +10,15 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from shared.domain.memories import MAX_MEMORY_CHARACTERS, MemorySource, MemoryTrust
+from shared.domain.memories import (
+    MAX_MEMORY_CHARACTERS,
+    MEMORY_LIMIT_MAX,
+    MEMORY_LIMIT_MIN,
+    MemorySource,
+    MemoryTrust,
+)
 
 _MemoryText = Annotated[
     str,
@@ -82,14 +88,21 @@ class MemorySettingsView(_Schema):
 
     @param auto_save: 대화에서 자동으로 기억하는지
     @param auto_use: 기억을 대답에 쓰는지
+    @param max_count: 넣을 수 있는 최대 건수
     """
 
     auto_save: bool
     auto_use: bool
+    max_count: int
 
 
 class MemorySettingsBody(_Schema):
-    """기억 설정을 바꾸는 요청. 적은 항목만 바꿉니다."""
+    """
+    기억 설정을 바꾸는 요청. 적은 항목만 바꿉니다.
+
+    @param max_count: 넣을 수 있는 최대 건수. 지금 건수보다 낮추면 넘는 기억을 오래된 것부터 바로 버립니다.
+    """
 
     auto_save: bool | None = None
     auto_use: bool | None = None
+    max_count: Annotated[int, Field(ge=MEMORY_LIMIT_MIN, le=MEMORY_LIMIT_MAX)] | None = None

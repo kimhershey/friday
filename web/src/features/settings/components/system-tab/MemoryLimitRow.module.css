@@ -1,0 +1,122 @@
+/* 설정 창의 시스템 탭: 기억 최대 개수 줄(이름과 설명, 숫자 칸, 저장 단추)과 줄일 때의 확인. 줄의 모양은 SettingRow를 따른다. */
+
+.limit {
+  border-top: 1px solid var(--frd-line-soft);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.input {
+  flex: none;
+  width: 84px;
+  height: 40px;
+  padding: 0 10px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--frd-text);
+  background: var(--frd-select);
+  border: 1px solid var(--frd-line);
+  border-radius: 11px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.unit {
+  flex: none;
+  margin-left: -6px;
+  color: var(--frd-muted);
+}
+
+.action {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--frd-text);
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
+  cursor: pointer;
+}
+
+.problem {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-danger);
+}
+
+.confirm {
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.5);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
+}
+
+.confirmText {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.quietButton,
+.dangerButton {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  background: none;
+  border-radius: var(--frd-radius-control);
+  cursor: pointer;
+}
+
+.quietButton {
+  color: var(--frd-text);
+  border: 1px solid var(--frd-line);
+}
+
+.dangerButton {
+  color: var(--frd-danger);
+  border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+}
+
+.action:disabled,
+.dangerButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.input:focus-visible,
+.action:focus-visible,
+.quietButton:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}

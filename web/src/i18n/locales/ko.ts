@@ -1007,6 +1007,24 @@ export const ko = {
       },
       engines: "추론 엔진과 모델 설정",
       enginesValue: "환경변수로 정함 · 보기만 가능",
+      memoryLimit: {
+        label: "기억 최대 개수",
+        hint: "지금 {total}건이 저장되어 있습니다. 넘으면 오래된 기억부터 지웁니다.",
+        hintUnknown: "넘으면 오래된 기억부터 지웁니다.",
+        unit: "건",
+        save: "저장",
+        range: "{min}~{max} 사이의 숫자를 적어 주세요.",
+        confirm:
+          "지금 {total}건 가운데 오래된 것부터 {count}건이 지워집니다. 직접 넣은 기억도 오래됐으면 함께 지워지고, 지운 기억은 되돌릴 수 없습니다.",
+        confirmSave: "정말 줄이기",
+        keep: "그대로 두기",
+        notices: {
+          request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+          backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+          validation_failed: "적은 값이 올바르지 않습니다.",
+          fallback: "기억 최대 개수를 바꾸지 못했습니다.",
+        },
+      },
       browser: "프라이데이 브라우저",
       browserHint:
         "프라이데이가 웹을 다룰 때 쓰는 Chrome의 로그인 창입니다. 평소 Chrome의 로그인은 옮기지 않으니, 필요한 사이트(구글 포함)에만 이 창에서 직접 로그인한 뒤 창을 닫아 주세요. 로그인은 남습니다. 창이 열려 있는 동안 프라이데이는 브라우저를 조작하지 못합니다.",

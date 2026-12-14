@@ -21,6 +21,9 @@ import type {
 const MEMORIES_API_PATH = "/api/memories";
 const SETTINGS_API_PATH = `${MEMORIES_API_PATH}/settings`;
 
+/** 최대 건수의 API 항목 이름. */
+const MAX_COUNT_FIELD = "max_count";
+
 /** 화면의 설정 이름과 API의 항목 이름. */
 const SETTING_FIELDS: Readonly<Record<MemorySettingKey, string>> = {
   autoSave: "auto_save",
@@ -104,6 +107,17 @@ export async function requestMemorySettingSave(
   value: boolean,
 ): Promise<ApiResult<MemorySettings>> {
   const body = JSON.stringify({ [SETTING_FIELDS[key]]: value });
+  const init = { method: "PUT", headers: JSON_HEADERS, body };
+  return parseResult(await requestJson(SETTINGS_API_PATH, init), parseMemorySettings);
+}
+
+/**
+ * 기억 최대 건수를 바꿉니다. 지금 건수보다 낮추면 백엔드가 넘는 기억을 바로 버립니다.
+ * @param {number} maxCount - 새 최대 건수
+ * @returns {Promise<ApiResult<MemorySettings>>} 바뀐 기억 설정
+ */
+export async function requestMemoryLimitSave(maxCount: number): Promise<ApiResult<MemorySettings>> {
+  const body = JSON.stringify({ [MAX_COUNT_FIELD]: maxCount });
   const init = { method: "PUT", headers: JSON_HEADERS, body };
   return parseResult(await requestJson(SETTINGS_API_PATH, init), parseMemorySettings);
 }

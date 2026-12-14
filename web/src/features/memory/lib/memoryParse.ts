@@ -88,9 +88,12 @@ export function parseMemorySettings(data: unknown): MemorySettings | null {
   if (!isRecord(data)) {
     return null;
   }
-  const { auto_save: autoSave, auto_use: autoUse } = data;
+  const { auto_save: autoSave, auto_use: autoUse, max_count: maxCount } = data;
   if (typeof autoSave !== "boolean" || typeof autoUse !== "boolean") {
     return null;
   }
-  return { autoSave, autoUse };
+  if (typeof maxCount !== "number") {
+    return null;
+  }
+  return { autoSave, autoUse, maxCount };
 }
