@@ -939,7 +939,8 @@ export const en: LocaleStrings = {
         full: "Off",
       },
       windowPlaces: "Moved windows",
-      windowPlacesHint: "Drag the menu and feature windows by the title bar. Each one remembers where you left it.",
+      windowPlacesHint:
+        "Drag the menu and feature windows by the title bar. Each one remembers where you left it. Going back also unfolds the panels and restores their sizes.",
       resetWindowPlaces: "Back to the first place",
     },
     permissions: {

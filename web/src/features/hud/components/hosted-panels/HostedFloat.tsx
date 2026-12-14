@@ -78,10 +78,15 @@ export function HostedFloat(): ReactNode {
   useBusNews(OPEN_WINDOW_REQUEST_TOPIC, takeRequest);
 
   const places = useHostedPlaces();
-  const windowPlaces = useMemo<WindowPlaces>(
-    () => ({ placementOf: () => NO_PLACEMENT, control: places.control }),
-    [places.control],
-  );
+  // 창의 자리는 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
+  const name = (openWindow === null ? null : toWindowName(openWindow)) ?? CLOSED_NAME;
+  const shape = useHostedPanelShape(name);
+  // "처음 자리로"는 접은 상태와 크기도 되돌리므로, 옮긴 창이 없어도 모양을 바꾼 창이 있으면 켭니다.
+  const { hasShaped } = shape;
+  const windowPlaces = useMemo<WindowPlaces>(() => {
+    const control = { ...places.control, hasMoved: places.control.hasMoved || hasShaped };
+    return { placementOf: () => NO_PLACEMENT, control };
+  }, [places.control, hasShaped]);
   const secondary = useMemo<SecondaryViewControl>(
     () => ({ view: presence.secondaryView, change: presence.changeSecondaryView }),
     [presence.secondaryView, presence.changeSecondaryView],
@@ -92,10 +97,7 @@ export function HostedFloat(): ReactNode {
     setOpenWindow(null);
   }, []);
 
-  // 창의 자리는 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
-  const name = (openWindow === null ? null : toWindowName(openWindow)) ?? CLOSED_NAME;
   const place = places.placeOf(name);
-  const shape = useHostedPanelShape(name);
   const isAtHome = place === null;
 
   /**

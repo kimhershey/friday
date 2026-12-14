@@ -3,8 +3,8 @@
  * @description 판마다 따로 띄운 창을 접었는지와 끌어서 바꾼 크기를 기억하는 훅입니다(UX-02).
  * @module features/hud/hooks/useHostedShapes
  *
- * 모양은 그 창만 쓰므로 다른 창에 알리지 않습니다. 설정 창의 "처음 자리로"는 자리와 함께 모양도 지우므로,
- * 그 소식(창의 자리의 소식)을 들으면 이 창의 모양도 처음으로 되돌립니다.
+ * 창마다 이 훅을 따로 쓰므로, 한 창이 바꾼 모양을 다른 창에도 알립니다(설정 창이 "처음 자리로"를 켤지 정함).
+ * 설정 창의 "처음 자리로"는 자리와 함께 모양도 지우므로, 그 소식(창의 자리의 소식)을 들으면 모양도 처음으로 되돌립니다.
  */
 
 "use client";
@@ -13,8 +13,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useBusNews } from "@/common/hooks/useWindowBus";
 import type { FrameSize } from "@/common/lib/frameResize";
-import { WINDOW_PLACES_TOPIC } from "@/common/lib/windowBus";
-import { DEFAULT_WINDOW_SHAPE, isShapedWindowName } from "@/features/hud/lib/windowShapes";
+import { WINDOW_PLACES_TOPIC, WINDOW_SHAPES_TOPIC, getWindowBus } from "@/common/lib/windowBus";
+import {
+  DEFAULT_WINDOW_SHAPE,
+  isShapedWindowName,
+  parseWindowShape,
+  toShapeBody,
+  withShape,
+} from "@/features/hud/lib/windowShapes";
 import {
   requestSaveWindowShape,
   requestWindowShapes,
@@ -32,6 +38,23 @@ import type {
  */
 function isResetNews(value: unknown): boolean {
   return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "reset";
+}
+
+/**
+ * 다른 창이 알린 모양의 소식을 읽습니다. 소식의 모양은 백엔드에 보내는 것과 같습니다.
+ * @param {unknown} value - 받은 값(`{ name, shape }`)
+ * @returns {{ name: string; shape: WindowShape } | null} 읽은 소식. 모양이 다르면 null
+ */
+function parseShapeNews(value: unknown): { name: string; shape: WindowShape } | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const { name, shape: rawShape } = value as Record<string, unknown>;
+  const shape = parseWindowShape(rawShape);
+  if (typeof name !== "string" || !isShapedWindowName(name) || shape === null) {
+    return null;
+  }
+  return { name, shape };
 }
 
 /**
@@ -78,6 +101,18 @@ export function useHostedShapes(): HostedShapes {
   }, []);
   useBusNews(WINDOW_PLACES_TOPIC, receiveNews);
 
+  // 다른 창이 바꾼 모양을 이 창의 값에도 입힙니다. 이 창이 보낸 소식도 여기로 돌아옵니다.
+  const receiveShapeNews = useCallback((value: unknown): void => {
+    const news = parseShapeNews(value);
+    if (news === null) {
+      return;
+    }
+    hasChangedRef.current = true;
+    shapesRef.current = withShape(shapesRef.current, news.name, news.shape);
+    setShapes(shapesRef.current);
+  }, []);
+  useBusNews(WINDOW_SHAPES_TOPIC, receiveShapeNews);
+
   /** 창 하나의 모양을 화면에 바로 입히고 백엔드에 적어 둡니다. 적지 못해도 화면은 그대로 둡니다. */
   const change = useCallback((name: string, patch: Partial<WindowShape>): void => {
     if (!isShapedWindowName(name)) {
@@ -85,9 +120,10 @@ export function useHostedShapes(): HostedShapes {
     }
     const next: WindowShape = { ...(shapesRef.current[name] ?? DEFAULT_WINDOW_SHAPE), ...patch };
     hasChangedRef.current = true;
-    shapesRef.current = { ...shapesRef.current, [name]: next };
+    shapesRef.current = withShape(shapesRef.current, name, next);
     setShapes(shapesRef.current);
     void requestSaveWindowShape(name, next);
+    getWindowBus().send(WINDOW_SHAPES_TOPIC, { name, shape: toShapeBody(next) });
   }, []);
 
   const setFolded = useCallback(
@@ -103,5 +139,7 @@ export function useHostedShapes(): HostedShapes {
     [shapes],
   );
 
-  return { isLoaded, shapeOf, setFolded, resize };
+  const hasShaped = Object.keys(shapes).length > 0;
+
+  return { isLoaded, hasShaped, shapeOf, setFolded, resize };
 }

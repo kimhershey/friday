@@ -96,6 +96,32 @@ export function parseWindowShapes(data: unknown): WindowShapesMap | null {
 }
 
 /**
+ * 모양이 처음 모양(접지 않았고 크기도 바꾸지 않음)인지 확인합니다.
+ * @param {WindowShape} shape - 확인할 모양
+ * @returns {boolean} 처음 모양이면 true
+ */
+export function isDefaultShape(shape: WindowShape): boolean {
+  return !shape.isFolded && shape.size === null;
+}
+
+/**
+ * 창 하나의 모양을 바꾼 모양들을 만듭니다. 처음 모양으로 돌아간 창은 빼 둡니다(백엔드도 지움).
+ * @param {WindowShapesMap} shapes - 지금의 모양들
+ * @param {string} name - 바꿀 창의 이름
+ * @param {WindowShape} shape - 그 창의 새 모양
+ * @returns {WindowShapesMap} 바꾼 모양들
+ */
+export function withShape(
+  shapes: WindowShapesMap,
+  name: string,
+  shape: WindowShape,
+): WindowShapesMap {
+  const others = Object.entries(shapes).filter(([other]) => other !== name);
+  const rest: WindowShapesMap = Object.fromEntries(others);
+  return isDefaultShape(shape) ? rest : { ...rest, [name]: shape };
+}
+
+/**
  * 창의 모양을 백엔드에 보낼 모양으로 바꿉니다.
  * @param {WindowShape} shape - 접었는지와 바꾼 크기
  * @returns {Record<string, unknown>} 요청의 본문

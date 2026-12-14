@@ -21,6 +21,8 @@ export type WindowShapesMap = Readonly<Record<string, WindowShape>>;
 export type HostedShapes = {
   /** 기억해 둔 모양을 가져왔는지(가져오지 못했어도 true). 그 전에는 창을 띄우지 않습니다. */
   isLoaded: boolean;
+  /** 접었거나 크기를 바꾼 창이 하나라도 있는지. 설정 창의 "처음 자리로"를 켤지 정합니다. */
+  hasShaped: boolean;
   /** 창 하나의 모양. 바꾼 적이 없으면 처음 모양입니다. */
   shapeOf: (name: string) => WindowShape;
   /** 창을 접거나 폅니다. */

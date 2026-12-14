@@ -14,6 +14,7 @@ import {
   parseWindowShape,
   parseWindowShapes,
   toShapeBody,
+  withShape,
 } from "@/features/hud/lib/windowShapes";
 
 describe("isShapedWindowName", () => {
@@ -95,6 +96,23 @@ describe("toShapeBody", () => {
       is_folded: false,
       width: null,
       height: null,
+    });
+  });
+});
+
+describe("withShape", () => {
+  const folded = { isFolded: true, size: null };
+
+  it("adds or replaces the shape of one window", () => {
+    const sized = { isFolded: false, size: { width: 400, height: 300 } };
+
+    expect(withShape({ chat: folded }, "system", sized)).toEqual({ chat: folded, system: sized });
+    expect(withShape({ chat: folded }, "chat", sized)).toEqual({ chat: sized });
+  });
+
+  it("drops a window that went back to the first shape", () => {
+    expect(withShape({ chat: folded, system: folded }, "chat", DEFAULT_WINDOW_SHAPE)).toEqual({
+      system: folded,
     });
   });
 });

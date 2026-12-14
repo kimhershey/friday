@@ -935,7 +935,8 @@ export const ko = {
         full: "끔",
       },
       windowPlaces: "옮긴 창의 자리",
-      windowPlacesHint: "메뉴와 기능 창은 제목 줄을 끌어 옮기고, 옮긴 자리를 기억합니다.",
+      windowPlacesHint:
+        "메뉴와 기능 창은 제목 줄을 끌어 옮기고, 옮긴 자리를 기억합니다. 되돌리면 접은 판과 바꾼 크기도 처음으로 돌아갑니다.",
       resetWindowPlaces: "처음 자리로",
     },
     permissions: {

@@ -1357,6 +1357,22 @@ if sys.platform == "win32":
                 _SWP_NOACTIVATE | _SWP_NOZORDER,
             )
             self._fit_view(window, rect.width, rect.height)
+            self._tell_view_it_moved(window)
+
+        def _tell_view_it_moved(self, window: _Window) -> None:
+            """
+            창이 옮겨졌다고 그 안의 화면에 알립니다.
+
+            창 없이 직접 합성하는 화면은 창의 자리를 스스로 알지 못해, 알려 주지 않으면 화면이 읽는
+            마우스의 화면 좌표(screenX, screenY)가 옮기기 전의 자리로 셈해집니다. 모서리를 끌어 크기를
+            바꿀 때(UX-02) 그 좌표로 끈 거리를 셉니다.
+            """
+            if window.controller is None:
+                return
+            try:
+                window.controller.NotifyParentWindowPositionChanged()
+            except Exception:
+                logger.exception("창이 옮겨진 것을 화면에 알리지 못했습니다: %s", window.key)
 
         def _set_view_scale(self, window: _Window, scale: float) -> None:
             """창 안의 화면을 그리는 배율을 창의 크기를 정한 배율로 맞춥니다."""
@@ -1417,6 +1433,8 @@ if sys.platform == "win32":
 
         def _end_drag(self, window: _Window) -> None:
             self._dragging_key = None
+            # 끄는 동안에는 창만 옮겼으므로, 놓은 자리를 그 안의 화면에도 알립니다.
+            self._tell_view_it_moved(window)
             self._settle_panel(window, _window_origin(window.handle))
 
         def _handle_panel_message(

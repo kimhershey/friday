@@ -16,6 +16,8 @@ import { useLocale } from "@/i18n/useLocale";
 export type HostedPanelShape = {
   /** 기억해 둔 모양을 가져왔는지. 그 전에는 창을 띄우지 않습니다. */
   isLoaded: boolean;
+  /** 접었거나 크기를 바꾼 창이 하나라도 있는지(다른 창 포함) */
+  hasShaped: boolean;
   /** 제목 줄만 남기고 접었는지 */
   isFolded: boolean;
   /** 끌어서 바꾼 크기. 바꾼 적이 없으면 null */
@@ -36,7 +38,7 @@ export type HostedPanelShape = {
 export function useHostedPanelShape(name: string): HostedPanelShape {
   const { strings } = useLocale();
   const labels = strings.hud.panel;
-  const { isLoaded, shapeOf, setFolded, resize } = useHostedShapes();
+  const { isLoaded, hasShaped, shapeOf, setFolded, resize } = useHostedShapes();
   const shape = shapeOf(name);
   const { isFolded, size } = shape;
 
@@ -53,5 +55,5 @@ export function useHostedPanelShape(name: string): HostedPanelShape {
     [name, resize],
   );
 
-  return { isLoaded, isFolded, size, fold, remember, resizeLabel: labels.resize };
+  return { isLoaded, hasShaped, isFolded, size, fold, remember, resizeLabel: labels.resize };
 }
