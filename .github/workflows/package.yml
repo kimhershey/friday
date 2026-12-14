@@ -1,0 +1,16 @@
+# Windows 설치 파일 빌드: 런타임 패키지(Friday.exe와 런타임 폴더)를 만들고 설치 파일로 묶는다.
+name: package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "준비 중"
