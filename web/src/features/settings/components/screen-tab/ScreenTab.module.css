@@ -31,9 +31,16 @@
   opacity: 0.6;
 }
 
+/* fieldset의 이름(legend)은 그대로 두면 위 테두리에 걸쳐 그려진다. 띄워서(float) 다른 줄의 이름처럼 테두리 아래에 놓는다. */
 .choiceLegend {
+  float: left;
+  width: 100%;
   margin-bottom: 8px;
   padding: 0;
+}
+
+.choiceLegend + * {
+  clear: both;
 }
 
 /* 실제 단추는 감추고, 카드와 그림이 고른 모습과 포커스를 대신 보인다. */

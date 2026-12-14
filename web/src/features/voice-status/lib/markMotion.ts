@@ -199,6 +199,49 @@ export function levelLength(
   return Math.min(BAR_MAX_LENGTH, BAR_MIN_LENGTH + 1 + ripple + (span - 5) * Math.min(1, varied));
 }
 
+/** 막대가 움직이지 않는 상태. 목표 길이에 닿으면 더 그릴 것이 없습니다. */
+const STILL_STATES: readonly VoiceState[] = ["muted", "unavailable"];
+
+/** 막대가 천천히 움직여 덜 자주 그려도 되는 상태와, 그 상태에서 그림 사이에 두는 시간(ms). 초당 30번쯤입니다. */
+const SLOW_STATES: readonly VoiceState[] = ["idle", "working", "approval"];
+const SLOW_FRAME_MS = 32;
+
+/** 목표 길이에 닿았다고 보는 차이. 그려지는 자릿수(소수 둘째 자리)보다 작습니다. */
+const SETTLED_GAP = 0.004;
+
+/**
+ * 막대가 움직이지 않는 상태인지 봅니다(음소거, 연결 끊김).
+ * @param {VoiceState} state - 음성 상태
+ * @returns {boolean} 움직이지 않는 상태면 true
+ */
+export function isStillState(state: VoiceState): boolean {
+  return STILL_STATES.includes(state);
+}
+
+/**
+ * 그림 사이에 적어도 두어야 하는 시간을 돌려줍니다. 천천히 움직이는 상태는 덜 자주 그려 부담을 줄입니다.
+ * @param {VoiceState} state - 음성 상태
+ * @returns {number} 그림 사이의 시간(ms). 화면이 그려질 때마다 그리면 0
+ */
+export function frameIntervalMs(state: VoiceState): number {
+  return SLOW_STATES.includes(state) ? SLOW_FRAME_MS : 0;
+}
+
+/**
+ * 모든 막대가 목표 길이에 닿았는지 봅니다.
+ * @param {Float32Array} current - 지금 길이
+ * @param {Float32Array} target - 목표 길이
+ * @returns {boolean} 모두 닿았으면 true
+ */
+export function hasSettled(current: Float32Array, target: Float32Array): boolean {
+  for (let index = 0; index < current.length; index += 1) {
+    if (Math.abs(target[index] - current[index]) > SETTLED_GAP) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * 모든 막대의 목표 길이를 셉니다.
  * @param {VoiceState} state - 음성 상태

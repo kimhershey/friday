@@ -36,6 +36,8 @@ export function useStartup(): StartupView {
   const isMountedRef = useRef(true);
   // 바꾸는 동안 온 앞선 상태가 바꾼 뒤의 상태를 덮지 않게 합니다.
   const isSavingRef = useRef(false);
+  // 지금의 안내가 읽기 실패에서 온 것인지. 그렇다면 다음 읽기가 성공할 때 지웁니다(저장 실패의 안내는 남김).
+  const isLoadNoticeRef = useRef(false);
 
   // 화면이 열려 있는 동안 다시 읽습니다. 닫힌 뒤에 온 답은 버립니다.
   useEffect(() => {
@@ -46,8 +48,13 @@ export function useStartup(): StartupView {
         return;
       }
       if (!result.ok) {
+        isLoadNoticeRef.current = true;
         setNoticeCode(result.code);
         return;
+      }
+      if (isLoadNoticeRef.current) {
+        isLoadNoticeRef.current = false;
+        setNoticeCode(null);
       }
       setStatus(result.value);
     };
@@ -69,6 +76,7 @@ export function useStartup(): StartupView {
         return;
       }
       setIsSaving(false);
+      isLoadNoticeRef.current = false;
       if (!result.ok) {
         setNoticeCode(result.code);
         return;
