@@ -277,7 +277,7 @@ def create_app(
     is_development = settings.app.env is Environment.DEVELOPMENT
     app = FastAPI(
         title="FRIDAY Backend",
-        version="0.1.0",
+        version="0.1.1",
         lifespan=lifespan,
         docs_url="/docs" if is_development else None,
         redoc_url=None,
