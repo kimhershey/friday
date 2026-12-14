@@ -12,7 +12,12 @@ import pytest
 
 from agent.status.display_director import DisplayDirector
 from agent.status.display_host import WindowReconciler, serve
-from agent.status.display_messages import DisplayAddresses, DisplayOrders, WindowOrder
+from agent.status.display_messages import (
+    DisplayAddresses,
+    DisplayOrders,
+    WindowOrder,
+    panel_key,
+)
 from agent.status.display_plan import DisplayInputs, arrange_monitors, is_called, plan_windows
 from agent.status.ports import DisplayWindow, TrayView, WindowKind
 from agent.status.webview2_windows import build_window_host
@@ -46,6 +51,7 @@ def _plan(
     over_fullscreen: bool = False,
     secondary: SecondaryView = SecondaryView.NONE,
     panels: bool = False,
+    set_aside: bool = False,
 ) -> tuple[DisplayWindow, ...]:
     inputs = DisplayInputs(
         mode=mode,
@@ -54,6 +60,7 @@ def _plan(
         is_fullscreen_busy=busy,
         secondary=secondary,
         uses_panel_windows=panels,
+        are_panels_hidden=set_aside,
     )
     return plan_windows(inputs, over_fullscreen=over_fullscreen)
 
@@ -107,6 +114,29 @@ def test_panel_windows_are_hidden_in_minimized_mode() -> None:
 
     assert not any(_visible(idle).values())
     assert [key for key, shown in _visible(called).items() if shown] == ["overlay-0"]
+
+
+def test_panels_set_aside_leave_only_the_mark() -> None:
+    windows = _plan(
+        ScreenMode.MAXIMIZED,
+        called=False,
+        panels=True,
+        set_aside=True,
+        secondary=SecondaryView.PANELS,
+    )
+    visible = _visible(windows)
+
+    # 판의 창과 보조 모니터의 화면은 감추고, 주 모니터의 마크는 그대로 둡니다(UX-01).
+    assert all(not visible[panel_key(panel_id)] for panel_id in PANEL_WINDOW_IDS)
+    assert visible["side"] is False
+    assert visible["overlay-0"] is True
+
+
+def test_setting_aside_does_not_hide_the_single_screen_window() -> None:
+    windows = _plan(ScreenMode.MAXIMIZED, called=False, set_aside=True)
+
+    # 프라이데이 화면 하나로 그릴 때는 마크도 그 창이 그리므로 비켜 두지 않습니다.
+    assert _visible(windows)["screen"] is True
 
 
 def test_with_panel_windows_other_monitors_are_veiled_only_while_called() -> None:
@@ -174,7 +204,18 @@ def test_the_chosen_mark_monitor_comes_first() -> None:
         _PRIMARY,
         third,
     )
-    # 모니터가 하나뿐이면 주 모니터에 띄웁니다.
+    # 모니터 3을 고르면 그 모니터가 맨 앞이고, 나머지는 순서 그대로 뒤따릅니다(UX-03).
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.THIRD) == (
+        third,
+        _PRIMARY,
+        _SECOND,
+    )
+    # 고른 모니터가 꽂혀 있지 않으면 주 모니터에 띄웁니다.
+    assert arrange_monitors((_PRIMARY, _SECOND, third), MarkMonitor.FOURTH) == (
+        _PRIMARY,
+        _SECOND,
+        third,
+    )
     assert arrange_monitors((_PRIMARY,), MarkMonitor.SECOND) == (_PRIMARY,)
     assert arrange_monitors((), MarkMonitor.SECOND) == ()
 

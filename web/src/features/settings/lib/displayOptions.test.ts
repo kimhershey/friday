@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  listMarkMonitors,
   parseDisplayOptions,
   sanitizeDisplayOptionsPatch,
   toDisplayOptionsBody,
@@ -28,7 +29,17 @@ describe("parseDisplayOptions", () => {
       captureIncluded: true,
       markMonitor: "second",
       panelsOnTop: true,
+      monitors: [],
     });
+  });
+
+  it("reads the sizes of the monitors that are plugged in", () => {
+    const monitors = [
+      { width: 3840, height: 2160 },
+      { width: 1920, height: 1080 },
+    ];
+
+    expect(parseDisplayOptions({ ...READY, monitors })?.monitors).toEqual(monitors);
   });
 
   it("reads empty values when the host agent is away", () => {
@@ -46,6 +57,7 @@ describe("parseDisplayOptions", () => {
       captureIncluded: null,
       markMonitor: null,
       panelsOnTop: null,
+      monitors: [],
     });
   });
 
@@ -55,8 +67,11 @@ describe("parseDisplayOptions", () => {
     ["a text flag", { ...READY, over_fullscreen: "yes" }],
     ["a missing flag", { ...READY, capture_included: undefined }],
     ["a text choice for keeping panels on top", { ...READY, panels_on_top: "yes" }],
-    ["an unknown monitor", { ...READY, mark_monitor: "third" }],
+    ["an unknown monitor", { ...READY, mark_monitor: "fifth" }],
     ["a missing monitor", { ...READY, mark_monitor: undefined }],
+    ["monitors that are not a list", { ...READY, monitors: "two" }],
+    ["a monitor without a size", { ...READY, monitors: [{ width: 1920 }] }],
+    ["a monitor with an empty size", { ...READY, monitors: [{ width: 0, height: 1080 }] }],
   ])("does not accept %s", (_name, raw) => {
     expect(parseDisplayOptions(raw)).toBeNull();
   });
@@ -84,9 +99,50 @@ describe("sanitizeDisplayOptionsPatch", () => {
     ["a text flag", { over_fullscreen: "true" }],
     ["a number flag", { capture_included: 1 }],
     ["a text choice for keeping panels on top", { panels_on_top: "no" }],
-    ["an unknown monitor", { mark_monitor: "third" }],
+    ["an unknown monitor", { mark_monitor: "fifth" }],
     ["a monitor number", { mark_monitor: 2 }],
   ])("refuses %s", (_name, body) => {
     expect(sanitizeDisplayOptionsPatch(body)).toBeNull();
+  });
+});
+
+describe("listMarkMonitors", () => {
+  const sizes = [
+    { width: 3840, height: 2160 },
+    { width: 2560, height: 1600 },
+    { width: 1920, height: 1080 },
+  ];
+
+  it("lists every plugged-in monitor with its size", () => {
+    expect(listMarkMonitors(sizes, "primary")).toEqual([
+      { monitor: "primary", size: sizes[0] },
+      { monitor: "second", size: sizes[1] },
+      { monitor: "third", size: sizes[2] },
+    ]);
+  });
+
+  it("keeps the chosen monitor in the list when it is not plugged in", () => {
+    expect(listMarkMonitors(sizes.slice(0, 1), "third")).toEqual([
+      { monitor: "primary", size: sizes[0] },
+      { monitor: "third", size: null },
+    ]);
+  });
+
+  it("offers the first two monitors when the sizes are not known", () => {
+    expect(listMarkMonitors([], "primary")).toEqual([
+      { monitor: "primary", size: null },
+      { monitor: "second", size: null },
+    ]);
+  });
+
+  it("does not list more monitors than can be chosen", () => {
+    const five = [...sizes, sizes[2], sizes[2]];
+
+    expect(listMarkMonitors(five, "primary").map((item) => item.monitor)).toEqual([
+      "primary",
+      "second",
+      "third",
+      "fourth",
+    ]);
   });
 });

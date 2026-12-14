@@ -15,6 +15,8 @@ from backend.app.schemas.window_positions import (
     WindowPlacesView,
     WindowPosition,
     WindowPositionsView,
+    WindowShape,
+    WindowShapesView,
 )
 from backend.app.services.window_position_service import WindowPositionService
 
@@ -47,6 +49,20 @@ async def get_window_places(service: ServiceDependency) -> WindowPlacesView:
     return await service.read_places()
 
 
+@router.get("/shapes")
+async def get_window_shapes(service: ServiceDependency) -> WindowShapesView:
+    """판마다 따로 띄운 창의 모양(접었는지, 바꾼 크기)을 답합니다(UX-02)."""
+    return await service.read_shapes()
+
+
+@router.put("/shapes/{window}", responses={404: {"model": ErrorResponse}})
+async def reshape_window(
+    window: str, body: WindowShape, service: ServiceDependency
+) -> WindowShapesView:
+    """따로 띄운 창 하나를 접었는지와 바꾼 크기를 기억합니다(UX-02)."""
+    return await service.reshape(window, body)
+
+
 @router.put("/places/{window}", responses={404: {"model": ErrorResponse}})
 async def move_window_place(
     window: str, body: WindowPlace, service: ServiceDependency
@@ -65,5 +81,5 @@ async def move_window(
 
 @router.delete("")
 async def reset_window_positions(service: ServiceDependency) -> WindowPositionsView:
-    """기억해 둔 자리를 모두(한 화면 안의 자리와 따로 띄운 창의 자리) 지워, 창이 처음 자리에 뜨게 합니다."""
+    """기억해 둔 자리와 모양을 모두 지워, 창이 처음 자리에 처음 크기로 뜨게 합니다."""
     return await service.reset()

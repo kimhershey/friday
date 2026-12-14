@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/theme/motion";
 import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
+import { PANEL_OPACITY_MAX, PANEL_OPACITY_MIN } from "@/common/theme/panelOpacity";
 import { VEIL_MODES, VEIL_TRANSPARENCY_MAX, VEIL_TRANSPARENCY_MIN } from "@/common/theme/veil";
 import type { StartupView } from "@/features/first-run/hooks/useStartup";
 import { pickLabel } from "@/common/lib/pickLabel";
@@ -23,6 +24,7 @@ import { useDisplayOptions } from "@/features/settings/hooks/useDisplayOptions";
 import { useVisualContent } from "@/features/settings/hooks/useVisualContent";
 import { isVisualContentAction } from "@/features/settings/lib/visualContent";
 import { VISUAL_CONTENT_ACTIONS } from "@/features/settings/types/visualContent";
+import type { PanelOpacityControl } from "@/features/settings/types/panelOpacity";
 import type { VeilControl } from "@/features/settings/types/veil";
 import {
   SCREEN_MODES,
@@ -54,6 +56,8 @@ type ScreenTabProps = {
   startup: StartupView;
   /** 모드별 막의 투명도와 바꾸는 동작 */
   veil: VeilControl;
+  /** 판의 바탕 진하기와 바꾸는 동작 */
+  panelOpacity: PanelOpacityControl;
   /** 보조 모니터에 띄울 것과 그것을 바꾸는 동작 */
   secondary: SecondaryViewControl;
   /** 옮긴 창을 처음 자리로 되돌리는 동작 */
@@ -63,7 +67,7 @@ type ScreenTabProps = {
 /**
  * 화면 탭을 그립니다.
  * @param {ScreenTabProps} props - 고른 값, 상태, 고르는 함수
- * @returns {ReactNode} 시안의 순서대로 놓은 줄: 테마, 시작할 때의 모드, 막의 투명도 둘, 마크를 띄울 모니터, 보조 모니터에 띄울 것, 눈으로 봐야 할 내용이 생기면, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함, 옮긴 창의 자리, 그리고 기다리는 동안의 안내
+ * @returns {ReactNode} 시안의 순서대로 놓은 줄: 테마, 시작할 때의 모드, 막의 투명도 둘, 판의 바탕 진하기, 마크를 띄울 모니터, 보조 모니터에 띄울 것, 눈으로 봐야 할 내용이 생기면, 전체 화면 프로그램 위에 띄우기, 움직임 줄이기, 화면 캡처에 포함, 옮긴 창의 자리, 그리고 기다리는 동안의 안내
  */
 export function ScreenTab({
   theme,
@@ -73,6 +77,7 @@ export function ScreenTab({
   onChangeMotion,
   startup,
   veil,
+  panelOpacity,
   secondary,
   windowPlaces,
 }: ScreenTabProps): ReactNode {
@@ -106,6 +111,7 @@ export function ScreenTab({
   }));
 
   const veilRange = { min: VEIL_TRANSPARENCY_MIN, max: VEIL_TRANSPARENCY_MAX };
+  const panelOpacityRange = { min: PANEL_OPACITY_MIN, max: PANEL_OPACITY_MAX };
 
   const changeTheme = (value: string): void => {
     if (isThemeChoice(value)) {
@@ -170,6 +176,14 @@ export function ScreenTab({
           onCommit={(percent) => veil.commit(mode, percent)}
         />
       ))}
+      <RangeRow
+        label={labels.panelOpacity}
+        valueText={t("settings.screen.veilPercent", { value: panelOpacity.value })}
+        value={panelOpacity.value}
+        range={panelOpacityRange}
+        onPreview={panelOpacity.preview}
+        onCommit={panelOpacity.commit}
+      />
       <MarkMonitorRow view={displayOptions} />
       {secondary.view !== null && (
         <SelectRow

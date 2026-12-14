@@ -116,6 +116,7 @@ def hotkey_keys(settings: AgentStatusSettings) -> dict[HostCommand, str]:
         HostCommand.TOGGLE_MUTE: settings.hotkey_mute,
         HostCommand.EMERGENCY_STOP: settings.hotkey_stop,
         HostCommand.TOGGLE_SCREEN_MODE: settings.hotkey_screen_mode,
+        HostCommand.TOGGLE_PANELS: settings.hotkey_panels,
     }
 
 

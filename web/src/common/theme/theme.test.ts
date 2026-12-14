@@ -7,8 +7,13 @@
 import { describe, expect, it } from "vitest";
 
 import { isMotionChoice, MOTION_CHOICES, resolveMotion } from "@/common/theme/motion";
+import { effectivePanelOpacity, isPanelOpacity, toPanelAlpha } from "@/common/theme/panelOpacity";
 import { isThemeChoice, resolveTheme } from "@/common/theme/themes";
-import { parseUiSettings, sanitizeUiSettingsPatch } from "@/common/theme/uiSettings";
+import {
+  parseUiSettings,
+  sanitizeUiSettingsPatch,
+  toUiSettingsBody,
+} from "@/common/theme/uiSettings";
 import {
   DEFAULT_VEIL,
   isVeilPercent,
@@ -47,7 +52,20 @@ describe("parseUiSettings", () => {
       veil: { minimized: 65, maximized: 100 },
     };
 
-    expect(parseUiSettings(data)).toEqual(data);
+    // 판의 바탕 진하기를 고른 적이 없으면(없거나 null) 테마의 값을 따르도록 비워 둡니다.
+    expect(parseUiSettings(data)).toEqual({ ...data, panelOpacity: null });
+    expect(parseUiSettings({ ...data, panel_opacity: null })).toEqual({
+      ...data,
+      panelOpacity: null,
+    });
+  });
+
+  it("고른 판의 바탕 진하기를 읽는다", () => {
+    const data = { theme: "dark", locale: "ko", motion: "os", veil: DEFAULT_VEIL };
+
+    expect(parseUiSettings({ ...data, panel_opacity: 40 })?.panelOpacity).toBe(40);
+    expect(parseUiSettings({ ...data, panel_opacity: 39 })).toBeNull();
+    expect(parseUiSettings({ ...data, panel_opacity: "80" })).toBeNull();
   });
 
   it("모양이 다르거나 모르는 값이면 받지 않는다", () => {
@@ -81,6 +99,7 @@ describe("sanitizeUiSettingsPatch", () => {
     expect(sanitizeUiSettingsPatch({ veil: { maximized: 90 } })).toEqual({
       veil: { maximized: 90 },
     });
+    expect(sanitizeUiSettingsPatch({ panel_opacity: 70 })).toEqual({ panelOpacity: 70 });
   });
 
   it("모르는 항목이나 값이 하나라도 있으면 받지 않는다", () => {
@@ -91,10 +110,44 @@ describe("sanitizeUiSettingsPatch", () => {
     expect(sanitizeUiSettingsPatch({ veil: { minimized: 49 } })).toBeNull();
     expect(sanitizeUiSettingsPatch({ veil: {} })).toBeNull();
     expect(sanitizeUiSettingsPatch({ theme: "light", veil: 80 })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ panel_opacity: 101 })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ panel_opacity: null })).toBeNull();
+    expect(sanitizeUiSettingsPatch({ panelOpacity: 70 })).toBeNull();
   });
 
   it("바꿀 것이 없으면 받지 않는다", () => {
     expect(sanitizeUiSettingsPatch({})).toBeNull();
+  });
+});
+
+describe("toUiSettingsBody", () => {
+  it("판의 바탕 진하기만 주고받는 이름으로 바꾼다", () => {
+    expect(toUiSettingsBody({ theme: "light", veil: { minimized: 70 } })).toEqual({
+      theme: "light",
+      veil: { minimized: 70 },
+    });
+    expect(toUiSettingsBody({ panelOpacity: 55 })).toEqual({ panel_opacity: 55 });
+  });
+});
+
+describe("판의 바탕 진하기", () => {
+  it("범위 안의 정수만 받는다", () => {
+    expect(isPanelOpacity(40)).toBe(true);
+    expect(isPanelOpacity(100)).toBe(true);
+    expect(isPanelOpacity(39)).toBe(false);
+    expect(isPanelOpacity(70.5)).toBe(false);
+    expect(isPanelOpacity("70")).toBe(false);
+  });
+
+  it("고른 적이 없으면 테마가 정한 값을 보인다", () => {
+    expect(effectivePanelOpacity(null, "dark")).toBe(92);
+    expect(effectivePanelOpacity(null, "light")).toBe(86);
+    expect(effectivePanelOpacity(55, "light")).toBe(55);
+  });
+
+  it("퍼센트를 CSS의 진하기로 바꾼다", () => {
+    expect(toPanelAlpha(92)).toBe("0.92");
+    expect(toPanelAlpha(100)).toBe("1.00");
   });
 });
 

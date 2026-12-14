@@ -102,6 +102,7 @@ export function SettingsWindowBody({
             onChangeMotion={view.changeMotion}
             startup={startup}
             veil={view.veil}
+            panelOpacity={view.panelOpacity}
             secondary={secondary}
             windowPlaces={windowPlaces}
           />

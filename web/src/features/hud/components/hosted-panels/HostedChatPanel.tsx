@@ -6,25 +6,31 @@
  * 넓혀 보는지는 이 창이 쥐고 다른 판의 창에 알립니다(처음 자리의 시스템 판과 최근 수행 판이 자리를 내줌).
  * 기능 창의 단추가 대신 적어 달라고 한 말은 창끼리의 소식으로 받습니다.
  * 창의 크기는 내용의 크기라, 메시지 목록의 높이 한도는 모니터의 크기와 위에 놓인 판들의 높이에서 셉니다.
+ * 제목 줄의 단추로 접고, 오른쪽 아래 모서리를 끌어 크기를 바꿉니다(UX-02). 넓혀 보거나 접은 동안에는
+ * 끌어서 정한 크기를 쓰지 않고, 크기를 바꾸는 손잡이도 그리지 않습니다.
  */
 
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { HostedFrame } from "@/common/components/hosted-frame/HostedFrame";
+import { HostedFrame, type HostedFrameResize } from "@/common/components/hosted-frame/HostedFrame";
+import { PanelFoldContext } from "@/common/components/panel/PanelFoldContext";
 import { useAvailableScreen } from "@/common/hooks/useAvailableScreen";
 import { useBusNews, useBusState, usePublishedState } from "@/common/hooks/useWindowBus";
 import { CHAT_EXPANDED_TOPIC, CHAT_REQUEST_TOPIC, stackHeightTopic } from "@/common/lib/windowBus";
 import { ChatPanel } from "@/features/chat/components/chat-panel/ChatPanel";
 import type { ChatExpansion, ChatRequest } from "@/features/chat/types/chat";
+import { useHostedPanelShape } from "@/features/hud/hooks/useHostedPanelShape";
 import { useHostedPlaces } from "@/features/hud/hooks/useHostedPlaces";
 import { useHostedStream } from "@/features/hud/hooks/useHostedStream";
 import {
+  CHAT_MIN_SIZE,
   PANEL_HOMES,
   chatFrameSize,
   parseChatRequest,
   parseStackHeight,
+  resizeRoom,
 } from "@/features/hud/lib/hostedPanels";
 
 import styles from "./HostedPanels.module.css";
@@ -40,6 +46,7 @@ const RECENT_HEIGHT_TOPIC = stackHeightTopic("recent");
 export function HostedChatPanel(): ReactNode {
   const presence = useHostedStream();
   const places = useHostedPlaces();
+  const shape = useHostedPanelShape(PANEL_ID);
   const screen = useAvailableScreen();
   const [isExpanded, setIsExpanded] = useState(false);
   usePublishedState(CHAT_EXPANDED_TOPIC, { isExpanded });
@@ -63,12 +70,25 @@ export function HostedChatPanel(): ReactNode {
   const recentHeight = useBusState(RECENT_HEIGHT_TOPIC, parseStackHeight)?.height ?? 0;
 
   const place = places.placeOf(PANEL_ID);
-  const size = chatFrameSize({
-    screen,
-    isExpanded,
-    isAtHome: place === null,
-    heightAbove: systemHeight + recentHeight,
-  });
+  const isAtHome = place === null;
+  const heightAbove = systemHeight + recentHeight;
+  const size = chatFrameSize({ screen, isExpanded, isAtHome, heightAbove });
+
+  // 끌어서 정한 크기는 넓혀 보지도 접지도 않은 동안에만 씁니다. 접으면 고른 너비만 남깁니다.
+  const chosen = isExpanded ? null : shape.size;
+  const isSized = chosen !== null && !shape.isFolded;
+  const { remember, resizeLabel } = shape;
+  const resize = useMemo<HostedFrameResize>(
+    () => ({
+      min: CHAT_MIN_SIZE,
+      max: resizeRoom(screen, isAtHome, heightAbove),
+      label: resizeLabel,
+      onCommit: remember,
+    }),
+    [screen, isAtHome, heightAbove, resizeLabel, remember],
+  );
+  const canResize = !isExpanded && !shape.isFolded;
+
   const expansion = useMemo<ChatExpansion>(
     () => ({ isExpanded, onToggle: () => setIsExpanded((current) => !current) }),
     [isExpanded],
@@ -77,7 +97,7 @@ export function HostedChatPanel(): ReactNode {
   const listMaxHeight = `min(${Math.round(screen.height * 0.42)}px, 360px)`;
   const chatStyle = isExpanded
     ? undefined
-    : ({ "--frd-chat-list-max-height": listMaxHeight } as CSSProperties);
+    : ({ "--frd-chat-list-room": listMaxHeight } as CSSProperties);
 
   return (
     <HostedFrame
@@ -85,22 +105,26 @@ export function HostedChatPanel(): ReactNode {
         name: PANEL_ID,
         home: PANEL_HOMES[PANEL_ID],
         place,
-        isReady: places.isLoaded,
+        isReady: places.isLoaded && shape.isLoaded,
         isShown: true,
         takesFocus: false,
       }}
-      width={size.width}
-      height={size.height}
-      maxHeight={size.maxHeight}
+      width={chosen?.width ?? size.width}
+      height={isSized ? chosen.height : shape.isFolded ? undefined : size.height}
+      maxHeight={isSized || shape.isFolded ? undefined : size.maxHeight}
+      isSized={isSized}
+      resize={canResize ? resize : undefined}
     >
       <div className={isExpanded ? styles.chatExpanded : styles.chat} style={chatStyle}>
-        <ChatPanel
-          spokenTurn={presence.voiceTurn}
-          onStopSpoken={presence.stopVoice}
-          request={request}
-          onRequestTaken={clearRequest}
-          expansion={expansion}
-        />
+        <PanelFoldContext.Provider value={shape.fold}>
+          <ChatPanel
+            spokenTurn={presence.voiceTurn}
+            onStopSpoken={presence.stopVoice}
+            request={request}
+            onRequestTaken={clearRequest}
+            expansion={expansion}
+          />
+        </PanelFoldContext.Provider>
       </div>
     </HostedFrame>
   );

@@ -46,3 +46,28 @@
 .frame :global([data-window-drag] button) {
   cursor: pointer;
 }
+
+/* 크기를 바꾸는 손잡이: 오른쪽 아래 모서리에 얹는다(UX-02). 떠 있는 창(z-index 10)보다 위에 둔다. 끄는 동안 글이 긁히지 않게 한다. */
+.resizeGrip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  color: var(--frd-accent);
+  background: none;
+  border: none;
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.resizeGrip:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: -2px;
+}

@@ -25,6 +25,18 @@ class DisplayOptionsAvailability(StrEnum):
     UNSUPPORTED = "unsupported"  # 호스트 에이전트가 표시 창 없이 돌고 있음
 
 
+class MonitorSizeView(_Schema):
+    """
+    모니터 하나의 크기. 설정 창이 모니터를 고르는 목록에 번호와 함께 적습니다(UX-03).
+
+    @param width: 너비(실제 화소)
+    @param height: 높이(실제 화소)
+    """
+
+    width: int
+    height: int
+
+
 class DisplayOptionsView(_Schema):
     """
     표시 창 설정의 지금 상태. 호스트 에이전트가 지금 쓰고 있는 값입니다.
@@ -34,6 +46,8 @@ class DisplayOptionsView(_Schema):
     @param capture_included: 막과 마크의 창이 화면 캡처와 녹화에 찍히는지
     @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
     @param panels_on_top: 판과 기능 창을 늘 다른 창 위에 두는지(UX-01)
+    @param monitors: 지금 꽂혀 있는 모니터들의 크기(UX-03). 주 모니터가 먼저이고 `MarkMonitor`의 순서와 같습니다.
+        호스트 에이전트가 알려 주지 않았으면 비어 있습니다.
     """
 
     availability: DisplayOptionsAvailability
@@ -41,6 +55,7 @@ class DisplayOptionsView(_Schema):
     capture_included: bool | None = None
     mark_monitor: MarkMonitor | None = None
     panels_on_top: bool | None = None
+    monitors: tuple[MonitorSizeView, ...] = ()
 
 
 class DisplayOptionsBody(_Schema):

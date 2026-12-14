@@ -9,10 +9,13 @@ import type { HostPlace } from "@/common/lib/hostWindow";
 import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
 import type { ApiResult } from "@/common/types/api";
 import { parseWindowPlaces, parseWindowPositions } from "@/features/hud/lib/windowPositions";
+import { parseWindowShapes, toShapeBody } from "@/features/hud/lib/windowShapes";
 import type { WindowPlacesMap, WindowPositions } from "@/features/hud/types/windowPositions";
+import type { WindowShape, WindowShapesMap } from "@/features/hud/types/windowShapes";
 
 const WINDOW_POSITIONS_API_PATH = "/api/settings/window-positions";
 const WINDOW_PLACES_API_PATH = "/api/settings/window-places";
+const WINDOW_SHAPES_API_PATH = "/api/settings/window-shapes";
 
 /**
  * 기억해 둔 창의 자리를 가져옵니다.
@@ -67,4 +70,27 @@ export async function requestSaveWindowPlace(
   const path = `${WINDOW_PLACES_API_PATH}/${encodeURIComponent(windowName)}`;
   const init = { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(place) };
   return parseResult(await requestJson(path, init), parseWindowPlaces);
+}
+
+/**
+ * 판마다 따로 띄운 창의 모양(접었는지, 바꾼 크기)을 가져옵니다(UX-02).
+ * @returns {Promise<ApiResult<WindowShapesMap>>} 창의 이름마다의 모양 또는 오류 코드
+ */
+export async function requestWindowShapes(): Promise<ApiResult<WindowShapesMap>> {
+  return parseResult(await requestJson(WINDOW_SHAPES_API_PATH), parseWindowShapes);
+}
+
+/**
+ * 따로 띄운 창 하나의 모양을 기억시킵니다(UX-02).
+ * @param {string} windowName - 창의 이름(백엔드의 이름)
+ * @param {WindowShape} shape - 접었는지와 바꾼 크기
+ * @returns {Promise<ApiResult<WindowShapesMap>>} 바꾼 뒤의 모양들 또는 오류 코드
+ */
+export async function requestSaveWindowShape(
+  windowName: string,
+  shape: WindowShape,
+): Promise<ApiResult<WindowShapesMap>> {
+  const path = `${WINDOW_SHAPES_API_PATH}/${encodeURIComponent(windowName)}`;
+  const init = { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(toShapeBody(shape)) };
+  return parseResult(await requestJson(path, init), parseWindowShapes);
 }

@@ -28,6 +28,8 @@ class HostCommand(StrEnum):
     EMERGENCY_STOP = "emergency_stop"
     # 최대화 모드와 최소화·음성 모드를 오갑니다.
     TOGGLE_SCREEN_MODE = "toggle_screen_mode"
+    # 판과 기능 창을 잠깐 비켜 두거나 다시 봅니다(UX-01). 마크는 그대로 둡니다.
+    TOGGLE_PANELS = "toggle_panels"
     # 최대화 모드로 엽니다(트레이의 "최대화 모드 열기").
     OPEN_SCREEN = "open_screen"
     # 프라이데이를 모두 끝냅니다(트레이의 "종료").

@@ -23,7 +23,7 @@ from agent.status.assembly import (
 )
 from agent.status.display_director import DisplayDirector
 from agent.status.hotkey_control import HotkeyControl
-from agent.status.ports import HostCommand, Submit, TrayView
+from agent.status.ports import HostCommand, Submit, TrayView, WindowKind
 from agent.status.status_board import StatusBoard, resolve_tray_state
 from agent.status.status_panel import RequestQuit, StatusPanel
 from agent.tests.display_fakes import FakeFullscreen, FakeMonitors, FakeWindows
@@ -479,7 +479,7 @@ async def test_hotkeys_cannot_be_changed_without_a_registrar() -> None:
 
 async def test_the_backend_reads_and_changes_hotkeys_by_command() -> None:
     panel, hotkeys = await _hotkey_panel()
-    hotkeys.taken = frozenset({"ctrl+alt+p"})
+    hotkeys.taken = frozenset({"ctrl+alt+q"})
     control = HotkeyControl(panel)
 
     before = await control.status(NoArguments())
@@ -488,12 +488,13 @@ async def test_the_backend_reads_and_changes_hotkeys_by_command() -> None:
         HotkeyAction.MUTE: "ctrl+alt+m",
         HotkeyAction.STOP: "ctrl+alt+backspace",
         HotkeyAction.SCREEN_MODE: "ctrl+alt+h",
+        HotkeyAction.PANELS: "ctrl+alt+p",
     }
 
     # 글은 정해진 꼴로 고쳐 등록하고, 잡지 못한 키는 옛 키 그대로 알립니다.
     after = await control.change(
         HotkeysSetArguments(
-            keys={HotkeyAction.CALL: " Ctrl + Shift + F ", HotkeyAction.MUTE: "ctrl+alt+p"}
+            keys={HotkeyAction.CALL: " Ctrl + Shift + F ", HotkeyAction.MUTE: "ctrl+alt+q"}
         )
     )
     keys = {entry.action: entry.keys for entry in after.entries}
@@ -521,6 +522,7 @@ def _display(
     monitor_count: int = 1,
     fullscreen: FakeFullscreen | None = None,
     over_fullscreen: bool = False,
+    uses_panel_windows: bool = False,
 ) -> DisplayDirector:
     rects = [
         ScreenRect(left=1920 * index, top=0, width=1920, height=1080)
@@ -532,6 +534,7 @@ def _display(
         monitors=monitors,
         fullscreen=fullscreen,
         over_fullscreen=over_fullscreen,
+        uses_panel_windows=uses_panel_windows,
         survey_seconds=60.0,
         hide_delay_seconds=0.0,
     )
@@ -567,6 +570,82 @@ async def test_the_windows_follow_the_call_and_the_screen_mode() -> None:
     stop_event.set()
     await asyncio.wait_for(task, timeout=2.0)
     assert windows.is_closed
+
+
+def _panels_shown(windows: FakeWindows) -> set[bool]:
+    """판의 창들이 보이는지. 모두 같으면 값이 하나입니다."""
+    return {window.is_visible for window in windows.shown[-1] if window.kind is WindowKind.PANEL}
+
+
+async def test_the_panels_are_set_aside_and_brought_back_by_the_hotkey() -> None:
+    windows = FakeWindows()
+    display = _display(windows, monitor_count=2, uses_panel_windows=True)
+    panel = _panel(FakeLink(), voice=_Voice(), display=display)
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    opened = DisplayMode(mode=ScreenMode.MAXIMIZED, secondary=SecondaryView.PANELS)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, opened)
+    await until(lambda: _panels_shown(windows) == {True})
+
+    # 비켜 두면 판과 기능 창, 보조 모니터의 화면이 사라지고 마크만 남습니다(UX-01).
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    assert _panels_shown(windows) == {False}
+    assert _shown(windows)["side"] is False
+    assert _shown(windows)["overlay-0"] is True
+
+    # 다시 누르면 돌아옵니다.
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    assert _panels_shown(windows) == {True}
+    assert _shown(windows)["side"] is True
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
+async def test_panels_set_aside_come_back_when_the_screen_is_opened_again() -> None:
+    link = FakeLink()
+    windows = FakeWindows()
+    panel = _panel(link, voice=_Voice(), display=_display(windows, uses_panel_windows=True))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    assert _panels_shown(windows) == {False}
+
+    # 화면 모드를 바꿨다가 다시 열면 판이 보입니다. 화면을 열었는데 판이 없으면 고장으로 보입니다.
+    await panel.handle(HostCommand.TOGGLE_SCREEN_MODE)
+    await panel.handle(HostCommand.TOGGLE_SCREEN_MODE)
+    assert _panels_shown(windows) == {True}
+
+    # 화면의 단추로 바꾼 모드(백엔드가 알림)도 같습니다.
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MINIMIZED))
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+    assert _panels_shown(windows) == {True}
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
+async def test_setting_the_panels_aside_leaves_the_single_screen_window_alone() -> None:
+    windows = FakeWindows()
+    panel = _panel(FakeLink(), voice=_Voice(), display=_display(windows))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+
+    # 프라이데이 화면 하나로 그릴 때는 마크도 그 창이 그리므로 감추지 않습니다.
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    assert _shown(windows)["screen"] is True
+
+    # 창을 띄우지 않는 곳에서는 할 일이 없습니다.
+    await _panel(FakeLink(), voice=None).handle(HostCommand.TOGGLE_PANELS)
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
 
 
 async def test_the_side_screen_follows_what_the_backend_chose_for_the_second_monitor() -> None:

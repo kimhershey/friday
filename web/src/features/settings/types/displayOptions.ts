@@ -4,8 +4,11 @@
  * @module features/settings/types/displayOptions
  */
 
-/** 마크와 프라이데이 화면을 띄울 모니터. 모니터가 하나뿐이면 어느 것을 골라도 주 모니터에 띄웁니다. */
-export const MARK_MONITORS = ["primary", "second"] as const;
+/**
+ * 마크와 프라이데이 화면을 띄울 모니터. 낱말의 순서가 모니터의 순서입니다(주 모니터가 맨 앞).
+ * 고른 모니터가 꽂혀 있지 않으면 주 모니터에 띄웁니다.
+ */
+export const MARK_MONITORS = ["primary", "second", "third", "fourth"] as const;
 
 export type MarkMonitor = (typeof MARK_MONITORS)[number];
 
@@ -13,6 +16,12 @@ export type MarkMonitor = (typeof MARK_MONITORS)[number];
 export const DISPLAY_OPTIONS_AVAILABILITIES = ["ready", "host_offline", "unsupported"] as const;
 
 export type DisplayOptionsAvailability = (typeof DISPLAY_OPTIONS_AVAILABILITIES)[number];
+
+/** 모니터 하나의 크기(실제 화소). 모니터를 고르는 목록에 번호와 함께 적습니다(UX-03). */
+export type MonitorSize = {
+  width: number;
+  height: number;
+};
 
 export type DisplayOptions = {
   availability: DisplayOptionsAvailability;
@@ -24,6 +33,8 @@ export type DisplayOptions = {
   markMonitor: MarkMonitor | null;
   /** 판과 기능 창을 늘 다른 창 위에 두는지(UX-01). 볼 수 없으면 null */
   panelsOnTop: boolean | null;
+  /** 지금 꽂혀 있는 모니터들의 크기(UX-03). 주 모니터가 먼저입니다. 알 수 없으면 비어 있습니다. */
+  monitors: MonitorSize[];
 };
 
 /** 표시 창의 설정에서 바꿀 항목. 적은 것만 바뀝니다. */

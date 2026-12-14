@@ -58,6 +58,11 @@ export const ko = {
     menuButton: "메뉴",
     minimizeButton: "최소화",
     maximizeButton: "최대화",
+    panel: {
+      fold: "접기",
+      unfold: "펴기",
+      resize: "크기 바꾸기. 끌거나 화살표 키로 바꿉니다",
+    },
     window: {
       move: "창 옮기기. 끌거나 화살표 키로 옮깁니다",
       menu: "메뉴",
@@ -789,6 +794,7 @@ export const ko = {
         mute: "음소거 켜고 끄기",
         stop: "긴급 정지",
         screen_mode: "화면 모드 바꾸기",
+        panels: "판 비켜 두기와 다시 보기",
       },
       stopHint: "비워 둘 수 없음",
       none: "없음",
@@ -880,12 +886,16 @@ export const ko = {
         maximized: "최대화 모드의 막 투명도",
       },
       veilPercent: "{value}%",
+      panelOpacity: "판의 바탕 진하기",
       display: {
         markMonitor: "마크를 띄울 모니터",
         markMonitors: {
           primary: "주 모니터",
           second: "모니터 2",
+          third: "모니터 3",
+          fourth: "모니터 4",
         },
+        markMonitorSize: "{name} · {width}×{height}",
         panelsOnTop: "판과 기능 창을 늘 다른 창 위에 두기",
         overFullscreen: "전체 화면 프로그램 위에 띄우기",
         captureIncluded: "화면 캡처에 포함",
@@ -925,7 +935,8 @@ export const ko = {
         full: "끔",
       },
       windowPlaces: "옮긴 창의 자리",
-      windowPlacesHint: "메뉴와 기능 창은 제목 줄을 끌어 옮기고, 옮긴 자리를 기억합니다.",
+      windowPlacesHint:
+        "메뉴와 기능 창은 제목 줄을 끌어 옮기고, 옮긴 자리를 기억합니다. 되돌리면 접은 판과 바꾼 크기도 처음으로 돌아갑니다.",
       resetWindowPlaces: "처음 자리로",
     },
     permissions: {

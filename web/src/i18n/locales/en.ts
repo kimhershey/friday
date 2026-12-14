@@ -60,6 +60,11 @@ export const en: LocaleStrings = {
     menuButton: "Menu",
     minimizeButton: "Minimize",
     maximizeButton: "Maximize",
+    panel: {
+      fold: "Fold",
+      unfold: "Unfold",
+      resize: "Resize. Drag it or use the arrow keys",
+    },
     window: {
       move: "Move window. Drag it or use the arrow keys",
       menu: "Menu",
@@ -793,6 +798,7 @@ export const en: LocaleStrings = {
         mute: "Mute on and off",
         stop: "Emergency stop",
         screen_mode: "Switch the screen mode",
+        panels: "Set the panels aside and bring them back",
       },
       stopHint: "Cannot be left empty",
       none: "None",
@@ -884,12 +890,16 @@ export const en: LocaleStrings = {
         maximized: "Veil transparency in maximized mode",
       },
       veilPercent: "{value}%",
+      panelOpacity: "Panel background opacity",
       display: {
         markMonitor: "Monitor for the mark",
         markMonitors: {
           primary: "Main monitor",
           second: "Monitor 2",
+          third: "Monitor 3",
+          fourth: "Monitor 4",
         },
+        markMonitorSize: "{name} · {width}×{height}",
         panelsOnTop: "Keep panels and windows above other windows",
         overFullscreen: "Show over full-screen programs",
         captureIncluded: "Include in screen capture",
@@ -929,7 +939,8 @@ export const en: LocaleStrings = {
         full: "Off",
       },
       windowPlaces: "Moved windows",
-      windowPlacesHint: "Drag the menu and feature windows by the title bar. Each one remembers where you left it.",
+      windowPlacesHint:
+        "Drag the menu and feature windows by the title bar. Each one remembers where you left it. Going back also unfolds the panels and restores their sizes.",
       resetWindowPlaces: "Back to the first place",
     },
     permissions: {

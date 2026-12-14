@@ -6,15 +6,24 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from shared.domain.display import WINDOW_POSITION_MAX, WINDOW_POSITION_MIN
+from shared.domain.display import (
+    WINDOW_POSITION_MAX,
+    WINDOW_POSITION_MIN,
+    WINDOW_SIZE_MAX,
+    WINDOW_SIZE_MIN,
+)
 
 Coordinate = Annotated[int, Field(ge=0, le=WINDOW_POSITION_MAX, strict=True)]
 # 모든 모니터를 잇는 좌표. 주 모니터의 왼쪽이나 위에 있는 모니터에서는 음수입니다.
 DesktopCoordinate = Annotated[
     int, Field(ge=WINDOW_POSITION_MIN, le=WINDOW_POSITION_MAX, strict=True)
 ]
+
+
+# 창의 너비나 높이(CSS 화소).
+WindowLength = Annotated[int, Field(ge=WINDOW_SIZE_MIN, le=WINDOW_SIZE_MAX, strict=True)]
 
 
 class _Schema(BaseModel):
@@ -65,3 +74,27 @@ class WindowPlacesView(_Schema):
     """
 
     places: dict[str, WindowPlace]
+
+
+class WindowShape(_Schema):
+    """
+    판마다 따로 띄운 창의 모양(UX-02): 접었는지와 끌어서 바꾼 크기.
+
+    @param is_folded: 제목 줄만 남기고 접었는지
+    @param width: 바꾼 너비(CSS 화소). 바꾼 적이 없으면 None이고 처음 너비로 뜹니다.
+    @param height: 바꾼 높이(CSS 화소). 바꾼 적이 없으면 None이고 내용에 맞춘 높이로 뜹니다.
+    """
+
+    is_folded: StrictBool = False
+    width: WindowLength | None = None
+    height: WindowLength | None = None
+
+
+class WindowShapesView(_Schema):
+    """
+    판마다 따로 띄운 창의 모양.
+
+    @param shapes: 창의 이름마다의 모양. 접거나 크기를 바꾼 적이 없는 창은 들어 있지 않습니다.
+    """
+
+    shapes: dict[str, WindowShape]

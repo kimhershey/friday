@@ -11,6 +11,7 @@ import { DEFAULT_MOTION_CHOICE } from "@/common/theme/motion";
 import { DEFAULT_THEME_CHOICE } from "@/common/theme/themes";
 import {
   parseUiSettings,
+  toUiSettingsBody,
   type UiSettings,
   type UiSettingsPatch,
 } from "@/common/theme/uiSettings";
@@ -36,7 +37,7 @@ export function fetchUiSettings(): Promise<BackendResult> {
  * @returns {Promise<BackendResult>} 바뀐 화면 설정
  */
 export function saveUiSettings(patch: UiSettingsPatch): Promise<BackendResult> {
-  return requestBackendJson("PUT", UI_SETTINGS_PATH, { body: patch });
+  return requestBackendJson("PUT", UI_SETTINGS_PATH, { body: toUiSettingsBody(patch) });
 }
 
 /**
@@ -49,6 +50,7 @@ export async function readInitialUiSettings(): Promise<UiSettings> {
     locale: getServerLocale(),
     motion: DEFAULT_MOTION_CHOICE,
     veil: DEFAULT_VEIL,
+    panelOpacity: null,
   };
   try {
     const result = await requestBackendJson("GET", UI_SETTINGS_PATH, {

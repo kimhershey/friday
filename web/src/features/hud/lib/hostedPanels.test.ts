@@ -13,6 +13,7 @@ import {
   parseChatRequest,
   parseOpenWindow,
   parseStackHeight,
+  resizeRoom,
 } from "@/features/hud/lib/hostedPanels";
 
 const SCREEN = { width: 2560, height: 1392 };
@@ -77,6 +78,19 @@ describe("chatFrameSize", () => {
     });
 
     expect(size.maxHeight).toBe(220);
+  });
+});
+
+describe("resizeRoom", () => {
+  const screen = { width: 1920, height: 1040 };
+
+  it("lets a moved window grow to the whole monitor", () => {
+    expect(resizeRoom(screen, false, 300)).toEqual({ width: 1920, height: 1040 });
+  });
+
+  it("keeps a window at its first place inside the margins and below the panels above", () => {
+    expect(resizeRoom(screen, true, 0)).toEqual({ width: 1872, height: 932 });
+    expect(resizeRoom(screen, true, 300)).toEqual({ width: 1872, height: 632 });
   });
 });
 

@@ -77,9 +77,14 @@ _NO_RESTART = (
 
 # 프라이데이 화면을 옮길 모니터를 고르는 말. other는 지금과 다른 모니터입니다.
 _OTHER_MONITOR = "other"
-_MONITOR_NAMES = {MarkMonitor.PRIMARY: "주 모니터(1번)", MarkMonitor.SECOND: "2번 모니터"}
+_MONITOR_NAMES = {
+    MarkMonitor.PRIMARY: "주 모니터(1번)",
+    MarkMonitor.SECOND: "2번 모니터",
+    MarkMonitor.THIRD: "3번 모니터",
+    MarkMonitor.FOURTH: "4번 모니터",
+}
 _MOVED = (
-    "프라이데이 화면과 마크를 {monitor}에 띄웁니다. 모니터가 하나뿐이면 주 모니터에 그대로 뜹니다. "
+    "프라이데이 화면과 마크를 {monitor}에 띄웁니다. 그 모니터가 없으면 주 모니터에 그대로 뜹니다. "
     "설정 창의 화면 탭에서 고른 모니터도 같이 바뀝니다."
 )
 _NOT_MOVED = "프라이데이 화면을 옮기지 못했습니다: {detail}"
@@ -184,7 +189,8 @@ class MoveFridayScreenTool(Tool):
                         "type": "string",
                         "enum": [*(monitor.value for monitor in MarkMonitor), _OTHER_MONITOR],
                         "description": (
-                            "primary는 주 모니터(1번), second는 2번 모니터, other는 지금과 다른 모니터"
+                            "primary는 주 모니터(1번), second는 2번, third는 3번, fourth는 4번 모니터, "
+                            "other는 지금과 다른 모니터"
                         ),
                     }
                 },
@@ -212,7 +218,9 @@ class MoveFridayScreenTool(Tool):
             return MarkMonitor(chosen)
         now = await self._options.read()
         self._check(now)
-        return MarkMonitor.PRIMARY if now.mark_monitor is MarkMonitor.SECOND else MarkMonitor.SECOND
+        # 주 모니터에 있으면 2번으로, 그 밖의 모니터에 있으면 주 모니터로 옮깁니다.
+        is_on_primary = now.mark_monitor in (None, MarkMonitor.PRIMARY)
+        return MarkMonitor.SECOND if is_on_primary else MarkMonitor.PRIMARY
 
     @staticmethod
     def _check(view: DisplayOptionsView) -> None:

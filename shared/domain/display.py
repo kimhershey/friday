@@ -52,13 +52,27 @@ class MarkMonitor(StrEnum):
     """
     마크와 프라이데이 화면을 띄울 모니터(UI-12). 보조 모니터의 화면은 그 다음 모니터에 띄웁니다.
 
-    고른 모니터가 없으면(모니터가 하나뿐이면) 주 모니터에 띄웁니다.
+    고른 모니터가 없으면(모니터가 그만큼 없으면) 주 모니터에 띄웁니다.
+    낱말의 순서가 모니터의 순서입니다(주 모니터가 맨 앞, 나머지는 Windows가 알려 주는 순서).
     """
 
     # Windows의 주 모니터.
     PRIMARY = "primary"
     # 주 모니터 다음의 모니터(모니터 2).
     SECOND = "second"
+    # 모니터 3과 모니터 4(UX-03). 모니터가 넷을 넘으면 그 뒤의 것은 고를 수 없습니다.
+    THIRD = "third"
+    FOURTH = "fourth"
+
+
+def mark_monitor_index(monitor: MarkMonitor) -> int:
+    """
+    마크를 띄울 모니터의 낱말을 모니터의 순서로 바꿉니다.
+
+    @param monitor: 마크를 띄울 모니터
+    @returns: 주 모니터가 0인 순서
+    """
+    return list(MarkMonitor).index(monitor)
 
 
 class FeatureWindow(StrEnum):
@@ -107,6 +121,16 @@ PANEL_WINDOW_IDS: tuple[str, ...] = (
 PLACED_WINDOW_NAMES: frozenset[str] = FLOATING_WINDOW_NAMES | (
     frozenset(PANEL_WINDOW_IDS) - {"float"}
 )
+
+# 접은 상태와 크기를 기억하는 창의 이름(UX-02): 메뉴와 기능 창들, 그리고 제목 줄이 있는 판 셋.
+# 단추 줄(dock), 알림 판(notices), 첫 설정 화면(setup)은 내용만큼만 차지합니다.
+SHAPED_WINDOW_NAMES: frozenset[str] = FLOATING_WINDOW_NAMES | frozenset(
+    {"system", "recent", "chat"}
+)
+
+# 창의 크기로 받는 값의 한도(CSS 화소). 모니터보다 큰 값은 띄울 때 화면이 안으로 맞춥니다.
+WINDOW_SIZE_MIN = 120
+WINDOW_SIZE_MAX = 8_000
 
 # 창의 자리로 받는 값의 한도. 화면 밖의 값은 띄울 때 안으로 맞춥니다.
 # 판마다 창을 따로 띄울 때의 자리는 모든 모니터를 잇는 좌표(실제 화소)라, 주 모니터의 왼쪽이나 위에 있는

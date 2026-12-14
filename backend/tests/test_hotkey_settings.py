@@ -48,6 +48,7 @@ _DEFAULTS = {
     HotkeyAction.MUTE: "ctrl+alt+m",
     HotkeyAction.STOP: "ctrl+alt+backspace",
     HotkeyAction.SCREEN_MODE: "ctrl+alt+h",
+    HotkeyAction.PANELS: "ctrl+alt+p",
 }
 
 
@@ -139,6 +140,7 @@ async def test_hotkeys_come_from_the_host_agent(
             {"action": "mute", "keys": "ctrl+alt+m", "is_registered": True},
             {"action": "stop", "keys": "ctrl+alt+backspace", "is_registered": True},
             {"action": "screen_mode", "keys": "ctrl+alt+h", "is_registered": True},
+            {"action": "panels", "keys": "ctrl+alt+p", "is_registered": True},
         ],
     }
 

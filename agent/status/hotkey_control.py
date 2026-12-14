@@ -24,6 +24,7 @@ _COMMANDS = {
     HotkeyAction.MUTE: HostCommand.TOGGLE_MUTE,
     HotkeyAction.STOP: HostCommand.EMERGENCY_STOP,
     HotkeyAction.SCREEN_MODE: HostCommand.TOGGLE_SCREEN_MODE,
+    HotkeyAction.PANELS: HostCommand.TOGGLE_PANELS,
 }
 
 

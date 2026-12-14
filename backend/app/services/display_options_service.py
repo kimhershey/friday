@@ -21,6 +21,7 @@ from backend.app.schemas.display_options import (
     DisplayOptionsAvailability,
     DisplayOptionsBody,
     DisplayOptionsView,
+    MonitorSizeView,
 )
 from backend.app.services.host_connection_service import HostConnectionService
 from backend.app.services.host_control_service import (
@@ -70,6 +71,9 @@ def _view(data: DisplayOptionsData) -> DisplayOptionsView:
         capture_included=data.capture_included,
         mark_monitor=data.mark_monitor,
         panels_on_top=data.panels_on_top,
+        monitors=tuple(
+            MonitorSizeView(width=monitor.width, height=monitor.height) for monitor in data.monitors
+        ),
     )
 
 

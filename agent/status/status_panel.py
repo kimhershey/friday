@@ -261,6 +261,8 @@ class StatusPanel:
                 await self._emergency_stop()
             case HostCommand.TOGGLE_SCREEN_MODE:
                 await self._change_mode(_other_mode(self._board.mode))
+            case HostCommand.TOGGLE_PANELS:
+                self._toggle_panels()
             case HostCommand.OPEN_SCREEN:
                 await self._change_mode(ScreenMode.MAXIMIZED)
             case HostCommand.QUIT:
@@ -291,9 +293,22 @@ class StatusPanel:
         await self._send(KIND_VOICE_STOP, VoiceStop())
         logger.info("긴급 정지를 했습니다.")
 
+    def _toggle_panels(self) -> None:
+        """판과 기능 창을 비켜 두거나 다시 봅니다(UX-01). 창을 띄우지 않는 곳에서는 할 일이 없습니다."""
+        if self._display is None:
+            return
+        self._display.set_panels_hidden(not self._display.are_panels_hidden)
+        self._refresh()
+
+    def _show_panels_again(self) -> None:
+        """화면 모드가 바뀌면 비켜 둔 판을 다시 봅니다. 화면을 새로 열었는데 판이 없으면 고장으로 보입니다."""
+        if self._display is not None:
+            self._display.set_panels_hidden(False)
+
     async def _change_mode(self, mode: ScreenMode) -> None:
         if mode is self._board.mode:
             return
+        self._show_panels_again()
         self._board.set_mode(mode)
         await self._send(KIND_DISPLAY_MODE, DisplayMode(mode=mode))
 
@@ -328,6 +343,8 @@ class StatusPanel:
             logger.info("전체 화면 프로그램이 앞에 있어 프라이데이 화면을 스스로 열지 않았습니다.")
             return
         # 화면의 단추로 바꾼 모드입니다. 백엔드는 이미 알고 있으므로 다시 알리지 않습니다.
+        if payload.mode is not self._board.mode:
+            self._show_panels_again()
         self._board.set_mode(payload.mode)
         self._refresh()
 

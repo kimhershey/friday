@@ -7,6 +7,7 @@
 import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
 import {
   parseUiSettings,
+  toUiSettingsBody,
   type UiSettings,
   type UiSettingsPatch,
 } from "@/common/theme/uiSettings";
@@ -25,7 +26,7 @@ export async function requestSaveUiSettings(
   const result = await requestJson(UI_SETTINGS_API_PATH, {
     method: "PUT",
     headers: JSON_HEADERS,
-    body: JSON.stringify(patch),
+    body: JSON.stringify(toUiSettingsBody(patch)),
   });
   return parseResult(result, parseUiSettings);
 }

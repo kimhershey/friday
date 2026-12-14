@@ -381,12 +381,16 @@ class AgentStatusSettings(FridaySettings):
     hotkey_mute: str = "ctrl+alt+m"
     hotkey_stop: str = "ctrl+alt+backspace"
     hotkey_screen_mode: str = "ctrl+alt+h"
+    # 판과 기능 창을 잠깐 비켜 두거나 다시 보는 단축키(UX-01). 마크는 그대로 둡니다.
+    hotkey_panels: str = "ctrl+alt+p"
     # 듣기 상태와 연결이 바뀌었는지 살펴 트레이를 고치는 간격(초).
     refresh_seconds: Annotated[float, Field(gt=0, le=5)] = 0.2
     # 긴급 정지 뒤 프라이데이의 마우스와 키보드 입력을 받지 않는 시간(초). 하던 화면 조작이 그칩니다.
     stop_block_seconds: Annotated[float, Field(ge=0, le=600)] = 5.0
 
-    @field_validator("hotkey_call", "hotkey_mute", "hotkey_stop", "hotkey_screen_mode")
+    @field_validator(
+        "hotkey_call", "hotkey_mute", "hotkey_stop", "hotkey_screen_mode", "hotkey_panels"
+    )
     @classmethod
     def _check_key_combo(cls, value: str) -> str:
         # 뜨기 전에 잘못 적은 키를 알립니다. 빈 글은 단축키를 두지 않는다는 뜻입니다.
@@ -408,6 +412,7 @@ class AgentStatusSettings(FridaySettings):
                 self.hotkey_mute,
                 self.hotkey_stop,
                 self.hotkey_screen_mode,
+                self.hotkey_panels,
             )
             if key != ""
         ]

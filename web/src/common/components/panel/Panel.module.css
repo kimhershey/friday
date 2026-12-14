@@ -53,3 +53,58 @@
   font-size: 12px;
   color: var(--frd-muted);
 }
+
+/* 제목 줄 오른쪽: 상태 글자와 접는 단추를 나란히 둔다(UX-02). */
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.foldButton {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--frd-accent);
+  background: none;
+  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
+  cursor: pointer;
+}
+
+.foldButton:hover {
+  background: rgba(var(--frd-accent-rgb), 0.1);
+}
+
+.foldButton:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+/* 내용: 평소에는 틀 없이 판에 바로 놓인 것처럼 둔다. 접으면 감춘다. */
+.body {
+  display: contents;
+}
+
+.body[hidden] {
+  display: none;
+}
+
+/* 크기를 끌어서 바꾼 창(HostedFrame의 data-frame-sized) 안에서는 판이 창을 채우고, 넘치는 내용은 판 안에서 굴린다. */
+:global([data-frame-sized]) .panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:global([data-frame-sized]) .body:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}

@@ -16,6 +16,17 @@
   --frd-chat-bubble-max-width: 480px;
 }
 
+/* 평소: 메시지 목록의 높이 한도는 대화 판의 창이 모니터의 크기에서 세어 내려 준다(--frd-chat-list-room). */
+.chat {
+  --frd-chat-list-max-height: var(--frd-chat-list-room, min(42vh, 360px));
+}
+
+/* 끌어서 정한 크기(끄는 동안도): 메시지 목록이 남는 높이를 채운다. 말풍선의 너비는 평소대로 둔다(UX-02). */
+:global([data-frame-sized]) .chat {
+  --frd-chat-list-grow: 1;
+  --frd-chat-list-max-height: none;
+}
+
 .chat > *,
 .chatExpanded > * {
   flex: 1 1 auto;

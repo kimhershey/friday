@@ -29,6 +29,8 @@ _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/ui"
 # 고른 적이 없을 때의 막의 투명도(퍼센트).
 _VEIL = {"minimized": 80, "maximized": 86}
+# 판의 바탕 진하기를 고른 적이 없을 때의 응답 항목: 테마의 값을 따릅니다.
+_NO_PANEL_OPACITY = {"panel_opacity": None}
 
 
 async def _clear_ui_settings(db_engine: AsyncEngine) -> None:
@@ -63,23 +65,42 @@ async def test_defaults_are_the_dark_theme_and_the_configured_language(
     response = await client.get(_PATH)
 
     assert response.status_code == 200
-    assert response.json() == {"theme": "dark", "locale": "ko", "motion": "os", "veil": _VEIL}
+    assert response.json() == {
+        "theme": "dark",
+        "locale": "ko",
+        "motion": "os",
+        "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
+    }
 
 
 async def test_only_the_given_items_change_and_they_are_kept(client: httpx.AsyncClient) -> None:
     changed = await client.put(_PATH, json={"theme": "light"})
 
     assert changed.status_code == 200
-    assert changed.json() == {"theme": "light", "locale": "ko", "motion": "os", "veil": _VEIL}
+    assert changed.json() == {
+        "theme": "light",
+        "locale": "ko",
+        "motion": "os",
+        "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
+    }
 
     again = await client.put(_PATH, json={"locale": "en"})
 
-    assert again.json() == {"theme": "light", "locale": "en", "motion": "os", "veil": _VEIL}
+    assert again.json() == {
+        "theme": "light",
+        "locale": "en",
+        "motion": "os",
+        "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
+    }
     assert (await client.get(_PATH)).json() == {
         "theme": "light",
         "locale": "en",
         "motion": "os",
         "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
     }
 
 
@@ -106,6 +127,7 @@ async def test_a_change_reaches_open_screens_and_ones_that_open_later(
         locale=Locale.KO,
         motion=MotionChoice.OS,
         veil=VeilView(minimized=80, maximized=86),
+        panel_opacity=None,
     )
 
 
@@ -140,6 +162,11 @@ async def test_nothing_is_announced_before_the_first_change(app: FastAPI) -> Non
         {"veil": {"minimized": True}},
         {"veil": {"side": 80}},
         {"veil": 80},
+        {"panel_opacity": 39},
+        {"panel_opacity": 101},
+        {"panel_opacity": "80"},
+        {"panel_opacity": 80.5},
+        {"panel_opacity": True},
     ],
 )
 async def test_unknown_values_and_items_are_rejected(
@@ -153,6 +180,7 @@ async def test_unknown_values_and_items_are_rejected(
         "locale": "ko",
         "motion": "os",
         "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
     }
 
 
@@ -169,6 +197,7 @@ async def test_a_stored_value_that_is_no_longer_known_falls_back_to_the_default(
         "locale": "ko",
         "motion": "os",
         "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
     }
 
 
@@ -184,7 +213,13 @@ async def test_motion_can_be_reduced_or_kept_whatever_the_system_says(
 ) -> None:
     reduced = await client.put(_PATH, json={"motion": "reduced"})
 
-    assert reduced.json() == {"theme": "dark", "locale": "ko", "motion": "reduced", "veil": _VEIL}
+    assert reduced.json() == {
+        "theme": "dark",
+        "locale": "ko",
+        "motion": "reduced",
+        "veil": _VEIL,
+        **_NO_PANEL_OPACITY,
+    }
 
     full = await client.put(_PATH, json={"motion": "full"})
 
@@ -208,6 +243,7 @@ async def test_the_veil_of_each_mode_changes_on_its_own_and_is_kept(
         "locale": "ko",
         "motion": "os",
         "veil": {"minimized": 65, "maximized": 100},
+        **_NO_PANEL_OPACITY,
     }
 
 
@@ -246,3 +282,24 @@ async def test_a_stored_veil_out_of_range_falls_back_to_the_default(
         await repository.set("ui.veil_maximized", "clear")
 
     assert (await client.get(_PATH)).json()["veil"] == _VEIL
+
+
+async def test_the_panel_opacity_follows_the_theme_until_it_is_chosen(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    assert (await client.get(_PATH)).json()["panel_opacity"] is None
+
+    changed = await client.put(_PATH, json={"panel_opacity": 40})
+
+    assert changed.status_code == 200
+    assert changed.json()["panel_opacity"] == 40
+    # 다른 항목을 바꿔도 그대로 남고, 다른 항목도 건드리지 않습니다.
+    after = await client.put(_PATH, json={"theme": "light"})
+    assert after.json()["panel_opacity"] == 40
+    assert after.json()["veil"] == _VEIL
+    assert (await client.put(_PATH, json={"panel_opacity": 100})).json()["panel_opacity"] == 100
+
+    # 저장된 값이 범위 밖이면 고른 적이 없는 것으로 봅니다.
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set("ui.panel_opacity", 5)
+    assert (await client.get(_PATH)).json()["panel_opacity"] is None

@@ -30,6 +30,7 @@ export async function AppProviders({ children }: AppProvidersProps): Promise<Rea
       initialChoice={settings.theme}
       initialMotionChoice={settings.motion}
       initialVeil={settings.veil}
+      initialPanelOpacity={settings.panelOpacity}
     >
       <LocaleProvider initialLocale={settings.locale}>{children}</LocaleProvider>
     </ThemeProvider>

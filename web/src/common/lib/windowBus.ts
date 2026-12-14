@@ -30,6 +30,9 @@ export const CHAT_EXPANDED_TOPIC = "chatExpanded";
 /** 소식: 창의 자리를 기억했거나 모두 처음 자리로 되돌렸다. 값은 `{ type: "saved", name, place }`나 `{ type: "reset" }` */
 export const WINDOW_PLACES_TOPIC = "windowPlaces";
 
+/** 창 하나를 접었거나 크기를 바꿨다는 소식(UX-02). 설정 창이 "처음 자리로"를 켤지 정하는 데 씁니다. */
+export const WINDOW_SHAPES_TOPIC = "windowShapes";
+
 /** 상태: 첫 설정 화면이 떠 있는지. 주인은 첫 설정 화면의 창입니다. 값은 `{ isActive: 참거짓 }` */
 export const SETUP_ACTIVE_TOPIC = "setupActive";
 

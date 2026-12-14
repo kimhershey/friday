@@ -34,6 +34,8 @@ class HotkeyAction(StrEnum):
     STOP = "stop"
     # 최대화 모드와 최소화·음성 모드를 오갑니다.
     SCREEN_MODE = "screen_mode"
+    # 판과 기능 창을 잠깐 비켜 두거나 다시 봅니다(UX-01).
+    PANELS = "panels"
 
 
 KeyText = Annotated[str, Field(max_length=KEY_COMBO_MAX_CHARACTERS)]
