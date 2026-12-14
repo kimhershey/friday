@@ -1,13 +1,13 @@
-/* 설정 창의 한 줄: 이름과 고르는 칸(시안 hud.css의 .sr, .sl). */
+/* 설정 창의 한 줄: 이름과 고르는 칸. 고르는 칸, 켜고 끄는 단추, 미는 칸은 시안 3판의 모양(.sl3, .sw, .rg3)으로 직접 그린다. */
 
 .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 6px 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .row:first-child {
@@ -21,60 +21,148 @@
 
 .select {
   flex: none;
-  height: 44px;
+  height: 40px;
   min-width: 180px;
   max-width: 60%;
   padding: 0 10px;
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line);
+  border-radius: 11px;
 }
 
 .time {
   flex: none;
   width: 160px;
-  height: 44px;
+  height: 40px;
   padding: 0 10px;
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line);
+  border-radius: 11px;
 }
 
+/* 켜고 끄는 단추: 둥근 홈과 흰 손잡이. 켜면 강조색으로 차고 손잡이가 오른쪽으로 간다. */
 .check {
+  position: relative;
   flex: none;
-  width: 20px;
-  height: 20px;
-  accent-color: var(--frd-accent);
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: rgba(var(--frd-muted-rgb), 0.4);
+  border-radius: 999px;
+  cursor: pointer;
 }
 
+.check::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition: left 0.12s ease-out;
+}
+
+.check:checked {
+  background: var(--frd-accent);
+}
+
+.check:checked::after {
+  left: 21px;
+}
+
+.check:disabled {
+  cursor: default;
+}
+
+/* 미는 칸: 가는 홈을 지금 값(--frd-range-fill)까지 강조색으로 칠하고, 흰 손잡이에 강조색 테를 두른다. */
 .range {
   flex: none;
   width: 180px;
   max-width: 60%;
   height: 44px;
   margin: 0;
-  accent-color: var(--frd-accent);
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--frd-accent) var(--frd-range-fill, 50%),
+    rgba(var(--frd-muted-rgb), 0.32) var(--frd-range-fill, 50%)
+  );
+  border-radius: 3px;
+}
+
+.range::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  appearance: none;
+  background: #ffffff;
+  border: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px rgba(var(--frd-accent-rgb), 0.24),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.range::-moz-range-track {
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--frd-accent) var(--frd-range-fill, 50%),
+    rgba(var(--frd-muted-rgb), 0.32) var(--frd-range-fill, 50%)
+  );
+  border-radius: 3px;
+}
+
+.range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  background: #ffffff;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px rgba(var(--frd-accent-rgb), 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :global(:root:not([data-motion])) .check::after {
+    transition: none;
+  }
+}
+
+:global(:root[data-motion="reduced"]) .check::after {
+  transition: none;
 }
 
 .amount {
   margin-left: 4px;
-  color: var(--frd-muted);
+  font-weight: 600;
+  color: var(--frd-accent-soft);
   font-variant-numeric: tabular-nums;
 }
 
 .action {
   flex: none;
-  min-height: 44px;
+  min-height: 40px;
   padding: 0 14px;
   font: inherit;
+  font-weight: 600;
   color: var(--frd-text);
-  background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
-  border-radius: 0;
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

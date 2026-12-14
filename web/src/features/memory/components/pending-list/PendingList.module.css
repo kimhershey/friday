@@ -20,8 +20,9 @@
 .card {
   margin-top: 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 .text {
@@ -49,16 +50,20 @@
   font: inherit;
   color: var(--frd-text);
   background: none;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .button {
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+
+  border-radius: var(--frd-radius-control);
 }
 
 .quietButton {
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+
+  border-radius: var(--frd-radius-control);
 }
 
 /* 지우기를 한 번 더 눌러 확인하는 단추. */
@@ -69,7 +74,7 @@
   color: var(--frd-danger);
   background: none;
   border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

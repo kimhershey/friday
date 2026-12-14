@@ -7,7 +7,7 @@
   gap: 12px;
   min-height: 56px;
   padding: 6px 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .row:first-child {
@@ -50,7 +50,8 @@
   text-align: center;
   white-space: nowrap;
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-small);
 }
 
 .keys {
@@ -69,8 +70,8 @@
   font: inherit;
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

@@ -32,6 +32,7 @@ export const ko = {
       gpu: {
         label: "GPU 메모리",
         total: "/ {total} GB",
+        free: "여유 {free} GB",
         aria: "GPU 메모리 {percent}퍼센트 사용",
         unknown: "확인 안 됨",
         unknownAria: "GPU 메모리 확인 안 됨",

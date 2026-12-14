@@ -1,6 +1,6 @@
 /**
  * @file GpuMemoryGauge.tsx
- * @description 시스템 판의 GPU 메모리 — 쓰는 비율을 고리로, 쓰는 양과 전체를 글자로 보입니다(시안 Hud).
+ * @description 시스템 판의 GPU 메모리 — 쓰는 비율을 굵은 고리로, 쓰는 양과 전체, 남은 양을 글자로 보입니다(시안 3판).
  * @module features/hud/components/gpu-memory-gauge/GpuMemoryGauge
  */
 
@@ -12,9 +12,9 @@ import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./GpuMemoryGauge.module.css";
 
-const SIZE = 56;
+const SIZE = 64;
 const CENTER = SIZE / 2;
-const RADIUS = 22;
+const RADIUS = 26;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 type GpuMemoryGaugeProps = {
@@ -50,15 +50,18 @@ export function GpuMemoryGauge({ memory }: GpuMemoryGaugeProps): ReactNode {
         aria-label={ringLabel}
       >
         <circle className={styles.track} cx={CENTER} cy={CENTER} r={RADIUS} />
-        <circle
-          className={styles.fill}
-          cx={CENTER}
-          cy={CENTER}
-          r={RADIUS}
-          strokeDasharray={dashArray}
-          transform={`rotate(-90 ${CENTER} ${CENTER})`}
-        />
-        <text className={styles.percent} x={CENTER} y={CENTER + 4} textAnchor="middle">
+        {/* 채울 것이 없으면 그리지 않습니다(둥근 끝이 점으로 남지 않게). */}
+        {filled > 0 && (
+          <circle
+            className={styles.fill}
+            cx={CENTER}
+            cy={CENTER}
+            r={RADIUS}
+            strokeDasharray={dashArray}
+            transform={`rotate(-90 ${CENTER} ${CENTER})`}
+          />
+        )}
+        <text className={styles.percent} x={CENTER} y={CENTER + 4.5} textAnchor="middle">
           {centerText}
         </text>
       </svg>
@@ -67,12 +70,15 @@ export function GpuMemoryGauge({ memory }: GpuMemoryGaugeProps): ReactNode {
         {gauge === null ? (
           <div className={styles.unknown}>{labels.unknown}</div>
         ) : (
-          <div className={styles.value}>
-            {gauge.usedGb}{" "}
-            <span className={styles.total}>
-              {t("hud.system.gpu.total", { total: gauge.totalGb })}
-            </span>
-          </div>
+          <>
+            <div className={styles.value}>
+              {gauge.usedGb}{" "}
+              <span className={styles.total}>
+                {t("hud.system.gpu.total", { total: gauge.totalGb })}
+              </span>
+            </div>
+            <div className={styles.free}>{t("hud.system.gpu.free", { free: gauge.freeGb })}</div>
+          </>
         )}
       </div>
     </div>

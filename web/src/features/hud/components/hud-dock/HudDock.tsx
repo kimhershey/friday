@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { useLocale } from "@/i18n/useLocale";
 
 import styles from "./HudDock.module.css";
@@ -38,9 +39,12 @@ export function HudDock({ isMenuOpen, onToggleMenu, onMinimize }: HudDockProps):
         aria-expanded={isMenuOpen}
         onClick={onToggleMenu}
       >
+        <Icon name="grid" />
         {labels.menuButton}
       </button>
+      <span className={styles.divider} aria-hidden="true" />
       <button type="button" className={styles.button} onClick={onMinimize}>
+        <Icon name="shrink" />
         {labels.minimizeButton}
       </button>
     </div>

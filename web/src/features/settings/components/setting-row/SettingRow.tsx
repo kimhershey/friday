@@ -4,9 +4,11 @@
  * @module features/settings/components/setting-row/SettingRow
  */
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import styles from "./SettingRow.module.css";
+
+const PERCENT = 100;
 
 export type SelectOption = {
   /** 저장하는 값 */
@@ -119,6 +121,10 @@ export function RangeRow({
   onCommit,
 }: RangeRowProps): ReactNode {
   const commit = (input: HTMLInputElement): void => onCommit(Number(input.value));
+  // 미는 칸의 채운 길이. 스타일이 이 값까지를 강조색으로 칠합니다.
+  const span = range.max - range.min;
+  const filledPercent = span > 0 ? ((value - range.min) / span) * PERCENT : 0;
+  const fillStyle = { "--frd-range-fill": `${filledPercent}%` } as CSSProperties;
 
   return (
     <label className={styles.row}>
@@ -132,6 +138,7 @@ export function RangeRow({
         max={range.max}
         step={1}
         value={value}
+        style={fillStyle}
         aria-valuetext={valueText}
         onChange={(event) => onPreview(Number(event.target.value))}
         onPointerUp={(event) => commit(event.currentTarget)}

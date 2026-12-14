@@ -10,6 +10,7 @@
 
 import type { ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { Panel } from "@/common/components/panel/Panel";
 import { pickLabel } from "@/common/lib/pickLabel";
 import { ChatComposer } from "@/features/chat/components/chat-composer/ChatComposer";
@@ -87,6 +88,7 @@ export function ChatPanel({
 
   // 기록하지 않는 대화로 정하는 단추는 피드백을 모으는 중이고 대화가 있을 때만 보입니다.
   const showsRecordingToggle = feedback.isCollecting && state.conversationId !== null;
+  const expansionLabel = expansion?.isExpanded === true ? labels.shrink : labels.expand;
   const headerActions = (
     <>
       {showsRecordingToggle && (
@@ -95,22 +97,31 @@ export function ChatPanel({
       {expansion !== undefined && (
         <button
           type="button"
-          className={styles.newButton}
+          className={styles.iconButton}
           aria-pressed={expansion.isExpanded}
+          aria-label={expansionLabel}
+          title={expansionLabel}
           onClick={expansion.onToggle}
         >
-          {expansion.isExpanded ? labels.shrink : labels.expand}
+          <Icon name={expansion.isExpanded ? "shrink" : "expand"} size={15} />
         </button>
       )}
-      <button type="button" className={styles.newButton} disabled={!canStartNew} onClick={startNew}>
-        {labels.newConversation}
+      <button
+        type="button"
+        className={styles.iconButton}
+        aria-label={labels.newConversation}
+        title={labels.newConversation}
+        disabled={!canStartNew}
+        onClick={startNew}
+      >
+        <Icon name="plus" size={16} />
       </button>
     </>
   );
   const showsUnrecordedNote = showsRecordingToggle && !feedback.isRecorded;
 
   return (
-    <Panel titleId={TITLE_ID} title={labels.title} aside={headerActions}>
+    <Panel titleId={TITLE_ID} title={labels.title} icon="chat" aside={headerActions}>
       {showsUnrecordedNote && (
         <p className={styles.unrecorded}>{strings.feedback.recording.note}</p>
       )}

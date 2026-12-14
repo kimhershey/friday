@@ -6,8 +6,9 @@
   align-items: center;
   gap: 12px;
   padding: 8px 10px;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.24);
-  background: rgba(var(--frd-text-rgb), 0.04);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-card);
+  background: var(--frd-field);
 }
 
 .wakeValue {
@@ -51,8 +52,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .button,
@@ -62,14 +63,15 @@
   padding: 0 14px;
   font: inherit;
   white-space: nowrap;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .button {
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .primaryButton {
@@ -77,6 +79,7 @@
   color: var(--frd-on-accent);
   background: var(--frd-accent);
   border: 1px solid var(--frd-accent);
+  border-radius: var(--frd-radius-control);
 }
 
 .primaryButton:disabled {
@@ -108,7 +111,7 @@
   gap: 12px;
   min-height: 44px;
   padding: 6px 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .when {
@@ -143,5 +146,5 @@
   padding-top: 8px;
   font-size: 12px;
   color: var(--frd-muted);
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+  border-top: 1px solid var(--frd-line-soft);
 }

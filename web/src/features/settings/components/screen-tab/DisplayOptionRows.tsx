@@ -14,6 +14,10 @@ import {
   SelectRow,
   type SelectOption,
 } from "@/features/settings/components/setting-row/SettingRow";
+import {
+  MonitorTiles,
+  type MonitorTile,
+} from "@/features/settings/components/screen-tab/MonitorTiles";
 import type { DisplayOptionsView } from "@/features/settings/hooks/useDisplayOptions";
 import { isMarkMonitor, listMarkMonitors } from "@/features/settings/lib/displayOptions";
 import { useLocale } from "@/i18n/useLocale";
@@ -41,23 +45,23 @@ export function MarkMonitorRow({ view }: DisplayOptionRowProps): ReactNode {
     return null;
   }
 
-  // 볼 수 없으면 "확인 안 됨" 하나만 놓습니다. 볼 수 있으면 꽂혀 있는 모니터를 번호와 크기로 늘어놓습니다(UX-03).
+  // 볼 수 없으면 "확인 안 됨" 하나만 놓습니다. 볼 수 있으면 꽂혀 있는 모니터를 번호가 적힌 그림으로 늘어놓습니다(UX-03).
   const isReady = options.availability === "ready" && options.markMonitor !== null;
-  let choices: SelectOption[] = [{ value: UNKNOWN_VALUE, label: labels.unknown }];
-  if (isReady) {
-    choices = listMarkMonitors(options.monitors, options.markMonitor).map(({ monitor, size }) => {
+  const unknownChoices: SelectOption[] = [{ value: UNKNOWN_VALUE, label: labels.unknown }];
+  const tiles: MonitorTile[] = listMarkMonitors(options.monitors, options.markMonitor).map(
+    ({ monitor, size }) => {
       const name = labels.markMonitors[monitor];
       if (size === null) {
-        return { value: monitor, label: name };
+        return { value: monitor, label: name, aspect: null };
       }
       const label = t("settings.screen.display.markMonitorSize", {
         name,
         width: size.width,
         height: size.height,
       });
-      return { value: monitor, label };
-    });
-  }
+      return { value: monitor, label, aspect: size.width / size.height };
+    },
+  );
 
   /** 고른 모니터를 저장합니다. */
   const changeMonitor = (value: string): void => {
@@ -66,12 +70,23 @@ export function MarkMonitorRow({ view }: DisplayOptionRowProps): ReactNode {
     }
   };
 
+  if (!isReady || options.markMonitor === null) {
+    return (
+      <SelectRow
+        label={labels.markMonitor}
+        value={UNKNOWN_VALUE}
+        options={unknownChoices}
+        isDisabled
+        onChange={changeMonitor}
+      />
+    );
+  }
+
   return (
-    <SelectRow
+    <MonitorTiles
       label={labels.markMonitor}
-      value={isReady ? (options.markMonitor ?? UNKNOWN_VALUE) : UNKNOWN_VALUE}
-      options={choices}
-      isDisabled={!isReady}
+      tiles={tiles}
+      value={options.markMonitor}
       onChange={changeMonitor}
     />
   );

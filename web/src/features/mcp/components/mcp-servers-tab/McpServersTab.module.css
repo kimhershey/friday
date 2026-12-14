@@ -28,8 +28,8 @@
   font: inherit;
   color: var(--frd-text);
   background: none;
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
@@ -43,5 +43,5 @@
   padding-top: 8px;
   font-size: 12px;
   color: var(--frd-muted);
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.2);
+  border-top: 1px solid var(--frd-line-soft);
 }

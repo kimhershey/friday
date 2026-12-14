@@ -6,7 +6,7 @@
   gap: 10px;
   min-height: 44px;
   padding: 4px 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 /* 단계의 첫 줄은 탭 줄의 밑줄과 겹치지 않게 윗줄을 긋지 않는다. */
@@ -55,7 +55,7 @@
   margin: 11px 2px;
   background: rgba(var(--frd-panel-rgb), 0.6);
   border: 1px solid rgba(var(--frd-muted-rgb), 0.8);
-  border-radius: 0;
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -67,6 +67,7 @@
   width: 14px;
   height: 14px;
   background: var(--frd-muted);
+  border-radius: 50%;
 }
 
 .toggle:checked {
@@ -93,8 +94,8 @@
   font: inherit;
   color: var(--frd-text);
   background: var(--frd-select);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.4);
-  border-radius: 0;
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .select:disabled {

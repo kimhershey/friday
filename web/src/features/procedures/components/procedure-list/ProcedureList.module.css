@@ -8,7 +8,7 @@
 
 .item {
   padding: 10px 0;
-  border-bottom: 1px solid rgba(var(--frd-accent-rgb), 0.12);
+  border-bottom: 1px solid var(--frd-line-soft);
 }
 
 .row {
@@ -64,7 +64,7 @@
   text-decoration: underline;
   background: none;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
@@ -76,18 +76,20 @@
   font: inherit;
   white-space: nowrap;
   background: none;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .button {
   color: var(--frd-text);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.5);
+  border: 1px solid var(--frd-line-strong);
+  border-radius: var(--frd-radius-control);
 }
 
 .dangerButton {
   color: var(--frd-danger);
   border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+  border-radius: var(--frd-radius-control);
 }
 
 .linkButton:disabled,

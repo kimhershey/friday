@@ -38,8 +38,8 @@
   color: var(--frd-text);
   background: none;
   border: 0;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
-  border-radius: 0;
+  border-top: 1px solid var(--frd-line-soft);
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 

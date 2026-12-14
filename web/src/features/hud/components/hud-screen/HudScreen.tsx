@@ -18,6 +18,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
 import { RecentActivityPanel } from "@/features/activity/components/recent-activity-panel/RecentActivityPanel";
@@ -161,10 +162,6 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
       </div>
 
       <div hidden={isMinimized}>
-        <span className={`${styles.corner} ${styles.cornerTopLeft}`} aria-hidden="true" />
-        <span className={`${styles.corner} ${styles.cornerTopRight}`} aria-hidden="true" />
-        <span className={`${styles.corner} ${styles.cornerBottomLeft}`} aria-hidden="true" />
-        <span className={`${styles.corner} ${styles.cornerBottomRight}`} aria-hidden="true" />
         <div className={styles.leftColumn}>
           <div className={styles.systemSlot} hidden={isChatExpanded}>
             <SystemPanel />
@@ -212,6 +209,7 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
       {isMinimized && (
         <div className={styles.restore}>
           <button type="button" className={styles.restoreButton} onClick={maximize}>
+            <Icon name="expand" />
             {strings.hud.maximizeButton}
           </button>
         </div>

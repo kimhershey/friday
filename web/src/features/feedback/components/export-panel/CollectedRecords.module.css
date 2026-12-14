@@ -3,7 +3,7 @@
 .section {
   margin-top: 14px;
   padding-top: 6px;
-  border-top: 1px solid rgba(var(--frd-accent-rgb), 0.14);
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .row {
@@ -37,7 +37,7 @@ label.row {
   margin: 11px 2px;
   background: rgba(var(--frd-panel-rgb), 0.6);
   border: 1px solid rgba(var(--frd-muted-rgb), 0.8);
-  border-radius: 0;
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -49,6 +49,7 @@ label.row {
   width: 14px;
   height: 14px;
   background: var(--frd-muted);
+  border-radius: 50%;
 }
 
 .toggle:checked {
@@ -65,6 +66,7 @@ label.row {
   margin-top: 4px;
   padding: 8px 10px;
   border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+  border-radius: var(--frd-radius-card);
   background: rgba(var(--frd-danger-rgb), 0.06);
 }
 
@@ -98,18 +100,20 @@ label.row {
   padding: 0 12px;
   font: inherit;
   background: none;
-  border-radius: 0;
+  border-radius: var(--frd-radius-control);
   cursor: pointer;
 }
 
 .quietButton {
   color: var(--frd-text);
-  border: 1px solid rgba(var(--frd-accent-rgb), 0.3);
+  border: 1px solid var(--frd-line);
+  border-radius: var(--frd-radius-control);
 }
 
 .dangerButton {
   color: var(--frd-danger);
   border: 1px solid rgba(var(--frd-danger-rgb), 0.7);
+  border-radius: var(--frd-radius-control);
 }
 
 .quietButton:disabled,

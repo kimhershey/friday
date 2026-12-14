@@ -35,6 +35,8 @@ export type GpuGauge = {
   usedGb: string;
   /** 전체(GB, 딱 떨어지면 소수 없이) */
   totalGb: string;
+  /** 남은 양(GB, 소수 한 자리). 전체를 넘게 읽히면 0.0 */
+  freeGb: string;
 };
 
 /**
@@ -160,5 +162,6 @@ export function toGpuGauge(memory: GpuMemory): GpuGauge {
     percent: Math.round(ratio * PERCENT),
     usedGb: formatGigabytes(memory.usedMb, true),
     totalGb: formatGigabytes(memory.totalMb, false),
+    freeGb: formatGigabytes(Math.max(memory.totalMb - memory.usedMb, 0), true),
   };
 }

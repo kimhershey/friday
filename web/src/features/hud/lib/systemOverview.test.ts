@@ -147,6 +147,7 @@ describe("toGpuGauge", () => {
     expect(gauge.percent).toBe(69);
     expect(gauge.usedGb).toBe("22.1");
     expect(gauge.totalGb).toBe("32");
+    expect(gauge.freeGb).toBe("9.9");
     expect(gauge.ratio).toBeCloseTo(0.6906, 3);
   });
 
@@ -166,5 +167,6 @@ describe("toGpuGauge", () => {
 
     expect(gauge.ratio).toBe(1);
     expect(gauge.percent).toBe(100);
+    expect(gauge.freeGb).toBe("0.0");
   });
 });

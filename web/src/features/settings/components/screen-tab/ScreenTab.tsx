@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 
 import { isMotionChoice, MOTION_CHOICES, type MotionChoice } from "@/common/theme/motion";
-import { isThemeChoice, THEME_CHOICES, type ThemeChoice } from "@/common/theme/themes";
+import type { ThemeChoice } from "@/common/theme/themes";
 import { PANEL_OPACITY_MAX, PANEL_OPACITY_MIN } from "@/common/theme/panelOpacity";
 import { VEIL_MODES, VEIL_TRANSPARENCY_MAX, VEIL_TRANSPARENCY_MIN } from "@/common/theme/veil";
 import type { StartupView } from "@/features/first-run/hooks/useStartup";
@@ -20,6 +20,7 @@ import {
   RangeRow,
   SelectRow,
 } from "@/features/settings/components/setting-row/SettingRow";
+import { ThemeCards } from "@/features/settings/components/screen-tab/ThemeCards";
 import { useDisplayOptions } from "@/features/settings/hooks/useDisplayOptions";
 import { useVisualContent } from "@/features/settings/hooks/useVisualContent";
 import { isVisualContentAction } from "@/features/settings/lib/visualContent";
@@ -91,10 +92,6 @@ export function ScreenTab({
     value: action,
     label: labels.visualContentActions[action],
   }));
-  const themeOptions = THEME_CHOICES.map((choice) => ({
-    value: choice,
-    label: labels.themes[choice],
-  }));
   const motionOptions = MOTION_CHOICES.map((choice) => ({
     value: choice,
     label: labels.motions[choice],
@@ -113,11 +110,6 @@ export function ScreenTab({
   const veilRange = { min: VEIL_TRANSPARENCY_MIN, max: VEIL_TRANSPARENCY_MAX };
   const panelOpacityRange = { min: PANEL_OPACITY_MIN, max: PANEL_OPACITY_MAX };
 
-  const changeTheme = (value: string): void => {
-    if (isThemeChoice(value)) {
-      onChangeTheme(value);
-    }
-  };
   const changeMotion = (value: string): void => {
     if (isMotionChoice(value)) {
       onChangeMotion(value);
@@ -149,12 +141,12 @@ export function ScreenTab({
 
   return (
     <>
-      <SelectRow
+      <ThemeCards
         label={labels.theme}
+        names={labels.themes}
         value={theme}
-        options={themeOptions}
         isDisabled={isSaving}
-        onChange={changeTheme}
+        onChange={onChangeTheme}
       />
       {startMode !== null && (
         <SelectRow

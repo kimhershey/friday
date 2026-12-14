@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { Icon } from "@/common/components/icon/Icon";
 import { Panel } from "@/common/components/panel/Panel";
 import { GpuMemoryGauge } from "@/features/hud/components/gpu-memory-gauge/GpuMemoryGauge";
 import { useSystemStatus, type SystemStatusView } from "@/features/hud/hooks/useSystemStatus";
@@ -97,25 +98,41 @@ export function SystemPanel(): ReactNode {
   const model = buildModelText(view.status?.mainModel ?? { state: "unknown" }, labels.model);
 
   return (
-    <Panel titleId={TITLE_ID} title={labels.title} aside={modeLabel}>
+    <Panel titleId={TITLE_ID} title={labels.title} icon="cpu" aside={modeLabel}>
       <GpuMemoryGauge memory={view.status?.gpuMemory ?? null} />
       <div className={styles.summaryRow}>
-        <span className={styles.label}>{labels.modelLabel}</span>
+        <span className={styles.label}>
+          <Icon name="box" size={14} />
+          {labels.modelLabel}
+        </span>
         <span className={model.className}>{model.text}</span>
       </div>
       <div className={styles.followingRow} role="status">
-        <span className={styles.label}>{labels.internetLabel}</span>
-        <span className={INTERNET_CLASS_NAMES[internet]}>{labels.internet[internet]}</span>
+        <span className={styles.label}>
+          <Icon name="globe" size={14} />
+          {labels.internetLabel}
+        </span>
+        <span className={`${styles.state} ${INTERNET_CLASS_NAMES[internet]}`}>
+          <span className={styles.dot} aria-hidden="true" />
+          {labels.internet[internet]}
+        </span>
       </div>
       <div className={styles.followingRow} role="status">
-        <span className={styles.label}>{labels.componentsLabel}</span>
-        <span className={summary.className}>{summary.text}</span>
+        <span className={styles.label}>
+          <Icon name="layers" size={14} />
+          {labels.componentsLabel}
+        </span>
+        <span className={`${styles.state} ${summary.className}`}>
+          <span className={styles.dot} aria-hidden="true" />
+          {summary.text}
+        </span>
       </div>
       <ul className={styles.list}>
         {components.map((component) => (
           <li key={component.id} className={styles.row}>
             <span className={styles.label}>{labels.components[component.id]}</span>
-            <span className={STATE_CLASS_NAMES[component.state]}>
+            <span className={`${styles.state} ${STATE_CLASS_NAMES[component.state]}`}>
+              <span className={styles.dot} aria-hidden="true" />
               {labels.states[component.state]}
             </span>
           </li>
