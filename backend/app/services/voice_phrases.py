@@ -20,56 +20,54 @@ from backend.app.services.turn_progress import join_titles
 from harness.messages import SourceRef, StopReport
 
 # 말을 글로 바꾸지 못했을 때.
-NOTICE_NOT_HEARD = "죄송해요, 방금 말씀을 알아듣지 못했어요. 다시 한번 말씀해 주세요."
+NOTICE_NOT_HEARD = "죄송합니다, 방금 말씀을 알아듣지 못했습니다. 다시 한번 말씀해 주십시오."
 # 두 번 다시 물어도 알아듣지 못했을 때는 화면에 글로 적어 달라고 합니다(VR-09).
 NOTICE_NOT_HEARD_USE_SCREEN = (
-    "죄송해요, 여러 번 알아듣지 못했어요. 화면의 대화 판에 글로 적어 주세요."
+    "죄송합니다, 여러 번 알아듣지 못했습니다. 화면의 대화 판에 글로 적어 주십시오."
 )
 # 알아듣지 못해 다시 묻는 횟수. 이만큼 물은 뒤에도 못 들으면 화면 입력을 안내합니다.
 MAX_NOT_HEARD_REASKS = 2
 # 답을 만들지 못했을 때.
-NOTICE_NO_ANSWER = "죄송해요, 지금은 답을 만들지 못했어요. 잠시 뒤에 다시 말씀해 주세요."
+NOTICE_NO_ANSWER = "죄송합니다, 지금은 답을 만들지 못했습니다. 잠시 뒤에 다시 말씀해 주십시오."
 # 답에 소리 내어 읽을 것이 없을 때(코드나 표뿐인 답, VR-05).
-NOTICE_ON_SCREEN = "답을 화면에 적어 두었어요."
+NOTICE_ON_SCREEN = "답을 화면에 적어 두었습니다."
 # 답을 말했지만, 읽지 않은 내용(코드, 표, 주소, 긴 목록)이 화면에 더 있을 때(VR-05, UI-12).
-NOTICE_MORE_ON_SCREEN = "자세한 내용은 화면에 적어 두었어요."
+NOTICE_MORE_ON_SCREEN = "자세한 내용은 화면에 적어 두었습니다."
 # 답에 비밀번호, 인증번호, 토큰 같은 민감한 값이 있어 그 문장을 읽지 않을 때(VR-15).
-NOTICE_SENSITIVE_HIDDEN = (
-    "비밀번호 같은 민감한 값은 소리 내어 읽지 않아요. 화면에 적어 두었으니 거기서 확인해 주세요."
-)
+NOTICE_SENSITIVE_HIDDEN = "비밀번호 같은 민감한 값은 소리 내어 읽지 않습니다. 화면에 적어 두었으니 거기서 확인해 주십시오."
 # 멈춤 명령을 따랐을 때.
-NOTICE_STOPPED = "네, 멈췄어요."
+NOTICE_STOPPED = "네, 멈췄습니다."
 # "다시 말해 줘"라고 했는데 들려줄 답이 아직 없을 때(VR-13).
-NOTICE_NOTHING_TO_REPEAT = "아직 다시 들려드릴 답이 없어요."
+NOTICE_NOTHING_TO_REPEAT = "아직 다시 들려드릴 답이 없습니다."
 # 멈춘 턴이 도구로 어디까지 했는지 알리는 말(AG-03). 일의 이름 뒤에 조사와 함께 붙입니다.
-_STOPPED_DONE = "이미 마쳤어요."
-_STOPPED_FAILED = "실패했어요."
-_STOPPED_UNFINISHED = "하던 중에 멈춰서, 끝났는지 확인이 필요해요."
-_STOPPED_SKIPPED = "하지 않았어요."
+_STOPPED_DONE = "이미 마쳤습니다."
+_STOPPED_FAILED = "실패했습니다."
+_STOPPED_UNFINISHED = "하던 중에 멈춰서, 끝났는지 확인이 필요합니다."
+_STOPPED_SKIPPED = "하지 않았습니다."
 
 # 도구를 쓰기 전에 먼저 하는 대답(VR-21). 모델이 스스로 먼저 말했으면 쓰지 않습니다.
-NOTICE_WILL_CHECK = "네, 확인해 볼게요."
+NOTICE_WILL_CHECK = "네, 확인해 보겠습니다."
 NOTICE_WILL_DO = "네. 알겠습니다."
 # 승인을 받은 뒤 수행하기 전에 하는 말.
-NOTICE_PROCEEDING = "네, 진행할게요."
+NOTICE_PROCEEDING = "네, 진행하겠습니다."
 # 수행이 길어질 때 하는 말(AG-02). 앞에 하는 일의 이름을 붙입니다.
-_STILL_WORKING = "{title}, 아직 하는 중이에요. 조금만 기다려 주세요."
+_STILL_WORKING = "{title}, 아직 하는 중입니다. 조금만 기다려 주십시오."
 # 승인의 대답을 가려내지 못했을 때 다시 묻는 말.
-NOTICE_ANSWER_UNCLEAR = "진행하려면 네, 그만두려면 아니요라고 답해 주세요."
-NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대답이 필요해요. 진행하려면 네, 그만두려면 아니요라고만 답해 주세요."
+NOTICE_ANSWER_UNCLEAR = "진행하려면 네, 그만두려면 아니요라고 답해 주십시오."
+NOTICE_ANSWER_UNCLEAR_STRICT = "되돌릴 수 없는 동작이라 분명한 대답이 필요합니다. 진행하려면 네, 그만두려면 아니요라고만 답해 주십시오."
 
 # 턴을 시작하지 못한 까닭(API 오류 코드)마다의 안내.
 _NOTICES_BY_ERROR_CODE = {
-    "slot_empty": "대화 모델이 아직 정해지지 않았어요. 모델 창에서 모델을 골라 주세요.",
-    "gpu_yielded": "지금은 다른 프로그램에 GPU를 양보하고 있어서 답할 수 없어요. 그 프로그램을 끝내면 다시 답할게요.",
-    "engine_loading": "모델을 올리는 중이에요. 잠시 뒤에 다시 말씀해 주세요.",
-    "engine_unavailable": "지금은 대화 모델을 쓸 수 없어요. 잠시 뒤에 다시 말씀해 주세요.",
-    "conversation_busy": "앞선 답을 아직 쓰고 있어요. 끝난 뒤에 다시 말씀해 주세요.",
+    "slot_empty": "대화 모델이 아직 정해지지 않았습니다. 모델 창에서 모델을 골라 주십시오.",
+    "gpu_yielded": "지금은 다른 프로그램에 GPU를 양보하고 있어서 답할 수 없습니다. 그 프로그램을 끝내면 다시 답하겠습니다.",
+    "engine_loading": "모델을 올리는 중입니다. 잠시 뒤에 다시 말씀해 주십시오.",
+    "engine_unavailable": "지금은 대화 모델을 쓸 수 없습니다. 잠시 뒤에 다시 말씀해 주십시오.",
+    "conversation_busy": "앞선 답을 아직 쓰고 있습니다. 끝난 뒤에 다시 말씀해 주십시오.",
 }
 
 # 최소 모드라 말을 알아듣거나 답할 수 없을 때(VR-02). 음성 서버가 내려가 있어 미리 만든 소리로 나갑니다.
 # 최소 모드는 양보할 프로그램이 켜져 있는 동안에만 들어갑니다(NF-03).
-NOTICE_MINIMAL_MODE = "지금은 다른 프로그램에 GPU를 양보하고 있어서 말을 알아듣거나 답할 수 없어요. 그 프로그램을 끝낸 뒤에 다시 불러 주세요."
+NOTICE_MINIMAL_MODE = "지금은 다른 프로그램에 GPU를 양보하고 있어서 말을 알아듣거나 답할 수 없습니다. 그 프로그램을 끝낸 뒤에 다시 불러 주십시오."
 
 # 미리 소리로 만들어 두는 안내(VR-02). 음성 합성 서버를 쓸 수 없을 때에도 이 말들은 소리로 나갑니다.
 FIXED_NOTICES: tuple[str, ...] = (
@@ -326,7 +324,7 @@ def approval_question(
     @param is_irreversible: 되돌릴 수 없는 동작(3등급)인지
     @returns: 소리 내어 물을 글
     """
-    sentences = [f"확인이 필요한 동작이에요. {title}."]
+    sentences = [f"확인이 필요한 동작입니다. {title}."]
     if target:
         spoken_target = target.strip()
         if len(spoken_target) > _MAX_SPOKEN_TARGET_CHARACTERS:
@@ -337,8 +335,8 @@ def approval_question(
     # 되돌릴 수 없다는 말이 영향에 이미 있으면 거듭 말하지 않습니다.
     has_said_irreversible = impact is not None and _IRREVERSIBLE_PHRASE in impact
     if is_irreversible and not has_said_irreversible:
-        sentences.append("되돌릴 수 없는 동작이에요.")
-    sentences.append("진행할까요?")
+        sentences.append("되돌릴 수 없는 동작입니다.")
+    sentences.append("진행하시겠습니까?")
     return " ".join(sentences)
 
 

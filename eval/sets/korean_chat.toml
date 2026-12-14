@@ -17,7 +17,7 @@ id = "anaphora-name"
 requirement = "CH-02"
 input = "걔 이름이 뭐라고 했지?"
 history = [
-    { user = "우리 집 고양이 이름은 보리야.", assistant = "보리라는 이름이 참 귀엽네요." },
+    { user = "우리 집 고양이 이름은 보리야.", assistant = "보리라는 이름이 참 귀엽습니다." },
 ]
 checks = { contains_any = ["보리"] }
 
@@ -26,7 +26,7 @@ id = "anaphora-place"
 requirement = "CH-02"
 input = "거기는 어느 바다랑 닿아 있어?"
 history = [
-    { user = "서울이랑 부산 중에 어디가 더 남쪽이야?", assistant = "부산이 서울보다 더 남쪽에 있어요." },
+    { user = "서울이랑 부산 중에 어디가 더 남쪽이야?", assistant = "부산이 서울보다 더 남쪽에 있습니다." },
 ]
 checks = { contains_any = ["남해", "동해", "대한해협"] }
 

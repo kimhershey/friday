@@ -62,10 +62,10 @@ _MIC_CHUNK = b"\x01\x00" * 1600
 _REASK_LIMIT = 1
 _WAIT_SECONDS = 5.0
 # 승인을 묻는 말(시험용 도구의 이름, 대상, 영향으로 만든 것).
-_QUESTION_2 = "확인이 필요한 동작이에요. close 하기. 대상은 메모장. 시험용 영향 진행할까요?"
+_QUESTION_2 = "확인이 필요한 동작입니다. close 하기. 대상은 메모장. 시험용 영향 진행하시겠습니까?"
 _QUESTION_3 = (
-    "확인이 필요한 동작이에요. erase 하기. 대상은 휴지통. 시험용 영향 "
-    "되돌릴 수 없는 동작이에요. 진행할까요?"
+    "확인이 필요한 동작입니다. erase 하기. 대상은 휴지통. 시험용 영향 "
+    "되돌릴 수 없는 동작입니다. 진행하시겠습니까?"
 )
 
 
@@ -527,7 +527,7 @@ async def test_stop_command_instead_of_an_answer_stops_the_turn_without_acting(
 
     assert tool.calls == []
     # 멈췄다고 답하면서, 물어 놓은 동작은 하지 않았다고 알립니다(AG-03).
-    assert synthesizer.texts == [_QUESTION_2, f"{NOTICE_STOPPED} close 하기는 하지 않았어요."]
+    assert synthesizer.texts == [_QUESTION_2, f"{NOTICE_STOPPED} close 하기는 하지 않았습니다."]
     assert await _pending_ids(client) == []
     activity = await _last_activity(client)
     assert (activity["outcome"], activity["approval_status"]) == ("cancelled", "cancelled")
@@ -599,7 +599,7 @@ async def test_long_action_is_shown_on_the_screen_and_announced_once_it_takes_lo
     engines.scripts += [tool_call_script("slow"), text_script("옮겼어요.")]
     recognizer.results.append(Transcript(text="옮겨 줘"))
     conversation_id = await _new_conversation(client)
-    notice = "slow 하기, 아직 하는 중이에요. 조금만 기다려 주세요."
+    notice = "slow 하기, 아직 하는 중입니다. 조금만 기다려 주십시오."
 
     await _say(agent, "u1")
     await _play(agent)
@@ -665,8 +665,8 @@ async def test_stop_command_reports_how_far_the_turn_got(
 
     assert synthesizer.texts == [
         NOTICE_WILL_CHECK,
-        f"{NOTICE_STOPPED} look 하기는 이미 마쳤어요. "
-        "slow 하기는 하던 중에 멈춰서, 끝났는지 확인이 필요해요.",
+        f"{NOTICE_STOPPED} look 하기는 이미 마쳤습니다. "
+        "slow 하기는 하던 중에 멈춰서, 끝났는지 확인이 필요합니다.",
     ]
     assert await _messages(client, conversation_id) == [("user", "찾아서 옮겨 줘"), ("notice", "")]
     assert (await _last_activity(client))["outcome"] == "cancelled"

@@ -54,7 +54,7 @@ from shared.protocol.host_link import (
 
 pytestmark = pytest.mark.db
 
-_REMINDER_TEXT = "알림이에요. 택배 보내기 시간이에요."
+_REMINDER_TEXT = "알림입니다. 택배 보내기 시간입니다."
 
 
 @pytest.fixture
@@ -370,7 +370,7 @@ async def test_missed_schedules_are_reported_once(
     await notices.drain()
 
     assert synthesizer.texts == [
-        "제때 하지 못한 예약이 2건 있어요. 기상, 아침 뉴스 요약. 1건은 건너뛰었고 1건은 지금 수행해요."
+        "제때 하지 못한 예약이 2건 있습니다. 기상, 아침 뉴스 요약. 1건은 건너뛰었고 1건은 지금 수행합니다."
     ]
     for run_id in (skipped, late):
         assert (await _get(session_factory, run_id)).reported_at is not None
@@ -442,7 +442,7 @@ async def test_reports_wait_until_quiet_hours_end(
     missed = await _add(
         session_factory, kind="alarm", title="기상", ring_at=None, status=RunStatus.MISSED.value
     )
-    notices.announce("예약해 둔 아침 뉴스 요약 결과예요.")
+    notices.announce("예약해 둔 아침 뉴스 요약 결과입니다.")
 
     await notices.tick()
     await notices.drain()
@@ -461,6 +461,6 @@ async def test_reports_wait_until_quiet_hours_end(
     await notices.drain()
 
     assert synthesizer.texts == [
-        "제때 하지 못한 예약이 1건 있어요. 기상. 건너뛰었어요.",
-        "예약해 둔 아침 뉴스 요약 결과예요.",
+        "제때 하지 못한 예약이 1건 있습니다. 기상. 건너뛰었습니다.",
+        "예약해 둔 아침 뉴스 요약 결과입니다.",
     ]

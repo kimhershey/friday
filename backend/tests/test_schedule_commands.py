@@ -433,7 +433,7 @@ async def test_the_result_is_read_aloud_when_friday_may_speak(
         await agent.sync()
         await notices.drain()
 
-        assert synthesizer.texts == [f"예약해 둔 아침 뉴스 요약 결과예요. {_ANSWER}"]
+        assert synthesizer.texts == [f"예약해 둔 아침 뉴스 요약 결과입니다. {_ANSWER}"]
     finally:
         agent.disconnect()
         await serving
@@ -626,7 +626,7 @@ async def test_the_pc_is_left_on_while_someone_uses_it(
     run = await _get(session_factory, run_id)
     assert run.result_summary == f"{_ANSWER} {AFTER_IN_USE}"
     # PC 앞에 사람이 있으므로 결과를 말합니다. 끄지 않은 까닭은 기록에만 남깁니다.
-    assert put_back.announced == [f"예약해 둔 아침 뉴스 요약 결과예요. {_ANSWER}"]
+    assert put_back.announced == [f"예약해 둔 아침 뉴스 요약 결과입니다. {_ANSWER}"]
 
 
 async def test_a_pc_without_hibernation_goes_back_to_sleep(

@@ -15,14 +15,14 @@ from collections.abc import Mapping
 from shared.domain.backup import REQUESTED_BY_USER_PAYLOAD_KEY
 from shared.domain.jobs import JobKind, JobStatus
 
-NOTICE_IMPORT_DONE = "모델 가져오기가 끝났어요. 모델 창에서 볼 수 있어요."
-NOTICE_IMPORT_FAILED = "모델 가져오기에 실패했어요. 작업 창에서 까닭을 볼 수 있어요."
-NOTICE_EXPORT_DONE = "학습 데이터 묶음을 다 만들었어요."
-NOTICE_EXPORT_FAILED = "학습 데이터 묶음을 만들지 못했어요. 작업 창에서 까닭을 볼 수 있어요."
-NOTICE_EVAL_DONE = "모델 평가가 끝났어요. 모델 창에서 결과를 볼 수 있어요."
-NOTICE_EVAL_FAILED = "모델 평가를 끝내지 못했어요. 작업 창에서 까닭을 볼 수 있어요."
-NOTICE_BACKUP_DONE = "백업을 마쳤어요."
-NOTICE_BACKUP_FAILED = "백업에 실패했어요. 작업 창에서 까닭을 볼 수 있어요."
+NOTICE_IMPORT_DONE = "모델 가져오기가 끝났습니다. 모델 창에서 볼 수 있습니다."
+NOTICE_IMPORT_FAILED = "모델 가져오기에 실패했습니다. 작업 창에서 까닭을 볼 수 있습니다."
+NOTICE_EXPORT_DONE = "학습 데이터 묶음을 다 만들었습니다."
+NOTICE_EXPORT_FAILED = "학습 데이터 묶음을 만들지 못했습니다. 작업 창에서 까닭을 볼 수 있습니다."
+NOTICE_EVAL_DONE = "모델 평가가 끝났습니다. 모델 창에서 결과를 볼 수 있습니다."
+NOTICE_EVAL_FAILED = "모델 평가를 끝내지 못했습니다. 작업 창에서 까닭을 볼 수 있습니다."
+NOTICE_BACKUP_DONE = "백업을 마쳤습니다."
+NOTICE_BACKUP_FAILED = "백업에 실패했습니다. 작업 창에서 까닭을 볼 수 있습니다."
 
 _DONE_BY_KIND: dict[JobKind, str] = {
     JobKind.MODEL_IMPORT: NOTICE_IMPORT_DONE,

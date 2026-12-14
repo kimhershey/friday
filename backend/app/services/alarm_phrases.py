@@ -70,12 +70,12 @@ _STOP_COMMANDS = frozenset(
     }
 )
 
-NOTICE_DISMISSED = "네, 알람을 껐어요."
-NOTICE_REMINDER_DISMISSED = "네, 알림을 껐어요."
+NOTICE_DISMISSED = "네, 알람을 껐습니다."
+NOTICE_REMINDER_DISMISSED = "네, 알림을 껐습니다."
 # 미리 소리로 만들어 두는 안내(VR-02).
 FIXED_NOTICES: tuple[str, ...] = (NOTICE_DISMISSED, NOTICE_REMINDER_DISMISSED)
-_NOTICE_SNOOZED = "네, {minutes}분 뒤에 다시 울릴게요."
-_NOTICE_REMINDER_SNOOZED = "네, {minutes}분 뒤에 다시 알려 드릴게요."
+_NOTICE_SNOOZED = "네, {minutes}분 뒤에 다시 울리겠습니다."
+_NOTICE_REMINDER_SNOOZED = "네, {minutes}분 뒤에 다시 알려 드리겠습니다."
 
 
 class AlarmAnswerKind(StrEnum):

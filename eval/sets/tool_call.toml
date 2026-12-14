@@ -79,6 +79,6 @@ id = "no-tool-history"
 requirement = "AG-01"
 input = "방금 내가 뭐라고 했지?"
 history = [
-    { user = "주말에 부산에 갈 거야.", assistant = "부산 여행이군요. 즐거운 시간 보내세요." },
+    { user = "주말에 부산에 갈 거야.", assistant = "부산 여행 계획을 알겠습니다. 즐거운 시간 보내십시오." },
 ]
 checks = { calls_no_tool = true, contains_any = ["부산"] }

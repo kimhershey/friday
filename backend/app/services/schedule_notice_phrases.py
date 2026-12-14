@@ -13,41 +13,41 @@ from shared.protocol.host_control import PowerAction
 # 소리 내어 읽는 이름의 최대 건수. 넘는 것은 "외 N건"으로 줄입니다.
 _MAX_SPOKEN_TITLES = 3
 
-_REMINDER = "알림이에요. {title} 시간이에요."
-_REMINDER_UNNAMED = "알림이에요. 맞춰 둔 시간이 됐어요."
-_MISSED = "제때 하지 못한 예약이 {count}건 있어요. {names}."
-_MISSED_BOTH = "{skipped}건은 건너뛰었고 {late}건은 지금 수행해요."
-_MISSED_SKIPPED = "건너뛰었어요."
-_MISSED_LATE = "지금 수행해요."
+_REMINDER = "알림입니다. {title} 시간입니다."
+_REMINDER_UNNAMED = "알림입니다. 맞춰 둔 시간이 됐습니다."
+_MISSED = "제때 하지 못한 예약이 {count}건 있습니다. {names}."
+_MISSED_BOTH = "{skipped}건은 건너뛰었고 {late}건은 지금 수행합니다."
+_MISSED_SKIPPED = "건너뛰었습니다."
+_MISSED_LATE = "지금 수행합니다."
 _MORE = " 외 {count}건"
-_COMMAND_DONE = "예약해 둔 {title} 결과예요. {answer}"
-_COMMAND_FAILED = "예약해 둔 일을 끝내지 못했어요. {title}. {reason}"
+_COMMAND_DONE = "예약해 둔 {title} 결과입니다. {answer}"
+_COMMAND_FAILED = "예약해 둔 일을 끝내지 못했습니다. {title}. {reason}"
 # 듣지 못한 보고를 다음 대화에서 다시 알릴 때 소리 내어 읽는 최대 건수(VR-12).
 _MAX_RECALLED = 3
-_RECALL_ONE = "아까 전하지 못한 보고예요. {text}"
-_RECALL_MANY = "아까 전하지 못한 보고가 {count}건 있어요. {texts}"
-_RECALL_MORE = " 그 밖에 {count}건이 더 있어요."
+_RECALL_ONE = "아까 전하지 못한 보고입니다. {text}"
+_RECALL_MANY = "아까 전하지 못한 보고가 {count}건 있습니다. {texts}"
+_RECALL_MORE = " 그 밖에 {count}건이 더 있습니다."
 
 # 명령 예약을 끝내지 못했을 때 수행 기록에 남기는 까닭.
-SUMMARY_NOT_READY = "모델이 준비되지 않아 수행하지 못했어요."
-SUMMARY_TIMED_OUT = "정해 둔 시간 안에 끝내지 못했어요."
-SUMMARY_STOPPED = "도중에 멈춰서 끝내지 못했어요."
-SUMMARY_ERROR = "수행하다 오류가 났어요."
-SUMMARY_RESTARTED = "수행하던 중에 프라이데이가 다시 시작됐어요."
-SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없어요."
+SUMMARY_NOT_READY = "모델이 준비되지 않아 수행하지 못했습니다."
+SUMMARY_TIMED_OUT = "정해 둔 시간 안에 끝내지 못했습니다."
+SUMMARY_STOPPED = "도중에 멈춰서 끝내지 못했습니다."
+SUMMARY_ERROR = "수행하다 오류가 났습니다."
+SUMMARY_RESTARTED = "수행하던 중에 프라이데이가 다시 시작됐습니다."
+SUMMARY_NO_ANSWER = "끝냈지만 남긴 말이 없습니다."
 # 전원 예약의 결과로 수행 기록에 남기는 글.
-SUMMARY_POWER_DONE = "예약한 대로 수행했어요."
-SUMMARY_POWER_FAILED = "호스트 에이전트가 전원 동작을 수행하지 못했어요."
-_POWER_DUE = "예약해 둔 {title} 시간이에요. 곧 수행합니다."
+SUMMARY_POWER_DONE = "예약한 대로 수행했습니다."
+SUMMARY_POWER_FAILED = "호스트 에이전트가 전원 동작을 수행하지 못했습니다."
+_POWER_DUE = "예약해 둔 {title} 시간입니다. 곧 수행합니다."
 # "끝나면 다시 끄기"(PW-04)를 고른 명령 예약의 결과 뒤에 붙이는 글.
 AFTER_PUT_BACK = {
-    PowerAction.HIBERNATE: "끝난 뒤 PC를 다시 최대 절전으로 내렸어요.",
-    PowerAction.SLEEP: "끝난 뒤 PC를 다시 절전으로 내렸어요.",
+    PowerAction.HIBERNATE: "끝난 뒤 PC를 다시 최대 절전으로 내렸습니다.",
+    PowerAction.SLEEP: "끝난 뒤 PC를 다시 절전으로 내렸습니다.",
 }
-AFTER_IN_USE = "PC를 쓰고 계셔서 다시 끄지 않았어요."
-AFTER_BUSY = "다른 예약이 남아 있어 PC를 다시 끄지 않았어요."
-AFTER_UNKNOWN = "PC를 쓰고 계신지 확인하지 못해 다시 끄지 않았어요."
-AFTER_FAILED = "PC를 다시 끄지 못했어요."
+AFTER_IN_USE = "PC를 쓰고 계셔서 다시 끄지 않았습니다."
+AFTER_BUSY = "다른 예약이 남아 있어 PC를 다시 끄지 않았습니다."
+AFTER_UNKNOWN = "PC를 쓰고 계신지 확인하지 못해 다시 끄지 않았습니다."
+AFTER_FAILED = "PC를 다시 끄지 못했습니다."
 
 
 def reminder_notice(title: str) -> str:
