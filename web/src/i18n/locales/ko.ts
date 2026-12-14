@@ -58,6 +58,11 @@ export const ko = {
     menuButton: "메뉴",
     minimizeButton: "최소화",
     maximizeButton: "최대화",
+    panel: {
+      fold: "접기",
+      unfold: "펴기",
+      resize: "크기 바꾸기. 끌거나 화살표 키로 바꿉니다",
+    },
     window: {
       move: "창 옮기기. 끌거나 화살표 키로 옮깁니다",
       menu: "메뉴",

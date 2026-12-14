@@ -9,6 +9,7 @@
  */
 
 import type { ScreenArea } from "@/common/hooks/useAvailableScreen";
+import type { FrameSize } from "@/common/lib/frameResize";
 import type { HostHome } from "@/common/lib/hostWindow";
 import type { PanelId } from "@/common/lib/screenView";
 import { FEATURE_WINDOWS, type OpenWindow } from "@/features/hud/types/windows";
@@ -31,6 +32,11 @@ const MARK_CLEARANCE = 200;
 
 /** 대화 판이 줄어들어도 남기는 높이. 제목 줄과 글을 적는 칸이 보이는 높이입니다. */
 const CHAT_MIN_HEIGHT = 220;
+
+/** 모서리를 끌어 줄일 수 있는 가장 작은 크기(UX-02). 제목 줄과 내용 한두 줄이 보이는 크기입니다. */
+export const SIDE_PANEL_MIN_SIZE: FrameSize = { width: 200, height: 120 };
+export const CHAT_MIN_SIZE: FrameSize = { width: 300, height: CHAT_MIN_HEIGHT };
+export const FLOAT_MIN_SIZE: FrameSize = { width: 360, height: 240 };
 
 /** 판마다의 처음 자리. */
 export const PANEL_HOMES: Readonly<Record<PanelId, HostHome>> = {
@@ -78,6 +84,26 @@ export function chatFrameSize(inputs: ChatFrameInputs): ChatFrameSize {
   // 넓혀 보기: 가운데 마크를 가리지 않는 폭까지 넓히고, 남는 높이를 다 씁니다.
   const widest = Math.max(CHAT_WIDTH, Math.floor(screen.width / 2) - MARK_CLEARANCE);
   return { width: Math.min(CHAT_EXPANDED_MAX_WIDTH, widest), height: maxHeight, maxHeight };
+}
+
+/**
+ * 모서리를 끌어 키울 수 있는 가장 큰 크기를 정합니다(UX-02).
+ *
+ * 처음 자리의 판은 모니터 밖으로 넘치면 창을 띄운 쪽이 안으로 끌어 올리므로, 끄는 동안 창이 움직이지 않게
+ * 남은 자리까지만 키웁니다. 옮겨 둔 창은 모니터에서 쓸 수 있는 자리까지 키웁니다.
+ * @param {ScreenArea} screen - 창이 놓인 모니터에서 쓸 수 있는 자리
+ * @param {boolean} isAtHome - 처음 자리에 있는지(옮긴 적이 없는지)
+ * @param {number} heightAbove - 처음 자리의 쌓음에서 이 판 위에 놓인 판들이 차지하는 높이(판 사이의 틈 포함)
+ * @returns {FrameSize} 가장 큰 크기
+ */
+export function resizeRoom(screen: ScreenArea, isAtHome: boolean, heightAbove: number): FrameSize {
+  if (!isAtHome) {
+    return { width: screen.width, height: screen.height };
+  }
+  return {
+    width: screen.width - EDGE * 2,
+    height: screen.height - TOP - heightAbove - EDGE,
+  };
 }
 
 /**

@@ -60,6 +60,11 @@ export const en: LocaleStrings = {
     menuButton: "Menu",
     minimizeButton: "Minimize",
     maximizeButton: "Maximize",
+    panel: {
+      fold: "Fold",
+      unfold: "Unfold",
+      resize: "Resize. Drag it or use the arrow keys",
+    },
     window: {
       move: "Move window. Drag it or use the arrow keys",
       menu: "Menu",

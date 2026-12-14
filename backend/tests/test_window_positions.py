@@ -15,6 +15,7 @@ from backend.app.core.app import create_app
 from backend.app.services.window_position_service import (
     WINDOW_PLACES_KEY,
     WINDOW_POSITIONS_KEY,
+    WINDOW_SHAPES_KEY,
 )
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from shared.db.engine import create_session_factory, session_scope
@@ -23,6 +24,7 @@ from shared.domain.display import (
     FLOATING_WINDOW_NAMES,
     PANEL_WINDOW_IDS,
     PLACED_WINDOW_NAMES,
+    SHAPED_WINDOW_NAMES,
     FeatureWindow,
 )
 from shared.protocol.service_token import build_authorization_value
@@ -32,6 +34,7 @@ pytestmark = pytest.mark.db
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/window-positions"
 _PLACES = "/settings/window-positions/places"
+_SHAPES = "/settings/window-positions/shapes"
 
 
 async def _forget(db_engine: AsyncEngine) -> None:
@@ -39,6 +42,7 @@ async def _forget(db_engine: AsyncEngine) -> None:
         settings = SettingsRepository(session)
         await settings.delete(WINDOW_POSITIONS_KEY)
         await settings.delete(WINDOW_PLACES_KEY)
+        await settings.delete(WINDOW_SHAPES_KEY)
 
 
 @pytest.fixture(autouse=True)
@@ -249,3 +253,97 @@ async def test_broken_stored_separate_places_are_ignored(
         await SettingsRepository(session).set(WINDOW_PLACES_KEY, stored)
 
     assert (await client.get(_PLACES)).json() == {"places": {"chat": {"x": -5, "y": 6}}}
+
+
+def test_panels_with_a_title_bar_and_floating_windows_can_be_shaped() -> None:
+    assert {"system", "recent", "chat", "menu", "settings"} <= SHAPED_WINDOW_NAMES
+    # 단추 줄, 알림 판, 첫 설정 화면은 내용만큼만 차지합니다.
+    assert SHAPED_WINDOW_NAMES.isdisjoint({"dock", "notices", "setup", "float"})
+
+
+async def test_each_window_keeps_its_own_shape(client: httpx.AsyncClient) -> None:
+    assert (await client.get(_SHAPES)).json() == {"shapes": {}}
+
+    folded = await client.put(f"{_SHAPES}/system", json={"is_folded": True})
+    sized = await client.put(f"{_SHAPES}/chat", json={"width": 520, "height": 640})
+
+    assert folded.status_code == 200
+    assert sized.json() == {
+        "shapes": {
+            "system": {"is_folded": True, "width": None, "height": None},
+            "chat": {"is_folded": False, "width": 520, "height": 640},
+        }
+    }
+    assert (await client.get(_SHAPES)).json() == sized.json()
+
+
+async def test_going_back_to_the_first_shape_forgets_it(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_SHAPES}/recent", json={"is_folded": True})
+
+    unfolded = await client.put(f"{_SHAPES}/recent", json={"is_folded": False})
+
+    assert unfolded.json() == {"shapes": {}}
+
+
+async def test_reset_forgets_the_shapes_too(client: httpx.AsyncClient) -> None:
+    await client.put(f"{_SHAPES}/chat", json={"width": 520, "height": 640})
+    await client.put(f"{_PLACES}/chat", json={"x": 30, "y": 40})
+
+    await client.delete(_PATH)
+
+    assert (await client.get(_SHAPES)).json() == {"shapes": {}}
+    assert (await client.get(_PLACES)).json() == {"places": {}}
+
+
+@pytest.mark.parametrize("window", ["dock", "notices", "float", "calculator"])
+async def test_a_window_that_has_no_shape_is_refused(
+    client: httpx.AsyncClient, window: str
+) -> None:
+    response = await client.put(f"{_SHAPES}/{window}", json={"is_folded": True})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "unknown_window"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"width": 119},
+        {"height": 8_001},
+        {"width": 300.5},
+        {"width": True},
+        {"is_folded": "yes"},
+        {"is_folded": True, "depth": 3},
+    ],
+)
+async def test_a_shape_of_the_wrong_form_is_refused(
+    client: httpx.AsyncClient, body: dict[str, object]
+) -> None:
+    response = await client.put(f"{_SHAPES}/chat", json=body)
+
+    assert response.status_code == 422
+    assert (await client.get(_SHAPES)).json() == {"shapes": {}}
+
+
+async def test_broken_stored_shapes_are_ignored(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    stored = {
+        "chat": {"is_folded": True, "width": None, "height": None},
+        "dock": {"is_folded": True},
+        "system": {"width": 5},
+        "recent": "small",
+    }
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(WINDOW_SHAPES_KEY, stored)
+
+    assert (await client.get(_SHAPES)).json() == {
+        "shapes": {"chat": {"is_folded": True, "width": None, "height": None}}
+    }
+
+
+async def test_window_shapes_need_the_web_token(app: FastAPI) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as anonymous:
+        assert (await anonymous.get(_SHAPES)).status_code == 401
+        assert (await anonymous.put(f"{_SHAPES}/chat", json={"is_folded": True})).status_code == 401

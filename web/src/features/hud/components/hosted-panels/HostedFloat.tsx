@@ -5,13 +5,14 @@
  *
  * 어느 창이 열렸는지는 이 창이 쥐고 다른 창에 알립니다. 다른 창의 단추(메뉴 단추)가 열어 달라고 하거나,
  * 말로 기능 창을 열고 닫으라고 하면(UI-17) 그대로 따릅니다. 창의 자리는 안에 보이는 메뉴나 기능 창마다 따로 기억합니다.
+ * 기능 창은 오른쪽 아래 모서리를 끌어 크기를 바꾸고, 크기도 창마다 따로 기억합니다(UX-02). 메뉴는 크기를 바꾸지 않습니다.
  */
 
 "use client";
 
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { HostedFrame } from "@/common/components/hosted-frame/HostedFrame";
+import { HostedFrame, type HostedFrameResize } from "@/common/components/hosted-frame/HostedFrame";
 import { useBusNews, usePublishedState } from "@/common/hooks/useWindowBus";
 import {
   CHAT_REQUEST_TOPIC,
@@ -22,10 +23,12 @@ import {
 import { useApprovals } from "@/features/approval/hooks/useApprovals";
 import { APPROVALS_EVENT } from "@/features/approval/services/approvalClient";
 import { HudWindows } from "@/features/hud/components/hud-windows/HudWindows";
+import { readHostWindow } from "@/common/lib/hostWindow";
+import { useHostedPanelShape } from "@/features/hud/hooks/useHostedPanelShape";
 import { useHostedPlaces } from "@/features/hud/hooks/useHostedPlaces";
 import { useHostedStream } from "@/features/hud/hooks/useHostedStream";
 import type { WindowPlaces } from "@/features/hud/hooks/useWindowPositions";
-import { PANEL_HOMES, parseOpenWindow } from "@/features/hud/lib/hostedPanels";
+import { FLOAT_MIN_SIZE, PANEL_HOMES, parseOpenWindow } from "@/features/hud/lib/hostedPanels";
 import { applyWindowCommand, parseWindowCommand } from "@/features/hud/lib/windowCommand";
 import { toWindowName } from "@/features/hud/lib/windowPositions";
 import { WINDOW_EVENT, type OpenWindow } from "@/features/hud/types/windows";
@@ -91,17 +94,41 @@ export function HostedFloat(): ReactNode {
 
   // 창의 자리는 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
   const name = (openWindow === null ? null : toWindowName(openWindow)) ?? CLOSED_NAME;
+  const place = places.placeOf(name);
+  const shape = useHostedPanelShape(name);
+  const isAtHome = place === null;
+
+  /**
+   * 처음 자리의 창은 오른쪽 가장자리에 붙어 있어, 넓히면 왼쪽으로 자랍니다. 모서리가 마우스를 따라오도록
+   * 크기를 바꾸기 전에 지금 자리를 옮긴 자리로 붙박아 둡니다(창을 띄운 쪽에 0만큼 옮겨 달라고 함).
+   */
+  const pin = useCallback((): void => {
+    if (isAtHome) {
+      readHostWindow(window)?.nudge(0, 0);
+    }
+  }, [isAtHome]);
+  const { remember, resizeLabel } = shape;
+  const resize = useMemo<HostedFrameResize>(
+    () => ({ min: FLOAT_MIN_SIZE, label: resizeLabel, onStart: pin, onCommit: remember }),
+    [resizeLabel, pin, remember],
+  );
+  const canResize = openWindow !== null && openWindow !== "menu";
+  const size = canResize ? shape.size : null;
 
   return (
     <HostedFrame
       frame={{
         name,
         home: PANEL_HOMES.float,
-        place: places.placeOf(name),
-        isReady: places.isLoaded,
+        place,
+        isReady: places.isLoaded && shape.isLoaded,
         isShown: openWindow !== null,
         takesFocus: true,
       }}
+      width={size?.width}
+      height={size?.height}
+      isSized={size !== null}
+      resize={canResize ? resize : undefined}
     >
       <HudWindows
         openWindow={openWindow}

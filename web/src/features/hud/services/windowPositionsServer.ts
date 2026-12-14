@@ -10,9 +10,12 @@ import type { WindowPosition } from "@/common/hooks/useWindowDrag";
 import type { HostPlace } from "@/common/lib/hostWindow";
 import { requestBackendJson } from "@/common/server/backendClient";
 import type { BackendResult } from "@/common/types/backend";
+import { toShapeBody } from "@/features/hud/lib/windowShapes";
+import type { WindowShape } from "@/features/hud/types/windowShapes";
 
 const WINDOW_POSITIONS_PATH = "/settings/window-positions";
 const WINDOW_PLACES_PATH = "/settings/window-positions/places";
+const WINDOW_SHAPES_PATH = "/settings/window-positions/shapes";
 
 /**
  * 기억해 둔 창의 자리를 묻습니다.
@@ -61,4 +64,23 @@ export function fetchWindowPlaces(): Promise<BackendResult> {
 export function saveWindowPlace(windowName: string, place: HostPlace): Promise<BackendResult> {
   const path = `${WINDOW_PLACES_PATH}/${encodeURIComponent(windowName)}`;
   return requestBackendJson("PUT", path, { body: place });
+}
+
+/**
+ * 판마다 따로 띄운 창의 모양(접었는지, 바꾼 크기)을 묻습니다(UX-02).
+ * @returns {Promise<BackendResult>} 창의 이름마다의 모양
+ */
+export function fetchWindowShapes(): Promise<BackendResult> {
+  return requestBackendJson("GET", WINDOW_SHAPES_PATH);
+}
+
+/**
+ * 따로 띄운 창 하나의 모양을 기억시킵니다(UX-02).
+ * @param {string} windowName - 확인된 창의 이름(백엔드의 이름)
+ * @param {WindowShape} shape - 확인된 모양
+ * @returns {Promise<BackendResult>} 바꾼 뒤의 모양들
+ */
+export function saveWindowShape(windowName: string, shape: WindowShape): Promise<BackendResult> {
+  const path = `${WINDOW_SHAPES_PATH}/${encodeURIComponent(windowName)}`;
+  return requestBackendJson("PUT", path, { body: toShapeBody(shape) });
 }
