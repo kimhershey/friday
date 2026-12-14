@@ -24,7 +24,13 @@ from harness.engines.scripted import text_script
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.tables.conversations import MemoryRow
 from shared.db.tables.settings import SettingRow
-from shared.domain.memories import MemorySource, MemoryTrust
+from shared.domain.memories import (
+    MEMORY_LIMIT_DEFAULT,
+    MEMORY_LIMIT_MAX,
+    MEMORY_LIMIT_MIN,
+    MemorySource,
+    MemoryTrust,
+)
 from shared.protocol.service_token import build_authorization_value
 
 pytestmark = pytest.mark.db
@@ -84,6 +90,15 @@ async def _add_untrusted(db_engine: AsyncEngine, text: str) -> str:
         return str(row.id)
 
 
+async def _add_auto(db_engine: AsyncEngine, text: str) -> None:
+    """대화에서 자동으로 뽑은 것처럼 기억을 넣습니다."""
+    async with session_scope(create_session_factory(db_engine)) as session:
+        row = await MemoryRepository(session).add(
+            text, source=MemorySource.AUTO, trust=MemoryTrust.AUTO
+        )
+        assert row is not None
+
+
 async def _texts(client: httpx.AsyncClient, **params: str) -> list[str]:
     response = await client.get("/memories", params=params)
     assert response.status_code == 200
@@ -126,7 +141,8 @@ async def test_user_adds_edits_and_deletes_a_memory(client: httpx.AsyncClient) -
 
     listing = (await client.get("/memories")).json()
     assert [item["text"] for item in listing["items"]] == ["커피는 마시지 않는다"]
-    assert (listing["total"], listing["pending"], listing["max_count"]) == (1, 0, 1000)
+    assert (listing["total"], listing["pending"]) == (1, 0)
+    assert listing["max_count"] == MEMORY_LIMIT_DEFAULT
 
     assert (await client.delete(f"/memories/{added['id']}")).status_code == 204
     assert await _texts(client) == []
@@ -193,26 +209,90 @@ async def test_pending_memory_is_confirmed_by_the_user(
 
 
 async def test_settings_default_to_on_and_change_one_at_a_time(client: httpx.AsyncClient) -> None:
-    assert (await client.get("/memories/settings")).json() == {"auto_save": True, "auto_use": True}
+    defaults = {"auto_save": True, "auto_use": True, "max_count": MEMORY_LIMIT_DEFAULT}
+    assert (await client.get("/memories/settings")).json() == defaults
 
     changed = await client.put("/memories/settings", json={"auto_save": False})
 
     assert changed.status_code == 200
-    assert changed.json() == {"auto_save": False, "auto_use": True}
-    assert (await client.get("/memories/settings")).json() == {
-        "auto_save": False,
-        "auto_use": True,
-    }
+    assert changed.json() == {**defaults, "auto_save": False}
+    assert (await client.get("/memories/settings")).json() == {**defaults, "auto_save": False}
 
 
 async def test_oldest_memories_are_evicted_over_the_limit(db_engine: AsyncEngine) -> None:
-    service = MemoryService(session_factory=create_session_factory(db_engine), max_count=2)
+    service = MemoryService(session_factory=create_session_factory(db_engine), default_max_count=2)
     for text in ("첫째 기억", "둘째 기억", "셋째 기억"):
         await service.add_memory(MemoryCreateBody(text=text))
 
     listing = await service.list_memories()
     assert [item.text for item in listing.items] == ["셋째 기억", "둘째 기억"]
     assert listing.max_count == 2
+
+
+async def test_automatic_memories_are_evicted_before_the_ones_the_user_trusts(
+    db_engine: AsyncEngine,
+) -> None:
+    service = MemoryService(session_factory=create_session_factory(db_engine), default_max_count=3)
+    await service.add_memory(MemoryCreateBody(text="직접 넣은 가장 오래된 기억"))
+    await _add_auto(db_engine, "자동으로 뽑은 오래된 기억")
+    await _add_auto(db_engine, "자동으로 뽑은 새 기억")
+
+    # 한도를 넘기면 더 오래된 직접 넣은 기억이 아니라 자동으로 뽑은 기억이 먼저 나갑니다.
+    await service.add_memory(MemoryCreateBody(text="직접 넣은 새 기억"))
+
+    listing = await service.list_memories()
+    assert [item.text for item in listing.items] == [
+        "직접 넣은 새 기억",
+        "자동으로 뽑은 새 기억",
+        "직접 넣은 가장 오래된 기억",
+    ]
+
+
+async def test_trusted_memories_are_evicted_only_when_they_alone_exceed_the_limit(
+    db_engine: AsyncEngine,
+) -> None:
+    service = MemoryService(session_factory=create_session_factory(db_engine), default_max_count=2)
+    for text in ("직접 넣은 첫째", "직접 넣은 둘째", "직접 넣은 셋째"):
+        await service.add_memory(MemoryCreateBody(text=text))
+
+    listing = await service.list_memories()
+    assert [item.text for item in listing.items] == ["직접 넣은 셋째", "직접 넣은 둘째"]
+
+
+async def test_lowering_the_limit_evicts_the_overflow_at_once(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    for number in range(8):
+        await _add_auto(db_engine, f"자동으로 뽑은 기억 {number}")
+    for number in range(4):
+        await _add(client, f"직접 넣은 기억 {number}")
+
+    changed = await client.put("/memories/settings", json={"max_count": MEMORY_LIMIT_MIN})
+
+    assert changed.status_code == 200
+    assert changed.json()["max_count"] == MEMORY_LIMIT_MIN
+    listing = (await client.get("/memories")).json()
+    assert listing["max_count"] == MEMORY_LIMIT_MIN
+    assert listing["total"] == MEMORY_LIMIT_MIN
+    kept = {item["text"] for item in listing["items"]}
+    # 직접 넣은 기억은 모두 남고, 자동으로 뽑은 기억은 오래된 둘이 나갑니다.
+    assert {f"직접 넣은 기억 {number}" for number in range(4)} <= kept
+    assert "자동으로 뽑은 기억 0" not in kept
+    assert "자동으로 뽑은 기억 1" not in kept
+
+    # 한도를 다시 올려도 버린 기억은 돌아오지 않고, 올린 한도까지 새로 넣을 수 있습니다.
+    raised = await client.put("/memories/settings", json={"max_count": MEMORY_LIMIT_MIN + 1})
+    assert raised.json()["max_count"] == MEMORY_LIMIT_MIN + 1
+    await _add(client, "한도를 올린 뒤에 넣은 기억")
+    assert (await client.get("/memories")).json()["total"] == MEMORY_LIMIT_MIN + 1
+
+
+@pytest.mark.parametrize("max_count", [MEMORY_LIMIT_MIN - 1, MEMORY_LIMIT_MAX + 1, 0, -5])
+async def test_a_limit_out_of_range_is_refused(client: httpx.AsyncClient, max_count: int) -> None:
+    refused = await client.put("/memories/settings", json={"max_count": max_count})
+
+    assert refused.status_code == 422
+    assert (await client.get("/memories/settings")).json()["max_count"] == MEMORY_LIMIT_DEFAULT
 
 
 # ── 대화에서 뽑고 쓰기 ─────────────────────────────────────────

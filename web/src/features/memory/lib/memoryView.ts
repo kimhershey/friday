@@ -4,7 +4,12 @@
  * @module features/memory/lib/memoryView
  */
 
-import type { MemoryFilter, MemoryItem } from "@/features/memory/types/memory";
+import {
+  MEMORY_LIMIT_MAX,
+  MEMORY_LIMIT_MIN,
+  type MemoryFilter,
+  type MemoryItem,
+} from "@/features/memory/types/memory";
 
 export type MemoryGroups = {
   /** 대답에 쓰는 기억(자동, 신뢰) */
@@ -106,4 +111,31 @@ export function formatMonthDayClock(isoTime: string): string {
  */
 export function formatCount(count: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(count);
+}
+
+/**
+ * 최대 건수 칸에 적은 글을 숫자로 읽습니다.
+ * @param {string} text - 칸에 적은 글
+ * @returns {number | null} 범위 안의 정수. 숫자가 아니거나 범위를 벗어나면 null
+ */
+export function parseLimitInput(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number(trimmed);
+  if (value < MEMORY_LIMIT_MIN || value > MEMORY_LIMIT_MAX) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * 최대 건수를 이 값으로 바꾸면 버려질 기억의 건수를 셉니다.
+ * @param {number} total - 지금 저장된 건수
+ * @param {number} limit - 새 최대 건수
+ * @returns {number} 버려질 건수. 넘지 않으면 0
+ */
+export function countOverLimit(total: number, limit: number): number {
+  return Math.max(0, total - limit);
 }

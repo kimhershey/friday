@@ -1,6 +1,13 @@
-/* 기억 창의 건수 줄, 탭 줄과 탭 내용(시안 WMemory). */
+/* 기억 창의 건수 줄, 탭 줄과 탭 내용(시안 WMemory). 창의 높이를 채우고, 탭 안의 목록만 스크롤된다. */
+
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 
 .count {
+  flex: none;
   margin: 0 0 6px;
   font-size: 12px;
   color: var(--frd-muted);
@@ -8,6 +15,7 @@
 }
 
 .tabs {
+  flex: none;
   display: flex;
   gap: 2px;
   padding: 4px;
@@ -38,7 +46,12 @@
   outline-offset: -2px;
 }
 
+/* 탭의 내용은 창의 남은 높이를 차지한다. 안의 목록이 그 높이 안에서 스크롤된다. */
 .panel {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding-top: 12px;
 }
 
@@ -48,6 +61,7 @@
 }
 
 .notice {
+  flex: none;
   margin: 8px 0 0;
   color: var(--frd-danger);
 }

@@ -417,6 +417,17 @@ export const ko = {
       autoSave: "대화에서 자동으로 기억하기",
       autoUse: "기억을 대답에 쓰기",
     },
+    limit: {
+      label: "기억 최대 개수",
+      unit: "건",
+      save: "저장",
+      note: "넘으면 자동으로 뽑은 기억을 오래된 것부터 지웁니다. 직접 넣거나 확인한 기억은 마지막에 지웁니다.",
+      range: "{min}~{max} 사이의 숫자를 적어 주세요.",
+      confirm:
+        "지금 {total}건 가운데 {count}건이 지워집니다. 자동으로 뽑은 기억을 오래된 것부터 지우고, 지운 기억은 되돌릴 수 없습니다.",
+      confirmSave: "정말 줄이기",
+      keep: "그대로 두기",
+    },
     count: "{total} / {max}건 · 대답마다 최근 기억부터 씁니다",
     tabsLabel: "기억 창의 탭",
     tabs: {

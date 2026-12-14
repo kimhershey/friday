@@ -419,6 +419,17 @@ export const en: LocaleStrings = {
       autoSave: "Remember from conversations automatically",
       autoUse: "Use memories in answers",
     },
+    limit: {
+      label: "Maximum number of memories",
+      unit: "items",
+      save: "Save",
+      note: "Over the limit, automatic memories are removed oldest first. Memories you added or confirmed are removed last.",
+      range: "Enter a number from {min} to {max}.",
+      confirm:
+        "{count} of the {total} memories will be removed. Automatic memories go first, oldest first, and removed memories cannot be restored.",
+      confirmSave: "Really lower it",
+      keep: "Keep it",
+    },
     count: "{total} / {max} · Answers use the most recent memories first",
     tabsLabel: "Tabs of the memory window",
     tabs: {

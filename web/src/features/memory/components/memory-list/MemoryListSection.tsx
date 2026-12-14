@@ -1,6 +1,6 @@
 /**
  * @file MemoryListSection.tsx
- * @description 기억 창(FW-02)의 기억 목록 탭 — 종류와 찾는 말로 거르고, 기억을 넣고 고치고 지웁니다.
+ * @description 기억 창(FW-02)의 기억 목록 탭 — 종류와 찾는 말로 거르고, 기억을 넣고 고치고 지웁니다. 거르기 줄은 늘 보이고 목록만 스크롤됩니다.
  * @module features/memory/components/memory-list/MemoryListSection
  */
 
@@ -149,7 +149,7 @@ export function MemoryListSection({ items, actions }: MemoryListSectionProps): R
   const rowActions: MemoryActions = { ...actions, onDelete: handleDelete };
 
   return (
-    <div>
+    <div className={styles.section}>
       <div className={styles.controls}>
         <select
           className={styles.select}

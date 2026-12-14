@@ -1,9 +1,9 @@
 /**
  * @file MemoryWindowBody.tsx
- * @description 기억 창(FW-02)의 내용 — 기억 설정의 스위치, 건수, 기억 목록과 확인 대기의 두 탭을 그립니다.
+ * @description 기억 창(FW-02)의 내용 — 기억 설정의 스위치, 최대 건수, 건수, 기억 목록과 확인 대기의 두 탭을 그립니다.
  * @module features/memory/components/memory-window/MemoryWindowBody
  *
- * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다.
+ * 창의 틀(제목 줄, 옮기기, 닫기)은 주 화면이 씌웁니다. 스위치와 탭 줄은 늘 보이고, 탭 안의 목록만 창의 남은 높이 안에서 스크롤됩니다.
  */
 
 "use client";
@@ -11,6 +11,7 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 
 import { pickLabel } from "@/common/lib/pickLabel";
+import { MemoryLimit } from "@/features/memory/components/memory-limit/MemoryLimit";
 import { MemoryListSection } from "@/features/memory/components/memory-list/MemoryListSection";
 import { MemoryToggles } from "@/features/memory/components/memory-toggles/MemoryToggles";
 import { PendingList } from "@/features/memory/components/pending-list/PendingList";
@@ -26,12 +27,22 @@ type TabId = (typeof TABS)[number];
 
 /**
  * 기억 창의 내용을 그립니다.
- * @returns {ReactNode} 스위치, 건수, 탭과 고른 탭의 내용
+ * @returns {ReactNode} 스위치, 최대 건수, 건수, 탭과 고른 탭의 내용
  */
 export function MemoryWindowBody(): ReactNode {
   const { strings, t, locale } = useLocale();
-  const { board, settings, isLoading, noticeCode, add, edit, confirm, remove, changeSetting } =
-    useMemories();
+  const {
+    board,
+    settings,
+    isLoading,
+    noticeCode,
+    add,
+    edit,
+    confirm,
+    remove,
+    changeSetting,
+    changeLimit,
+  } = useMemories();
   const [activeTab, setActiveTab] = useState<TabId>("list");
   const idPrefix = useId();
   const labels = strings.memory;
@@ -47,8 +58,14 @@ export function MemoryWindowBody(): ReactNode {
   };
 
   return (
-    <div>
+    <div className={styles.window}>
       {settings !== null && <MemoryToggles settings={settings} onChange={changeSetting} />}
+      {settings !== null && board !== null && (
+        <MemoryLimit
+          limit={{ maxCount: settings.maxCount, total: board.total }}
+          onSave={changeLimit}
+        />
+      )}
       {board !== null && (
         <p className={styles.count}>
           {t("memory.count", {

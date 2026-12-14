@@ -3,13 +3,14 @@
 @description repository 계층(SVC-MEM-03) — 장기 기억(memories)의 읽기와 쓰기입니다.
 @module backend.app.repositories.memory_repository
 
-중복 제거, 신뢰 구분, 최대 건수의 규칙은 OpenJarvis의 기억 저장소(memory/store.py, Apache-2.0)를 따릅니다.
+중복 제거와 신뢰 구분의 규칙은 OpenJarvis의 기억 저장소(memory/store.py, Apache-2.0)를 따릅니다.
+최대 건수를 넘으면 자동으로 뽑은 기억부터 버리고, 사용자가 직접 넣거나 확인한 기억은 마지막에 버립니다.
 """
 
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -156,17 +157,31 @@ class MemoryRepository:
         statement = delete(MemoryRow).where(MemoryRow.id == memory_id).returning(MemoryRow.id)
         return (await self._session.execute(statement)).scalar_one_or_none() is not None
 
-    async def evict_oldest(self, *, max_count: int) -> int:
+    async def count(self) -> int:
+        """저장된 기억의 전체 건수를 셉니다."""
+        statement = select(func.count()).select_from(MemoryRow)
+        return (await self._session.execute(statement)).scalar_one()
+
+    async def evict_over_limit(self, *, max_count: int) -> int:
         """
-        건수가 한도를 넘으면 오래된 기억부터 버립니다.
+        건수가 한도를 넘으면 넘는 만큼 버립니다.
+
+        자동으로 뽑은 기억과 확인을 기다리는 기억을 오래된 것부터 버리고,
+        사용자가 직접 넣거나 확인한 기억은 그것만으로 한도를 넘을 때에만 오래된 것부터 버립니다.
 
         @param max_count: 남길 최대 건수
         @returns 버린 건수
         """
-        keep = (
+        excess = await self.count() - max_count
+        if excess <= 0:
+            return 0
+
+        # 사용자가 믿기로 한 기억은 뒤에 세워, 다른 기억을 다 버린 뒤에야 차례가 옵니다.
+        kept_longer = case((MemoryRow.trust == MemoryTrust.TRUSTED.value, 1), else_=0)
+        victims = (
             select(MemoryRow.id)
-            .order_by(MemoryRow.created_at.desc(), MemoryRow.id)
-            .limit(max_count)
+            .order_by(kept_longer, MemoryRow.created_at, MemoryRow.id)
+            .limit(excess)
         )
-        statement = delete(MemoryRow).where(MemoryRow.id.not_in(keep)).returning(MemoryRow.id)
+        statement = delete(MemoryRow).where(MemoryRow.id.in_(victims)).returning(MemoryRow.id)
         return len((await self._session.execute(statement)).scalars().all())

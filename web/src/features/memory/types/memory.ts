@@ -17,6 +17,10 @@ export type MemorySource = (typeof MEMORY_SOURCES)[number];
 /** 기억 하나의 최대 글자 수. 백엔드와 같습니다. */
 export const MAX_MEMORY_CHARACTERS = 200;
 
+/** 기억 최대 건수로 정할 수 있는 범위. 백엔드(shared/domain/memories.py)와 같습니다. */
+export const MEMORY_LIMIT_MIN = 10;
+export const MEMORY_LIMIT_MAX = 1000;
+
 export type MemoryItem = {
   id: string;
   text: string;
@@ -42,9 +46,12 @@ export type MemorySettings = {
   autoSave: boolean;
   /** 기억을 대답에 쓰기 */
   autoUse: boolean;
+  /** 넣을 수 있는 최대 건수 */
+  maxCount: number;
 };
 
-export type MemorySettingKey = keyof MemorySettings;
+/** 켜고 끄는 기억 설정의 이름. */
+export type MemorySettingKey = "autoSave" | "autoUse";
 
 /** 기억 목록 탭의 종류 거르기. */
 export const MEMORY_FILTERS = ["all", "auto", "trusted"] as const;

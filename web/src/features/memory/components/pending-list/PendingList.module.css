@@ -1,6 +1,14 @@
-/* 확인 대기 탭: 안내 글과 기억 카드(시안 WMemory의 .cd). */
+/* 확인 대기 탭: 안내 글과 기억 카드(시안 WMemory의 .cd). 안내 글은 고정하고 카드 목록만 스크롤된다. */
+
+.section {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 
 .note {
+  flex: none;
   margin: 0;
   font-size: 12px;
   color: var(--frd-muted);
@@ -11,10 +19,17 @@
   color: var(--frd-muted);
 }
 
+/* 창의 남은 높이까지만 보이고 넘으면 목록 안에서 스크롤된다. 창이 아주 낮아도 카드 하나는 보인다. */
 .list {
+  flex: 1 1 0;
+  min-height: 132px;
   margin: 0;
-  padding: 0;
+  padding: 0 6px 0 0;
   list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-muted-rgb), 0.45) transparent;
 }
 
 .card {
