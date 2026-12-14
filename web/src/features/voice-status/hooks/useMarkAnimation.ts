@@ -4,6 +4,7 @@
  * @module features/voice-status/hooks/useMarkAnimation
  *
  * 막대 120개의 길이를 React 상태로 두면 초당 60번 다시 그리게 되므로, 그려진 선의 속성을 직접 고칩니다.
+ * 막대가 멈춘 상태(음소거, 연결 끊김)에서는 목표 길이에 닿으면 그리기를 멈추고, 천천히 움직이는 상태는 덜 자주 그립니다.
  */
 
 "use client";
@@ -15,6 +16,9 @@ import { BAR_COUNT, BAR_MIN_LENGTH, barEndY } from "@/features/voice-status/lib/
 import {
   easeLengths,
   fillTargetLengths,
+  frameIntervalMs,
+  hasSettled,
+  isStillState,
   usableSample,
 } from "@/features/voice-status/lib/markMotion";
 import type { LevelReading, VoiceState } from "@/features/voice-status/types/voiceStatus";
@@ -71,15 +75,27 @@ export function useMarkAnimation(
     }
 
     // 그림마다 목표 길이를 세고, 지금 길이를 그쪽으로 옮겨 그립니다.
+    const intervalMs = frameIntervalMs(state);
+    const isStill = isStillState(state);
     let previousMs: number | null = null;
     let frame = 0;
     const step = (nowMs: number): void => {
-      const deltaMs = previousMs === null ? 0 : Math.min(MAX_FRAME_MS, nowMs - previousMs);
+      // 천천히 움직이는 상태는 정한 시간이 지나기 전에는 건너뜁니다.
+      const elapsedMs = previousMs === null ? null : nowMs - previousMs;
+      if (elapsedMs !== null && elapsedMs < intervalMs) {
+        frame = window.requestAnimationFrame(step);
+        return;
+      }
+      const deltaMs = elapsedMs === null ? 0 : Math.min(MAX_FRAME_MS, elapsedMs);
       previousMs = nowMs;
       const sample = usableSample(state, levels?.current ?? null, performance.now());
       fillTargetLengths(state, nowMs, sample, target);
       easeLengths(lengths, target, deltaMs, state);
       drawBars(group, lengths);
+      // 멈춘 상태에서 목표에 닿았으면 더 그리지 않습니다. 상태가 바뀌면 이 훅이 다시 시작합니다.
+      if (isStill && hasSettled(lengths, target)) {
+        return;
+      }
       frame = window.requestAnimationFrame(step);
     };
     frame = window.requestAnimationFrame(step);

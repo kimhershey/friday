@@ -16,9 +16,12 @@ import {
   formatMarkLetters,
 } from "@/features/voice-status/lib/markGeometry";
 import {
-  LEVEL_STALE_MS,
   easeLengths,
   fillTargetLengths,
+  frameIntervalMs,
+  hasSettled,
+  isStillState,
+  LEVEL_STALE_MS,
   restingLength,
   sampleBands,
   usableSample,
@@ -289,5 +292,36 @@ describe("길이 다듬기", () => {
     easeLengths(speaking, new Float32Array([5]), 100, "speaking");
 
     expect(speaking[0]).toBeLessThan(listening[0]);
+  });
+});
+
+describe("그리기 줄이기", () => {
+  it("음소거와 연결 끊김만 멈춘 상태로 본다", () => {
+    expect(isStillState("muted")).toBe(true);
+    expect(isStillState("unavailable")).toBe(true);
+    expect(isStillState("idle")).toBe(false);
+    expect(isStillState("speaking")).toBe(false);
+  });
+
+  it("천천히 움직이는 상태는 덜 자주 그리고, 소리를 따르는 상태는 화면이 그려질 때마다 그린다", () => {
+    expect(frameIntervalMs("idle")).toBeGreaterThan(0);
+    expect(frameIntervalMs("working")).toBeGreaterThan(0);
+    expect(frameIntervalMs("approval")).toBeGreaterThan(0);
+    expect(frameIntervalMs("listening")).toBe(0);
+    expect(frameIntervalMs("speaking")).toBe(0);
+    expect(frameIntervalMs("thinking")).toBe(0);
+  });
+
+  it("멈춘 상태의 막대는 목표 길이로 다가가다 닿으면 다 닿았다고 알린다", () => {
+    const current = new Float32Array([40, 20]);
+    const target = new Float32Array(2);
+    fillTargetLengths("muted", 0, null, target);
+
+    expect(hasSettled(current, target)).toBe(false);
+    // 그림을 넉넉히 거듭하면 줄어드는 막대도 목표에 닿습니다.
+    for (let frame = 0; frame < 600; frame += 1) {
+      easeLengths(current, target, 16, "muted");
+    }
+    expect(hasSettled(current, target)).toBe(true);
   });
 });
