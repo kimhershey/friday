@@ -23,7 +23,7 @@ from agent.status.windows_fullscreen import (
     is_fullscreen_window,
 )
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
-from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
+from shared.domain.display import PANEL_WINDOW_IDS, MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -45,6 +45,7 @@ def _plan(
     busy: bool = False,
     over_fullscreen: bool = False,
     secondary: SecondaryView = SecondaryView.NONE,
+    panels: bool = False,
 ) -> tuple[DisplayWindow, ...]:
     inputs = DisplayInputs(
         mode=mode,
@@ -52,6 +53,7 @@ def _plan(
         monitors=monitors,
         is_fullscreen_busy=busy,
         secondary=secondary,
+        uses_panel_windows=panels,
     )
     return plan_windows(inputs, over_fullscreen=over_fullscreen)
 
@@ -87,6 +89,33 @@ def test_maximized_mode_shows_the_screen_which_draws_its_own_mark() -> None:
     assert _visible(idle) == {"screen": True, "overlay-0": False, "overlay-1": False}
     # 주 모니터의 막과 마크는 프라이데이 화면이 그리므로 그 위에 겹쳐 띄우지 않습니다.
     assert _visible(called) == {"screen": True, "overlay-0": False, "overlay-1": True}
+
+
+def test_panel_windows_take_the_place_of_the_screen_and_the_mark_stays_up() -> None:
+    windows = _plan(ScreenMode.MAXIMIZED, called=False, monitors=(_PRIMARY,), panels=True)
+
+    # 판마다 창 하나, 그리고 프라이데이 화면이 그리던 마크는 주 모니터의 상태 표시 화면이 그립니다(UX-01).
+    panel_keys = [f"panel-{panel_id}" for panel_id in PANEL_WINDOW_IDS]
+    assert _visible(windows) == {**dict.fromkeys(panel_keys, True), "overlay-0": True}
+    kinds = {window.kind for window in windows if window.key in panel_keys}
+    assert kinds == {WindowKind.PANEL}
+
+
+def test_panel_windows_are_hidden_in_minimized_mode() -> None:
+    idle = _plan(ScreenMode.MINIMIZED, called=False, monitors=(_PRIMARY,), panels=True)
+    called = _plan(ScreenMode.MINIMIZED, called=True, monitors=(_PRIMARY,), panels=True)
+
+    assert not any(_visible(idle).values())
+    assert [key for key, shown in _visible(called).items() if shown] == ["overlay-0"]
+
+
+def test_with_panel_windows_other_monitors_are_veiled_only_while_called() -> None:
+    idle = _plan(ScreenMode.MAXIMIZED, called=False, panels=True)
+    called = _plan(ScreenMode.MAXIMIZED, called=True, panels=True)
+
+    assert not _visible(idle)["overlay-1"]
+    assert _visible(called)["overlay-1"]
+    assert "screen" not in _visible(idle)
 
 
 def test_a_fullscreen_program_holds_the_mark_back_only_in_minimized_mode() -> None:
@@ -410,6 +439,20 @@ def test_a_changed_capture_choice_is_sent_again_even_when_the_windows_are_the_sa
     assert windows.shown[0] == windows.shown[1]
 
 
+def test_keeping_panels_on_top_can_be_changed_while_running() -> None:
+    windows, clock = FakeWindows(), FakeClock()
+    director = _director(windows, FakeMonitors([_PRIMARY]), clock)
+    director.update(_view(VoiceState.IDLE, ScreenMode.MAXIMIZED), ListeningState.STANDBY)
+
+    director.set_panels_on_top(False)
+    director.update(_view(VoiceState.IDLE, ScreenMode.MAXIMIZED), ListeningState.STANDBY)
+
+    # 창을 띄우는 쪽이 새 값을 받고, 같은 목록이 한 번 더 갑니다.
+    assert windows.panels_on_top == [False]
+    assert not director.are_panels_on_top
+    assert len(windows.shown) == 2
+
+
 def test_closing_the_director_closes_the_windows() -> None:
     windows = FakeWindows()
     director = _director(windows, FakeMonitors([_PRIMARY]), FakeClock())
@@ -438,6 +481,19 @@ def test_each_kind_of_window_opens_its_own_screen_with_its_own_token() -> None:
     )
     # 보조 모니터의 화면은 프라이데이 화면의 토큰으로 엽니다.
     assert addresses.url_of(WindowKind.SIDE) == f"{base}?screen=main&view=side&token={_MAIN_TOKEN}"
+
+
+def test_a_panel_window_opens_the_page_of_its_own_panel() -> None:
+    addresses = DisplayAddresses(
+        web_base_url="http://127.0.0.1:3000", main_token=_MAIN_TOKEN, overlay_token=_OVERLAY_TOKEN
+    )
+
+    url = addresses.url_of(WindowKind.PANEL, "panel-chat")
+
+    assert url == (
+        "http://127.0.0.1:3000/api/screen-session?screen=main&view=panel&id=chat"
+        f"&token={_MAIN_TOKEN}"
+    )
 
 
 def test_the_ready_address_carries_no_token() -> None:
@@ -496,6 +552,9 @@ class _Backend:
 
     def set_capture_excluded(self, key: str, is_excluded: bool) -> None:
         self.log.append(f"{'exclude' if is_excluded else 'capture'} {key}")
+
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        self.log.append(f"panels {'top' if is_on_top else 'normal'}")
 
     def destroy(self, key: str) -> None:
         self.log.append(f"destroy {key}")
@@ -573,6 +632,20 @@ def test_a_changed_capture_choice_is_put_on_windows_that_are_already_open() -> N
     )
 
     assert backend.log == ["exclude overlay-0", "create overlay-1 overlay excluded"]
+
+
+def test_a_changed_on_top_choice_reaches_the_backend_once() -> None:
+    backend = _Backend()
+    reconciler = WindowReconciler(backend)
+    panel = _order("panel-chat", visible=True, kind=WindowKind.PANEL)
+    reconciler.apply(_orders(panel))
+    backend.log.clear()
+
+    lowered = DisplayOrders(windows=(panel,), are_panels_on_top=False)
+    reconciler.apply(lowered)
+    reconciler.apply(lowered)
+
+    assert backend.log == ["panels normal"]
 
 
 def test_windows_move_when_the_monitors_change_and_close_when_dropped() -> None:

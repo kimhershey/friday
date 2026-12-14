@@ -14,10 +14,14 @@ DirectComposition의 층으로 그 창에 직접 붙입니다. 그러면 웹이 
   아래 창을 눌러도 판이 가려지지 않게 늘 위에 둡니다. 이 기능을 끄면 창 전체가 입력을 받고 늘 위에 두지 않습니다.
 - 상태 표시 화면(EU-15): 늘 위에 있고, 클릭과 키 입력을 아래 창으로 넘기고, 포커스를 가져가지 않고,
   작업 표시줄에 나오지 않고, 화면 캡처에 찍히지 않습니다(UI-10).
+- 판의 창(UX-01~03): 판이나 기능 창 하나를 그리는 작은 창. 화면(웹)이 알린 내용의 크기를 따르고, 제목 줄을
+  끌면 다른 모니터까지 옮겨집니다. 내용이 없으면 감춥니다. 자리와 크기의 계산은 `panel_layout`에 있습니다.
 - 창의 자리는 실제 화소로 직접 정합니다. 배율이 다른 모니터가 섞여도 호스트 에이전트가 읽은 자리와 맞습니다.
 - 마우스는 창이 받아 WebView2에 넘기고(SendMouseInput), 키보드는 창이 포커스를 받을 때 WebView2로 넘깁니다.
 - 웹이 입력을 받는 자리를 알리는 함수는 예전과 같은 이름(`window.pywebview.api.set_solid_regions`)으로
-  페이지가 열리기 전에 넣어 두므로, 웹은 무엇이 창을 띄웠는지 몰라도 됩니다.
+  페이지가 열리기 전에 넣어 두므로, 웹은 무엇이 창을 띄웠는지 몰라도 됩니다. 판의 창이 쓰는 함수
+  (`set_window_frame`, `set_drag_regions`, `nudge_window`)도 같은 곳에 둡니다. 창을 옮긴 자리는
+  `fridayhost` 사건으로 웹에 알려, 웹이 기억하게 합니다(UI-17).
 - 창과 WebView2는 주 스레드에서만 다룹니다. 창을 맞추는 스레드는 할 일을 주 스레드에 넘기고 끝나기를 기다립니다.
 
 WebView2의 .NET 어셈블리와 로더, 그리고 .NET을 부르는 pythonnet은 pywebview 패키지에 든 것을 씁니다.
@@ -25,9 +29,11 @@ WebView2의 .NET 어셈블리와 로더, 그리고 .NET을 부르는 pythonnet�
 
 import json
 import sys
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
+from agent.status.panel_layout import PanelFrame
 from agent.status.ports import WindowKind
 from agent.status.window_backend import DISPLAY_WINDOW_CLASS, WindowHost
 
@@ -42,8 +48,8 @@ WS_EX_NOACTIVATE = 0x08000000
 
 
 def takes_input(kind: WindowKind) -> bool:
-    """입력을 받는 창인지. 프라이데이 화면과 보조 모니터의 화면이 받습니다."""
-    return kind in (WindowKind.SCREEN, WindowKind.SIDE)
+    """입력을 받는 창인지. 프라이데이 화면, 보조 모니터의 화면, 판의 창이 받습니다."""
+    return kind in (WindowKind.SCREEN, WindowKind.SIDE, WindowKind.PANEL)
 
 
 @dataclass(frozen=True)
@@ -63,7 +69,9 @@ class WindowStyle:
     takes_input: bool
 
 
-def window_style(kind: WindowKind, *, passes_clicks: bool) -> WindowStyle:
+def window_style(
+    kind: WindowKind, *, passes_clicks: bool, panels_on_top: bool = True
+) -> WindowStyle:
     """
     창의 종류에 맞는 성질을 정합니다.
 
@@ -73,8 +81,17 @@ def window_style(kind: WindowKind, *, passes_clicks: bool) -> WindowStyle:
 
     @param kind: 창의 종류
     @param passes_clicks: 프라이데이 화면에서 판 밖의 클릭을 아래 창으로 넘길지(UI-15)
+    @param panels_on_top: 판의 창을 늘 다른 창 위에 둘지(UX-01)
     @returns: 창의 성질
     """
+    if kind is WindowKind.PANEL:
+        # 판의 창: 창 전체가 판이라 클릭을 넘길 자리가 없습니다. 작업 표시줄에는 나오지 않습니다(트레이로 다룸).
+        ex_style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW
+        if panels_on_top:
+            ex_style |= WS_EX_TOPMOST
+        return WindowStyle(
+            ex_style=ex_style, is_gated=False, stays_on_top=panels_on_top, takes_input=True
+        )
     accepts = takes_input(kind)
     is_gated = accepts and passes_clicks
     stays_on_top = not accepts or is_gated
@@ -182,13 +199,20 @@ BRIDGE_SCRIPT = """
   if (!host || window.pywebview) {
     return;
   }
+  const send = (kind) => (payload) => {
+    host.postMessage({ kind, payload });
+    return true;
+  };
   const api = Object.freeze({
-    set_solid_regions: (payload) => {
-      host.postMessage({ kind: "solid_regions", payload });
-      return true;
-    },
+    set_solid_regions: send("solid_regions"),
+    set_window_frame: send("window_frame"),
+    set_drag_regions: send("drag_regions"),
+    nudge_window: send("nudge_window"),
   });
   Object.defineProperty(window, "pywebview", { value: Object.freeze({ api }) });
+  host.addEventListener("message", (event) => {
+    window.dispatchEvent(new CustomEvent("fridayhost", { detail: event.data }));
+  });
   const ready = () => window.dispatchEvent(new Event("pywebviewready"));
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", ready, { once: true });
@@ -198,6 +222,18 @@ BRIDGE_SCRIPT = """
 })();
 """
 _SOLID_REGIONS_KIND = "solid_regions"
+WINDOW_FRAME_KIND = "window_frame"
+DRAG_REGIONS_KIND = "drag_regions"
+NUDGE_WINDOW_KIND = "nudge_window"
+_WEB_MESSAGE_KINDS = frozenset(
+    {_SOLID_REGIONS_KIND, WINDOW_FRAME_KIND, DRAG_REGIONS_KIND, NUDGE_WINDOW_KIND}
+)
+# 창을 옮긴 자리를 웹에 알리는 메시지의 종류. 웹(common/lib/hostWindow)과 같습니다.
+_MOVED_KIND = "window_moved"
+# 끌어 옮긴 자리를 웹이 받아 적기 전에 온 보고가 창을 되돌리지 않게, 이 시간 동안은 옮긴 자리를 앞세웁니다(초).
+PENDING_PLACE_SECONDS = 3.0
+# 화살표 키로 한 번에 옮길 수 있는 거리의 한도(CSS 화소).
+_MAX_NUDGE = 200
 
 
 def origin_of(url: str) -> str | None:
@@ -213,6 +249,31 @@ def origin_of(url: str) -> str | None:
     return f"{parts.scheme}://{parts.netloc}".lower()
 
 
+def read_web_message(
+    source: str, expected_origin: str | None, message_json: str
+) -> tuple[str, object] | None:
+    """
+    웹이 보낸 메시지의 종류와 내용을 꺼냅니다.
+
+    @param source: 메시지를 보낸 문서의 주소
+    @param expected_origin: 창이 연 주소의 출처. 다른 출처에서 온 메시지는 버립니다.
+    @param message_json: 메시지(JSON)
+    @returns: 종류와 내용. 받아들일 수 없으면 None
+    """
+    if expected_origin is None or origin_of(source) != expected_origin:
+        return None
+    try:
+        message = json.loads(message_json)
+    except ValueError:
+        return None
+    if not isinstance(message, dict):
+        return None
+    kind = message.get("kind")
+    if not isinstance(kind, str) or kind not in _WEB_MESSAGE_KINDS:
+        return None
+    return kind, message.get("payload")
+
+
 def read_solid_message(source: str, expected_origin: str | None, message_json: str) -> object:
     """
     웹이 보낸 메시지에서 입력을 받는 자리의 보고를 꺼냅니다.
@@ -222,15 +283,80 @@ def read_solid_message(source: str, expected_origin: str | None, message_json: s
     @param message_json: 메시지(JSON)
     @returns: 보고(`parse_solid_report`에 넘길 값). 받아들일 수 없으면 None
     """
-    if expected_origin is None or origin_of(source) != expected_origin:
+    message = read_web_message(source, expected_origin, message_json)
+    if message is None or message[0] != _SOLID_REGIONS_KIND:
         return None
-    try:
-        message = json.loads(message_json)
-    except ValueError:
+    return message[1]
+
+
+def moved_message(name: str, x: int, y: int) -> str:
+    """
+    창을 옮긴 자리를 웹에 알리는 메시지를 만듭니다. 웹이 받아 기억합니다(UI-17).
+
+    @param name: 자리를 기억하는 이름
+    @param x: 창의 왼쪽 끝(실제 화소, 모든 모니터를 잇는 좌표)
+    @param y: 창의 위쪽 끝
+    @returns: 메시지(JSON)
+    """
+    return json.dumps({"kind": _MOVED_KIND, "name": name, "x": x, "y": y})
+
+
+def read_nudge(payload: object) -> tuple[int, int] | None:
+    """
+    화살표 키로 창을 옮겨 달라는 요청을 읽습니다.
+
+    @param payload: `{"dx": 가로로 옮길 거리, "dy": 세로로 옮길 거리}` (CSS 화소)
+    @returns: 옮길 거리. 모양이 다르거나 너무 크면 None
+    """
+    if not isinstance(payload, dict):
         return None
-    if not isinstance(message, dict) or message.get("kind") != _SOLID_REGIONS_KIND:
-        return None
-    return message.get("payload")
+    distances: list[int] = []
+    for name in ("dx", "dy"):
+        value = payload.get(name, 0)
+        if isinstance(value, bool) or not isinstance(value, int | float) or abs(value) > _MAX_NUDGE:
+            return None
+        distances.append(round(value))
+    return (distances[0], distances[1])
+
+
+class PendingPlaces:
+    """
+    끌어 옮긴 자리를 웹이 받아 적을 때까지 잠깐 쥐고 있는 곳.
+
+    웹은 크기를 알릴 때마다 기억해 둔 자리도 함께 알립니다. 방금 끌어 옮긴 자리를 웹이 아직 받아 적지 못했으면
+    그 보고에는 옛 자리가 실려 오므로, 그동안은 옮긴 자리를 앞세웁니다.
+    """
+
+    def __init__(self, *, lifetime_seconds: float = PENDING_PLACE_SECONDS) -> None:
+        """
+        @param lifetime_seconds: 옮긴 자리를 앞세우는 시간. 웹이 끝내 받아 적지 못해도 이 뒤에는 웹의 보고를 따릅니다.
+        """
+        self._lifetime_seconds = lifetime_seconds
+        self._places: dict[str, tuple[tuple[int, int], float]] = {}
+
+    def hold(self, name: str, place: tuple[int, int], now: float | None = None) -> None:
+        """방금 옮긴 자리를 쥡니다."""
+        started = time.monotonic() if now is None else now
+        self._places[name] = (place, started)
+
+    def settle(self, frame: PanelFrame, now: float | None = None) -> PanelFrame:
+        """
+        웹의 보고에 쥐고 있는 자리를 입힙니다.
+
+        @param frame: 웹이 알린 것
+        @param now: 지금의 시각(시험에서 정해 줌)
+        @returns: 쥐고 있는 자리가 있으면 그 자리로 바꾼 보고, 아니면 그대로
+        """
+        held = self._places.get(frame.name)
+        if held is None:
+            return frame
+        place, started = held
+        current = time.monotonic() if now is None else now
+        # 웹이 같은 자리를 알려 왔거나(받아 적음) 시간이 지났으면 놓습니다.
+        if frame.place == place or current - started > self._lifetime_seconds:
+            del self._places[frame.name]
+            return frame
+        return replace(frame, place=place)
 
 
 def build_window_host(title: str, *, passes_clicks: bool = True) -> WindowHost | None:
@@ -266,8 +392,18 @@ if sys.platform == "win32":
     import webview
 
     from agent.status.display_messages import WindowOrder
+    from agent.status.panel_layout import (
+        DragRegions,
+        MonitorArea,
+        PanelSpot,
+        panel_size,
+        parse_drag_regions,
+        parse_panel_frame,
+        place_panels,
+    )
     from agent.status.solid_regions import GateBoard, InputGate, parse_solid_report
     from agent.status.window_backend import WindowBackend
+    from shared.protocol.host_control import ScreenRect
 
     logger = logging.getLogger(__name__)
 
@@ -286,8 +422,19 @@ if sys.platform == "win32":
     _OPAQUE = 255
     _HWND_TOP = 0
     _HWND_TOPMOST = -1
+    _HWND_NOTOPMOST = -2
+    _SWP_NOSIZE = 0x0001
+    _SWP_NOMOVE = 0x0002
     _SWP_NOZORDER = 0x0004
     _SWP_NOACTIVATE = 0x0010
+    _DEFAULT_DPI = 96
+    # 두 배율을 같다고 보는 차이.
+    _SCALE_TOLERANCE = 0.001
+    _MDT_EFFECTIVE_DPI = 0
+    _MONITOR_DEFAULTTONULL = 0
+    _MONITOR_DEFAULTTONEAREST = 2
+    # 판의 창을 만들 때의 크기(실제 화소). 화면(웹)이 내용의 크기를 알리면 바로 그 크기로 바꿉니다.
+    _PANEL_INITIAL_SIZE = (640, 480)
     _SW_HIDE = 0
     _SW_SHOW = 5
     _SW_SHOWNOACTIVATE = 4
@@ -303,6 +450,8 @@ if sys.platform == "win32":
     _WM_CLOSE = 0x0010
     _WM_QUIT = 0x0012
     _WM_SETCURSOR = 0x0020
+    _WM_CAPTURECHANGED = 0x0215
+    _WM_DPICHANGED = 0x02E0
     _WM_APP_CALL = 0x8000 + 1
     _PM_REMOVE = 0x0001
 
@@ -341,6 +490,14 @@ if sys.platform == "win32":
             ("dwFlags", wintypes.DWORD),
             ("hwndTrack", wintypes.HWND),
             ("dwHoverTime", wintypes.DWORD),
+        ]
+
+    class _MONITORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
         ]
 
     class _GUID(ctypes.Structure):
@@ -422,6 +579,24 @@ if sys.platform == "win32":
     _user32.GetCursorPos.restype = wintypes.BOOL
     _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
     _user32.GetAsyncKeyState.restype = ctypes.c_short
+    _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    _user32.SetForegroundWindow.restype = wintypes.BOOL
+    _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    _user32.GetWindowRect.restype = wintypes.BOOL
+    _user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    _user32.GetDpiForWindow.restype = wintypes.UINT
+    _user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+    _user32.MonitorFromPoint.restype = wintypes.HMONITOR
+    _user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+    _user32.GetMonitorInfoW.restype = wintypes.BOOL
+    _shcore = ctypes.WinDLL("shcore")
+    _shcore.GetDpiForMonitor.argtypes = [
+        wintypes.HMONITOR,
+        ctypes.c_int,
+        ctypes.POINTER(wintypes.UINT),
+        ctypes.POINTER(wintypes.UINT),
+    ]
+    _shcore.GetDpiForMonitor.restype = ctypes.c_long
     _user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
     _user32.ScreenToClient.restype = wintypes.BOOL
     _user32.SetCapture.argtypes = [wintypes.HWND]
@@ -508,6 +683,44 @@ if sys.platform == "win32":
         wanted = style | WS_EX_TRANSPARENT if is_passing else style & ~WS_EX_TRANSPARENT
         if wanted != style:
             _user32.SetWindowLongPtrW(handle, _GWL_EXSTYLE, wanted)
+
+    def _monitor_area(x: int, y: int, *, nearest: bool) -> MonitorArea | None:
+        """
+        한 점이 놓인 모니터에서 창을 놓을 수 있는 자리(작업 표시줄을 뺀 곳)와 배율을 읽습니다.
+
+        @param x: 가로 자리(실제 화소)
+        @param y: 세로 자리
+        @param nearest: 그 점에 모니터가 없을 때 가장 가까운 모니터를 고를지
+        @returns: 모니터의 자리와 배율. 모니터가 없거나 읽지 못하면 None
+        """
+        flag = _MONITOR_DEFAULTTONEAREST if nearest else _MONITOR_DEFAULTTONULL
+        monitor = _user32.MonitorFromPoint(wintypes.POINT(x, y), flag)
+        if not monitor:
+            return None
+        info = _MONITORINFO()
+        info.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not _user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            return None
+        dpi_x = wintypes.UINT(_DEFAULT_DPI)
+        dpi_y = wintypes.UINT(_DEFAULT_DPI)
+        _shcore.GetDpiForMonitor(
+            monitor, _MDT_EFFECTIVE_DPI, ctypes.byref(dpi_x), ctypes.byref(dpi_y)
+        )
+        work = info.rcWork
+        width = work.right - work.left
+        height = work.bottom - work.top
+        if width <= 0 or height <= 0:
+            return None
+        return MonitorArea(
+            rect=ScreenRect(left=work.left, top=work.top, width=width, height=height),
+            scale=(int(dpi_x.value) or _DEFAULT_DPI) / _DEFAULT_DPI,
+        )
+
+    def _window_origin(handle: int) -> tuple[int, int]:
+        """창의 왼쪽 위 자리(실제 화소)를 읽습니다."""
+        rect = wintypes.RECT()
+        _user32.GetWindowRect(handle, ctypes.byref(rect))
+        return (rect.left, rect.top)
 
     def _is_mouse_button_down() -> bool:
         """마우스 단추가 하나라도 눌려 있는지 봅니다."""
@@ -692,6 +905,18 @@ if sys.platform == "win32":
         controller: Any = None
         gate: InputGate | None = None
         is_hovered: bool = False
+        # 아래는 판의 창에서만 씁니다.
+        # 화면(웹)이 알린 내용의 크기와 자리. 아직 듣지 못했으면 None(창을 띄우지 않음)
+        frame: PanelFrame | None = None
+        # 끌어 옮길 수 있는 자리(제목 줄)
+        drag: DragRegions = field(default_factory=DragRegions)
+        # 호스트 에이전트가 띄우라고 했는지(최대화 모드). 내용이 있어야 실제로 띄웁니다.
+        is_wanted: bool = False
+        # 지금 놓아 둔 자리와 크기, 실제로 띄워 두었는지
+        rect: ScreenRect | None = None
+        is_shown: bool = False
+        # 창의 크기를 정한 배율. 창 안의 화면도 이 배율로 그립니다(Windows가 보는 창의 배율과 다를 수 있음).
+        scale: float = 1.0
 
     class _CompositionBackend:
         """WebView2를 직접 합성한 창으로 `WindowBackend` 약속을 지킵니다. 공개 함수는 아무 스레드에서나 부릅니다."""
@@ -708,6 +933,11 @@ if sys.platform == "win32":
             self._places: dict[str, WindowOrder] = {}
             # 판 밖의 클릭을 넘기는 창마다의 입력 가림. 마우스를 살피는 스레드와 함께 씁니다.
             self._gates = GateBoard()
+            # 판의 창: 늘 위에 둘지, 지금 끌고 있는 창과 잡은 자리, 웹이 받아 적기 전의 옮긴 자리.
+            self._panels_on_top = True
+            self._dragging_key: str | None = None
+            self._grab = (0, 0)
+            self._pending_places = PendingPlaces()
             self._dotnet: _Dotnet | None = None
             self._composition: _Composition | None = None
             self._environment: Any = None
@@ -779,6 +1009,10 @@ if sys.platform == "win32":
             """이미 만든 막과 마크의 창을 화면 캡처에서 빼거나 다시 넣습니다. 입력을 받는 창은 그대로 둡니다."""
             self._ui.call(lambda: self._set_capture_excluded_now(key, is_excluded))
 
+        def set_panels_on_top(self, is_on_top: bool) -> None:
+            """판의 창을 늘 다른 창 위에 둘지를 바꿉니다. 이미 만든 창에도 입힙니다(UX-01)."""
+            self._ui.call(lambda: self._set_panels_on_top_now(is_on_top))
+
         def destroy(self, key: str) -> None:
             """창을 닫습니다."""
             self._ui.call(lambda: self._destroy_now(key))
@@ -810,7 +1044,12 @@ if sys.platform == "win32":
         def _create_now(self, order: WindowOrder, *, is_capture_excluded: bool) -> None:
             if self._dotnet is None or self._composition is None or self._environment is None:
                 raise RuntimeError("창을 그릴 준비가 되지 않았습니다")
-            style = window_style(order.kind, passes_clicks=self._passes_clicks)
+            style = window_style(
+                order.kind, passes_clicks=self._passes_clicks, panels_on_top=self._panels_on_top
+            )
+            # 판의 창은 내용의 크기를 듣기 전이라, 우선 정해 둔 크기로 감춘 채 만듭니다.
+            is_panel = order.kind is WindowKind.PANEL
+            width, height = _PANEL_INITIAL_SIZE if is_panel else (order.width, order.height)
             handle = _user32.CreateWindowExW(
                 style.ex_style,
                 _WINDOW_CLASS,
@@ -818,8 +1057,8 @@ if sys.platform == "win32":
                 _WS_POPUP,
                 order.left,
                 order.top,
-                order.width,
-                order.height,
+                width,
+                height,
                 None,
                 None,
                 self._instance,
@@ -870,7 +1109,18 @@ if sys.platform == "win32":
                 dotnet.system.IntPtr(window.visual)
             )
             controller.DefaultBackgroundColor = dotnet.drawing.Color.Transparent
-            controller.Bounds = dotnet.drawing.Rectangle(0, 0, order.width, order.height)
+            is_panel = window.kind is WindowKind.PANEL
+            width, height = _PANEL_INITIAL_SIZE if is_panel else (order.width, order.height)
+            controller.Bounds = dotnet.drawing.Rectangle(0, 0, width, height)
+            if is_panel:
+                # 판의 창은 두 모니터에 걸칠 수 있어, 화면을 그리는 배율을 Windows에 맡기지 않고 창의 크기를
+                # 정한 배율로 직접 맞춥니다(맡기면 걸친 넓이에 따라 창의 크기와 다른 배율로 그려질 수 있음).
+                try:
+                    controller.ShouldDetectMonitorScaleChanges = False
+                except Exception:
+                    logger.exception(
+                        "화면의 배율을 직접 정하도록 바꾸지 못했습니다: %s", window.key
+                    )
             controller.IsVisible = True
             self._composition.commit()
 
@@ -889,9 +1139,11 @@ if sys.platform == "win32":
                 "WebView2 프로세스가 멈췄습니다(%s): %s", key, args.ProcessFailedKind
             )
 
-            # 4) 판 밖의 클릭을 넘기는 창에는 화면이 입력을 받는 자리를 알릴 함수를 넣어 둡니다.
+            # 4) 판 밖의 클릭을 넘기는 창에는 화면이 입력을 받는 자리를 알릴 함수를, 판의 창에는 내용의 크기와
+            #    끌 수 있는 자리를 알릴 함수를 넣어 둡니다.
             if window.gate is not None:
                 self._gates.add(key, window.gate)
+            if window.gate is not None or is_panel:
                 script_task = browser.AddScriptToExecuteOnDocumentCreatedAsync(BRIDGE_SCRIPT)
                 self._ui.wait_for(lambda: bool(script_task.IsCompleted), "화면에 넣는 스크립트")
                 browser.WebMessageReceived += lambda _sender, args: self._on_web_message(key, args)
@@ -905,6 +1157,10 @@ if sys.platform == "win32":
             if window is None:
                 return
             self._places[order.key] = order
+            # 판의 창의 주문은 처음 자리를 재는 모니터입니다. 창의 자리와 크기는 내용에 맞춰 따로 정합니다.
+            if window.kind is WindowKind.PANEL:
+                self._layout_panels_now()
+                return
             self._gates.set_place(order.key, order.left, order.top)
             # 늘 위에 두는 창이 아니면 순서를 건드리지 않습니다.
             after = _HWND_TOPMOST if window.style.stays_on_top else _HWND_TOP
@@ -926,6 +1182,11 @@ if sys.platform == "win32":
         def _set_visible_now(self, key: str, is_visible: bool) -> None:
             window = self._windows.get(key)
             if window is None:
+                return
+            # 판의 창은 띄우라고 해도 내용이 있어야 띄웁니다.
+            if window.kind is WindowKind.PANEL:
+                window.is_wanted = is_visible
+                self._layout_panels_now()
                 return
             self._gates.set_visible(key, is_visible)
             if not is_visible:
@@ -953,6 +1214,9 @@ if sys.platform == "win32":
             self._gates.remove(key)
             if window is None:
                 return
+            if self._dragging_key == key:
+                self._dragging_key = None
+                _user32.ReleaseCapture()
             # 닫는 동안 창이 포커스를 다시 받아도 닫힌 화면에 넘기지 않게, 화면을 먼저 떼어 둡니다.
             controller, window.controller = window.controller, None
             if controller is not None:
@@ -969,18 +1233,281 @@ if sys.platform == "win32":
 
         def _on_web_message(self, key: str, args: Any) -> None:
             window = self._windows.get(key)
-            if window is None or window.gate is None:
+            if window is None:
                 return
             try:
-                payload = read_solid_message(
+                message = read_web_message(
                     str(args.Source), window.origin, str(args.WebMessageAsJson)
                 )
             except Exception:
                 logger.exception("화면이 보낸 메시지를 읽지 못했습니다: %s", key)
                 return
-            rects = parse_solid_report(payload)
-            if rects is not None:
-                window.gate.report(rects)
+            if message is None:
+                return
+            kind, payload = message
+            # 입력을 받는 자리의 보고는 판 밖의 클릭을 넘기는 창에서만 받습니다.
+            if kind == _SOLID_REGIONS_KIND:
+                rects = parse_solid_report(payload)
+                if window.gate is not None and rects is not None:
+                    window.gate.report(rects)
+                return
+            # 나머지는 판의 창이 보내는 것입니다.
+            if window.kind is WindowKind.PANEL:
+                self._on_panel_message(window, kind, payload)
+
+        # ── 판의 창(주 스레드) ─────────────────────────────────
+
+        def _on_panel_message(self, window: _Window, kind: str, payload: object) -> None:
+            """판의 창이 알린 내용의 크기, 끌 수 있는 자리, 화살표 키로 옮기기를 처리합니다."""
+            if kind == WINDOW_FRAME_KIND:
+                frame = parse_panel_frame(payload)
+                if frame is None:
+                    return
+                frame = self._pending_places.settle(frame)
+                if frame != window.frame:
+                    window.frame = frame
+                    self._layout_panels_now()
+                return
+            if kind == DRAG_REGIONS_KIND:
+                regions = parse_drag_regions(payload)
+                if regions is not None:
+                    window.drag = regions
+                return
+            if kind == NUDGE_WINDOW_KIND:
+                distance = read_nudge(payload)
+                if distance is None or window.rect is None or not window.is_shown:
+                    return
+                scale = window.scale
+                left, top = _window_origin(window.handle)
+                self._settle_panel(
+                    window, (left + round(distance[0] * scale), top + round(distance[1] * scale))
+                )
+
+        def _home_area(self) -> MonitorArea | None:
+            """처음 자리를 재는 모니터(판의 창의 주문에 적힌 모니터)의 자리와 배율을 읽습니다."""
+            for key, window in self._windows.items():
+                order = self._places.get(key)
+                if window.kind is WindowKind.PANEL and order is not None:
+                    return _monitor_area(
+                        order.left + order.width // 2, order.top + order.height // 2, nearest=True
+                    )
+            return None
+
+        def _layout_panels_now(self) -> None:
+            """판의 창마다 자리와 크기를 다시 정해 옮기고, 내용이 있는 창만 띄웁니다."""
+            panels = {
+                key: window
+                for key, window in self._windows.items()
+                if window.kind is WindowKind.PANEL
+            }
+            home = self._home_area()
+            spots: dict[str, PanelSpot] = {}
+            if home is not None:
+                frames = {
+                    key: window.frame
+                    for key, window in panels.items()
+                    if window.is_wanted and window.frame is not None
+                }
+                spots = place_panels(
+                    frames,
+                    home,
+                    lambda x, y: _monitor_area(x, y, nearest=False),
+                    lambda x, y: _monitor_area(x, y, nearest=True),
+                )
+            for key, window in panels.items():
+                spot = spots.get(key)
+                if spot is None:
+                    if window.is_shown:
+                        _user32.ShowWindow(window.handle, _SW_HIDE)
+                        window.is_shown = False
+                    continue
+                # 끌고 있는 창은 마우스를 따라가는 중이라 건드리지 않습니다.
+                is_moved = spot.rect != window.rect or spot.scale != window.scale
+                if key != self._dragging_key and is_moved:
+                    self._move_panel(window, spot)
+                if not window.is_shown:
+                    self._show_panel(window)
+
+        def _show_panel(self, window: _Window) -> None:
+            """
+            판의 창을 띄웁니다. 사용자가 연 창(메뉴, 기능 창)만 포커스를 받고, 내용이 생겨 뜨는 판은
+            하던 일의 포커스를 가져가지 않습니다.
+            """
+            window.is_shown = True
+            takes_focus = window.frame is not None and window.frame.takes_focus
+            if not takes_focus:
+                _user32.ShowWindow(window.handle, _SW_SHOWNOACTIVATE)
+                return
+            _user32.ShowWindow(window.handle, _SW_SHOW)
+            _user32.SetForegroundWindow(window.handle)
+
+        def _move_panel(self, window: _Window, spot: PanelSpot) -> None:
+            """판의 창을 정한 자리와 크기로 옮기고, 그 안의 화면도 같은 크기와 배율로 맞춥니다."""
+            rect = spot.rect
+            window.rect = rect
+            self._set_view_scale(window, spot.scale)
+            # 순서는 건드리지 않습니다. 내용의 크기가 바뀔 때마다 다른 판 위로 올라오면 안 됩니다.
+            _user32.SetWindowPos(
+                window.handle,
+                None,
+                rect.left,
+                rect.top,
+                rect.width,
+                rect.height,
+                _SWP_NOACTIVATE | _SWP_NOZORDER,
+            )
+            self._fit_view(window, rect.width, rect.height)
+
+        def _set_view_scale(self, window: _Window, scale: float) -> None:
+            """창 안의 화면을 그리는 배율을 창의 크기를 정한 배율로 맞춥니다."""
+            window.scale = scale
+            if window.controller is None:
+                return
+            try:
+                if abs(float(window.controller.RasterizationScale) - scale) > _SCALE_TOLERANCE:
+                    window.controller.RasterizationScale = scale
+            except Exception:
+                logger.exception("화면의 배율을 맞추지 못했습니다: %s", window.key)
+
+        def _fit_view(self, window: _Window, width: int, height: int) -> None:
+            if window.controller is not None and self._dotnet is not None:
+                window.controller.Bounds = self._dotnet.drawing.Rectangle(0, 0, width, height)
+
+        def _set_panels_on_top_now(self, is_on_top: bool) -> None:
+            self._panels_on_top = is_on_top
+            after = _HWND_TOPMOST if is_on_top else _HWND_NOTOPMOST
+            for window in self._windows.values():
+                if window.kind is not WindowKind.PANEL:
+                    continue
+                window.style = window_style(
+                    window.kind, passes_clicks=self._passes_clicks, panels_on_top=is_on_top
+                )
+                _user32.SetWindowPos(
+                    window.handle,
+                    wintypes.HWND(after),
+                    0,
+                    0,
+                    0,
+                    0,
+                    _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
+                )
+
+        def _settle_panel(self, window: _Window, place: tuple[int, int]) -> None:
+            """
+            옮긴 자리를 그 창의 자리로 삼고, 웹에 알려 기억하게 합니다(UI-17).
+
+            @param window: 옮긴 창
+            @param place: 창의 왼쪽 위 자리(실제 화소)
+            """
+            if window.frame is None:
+                return
+            name = window.frame.name
+            window.frame = replace(window.frame, place=place)
+            self._pending_places.hold(name, place)
+            # 자리를 다시 정합니다. 옮긴 창은 화면 안으로 맞추고, 같은 쌓음의 다른 창은 빈 자리를 메웁니다.
+            window.rect = None
+            self._layout_panels_now()
+            if window.controller is not None:
+                try:
+                    window.controller.CoreWebView2.PostWebMessageAsJson(
+                        moved_message(name, place[0], place[1])
+                    )
+                except Exception:
+                    logger.exception("옮긴 자리를 화면에 알리지 못했습니다: %s", window.key)
+
+        def _end_drag(self, window: _Window) -> None:
+            self._dragging_key = None
+            self._settle_panel(window, _window_origin(window.handle))
+
+        def _handle_panel_message(
+            self, window: _Window, message: int, wparam: int, lparam: int
+        ) -> bool:
+            """
+            판의 창을 제목 줄로 끌어 옮기는 일을 처리합니다. 처리했으면 True(화면에 넘기지 않음).
+
+            Windows에 창 옮기기를 맡기지 않고 마우스를 따라 직접 옮깁니다. 맡기면 옮기는 동안 이 스레드가
+            Windows의 고리에 묶여 다른 창의 주문을 처리하지 못합니다.
+            """
+            is_dragging = self._dragging_key == window.key
+            if message == _WM_DPICHANGED:
+                # 창의 크기와 배율은 창의 왼쪽 위 귀퉁이가 놓인 모니터로 직접 정하므로, Windows가 권하는 크기는
+                # 따르지 않습니다. 끄는 중이 아니면(설정에서 모니터의 배율을 바꿨을 때) 새 배율로 다시 정합니다.
+                if not is_dragging:
+                    self._layout_panels_now()
+                return True
+            if message == WM_LBUTTONDOWN and not is_dragging:
+                scale = window.scale
+                pressed = (_signed_word(lparam), _signed_word(lparam >> 16))
+                if not window.drag.hits(pressed[0] / scale, pressed[1] / scale):
+                    return False
+                # 잡은 자리는 누른 그 점입니다(창에 테두리가 없어 창의 왼쪽 위에서 잰 값과 같음). 지금의 마우스
+                # 자리로 재면, 누른 뒤 이 메시지를 처리하기까지 마우스가 움직인 만큼 창이 뒤처집니다.
+                self._grab = pressed
+                self._dragging_key = window.key
+                _user32.SetCapture(window.handle)
+                return True
+            if not is_dragging:
+                return False
+            if message == WM_MOUSEMOVE:
+                # 잡은 자리가 마우스 아래에 그대로 있게 창을 옮깁니다.
+                cursor = wintypes.POINT()
+                _user32.GetCursorPos(ctypes.byref(cursor))
+                self._drag_panel_to(window, cursor.x, cursor.y)
+                return True
+            if message == WM_LBUTTONUP:
+                _user32.ReleaseCapture()
+                # 마우스를 놓으면 아래의 WM_CAPTURECHANGED가 끌기를 끝냅니다. 오지 않을 때를 대비해 여기서도 끝냅니다.
+                if self._dragging_key == window.key:
+                    self._end_drag(window)
+                return True
+            if message == _WM_CAPTURECHANGED:
+                # 다른 창이 마우스를 가져갔습니다(Alt+Tab 따위). 지금 자리에서 끌기를 끝냅니다.
+                self._end_drag(window)
+                return True
+            # 끄는 동안의 다른 마우스 메시지는 화면에 넘기지 않습니다.
+            return message in FORWARDED_MOUSE_MESSAGES
+
+        def _drag_panel_to(self, window: _Window, cursor_x: int, cursor_y: int) -> None:
+            """
+            끄는 창을 마우스의 자리에 맞춰 옮깁니다.
+
+            창의 왼쪽 위 귀퉁이가 배율이 다른 모니터로 넘어가면 그 배율로 크기를 다시 정하고, 잡은 곳이 마우스
+            아래에 남게 잡은 자리도 같은 비율로 맞춥니다. 놓았을 때 자리를 정하는 기준(`place_panels`)과 같아서
+            놓는 순간에 크기가 바뀌지 않습니다.
+            """
+            left = cursor_x - self._grab[0]
+            top = cursor_y - self._grab[1]
+            area = _monitor_area(left, top, nearest=True)
+            is_rescaled = (
+                area is not None
+                and window.frame is not None
+                and abs(area.scale - window.scale) > _SCALE_TOLERANCE
+            )
+            if not is_rescaled or area is None or window.frame is None:
+                _user32.SetWindowPos(
+                    window.handle,
+                    None,
+                    left,
+                    top,
+                    0,
+                    0,
+                    _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE,
+                )
+                return
+            ratio = area.scale / window.scale
+            self._grab = (round(self._grab[0] * ratio), round(self._grab[1] * ratio))
+            width, height = panel_size(window.frame, area.scale)
+            self._set_view_scale(window, area.scale)
+            _user32.SetWindowPos(
+                window.handle,
+                None,
+                cursor_x - self._grab[0],
+                cursor_y - self._grab[1],
+                width,
+                height,
+                _SWP_NOZORDER | _SWP_NOACTIVATE,
+            )
+            self._fit_view(window, width, height)
 
         def _apply_cursor(self, window: _Window) -> None:
             if window.controller is None:
@@ -1034,6 +1561,10 @@ if sys.platform == "win32":
             window = self._by_handle.get(int(handle or 0))
             try:
                 if window is not None:
+                    if window.kind is WindowKind.PANEL and self._handle_panel_message(
+                        window, message, wparam, lparam
+                    ):
+                        return 0
                     if self._forward_mouse(window, message, wparam, lparam):
                         return 0
                     if (

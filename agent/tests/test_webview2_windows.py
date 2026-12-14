@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from agent.status.panel_layout import HomeAlign, PanelFrame, PanelHome
 from agent.status.ports import WindowKind
 from agent.status.solid_regions import parse_solid_report
 from agent.status.webview2_windows import (
@@ -25,9 +26,13 @@ from agent.status.webview2_windows import (
     WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST,
     WS_EX_TRANSPARENT,
+    PendingPlaces,
     mouse_input_of,
+    moved_message,
     origin_of,
+    read_nudge,
     read_solid_message,
+    read_web_message,
     window_style,
 )
 
@@ -72,6 +77,25 @@ def test_the_screen_passes_clicks_outside_its_panels_and_stays_on_top(kind: Wind
     assert style.ex_style & WS_EX_LAYERED
     assert not style.ex_style & WS_EX_TRANSPARENT
     assert not style.ex_style & WS_EX_NOACTIVATE
+
+
+@pytest.mark.parametrize("passes_clicks", [True, False])
+def test_a_panel_window_takes_input_everywhere_and_stays_on_top(passes_clicks: bool) -> None:
+    style = window_style(WindowKind.PANEL, passes_clicks=passes_clicks)
+
+    # 판의 창은 판만큼만 차지하므로 클릭을 넘길 자리가 없습니다(UX-01).
+    assert style.takes_input
+    assert not style.is_gated
+    assert style.ex_style & WS_EX_TOPMOST
+    assert style.ex_style & WS_EX_TOOLWINDOW
+    assert style.ex_style & WS_EX_NOREDIRECTIONBITMAP
+    assert not style.ex_style & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED)
+
+
+def test_a_panel_window_can_be_left_among_ordinary_windows() -> None:
+    style = window_style(WindowKind.PANEL, passes_clicks=True, panels_on_top=False)
+
+    assert not style.ex_style & WS_EX_TOPMOST
 
 
 def test_without_click_through_the_screen_is_an_ordinary_window() -> None:
@@ -184,3 +208,75 @@ def test_a_window_without_a_web_origin_takes_no_report() -> None:
 def test_the_origin_ignores_path_query_and_case() -> None:
     assert origin_of("HTTP://127.0.0.1:3000/api/screen-session?token=x") == _ORIGIN
     assert origin_of("about:blank") is None
+
+
+# ── 판의 창이 주고받는 메시지 ───────────────────────────────
+
+
+@pytest.mark.parametrize("kind", ["window_frame", "drag_regions", "nudge_window", "solid_regions"])
+def test_a_window_message_is_read_with_its_kind(kind: str) -> None:
+    message = json.dumps({"kind": kind, "payload": {"width": 1}})
+
+    assert read_web_message(f"{_ORIGIN}/?view=panel", _ORIGIN, message) == (kind, {"width": 1})
+
+
+def test_a_window_message_from_another_origin_or_of_an_unknown_kind_is_dropped() -> None:
+    frame = json.dumps({"kind": "window_frame", "payload": {}})
+
+    assert read_web_message("http://evil.example/", _ORIGIN, frame) is None
+    assert read_web_message(f"{_ORIGIN}/", _ORIGIN, json.dumps({"kind": "close"})) is None
+    assert read_web_message(f"{_ORIGIN}/", _ORIGIN, "not json") is None
+    # 판의 메시지를 입력을 받는 자리의 보고로 읽지 않습니다.
+    assert read_solid_message(f"{_ORIGIN}/", _ORIGIN, frame) is None
+
+
+def test_the_moved_message_tells_the_page_where_the_window_went() -> None:
+    assert json.loads(moved_message("chat", -900, 40)) == {
+        "kind": "window_moved",
+        "name": "chat",
+        "x": -900,
+        "y": 40,
+    }
+
+
+def test_a_nudge_is_read_in_css_pixels() -> None:
+    assert read_nudge({"dx": 16, "dy": -8.4}) == (16, -8)
+    assert read_nudge({"dx": 16}) == (16, 0)
+
+
+@pytest.mark.parametrize("payload", [None, {"dx": 1000}, {"dx": "1"}, {"dy": True}])
+def test_a_malformed_or_huge_nudge_is_dropped(payload: object) -> None:
+    assert read_nudge(payload) is None
+
+
+def _reported(place: tuple[int, int] | None) -> PanelFrame:
+    return PanelFrame(
+        name="chat", width=380, height=400, home=PanelHome(align=HomeAlign.RIGHT), place=place
+    )
+
+
+def test_a_dragged_place_wins_until_the_page_has_saved_it() -> None:
+    pending = PendingPlaces(lifetime_seconds=3.0)
+    pending.hold("chat", (500, 60), now=10.0)
+
+    # 웹이 아직 옛 자리를 알리는 동안에는 끌어 옮긴 자리를 씁니다.
+    assert pending.settle(_reported(None), now=10.5).place == (500, 60)
+    assert pending.settle(_reported((100, 100)), now=11.0).place == (500, 60)
+
+    # 웹이 새 자리를 알려 오면 놓고, 그 뒤로는 웹의 보고를 따릅니다("처음 자리로").
+    assert pending.settle(_reported((500, 60)), now=11.5).place == (500, 60)
+    assert pending.settle(_reported(None), now=12.0).place is None
+
+
+def test_a_dragged_place_is_let_go_when_the_page_never_saves_it() -> None:
+    pending = PendingPlaces(lifetime_seconds=3.0)
+    pending.hold("chat", (500, 60), now=10.0)
+
+    assert pending.settle(_reported(None), now=14.0).place is None
+
+
+def test_a_held_place_belongs_to_its_own_window_only() -> None:
+    pending = PendingPlaces()
+    pending.hold("menu", (500, 60), now=10.0)
+
+    assert pending.settle(_reported(None), now=10.5).place is None

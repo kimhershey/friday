@@ -6,13 +6,22 @@
  * 메뉴 창과 기능 창이 함께 씁니다. 바탕의 불투명도는 테마 토큰(--frd-window-alpha)을 따르므로,
  * 밝은 테마에서는 뒤가 비쳐 화면 위에 떠 있는 것처럼 보입니다. 열리면 포커스를 받고, 닫히면 창을 연 단추로
  * 포커스를 되돌립니다.
+ *
+ * 판마다 따로 띄운 작은 창 안에서는(UX-01~03) 창 전체를 차지하고, 제목 줄을 잡아 끄는 일과 자리를 기억하는 일을
+ * 창을 띄운 쪽에 맡깁니다. 화살표 키로 옮기는 것도 창을 띄운 쪽에 시킵니다.
  */
 
 "use client";
 
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
-import { useWindowDrag, type WindowDragOptions } from "@/common/hooks/useWindowDrag";
+import { useIsHostedWindow } from "@/common/components/hosted-frame/HostedWindowContext";
+import {
+  nudgeStepOf,
+  useWindowDrag,
+  type WindowDragOptions,
+} from "@/common/hooks/useWindowDrag";
+import { readHostWindow } from "@/common/lib/hostWindow";
 import { useWindowFocus } from "@/common/hooks/useWindowFocus";
 
 import styles from "./FloatingWindow.module.css";
@@ -74,13 +83,38 @@ export function FloatingWindow({
   children,
 }: FloatingWindowProps): ReactNode {
   const windowRef = useRef<HTMLElement>(null);
-  const { position, titleBarHandlers, onHandleKeyDown } = useWindowDrag(windowRef, saved);
+  const isHosted = useIsHostedWindow();
+  // 따로 띄운 창 안에서는 이 화면이 자리를 잡지 않습니다. 창을 띄운 쪽이 창을 통째로 옮깁니다.
+  const { position, titleBarHandlers, onHandleKeyDown } = useWindowDrag(
+    windowRef,
+    isHosted ? undefined : saved,
+  );
   useWindowFocus(windowRef, onClose);
 
+  /** 따로 띄운 창 안에서 화살표 키를 누르면, 창을 띄운 쪽에 창을 옮겨 달라고 합니다. */
+  const nudgeHostWindow = (event: KeyboardEvent<HTMLElement>): void => {
+    const step = nudgeStepOf(event.key);
+    if (step === null) {
+      return;
+    }
+    event.preventDefault();
+    readHostWindow(window)?.nudge(step[0], step[1]);
+  };
+
   // 끌어 옮긴 뒤에는 그 자리를 쓰고, 그 전에는 스타일의 처음 자리(오른쪽)를 씁니다.
-  const placement: CSSProperties | undefined =
-    position === null ? undefined : { left: position.x, top: position.y, right: "auto" };
-  const className = isAutoHeight ? `${styles.window} ${styles.autoHeight}` : styles.window;
+  const hasOwnPlace = !isHosted && position !== null;
+  const placement: CSSProperties | undefined = hasOwnPlace
+    ? { left: position.x, top: position.y, right: "auto" }
+    : undefined;
+  const classNames = [styles.window];
+  if (isAutoHeight) {
+    classNames.push(styles.autoHeight);
+  }
+  if (isHosted) {
+    classNames.push(styles.hosted);
+  }
+  const className = classNames.join(" ");
+  const barHandlers = isHosted ? {} : titleBarHandlers;
 
   return (
     <section
@@ -91,13 +125,13 @@ export function FloatingWindow({
       tabIndex={-1}
       data-solid
     >
-      <div className={styles.titleBar} {...titleBarHandlers}>
+      <div className={styles.titleBar} data-window-drag {...barHandlers}>
         <button
           type="button"
           className={styles.grip}
           data-drag-handle
           aria-label={labels.move}
-          onKeyDown={onHandleKeyDown}
+          onKeyDown={isHosted ? nudgeHostWindow : onHandleKeyDown}
         >
           <GripIcon />
         </button>

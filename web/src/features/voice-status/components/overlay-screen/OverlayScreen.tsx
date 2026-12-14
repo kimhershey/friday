@@ -5,12 +5,18 @@
  *
  * 메뉴와 판이 없고 입력을 받지 않습니다. 호출된 동안에만 막과 마크를 그립니다.
  * 프라이데이가 방금 다룬 창이 이 모니터에 있으면 테두리와 꼬리표를 그립니다(UI-16).
+ *
+ * 판마다 창을 따로 띄울 때(UX-01~03)는 최대화 모드에서도 주 모니터의 이 화면이 떠 있습니다. 그때는 마크와
+ * 이름표를 늘 그리고, 막은 호출된 동안에만 깝니다. 첫 설정 화면이 떠 있는 동안에는 마크를 그리지 않습니다
+ * (첫 설정 화면에 마크가 따로 있음).
  */
 
 "use client";
 
 import { useMemo, type ReactNode } from "react";
 
+import { useBusState } from "@/common/hooks/useWindowBus";
+import { SETUP_ACTIVE_TOPIC, readBusFlag } from "@/common/lib/windowBus";
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
 import { OperatingWindowMark } from "@/features/operating-mark/components/operating-window-mark/OperatingWindowMark";
@@ -28,6 +34,11 @@ type OverlayScreenProps = {
   /** 마크 없이 막만 그릴지. 주 모니터가 아닌 모니터의 창에서 켭니다(UI-11). */
   isVeilOnly?: boolean;
 };
+
+/** 첫 설정 화면이 떠 있는지 읽습니다. */
+function parseSetupActive(value: unknown): boolean | null {
+  return readBusFlag(value, "isActive");
+}
 
 /**
  * 상태 표시 화면을 그립니다.
@@ -47,14 +58,17 @@ export function OverlayScreen({ isVeilOnly = false }: OverlayScreenProps): React
     [receiveOperating, receiveUiSettings, resetOperating],
   );
   const presence = useVoiceStatus(streamTaps);
+  const isSetupActive = useBusState(SETUP_ACTIVE_TOPIC, parseSetupActive) === true;
 
   return (
     <main className={styles.overlay}>
       <VoiceStage
-        mode="minimized"
+        // 막은 어느 모니터에서든 호출된 동안에만 깔고, 진하기는 지금 화면 모드의 설정 값을 따릅니다.
+        mode={presence.screenMode}
         status={presence.status}
         levels={presence.levels}
-        isMarkHidden={isVeilOnly}
+        isMarkHidden={isVeilOnly || isSetupActive}
+        isFilmOnCallOnly
       />
       <OperatingWindowMark target={operating.target} />
     </main>

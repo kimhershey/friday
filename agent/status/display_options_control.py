@@ -46,12 +46,18 @@ class DisplayOptionsControl:
         if arguments.mark_monitor is not None:
             self._director.set_mark_monitor(arguments.mark_monitor)
 
+        # 4) 판과 기능 창을 늘 다른 창 위에 둘지.
+        if arguments.panels_on_top is not None:
+            self._director.set_panels_on_top(arguments.panels_on_top)
+
         data = self._read()
         logger.info(
-            "표시 창의 설정을 바꿨습니다 (over_fullscreen=%s, capture_included=%s, mark_monitor=%s)",
+            "표시 창의 설정을 바꿨습니다 "
+            "(over_fullscreen=%s, capture_included=%s, mark_monitor=%s, panels_on_top=%s)",
             data.over_fullscreen,
             data.capture_included,
             data.mark_monitor.value,
+            data.panels_on_top,
         )
         return data
 
@@ -61,4 +67,5 @@ class DisplayOptionsControl:
             over_fullscreen=director.over_fullscreen,
             capture_included=not director.is_capture_excluded,
             mark_monitor=director.mark_monitor,
+            panels_on_top=director.are_panels_on_top,
         )

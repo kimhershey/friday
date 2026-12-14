@@ -28,6 +28,21 @@
   max-height: calc(100% - 84px - 64px);
 }
 
+/* 판마다 따로 띄운 작은 창 안에서는 창 전체를 차지한다. 창의 크기는 내용의 크기라, 높이는 모니터의 크기에서 센다(HostedFrame이 --frd-avail-height를 내려 줌). 그림자는 창 밖이라 그리지 않는다. */
+.hosted {
+  position: relative;
+  top: auto;
+  right: auto;
+  max-width: none;
+  height: min(752px, calc(var(--frd-avail-height, 900px) - 84px - 64px));
+  box-shadow: none;
+}
+
+.hosted.autoHeight {
+  height: auto;
+  max-height: calc(var(--frd-avail-height, 900px) - 84px - 64px);
+}
+
 .window::before,
 .window::after {
   content: "";

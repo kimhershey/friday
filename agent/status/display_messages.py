@@ -25,6 +25,8 @@ _SCREEN_OF_KIND: dict[WindowKind, str] = {
     WindowKind.VEIL: "overlay",
     # 보조 모니터의 화면은 프라이데이 화면과 같은 것을 읽고 다루므로 같은 화면 토큰을 씁니다.
     WindowKind.SIDE: "main",
+    # 판의 창도 프라이데이 화면을 나눠 그린 것이라 같은 화면 토큰을 씁니다.
+    WindowKind.PANEL: "main",
 }
 _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     # 창 안에서는 뒤의 창이 비쳐 보이도록 바탕을 비웁니다.
@@ -34,7 +36,21 @@ _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     WindowKind.VEIL: "veil",
     # 고른 판과 조작 중인 창의 표시만 그립니다.
     WindowKind.SIDE: "side",
+    # 판 하나만 그립니다. 어느 판인지는 주소의 `id`로 알립니다.
+    WindowKind.PANEL: "panel",
 }
+# 판의 창의 이름 앞머리. 뒤에 판의 이름이 붙습니다(panel-chat).
+PANEL_KEY_PREFIX = "panel-"
+
+
+def panel_key(panel_id: str) -> str:
+    """
+    판의 이름으로 창의 이름을 만듭니다.
+
+    @param panel_id: 판의 이름(shared.domain.display.PANEL_WINDOW_IDS)
+    @returns: 창의 이름
+    """
+    return f"{PANEL_KEY_PREFIX}{panel_id}"
 
 
 class WindowOrder(BaseModel):
@@ -69,6 +85,7 @@ class DisplayOrders(BaseModel):
 
     @param windows: 떠 있어야 할 창 모두. 여기에 없는 창은 닫습니다.
     @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 뺄지(UI-10, UI-12)
+    @param are_panels_on_top: 판의 창을 늘 다른 창 위에 둘지(UX-01)
     @param ready_url: 웹 서버가 떴는지 물어보는 주소. 창을 새로 만들기 전에 확인합니다. None이면 확인하지 않습니다.
     """
 
@@ -76,6 +93,7 @@ class DisplayOrders(BaseModel):
 
     windows: tuple[WindowOrder, ...]
     is_capture_excluded: bool = True
+    are_panels_on_top: bool = True
     ready_url: str | None = None
 
 
@@ -98,11 +116,12 @@ class DisplayAddresses:
         """웹 서버가 떴는지 물어보는 주소. 화면 토큰 없이 열립니다."""
         return f"{self._web_base_url}{WEB_READY_PATH}"
 
-    def url_of(self, kind: WindowKind) -> str:
+    def url_of(self, kind: WindowKind, key: str = "") -> str:
         """
         창이 여는 주소를 만듭니다. 웹 서버가 토큰을 확인하고 화면으로 넘깁니다.
 
         @param kind: 창의 종류
+        @param key: 창의 이름. 판의 창은 여기서 어느 판인지 읽습니다.
         @returns: 화면 토큰이 실린 주소. 로그에 남기지 않습니다.
         """
         screen = _SCREEN_OF_KIND[kind]
@@ -110,6 +129,8 @@ class DisplayAddresses:
         view = _VIEW_OF_KIND[kind]
         if view is not None:
             query["view"] = view
+        if kind is WindowKind.PANEL:
+            query["id"] = key.removeprefix(PANEL_KEY_PREFIX)
         token = self._tokens[screen]
         if token is not None:
             query["token"] = token
@@ -125,7 +146,7 @@ class DisplayAddresses:
         return WindowOrder(
             key=window.key,
             kind=window.kind,
-            url=self.url_of(window.kind),
+            url=self.url_of(window.kind, window.key),
             left=window.rect.left,
             top=window.rect.top,
             width=window.rect.width,

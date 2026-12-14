@@ -9,14 +9,17 @@
 - 보조 모니터의 화면은 주 모니터 다음의 모니터 하나를 덮고, 최대화 모드에서만 보입니다. 보조 모니터에 띄울 것을
   골랐고 모니터가 둘 이상일 때만 둡니다(UI-11).
 - 화면을 독점하는 프로그램이 앞에 있으면, 최소화·음성 모드에서는 막과 마크를 띄우지 않습니다.
+- 판마다 창을 따로 띄울 때(UX-01~03)는 프라이데이 화면 대신 판의 창들을 둡니다. 판의 창은 최대화 모드에서만
+  보이고, 주 모니터의 상태 표시 화면이 최대화 모드 내내 마크를 그립니다(막은 호출된 동안에만 화면이 그림).
 창은 감췄을 때도 목록에 둡니다. 미리 만들어 두어야 호출됐을 때 바로 보입니다.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from agent.status.display_messages import panel_key
 from agent.status.ports import DisplayWindow, WindowKind
-from shared.domain.display import MarkMonitor, ScreenMode, SecondaryView
+from shared.domain.display import PANEL_WINDOW_IDS, MarkMonitor, ScreenMode, SecondaryView
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -39,6 +42,7 @@ class DisplayInputs:
     @param monitors: 모니터마다의 자리. 주 모니터가 먼저입니다.
     @param is_fullscreen_busy: 화면을 독점하는 프로그램이 앞에 있는지
     @param secondary: 보조 모니터에 띄울 것(UI-11)
+    @param uses_panel_windows: 판과 기능 창을 저마다 작은 창으로 띄울지(UX-01~03)
     """
 
     mode: ScreenMode
@@ -46,6 +50,7 @@ class DisplayInputs:
     monitors: tuple[ScreenRect, ...]
     is_fullscreen_busy: bool = False
     secondary: SecondaryView = SecondaryView.NONE
+    uses_panel_windows: bool = False
 
 
 def is_called(state: VoiceState, listening: ListeningState | None) -> bool:
@@ -87,16 +92,28 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
     is_held_back = inputs.is_fullscreen_busy and not over_fullscreen and not is_maximized
     shows_overlays = inputs.is_called and not is_held_back
 
-    # 1) 프라이데이 화면: 주 모니터를 덮고 최대화 모드에서만 보입니다.
+    # 1) 프라이데이 화면: 주 모니터를 덮고 최대화 모드에서만 보입니다. 판마다 창을 따로 띄울 때는
+    #    판의 창들이 그 자리를 대신합니다. 판의 창의 자리는 내용을 듣고 정하므로, 여기서는 모니터만 알립니다.
     primary = inputs.monitors[0]
-    windows = [
-        DisplayWindow(
-            key=SCREEN_WINDOW_KEY,
-            kind=WindowKind.SCREEN,
-            rect=primary,
-            is_visible=is_maximized,
-        )
-    ]
+    if inputs.uses_panel_windows:
+        windows = [
+            DisplayWindow(
+                key=panel_key(panel_id),
+                kind=WindowKind.PANEL,
+                rect=primary,
+                is_visible=is_maximized,
+            )
+            for panel_id in PANEL_WINDOW_IDS
+        ]
+    else:
+        windows = [
+            DisplayWindow(
+                key=SCREEN_WINDOW_KEY,
+                kind=WindowKind.SCREEN,
+                rect=primary,
+                is_visible=is_maximized,
+            )
+        ]
 
     # 2) 보조 모니터의 화면: 띄울 것을 골랐고 모니터가 더 있으면, 주 모니터 다음의 모니터에 둡니다.
     has_side_monitor = len(inputs.monitors) > _SIDE_MONITOR_INDEX
@@ -111,14 +128,18 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
         )
 
     # 3) 상태 표시 화면: 모니터마다 하나. 최대화 모드의 주 모니터는 프라이데이 화면이 대신 그립니다.
+    #    판마다 창을 따로 띄울 때는 프라이데이 화면이 없으므로, 주 모니터의 상태 표시 화면을 최대화 모드
+    #    내내 띄워 마크를 그리게 합니다.
     for index, monitor in enumerate(inputs.monitors):
         is_primary = index == 0
+        is_mark_of_maximized = is_primary and is_maximized
+        is_visible = inputs.uses_panel_windows if is_mark_of_maximized else shows_overlays
         windows.append(
             DisplayWindow(
                 key=overlay_key(index),
                 kind=WindowKind.OVERLAY if is_primary else WindowKind.VEIL,
                 rect=monitor,
-                is_visible=shows_overlays and not (is_primary and is_maximized),
+                is_visible=is_visible,
             )
         )
     return tuple(windows)

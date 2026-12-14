@@ -1,6 +1,6 @@
 /**
  * @file Panel.tsx
- * @description 주 화면의 판 하나의 틀입니다. 제목 줄과 모서리 꺾쇠를 그립니다.
+ * @description 주 화면의 판 하나의 틀입니다. 제목 줄과 모서리 꺾쇠를 그립니다. 판을 따로 띄운 창에서는 제목 줄이 창을 옮기는 손잡이입니다.
  * @module common/components/panel/Panel
  */
 
@@ -26,7 +26,8 @@ type PanelProps = {
 export function Panel({ titleId, title, aside, children }: PanelProps): ReactNode {
   return (
     <section className={styles.panel} aria-labelledby={titleId} data-solid>
-      <div className={styles.header}>
+      {/* 판을 따로 띄운 창에서는 제목 줄을 잡아 창을 옮깁니다(UX-02). */}
+      <div className={styles.header} data-window-drag>
         <h2 id={titleId} className={styles.title}>
           {title}
         </h2>

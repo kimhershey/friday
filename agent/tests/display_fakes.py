@@ -20,6 +20,8 @@ class FakeWindows:
         self.is_broken = False
         # 화면 캡처에서 뺄지를 바꾸라고 받은 값.
         self.capture_excluded: list[bool] = []
+        # 판의 창을 늘 위에 둘지를 바꾸라고 받은 값.
+        self.panels_on_top: list[bool] = []
 
     def start(self) -> None:
         self.is_started = True
@@ -31,6 +33,9 @@ class FakeWindows:
 
     def set_capture_excluded(self, is_excluded: bool) -> None:
         self.capture_excluded.append(is_excluded)
+
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        self.panels_on_top.append(is_on_top)
 
     def close(self) -> None:
         self.is_closed = True

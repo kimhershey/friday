@@ -7,10 +7,12 @@
 import "server-only";
 
 import type { WindowPosition } from "@/common/hooks/useWindowDrag";
+import type { HostPlace } from "@/common/lib/hostWindow";
 import { requestBackendJson } from "@/common/server/backendClient";
 import type { BackendResult } from "@/common/types/backend";
 
 const WINDOW_POSITIONS_PATH = "/settings/window-positions";
+const WINDOW_PLACES_PATH = "/settings/window-positions/places";
 
 /**
  * 기억해 둔 창의 자리를 묻습니다.
@@ -40,4 +42,23 @@ export function saveWindowPosition(
  */
 export function clearWindowPositions(): Promise<BackendResult> {
   return requestBackendJson("DELETE", WINDOW_POSITIONS_PATH);
+}
+
+/**
+ * 판마다 따로 띄운 창을 옮긴 자리를 묻습니다(UX-02).
+ * @returns {Promise<BackendResult>} 창의 이름마다의 자리
+ */
+export function fetchWindowPlaces(): Promise<BackendResult> {
+  return requestBackendJson("GET", WINDOW_PLACES_PATH);
+}
+
+/**
+ * 따로 띄운 창 하나를 옮긴 자리를 기억시킵니다(UX-02).
+ * @param {string} windowName - 확인된 창의 이름(백엔드의 이름)
+ * @param {HostPlace} place - 확인된 자리
+ * @returns {Promise<BackendResult>} 바꾼 뒤의 자리들
+ */
+export function saveWindowPlace(windowName: string, place: HostPlace): Promise<BackendResult> {
+  const path = `${WINDOW_PLACES_PATH}/${encodeURIComponent(windowName)}`;
+  return requestBackendJson("PUT", path, { body: place });
 }

@@ -33,12 +33,14 @@ class DisplayOptionsView(_Schema):
     @param over_fullscreen: 화면을 독점하는 프로그램(게임, 발표) 위에도 막과 마크를 띄우는지
     @param capture_included: 막과 마크의 창이 화면 캡처와 녹화에 찍히는지
     @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
+    @param panels_on_top: 판과 기능 창을 늘 다른 창 위에 두는지(UX-01)
     """
 
     availability: DisplayOptionsAvailability
     over_fullscreen: bool | None = None
     capture_included: bool | None = None
     mark_monitor: MarkMonitor | None = None
+    panels_on_top: bool | None = None
 
 
 class DisplayOptionsBody(_Schema):
@@ -48,3 +50,4 @@ class DisplayOptionsBody(_Schema):
     over_fullscreen: StrictBool | None = None
     capture_included: StrictBool | None = None
     mark_monitor: MarkMonitor | None = None
+    panels_on_top: StrictBool | None = None

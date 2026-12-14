@@ -10,7 +10,12 @@ from fastapi import APIRouter, Depends, Request
 
 from backend.app.core.security import require_web_service_token
 from backend.app.schemas.errors import ErrorResponse
-from backend.app.schemas.window_positions import WindowPosition, WindowPositionsView
+from backend.app.schemas.window_positions import (
+    WindowPlace,
+    WindowPlacesView,
+    WindowPosition,
+    WindowPositionsView,
+)
 from backend.app.services.window_position_service import WindowPositionService
 
 router = APIRouter(
@@ -36,6 +41,20 @@ async def get_window_positions(service: ServiceDependency) -> WindowPositionsVie
     return await service.read()
 
 
+@router.get("/places")
+async def get_window_places(service: ServiceDependency) -> WindowPlacesView:
+    """판마다 따로 띄운 창을 옮긴 자리를 답합니다(UX-02)."""
+    return await service.read_places()
+
+
+@router.put("/places/{window}", responses={404: {"model": ErrorResponse}})
+async def move_window_place(
+    window: str, body: WindowPlace, service: ServiceDependency
+) -> WindowPlacesView:
+    """따로 띄운 창 하나를 옮긴 자리를 기억합니다(UX-02)."""
+    return await service.move_place(window, body)
+
+
 @router.put("/{window}", responses={404: {"model": ErrorResponse}})
 async def move_window(
     window: str, body: WindowPosition, service: ServiceDependency
@@ -46,5 +65,5 @@ async def move_window(
 
 @router.delete("")
 async def reset_window_positions(service: ServiceDependency) -> WindowPositionsView:
-    """기억해 둔 자리를 모두 지워, 창이 처음 자리에 뜨게 합니다."""
+    """기억해 둔 자리를 모두(한 화면 안의 자리와 따로 띄운 창의 자리) 지워, 창이 처음 자리에 뜨게 합니다."""
     return await service.reset()

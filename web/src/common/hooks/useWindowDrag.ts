@@ -34,6 +34,15 @@ const NUDGE_STEPS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, NUDGE_STEP],
 };
 
+/**
+ * 화살표 키가 창을 옮기는 거리를 읽습니다.
+ * @param {string} key - 누른 키
+ * @returns {readonly [number, number] | null} 가로와 세로로 옮길 거리(px). 화살표 키가 아니면 null
+ */
+export function nudgeStepOf(key: string): readonly [number, number] | null {
+  return Object.hasOwn(NUDGE_STEPS, key) ? NUDGE_STEPS[key] : null;
+}
+
 export type WindowPosition = {
   x: number;
   y: number;

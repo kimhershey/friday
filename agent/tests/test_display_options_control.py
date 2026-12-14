@@ -35,7 +35,10 @@ async def test_the_first_values_are_the_ones_the_director_started_with() -> None
 
     # 화면 캡처는 "뺄지"가 아니라 "넣을지"로 알립니다.
     assert data == DisplayOptionsData(
-        over_fullscreen=True, capture_included=False, mark_monitor=MarkMonitor.PRIMARY
+        over_fullscreen=True,
+        capture_included=False,
+        mark_monitor=MarkMonitor.PRIMARY,
+        panels_on_top=True,
     )
 
 
@@ -51,6 +54,18 @@ async def test_only_the_given_items_change() -> None:
     )
     # 화면 캡처를 건드리지 않았으면 창을 띄우는 쪽에도 알리지 않습니다.
     assert windows.capture_excluded == []
+
+
+async def test_keeping_panels_on_top_can_be_turned_off() -> None:
+    windows = FakeWindows()
+    director = _director(windows)
+    control = DisplayOptionsControl(director)
+
+    changed = await control.change(DisplayOptionsSetArguments(panels_on_top=False))
+
+    assert not changed.panels_on_top
+    assert windows.panels_on_top == [False]
+    assert await control.status(NoArguments()) == changed
 
 
 async def test_including_in_captures_reaches_the_windows() -> None:

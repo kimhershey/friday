@@ -83,6 +83,7 @@ def build_display_director(settings: AgentSettings) -> DisplayDirector | None:
         ),
         is_capture_excluded=display.capture_excluded,
         restart_seconds=display.restart_seconds,
+        are_panels_on_top=display.panels_on_top,
         command=display.command,
     )
     if windows is None:
@@ -96,6 +97,8 @@ def build_display_director(settings: AgentSettings) -> DisplayDirector | None:
         mark_monitor=display.mark_monitor,
         # 판 밖의 클릭을 넘기지 못하면 보조 모니터를 통째로 막게 되므로 띄우지 않습니다.
         shows_side=display.click_through_enabled,
+        uses_panel_windows=display.panel_windows_enabled,
+        are_panels_on_top=display.panels_on_top,
         survey_seconds=display.survey_seconds,
         hide_delay_seconds=display.hide_delay_seconds,
     )

@@ -5,12 +5,14 @@
  */
 
 import type { WindowPosition } from "@/common/hooks/useWindowDrag";
+import type { HostPlace } from "@/common/lib/hostWindow";
 import { JSON_HEADERS, parseResult, requestJson } from "@/common/services/bffClient";
 import type { ApiResult } from "@/common/types/api";
-import { parseWindowPositions } from "@/features/hud/lib/windowPositions";
-import type { WindowPositions } from "@/features/hud/types/windowPositions";
+import { parseWindowPlaces, parseWindowPositions } from "@/features/hud/lib/windowPositions";
+import type { WindowPlacesMap, WindowPositions } from "@/features/hud/types/windowPositions";
 
 const WINDOW_POSITIONS_API_PATH = "/api/settings/window-positions";
+const WINDOW_PLACES_API_PATH = "/api/settings/window-places";
 
 /**
  * 기억해 둔 창의 자리를 가져옵니다.
@@ -42,4 +44,27 @@ export async function requestSaveWindowPosition(
 export async function requestResetWindowPositions(): Promise<ApiResult<WindowPositions>> {
   const init = { method: "DELETE" };
   return parseResult(await requestJson(WINDOW_POSITIONS_API_PATH, init), parseWindowPositions);
+}
+
+/**
+ * 판마다 따로 띄운 창을 옮긴 자리를 가져옵니다(UX-02).
+ * @returns {Promise<ApiResult<WindowPlacesMap>>} 창의 이름마다의 자리 또는 오류 코드
+ */
+export async function requestWindowPlaces(): Promise<ApiResult<WindowPlacesMap>> {
+  return parseResult(await requestJson(WINDOW_PLACES_API_PATH), parseWindowPlaces);
+}
+
+/**
+ * 따로 띄운 창 하나를 옮긴 자리를 기억시킵니다(UX-02).
+ * @param {string} windowName - 창의 이름(백엔드의 이름)
+ * @param {HostPlace} place - 옮긴 자리(실제 화소, 모든 모니터를 잇는 좌표)
+ * @returns {Promise<ApiResult<WindowPlacesMap>>} 바꾼 뒤의 자리들 또는 오류 코드
+ */
+export async function requestSaveWindowPlace(
+  windowName: string,
+  place: HostPlace,
+): Promise<ApiResult<WindowPlacesMap>> {
+  const path = `${WINDOW_PLACES_API_PATH}/${encodeURIComponent(windowName)}`;
+  const init = { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(place) };
+  return parseResult(await requestJson(path, init), parseWindowPlaces);
 }

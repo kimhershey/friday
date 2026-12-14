@@ -87,5 +87,29 @@ FLOATING_WINDOW_NAMES: frozenset[str] = frozenset(
     {MENU_WINDOW_NAME, *(window.value for window in FeatureWindow)}
 )
 
-# 창의 자리로 받는 값의 한도(CSS 화소). 화면 밖의 값은 화면이 띄울 때 안으로 맞춥니다.
+# 판마다 따로 띄우는 작은 창의 이름(UX-01~03). 웹의 판 이름(common/lib/screenView.ts)과 짝을 이룹니다.
+# - system, recent, chat: 시스템 판, 최근 수행 판, 대화 판
+# - dock: 메뉴와 최소화 단추
+# - notices: 알림 판과 승인 판
+# - float: 메뉴와 기능 창(한 번에 하나)
+# - setup: 첫 설정 화면
+PANEL_WINDOW_IDS: tuple[str, ...] = (
+    "system",
+    "recent",
+    "chat",
+    "dock",
+    "notices",
+    "float",
+    "setup",
+)
+
+# 자리를 기억하는 창의 이름: 메뉴와 기능 창들, 그리고 판들. float 창은 그 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
+PLACED_WINDOW_NAMES: frozenset[str] = FLOATING_WINDOW_NAMES | (
+    frozenset(PANEL_WINDOW_IDS) - {"float"}
+)
+
+# 창의 자리로 받는 값의 한도. 화면 밖의 값은 띄울 때 안으로 맞춥니다.
+# 판마다 창을 따로 띄울 때의 자리는 모든 모니터를 잇는 좌표(실제 화소)라, 주 모니터의 왼쪽이나 위에 있는
+# 모니터에서는 음수입니다.
 WINDOW_POSITION_MAX = 20_000
+WINDOW_POSITION_MIN = -WINDOW_POSITION_MAX

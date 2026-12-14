@@ -890,12 +890,13 @@ export const en: LocaleStrings = {
           primary: "Main monitor",
           second: "Monitor 2",
         },
+        panelsOnTop: "Keep panels and windows above other windows",
         overFullscreen: "Show over full-screen programs",
         captureIncluded: "Include in screen capture",
         unknown: "Unknown",
         unavailable: {
-          host_offline: "The host agent is not connected, so the monitor for the mark, showing over full-screen programs and screen capture cannot be read right now.",
-          unsupported: "The host agent is running without the veil and mark windows, so the monitor for the mark, showing over full-screen programs and screen capture are not used.",
+          host_offline: "The host agent is not connected, so the monitor for the mark, keeping panels above other windows, showing over full-screen programs and screen capture cannot be read right now.",
+          unsupported: "The host agent is running without the veil and mark windows, so the monitor for the mark, keeping panels above other windows, showing over full-screen programs and screen capture are not used.",
         },
         notices: {
           request_failed: "Could not reach the web server. Please try again shortly.",

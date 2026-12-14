@@ -173,4 +173,18 @@ describe("screenPathOf", () => {
     expect(screenPathOf("overlay", "side")).toBe("/overlay");
     expect(screenPathOf("overlay", "//example.com")).toBe("/overlay");
   });
+
+  it("판 하나만 그리는 보기에는 아는 판의 이름을 함께 싣습니다", () => {
+    expect(screenPathOf("main", "panel", "chat")).toBe("/?view=panel&id=chat");
+    expect(screenPathOf("main", "panel", "float")).toBe("/?view=panel&id=float");
+  });
+
+  it("판의 이름이 없거나 모르는 이름이면 그 보기를 버립니다", () => {
+    expect(screenPathOf("main", "panel")).toBe("/");
+    expect(screenPathOf("main", "panel", "calculator")).toBe("/");
+    expect(screenPathOf("main", "panel", "chat&x=1")).toBe("/");
+    expect(screenPathOf("overlay", "panel", "chat")).toBe("/overlay");
+    // 다른 보기에는 판의 이름을 싣지 않습니다.
+    expect(screenPathOf("main", "window", "chat")).toBe("/?view=window");
+  });
 });

@@ -39,6 +39,8 @@ class DisplayDirector:
         is_capture_excluded: bool = True,
         mark_monitor: MarkMonitor = MarkMonitor.PRIMARY,
         shows_side: bool = True,
+        uses_panel_windows: bool = False,
+        are_panels_on_top: bool = True,
         survey_seconds: float,
         hide_delay_seconds: float,
         clock: Callable[[], float] = time.monotonic,
@@ -51,6 +53,8 @@ class DisplayDirector:
         @param is_capture_excluded: 막과 마크의 창을 화면 캡처에서 빼 두었는지. 창을 띄우는 쪽에 준 처음 값과 같아야 합니다.
         @param mark_monitor: 마크와 프라이데이 화면을 띄울 모니터
         @param shows_side: 보조 모니터의 화면을 띄울 수 있는지. 판 밖의 클릭을 넘기지 못하면 띄우지 않습니다.
+        @param uses_panel_windows: 판과 기능 창을 저마다 작은 창으로 띄울지(UX-01~03)
+        @param are_panels_on_top: 판의 창을 늘 다른 창 위에 두는지. 창을 띄우는 쪽에 준 처음 값과 같아야 합니다.
         @param survey_seconds: 모니터의 구성과 화면을 독점하는 프로그램을 살피는 간격
         @param hide_delay_seconds: 호출이 끝난 뒤 막과 마크의 창을 감추기까지 두는 시간. 상태 사이의 깜빡임을 막습니다.
         @param clock: 흐른 시간을 재는 시계
@@ -62,6 +66,8 @@ class DisplayDirector:
         self._is_capture_excluded = is_capture_excluded
         self._mark_monitor = mark_monitor
         self._shows_side = shows_side
+        self._uses_panel_windows = uses_panel_windows
+        self._are_panels_on_top = are_panels_on_top
         self._survey_seconds = survey_seconds
         self._hide_delay_seconds = hide_delay_seconds
         self._clock = clock
@@ -85,6 +91,11 @@ class DisplayDirector:
     def mark_monitor(self) -> MarkMonitor:
         """마크와 프라이데이 화면을 띄울 모니터."""
         return self._mark_monitor
+
+    @property
+    def are_panels_on_top(self) -> bool:
+        """판과 기능 창을 늘 다른 창 위에 두는지(UX-01)."""
+        return self._are_panels_on_top
 
     def blocks_automatic_screen(self) -> bool:
         """
@@ -112,6 +123,17 @@ class DisplayDirector:
         """
         self._is_capture_excluded = is_excluded
         self._windows.set_capture_excluded(is_excluded)
+        # 떠 있는 창이 같아도 주문을 다시 보내, 이미 만든 창에도 입히게 합니다.
+        self._shown = None
+
+    def set_panels_on_top(self, is_on_top: bool) -> None:
+        """
+        판과 기능 창을 늘 다른 창 위에 둘지를 바꿉니다(UX-01).
+
+        @param is_on_top: 늘 위에 두면 True
+        """
+        self._are_panels_on_top = is_on_top
+        self._windows.set_panels_on_top(is_on_top)
         # 떠 있는 창이 같아도 주문을 다시 보내, 이미 만든 창에도 입히게 합니다.
         self._shown = None
 
@@ -159,6 +181,7 @@ class DisplayDirector:
             monitors=arrange_monitors(self._monitors, self._mark_monitor),
             is_fullscreen_busy=self._is_fullscreen_busy,
             secondary=secondary if self._shows_side else SecondaryView.NONE,
+            uses_panel_windows=self._uses_panel_windows,
         )
         plan = plan_windows(inputs, over_fullscreen=self._over_fullscreen)
 
