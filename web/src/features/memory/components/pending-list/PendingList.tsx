@@ -3,7 +3,7 @@
  * @description 기억 창(FW-02)의 확인 대기 탭 — 외부 자료에서 나온 기억을 쓰기로 하거나 지웁니다.
  * @module features/memory/components/pending-list/PendingList
  *
- * 지우기는 기억 목록과 같이 한 번 더 눌러 확인합니다. 안내 글은 늘 보이고 카드 목록만 스크롤됩니다.
+ * 지우기는 기억 목록과 같이 한 번 더 눌러 확인합니다. 안내 글은 늘 보이고 카드 목록만 기억 목록과 같은 높이 안에서 스크롤됩니다.
  */
 
 "use client";

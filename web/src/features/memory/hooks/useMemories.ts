@@ -15,7 +15,6 @@ import {
   requestMemoryConfirm,
   requestMemoryDelete,
   requestMemoryEdit,
-  requestMemoryLimitSave,
   requestMemorySettingSave,
   requestMemorySettings,
 } from "@/features/memory/services/memoryClient";
@@ -47,8 +46,6 @@ export type MemoriesView = {
   remove: (memoryId: string) => Promise<void>;
   /** 기억 설정 한 항목을 바꿉니다. */
   changeSetting: (key: MemorySettingKey, value: boolean) => Promise<void>;
-  /** 기억 최대 건수를 바꿉니다. 바꿨으면 true */
-  changeLimit: (maxCount: number) => Promise<boolean>;
 };
 
 /**
@@ -159,30 +156,5 @@ export function useMemories(): MemoriesView {
     [applySettings],
   );
 
-  const changeLimit = useCallback(
-    async (maxCount: number): Promise<boolean> => {
-      const result = await requestMemoryLimitSave(maxCount);
-      if (isMountedRef.current) {
-        setNoticeCode(result.ok ? null : result.code);
-      }
-      applySettings(result);
-      // 한도를 낮추면 넘는 기억이 버려지므로 목록과 건수를 다시 가져옵니다.
-      await refresh();
-      return result.ok;
-    },
-    [applySettings, refresh],
-  );
-
-  return {
-    board,
-    settings,
-    isLoading,
-    noticeCode,
-    add,
-    edit,
-    confirm,
-    remove,
-    changeSetting,
-    changeLimit,
-  };
+  return { board, settings, isLoading, noticeCode, add, edit, confirm, remove, changeSetting };
 }

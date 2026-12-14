@@ -1,4 +1,4 @@
-/* 기억 목록 탭: 거르기 줄(종류, 찾기, 기억 추가)과 기억 줄(시안 WMemory의 .rc, .sr). 거르기 줄은 고정하고 목록만 스크롤된다. */
+/* 기억 목록 탭: 거르기 줄(종류, 찾기, 기억 추가)과 기억 줄(시안 WMemory의 .rc, .sr). 거르기 줄은 고정하고 목록만 여덟 줄 높이 안에서 스크롤된다. */
 
 .section {
   flex: 1 1 auto;
@@ -39,10 +39,12 @@
   margin-top: 8px;
 }
 
-/* 창의 남은 높이까지만 보이고 넘으면 목록 안에서 스크롤된다. 창이 아주 낮아도 세 줄은 보인다. */
+/* 여덟 줄 높이까지만 보이고 넘으면 목록 안에서 스크롤된다. 창을 키워도 더 길어지지 않고, 창이 낮으면 남은 높이까지 줄어들되 세 줄은 보인다. */
 .list {
-  flex: 1 1 0;
-  min-height: 132px;
+  flex: 0 1 auto;
+  /* 목록의 윗줄 1px을 더해 여덟 줄이 잘리지 않게 한다. */
+  max-height: calc(var(--memory-list-rows, 8) * var(--memory-row-height, 50px) + 1px);
+  min-height: calc(3 * var(--memory-row-height, 50px));
   margin: 8px 0 0;
   padding: 0 6px 0 0;
   list-style: none;
@@ -63,7 +65,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--memory-row-height, 50px);
   padding: 6px 0;
   border-top: 1px solid var(--frd-line-soft);
 }

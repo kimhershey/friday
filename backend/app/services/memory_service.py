@@ -5,7 +5,7 @@
 
 자동으로 기억하기와 대답에 쓰기는 따로 끌 수 있습니다. 외부 자료를 읽은 턴에서 나온 기억은
 신뢰 안 함으로 넣어, 사용자가 확인하기 전까지 대답에 쓰지 않습니다.
-넣을 수 있는 최대 건수는 기억 설정에 두고, 넘으면 자동으로 뽑은 기억부터 버립니다.
+넣을 수 있는 최대 건수는 기억 설정에 두고, 넘으면 오래된 기억부터 버립니다.
 """
 
 import logging
@@ -111,7 +111,7 @@ class MemoryService:
         """
         기억 설정에서 적은 항목만 바꿉니다.
 
-        최대 건수를 지금 건수보다 낮추면 넘는 기억을 바로 버립니다.
+        최대 건수를 지금 건수보다 낮추면 넘는 기억을 오래된 것부터 바로 버립니다.
         """
         evicted = 0
         async with session_scope(self._session_factory) as session:
@@ -122,7 +122,7 @@ class MemoryService:
                 await repository.set(_AUTO_USE_KEY, body.auto_use)
             if body.max_count is not None:
                 await repository.set(_MAX_COUNT_KEY, body.max_count)
-                evicted = await MemoryRepository(session).evict_over_limit(max_count=body.max_count)
+                evicted = await MemoryRepository(session).evict_oldest(max_count=body.max_count)
         if evicted:
             # 기억의 글은 로그에 남기지 않고 건수만 남깁니다.
             logger.info("최대 건수를 낮춰 기억 %d건을 버렸습니다", evicted)
@@ -177,7 +177,7 @@ class MemoryService:
             )
             if row is None:
                 raise _duplicate()
-            await repository.evict_over_limit(max_count=await self._max_count_in(session))
+            await repository.evict_oldest(max_count=await self._max_count_in(session))
             return _view(row)
 
     async def update_memory(self, memory_id: uuid.UUID, body: MemoryUpdateBody) -> MemoryView:
@@ -253,7 +253,7 @@ class MemoryService:
                 if row is not None:
                     added += 1
             if added:
-                await repository.evict_over_limit(max_count=await self._max_count_in(session))
+                await repository.evict_oldest(max_count=await self._max_count_in(session))
         if added:
             # 기억의 글은 로그에 남기지 않고 건수만 남깁니다.
             logger.info("대화에서 기억 %d건을 넣었습니다 (%s)", added, trust.value)

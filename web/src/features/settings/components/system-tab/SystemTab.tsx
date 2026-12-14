@@ -1,6 +1,6 @@
 /**
  * @file SystemTab.tsx
- * @description 설정 창의 시스템 탭 — 표시 언어를 고르고, 로그인해 둘 프라이데이의 Chrome 창을 띄웁니다(UI-08, WB-06, 시안 WSettings).
+ * @description 설정 창의 시스템 탭 — 표시 언어를 고르고, 로그인해 둘 프라이데이의 Chrome 창을 띄우고, 기억 최대 개수를 정합니다(UI-08, WB-06, CH-05, 시안 WSettings).
  * @module features/settings/components/system-tab/SystemTab
  */
 
@@ -14,7 +14,9 @@ import {
   InfoRow,
   SelectRow,
 } from "@/features/settings/components/setting-row/SettingRow";
+import { MemoryLimitRow } from "@/features/settings/components/system-tab/MemoryLimitRow";
 import { useBrowserWindow } from "@/features/settings/hooks/useBrowserWindow";
+import { useMemoryLimit } from "@/features/settings/hooks/useMemoryLimit";
 import { isLocaleId, LOCALE_IDS, type LocaleId } from "@/i18n/config";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -32,13 +34,14 @@ type SystemTabProps = {
 /**
  * 시스템 탭을 그립니다.
  * @param {SystemTabProps} props - 표시 언어, 상태, 고르는 함수
- * @returns {ReactNode} 표시 언어 줄, 프라이데이 브라우저 줄, 보기만 하는 추론 엔진 설정 줄
+ * @returns {ReactNode} 표시 언어 줄, 프라이데이 브라우저 줄, 기억 최대 개수 줄, 보기만 하는 추론 엔진 설정 줄
  */
 export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps): ReactNode {
   const { strings } = useLocale();
   const labels = strings.settings.system;
   const options = LOCALE_IDS.map((localeId) => ({ value: localeId, label: labels.locales[localeId] }));
   const browser = useBrowserWindow();
+  const memoryLimit = useMemoryLimit();
 
   const change = (value: string): void => {
     if (isLocaleId(value)) {
@@ -68,6 +71,7 @@ export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps):
           {pickLabel(labels.browserNotices, browser.noticeCode, labels.browserNotices.fallback)}
         </p>
       )}
+      <MemoryLimitRow view={memoryLimit} />
       <InfoRow label={labels.engines} value={labels.enginesValue} />
     </>
   );

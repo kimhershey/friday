@@ -229,43 +229,14 @@ async def test_oldest_memories_are_evicted_over_the_limit(db_engine: AsyncEngine
     assert listing.max_count == 2
 
 
-async def test_automatic_memories_are_evicted_before_the_ones_the_user_trusts(
-    db_engine: AsyncEngine,
-) -> None:
-    service = MemoryService(session_factory=create_session_factory(db_engine), default_max_count=3)
-    await service.add_memory(MemoryCreateBody(text="직접 넣은 가장 오래된 기억"))
-    await _add_auto(db_engine, "자동으로 뽑은 오래된 기억")
-    await _add_auto(db_engine, "자동으로 뽑은 새 기억")
-
-    # 한도를 넘기면 더 오래된 직접 넣은 기억이 아니라 자동으로 뽑은 기억이 먼저 나갑니다.
-    await service.add_memory(MemoryCreateBody(text="직접 넣은 새 기억"))
-
-    listing = await service.list_memories()
-    assert [item.text for item in listing.items] == [
-        "직접 넣은 새 기억",
-        "자동으로 뽑은 새 기억",
-        "직접 넣은 가장 오래된 기억",
-    ]
-
-
-async def test_trusted_memories_are_evicted_only_when_they_alone_exceed_the_limit(
-    db_engine: AsyncEngine,
-) -> None:
-    service = MemoryService(session_factory=create_session_factory(db_engine), default_max_count=2)
-    for text in ("직접 넣은 첫째", "직접 넣은 둘째", "직접 넣은 셋째"):
-        await service.add_memory(MemoryCreateBody(text=text))
-
-    listing = await service.list_memories()
-    assert [item.text for item in listing.items] == ["직접 넣은 셋째", "직접 넣은 둘째"]
-
-
-async def test_lowering_the_limit_evicts_the_overflow_at_once(
+async def test_lowering_the_limit_evicts_the_oldest_at_once(
     client: httpx.AsyncClient, db_engine: AsyncEngine
 ) -> None:
-    for number in range(8):
-        await _add_auto(db_engine, f"자동으로 뽑은 기억 {number}")
+    # 직접 넣은 기억이 더 오래됐고, 자동으로 뽑은 기억이 더 새롭습니다.
     for number in range(4):
         await _add(client, f"직접 넣은 기억 {number}")
+    for number in range(8):
+        await _add_auto(db_engine, f"자동으로 뽑은 기억 {number}")
 
     changed = await client.put("/memories/settings", json={"max_count": MEMORY_LIMIT_MIN})
 
@@ -275,10 +246,10 @@ async def test_lowering_the_limit_evicts_the_overflow_at_once(
     assert listing["max_count"] == MEMORY_LIMIT_MIN
     assert listing["total"] == MEMORY_LIMIT_MIN
     kept = {item["text"] for item in listing["items"]}
-    # 직접 넣은 기억은 모두 남고, 자동으로 뽑은 기억은 오래된 둘이 나갑니다.
-    assert {f"직접 넣은 기억 {number}" for number in range(4)} <= kept
-    assert "자동으로 뽑은 기억 0" not in kept
-    assert "자동으로 뽑은 기억 1" not in kept
+    # 누가 넣었는지는 가리지 않고 오래된 둘이 나갑니다.
+    assert "직접 넣은 기억 0" not in kept
+    assert "직접 넣은 기억 1" not in kept
+    assert {f"자동으로 뽑은 기억 {number}" for number in range(8)} <= kept
 
     # 한도를 다시 올려도 버린 기억은 돌아오지 않고, 올린 한도까지 새로 넣을 수 있습니다.
     raised = await client.put("/memories/settings", json={"max_count": MEMORY_LIMIT_MIN + 1})

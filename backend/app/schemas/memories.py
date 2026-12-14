@@ -100,7 +100,7 @@ class MemorySettingsBody(_Schema):
     """
     기억 설정을 바꾸는 요청. 적은 항목만 바꿉니다.
 
-    @param max_count: 넣을 수 있는 최대 건수. 지금 건수보다 낮추면 넘는 기억을 바로 버립니다.
+    @param max_count: 넣을 수 있는 최대 건수. 지금 건수보다 낮추면 넘는 기억을 오래된 것부터 바로 버립니다.
     """
 
     auto_save: bool | None = None

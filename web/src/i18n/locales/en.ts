@@ -419,17 +419,6 @@ export const en: LocaleStrings = {
       autoSave: "Remember from conversations automatically",
       autoUse: "Use memories in answers",
     },
-    limit: {
-      label: "Maximum number of memories",
-      unit: "items",
-      save: "Save",
-      note: "Over the limit, automatic memories are removed oldest first. Memories you added or confirmed are removed last.",
-      range: "Enter a number from {min} to {max}.",
-      confirm:
-        "{count} of the {total} memories will be removed. Automatic memories go first, oldest first, and removed memories cannot be restored.",
-      confirmSave: "Really lower it",
-      keep: "Keep it",
-    },
     count: "{total} / {max} · Answers use the most recent memories first",
     tabsLabel: "Tabs of the memory window",
     tabs: {
@@ -1022,6 +1011,24 @@ export const en: LocaleStrings = {
       },
       engines: "Inference engine and model settings",
       enginesValue: "Set by environment variables · view only",
+      memoryLimit: {
+        label: "Maximum number of memories",
+        hint: "{total} memories are stored now. Over the limit, the oldest are removed first.",
+        hintUnknown: "Over the limit, the oldest memories are removed first.",
+        unit: "items",
+        save: "Save",
+        range: "Enter a number from {min} to {max}.",
+        confirm:
+          "{count} of the {total} memories will be removed, oldest first. Memories you added yourself go too if they are old, and removed memories cannot be restored.",
+        confirmSave: "Really lower it",
+        keep: "Keep it",
+        notices: {
+          request_failed: "Could not reach the web server. Try again in a moment.",
+          backend_unreachable: "Could not reach the backend. Check that it is running.",
+          validation_failed: "A value is not valid.",
+          fallback: "Could not change the maximum number of memories.",
+        },
+      },
       browser: "Friday browser",
       browserHint:
         "A sign-in window for the Chrome Friday uses for the web. Your usual Chrome sign-ins are not carried over, so sign in here only to the sites you need (Google included), then close the window. Sign-ins are kept. Friday cannot use the browser while this window is open.",

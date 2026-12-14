@@ -32,7 +32,7 @@ class MemorySource(StrEnum):
 # 대답에 쓸 수 있는 신뢰 구분. 신뢰 안 함은 사용자가 확인하기 전까지 모델에 보내지 않습니다.
 RECALLABLE_TRUSTS: frozenset[MemoryTrust] = frozenset({MemoryTrust.AUTO, MemoryTrust.TRUSTED})
 
-# 기억 최대 건수의 처음 값. 기억 창에서 바꿀 수 있고, 넘으면 자동으로 뽑은 기억을 오래된 것부터 버립니다.
+# 기억 최대 건수의 처음 값. 설정 창에서 바꿀 수 있고, 넘으면 오래된 것부터 버립니다.
 MEMORY_LIMIT_DEFAULT = 200
 
 # 기억 최대 건수로 정할 수 있는 범위.
