@@ -1,11 +1,11 @@
 """
 @file ui_settings_service.py
-@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도)을 맡습니다(UI-08, UI-12, UI-20).
+@description service 계층 — 설정 창에서 바꾸는 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도, 판의 바탕 진하기)을 맡습니다(UI-08, UI-12, UI-20, UX-01).
 @module backend.app.services.ui_settings_service
 
 값은 settings 테이블에 두고, 바뀌면 상태 전달 서비스로 열려 있는 모든 화면(주 화면, 오버레이)에 알립니다.
 저장된 값이 없으면 테마는 어두운 주황, 표시 언어는 환경변수(FRIDAY_LOCALE)의 값, 움직임은 운영체제의 설정을 따르고,
-막의 투명도는 최소화·음성 모드 80퍼센트, 최대화 모드 86퍼센트입니다.
+막의 투명도는 최소화·음성 모드 80퍼센트, 최대화 모드 86퍼센트입니다. 판의 바탕 진하기는 고른 적이 없으면 테마의 값을 따릅니다.
 """
 
 import logging
@@ -24,6 +24,8 @@ from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.ui import (
     DEFAULT_MAXIMIZED_VEIL,
     DEFAULT_MINIMIZED_VEIL,
+    PANEL_OPACITY_MAX,
+    PANEL_OPACITY_MIN,
     VEIL_TRANSPARENCY_MAX,
     VEIL_TRANSPARENCY_MIN,
     MotionChoice,
@@ -38,6 +40,7 @@ _LOCALE_KEY = "ui.locale"
 _MOTION_KEY = "ui.motion"
 _MINIMIZED_VEIL_KEY = "ui.veil_minimized"
 _MAXIMIZED_VEIL_KEY = "ui.veil_maximized"
+_PANEL_OPACITY_KEY = "ui.panel_opacity"
 
 
 def _read_theme(stored: Any) -> ThemeChoice:
@@ -74,6 +77,16 @@ def _read_veil(stored: Any, default: int) -> int:
     return stored
 
 
+def _read_panel_opacity(stored: Any) -> int | None:
+    """저장된 값을 판의 바탕 진하기로 읽습니다. 없거나 범위 밖이면 None(테마의 값을 따름)입니다."""
+    # bool은 int의 한 갈래라 따로 거릅니다.
+    if not isinstance(stored, int) or isinstance(stored, bool):
+        return None
+    if not PANEL_OPACITY_MIN <= stored <= PANEL_OPACITY_MAX:
+        return None
+    return stored
+
+
 class UiSettingsService:
     """화면 설정 서비스."""
 
@@ -105,6 +118,7 @@ class UiSettingsService:
                 minimized=_read_veil(stored.get(_MINIMIZED_VEIL_KEY), DEFAULT_MINIMIZED_VEIL),
                 maximized=_read_veil(stored.get(_MAXIMIZED_VEIL_KEY), DEFAULT_MAXIMIZED_VEIL),
             ),
+            panel_opacity=_read_panel_opacity(stored.get(_PANEL_OPACITY_KEY)),
         )
 
     async def update_settings(self, body: UiSettingsBody) -> UiSettingsView:
@@ -126,6 +140,8 @@ class UiSettingsService:
                 await repository.set(_MINIMIZED_VEIL_KEY, body.veil.minimized)
             if body.veil is not None and body.veil.maximized is not None:
                 await repository.set(_MAXIMIZED_VEIL_KEY, body.veil.maximized)
+            if body.panel_opacity is not None:
+                await repository.set(_PANEL_OPACITY_KEY, body.panel_opacity)
 
         view = await self.get_settings()
         # 나중에 붙는 화면도 받도록 지금 값으로 남깁니다.

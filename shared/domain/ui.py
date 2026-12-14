@@ -37,3 +37,8 @@ VEIL_TRANSPARENCY_MAX = 100
 # 고른 적이 없을 때의 막의 투명도(UI-10, 시안 WSettings): 최소화·음성 모드와 최대화 모드.
 DEFAULT_MINIMIZED_VEIL = 80
 DEFAULT_MAXIMIZED_VEIL = 86
+
+# 판의 바탕 진하기(퍼센트)로 고를 수 있는 범위(UX-01). 100이면 뒤가 비치지 않습니다.
+# 고른 적이 없으면 테마가 정한 값(어두운 테마 92, 밝은 테마 86)을 따릅니다.
+PANEL_OPACITY_MIN = 40
+PANEL_OPACITY_MAX = 100

@@ -884,6 +884,7 @@ export const en: LocaleStrings = {
         maximized: "Veil transparency in maximized mode",
       },
       veilPercent: "{value}%",
+      panelOpacity: "Panel background opacity",
       display: {
         markMonitor: "Monitor for the mark",
         markMonitors: {

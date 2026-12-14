@@ -19,7 +19,7 @@ import { useLocale } from "@/i18n/useLocale";
  * @returns {(data: unknown) => void} 받은 설정을 입히는 함수
  */
 export function useUiSettingsReceiver(): (data: unknown) => void {
-  const { setChoice, setMotionChoice, setVeil } = useTheme();
+  const { setChoice, setMotionChoice, setVeil, setPanelOpacity } = useTheme();
   const { setLocale } = useLocale();
 
   return useCallback(
@@ -31,8 +31,9 @@ export function useUiSettingsReceiver(): (data: unknown) => void {
       setChoice(settings.theme);
       setMotionChoice(settings.motion);
       setVeil(settings.veil);
+      setPanelOpacity(settings.panelOpacity);
       setLocale(settings.locale);
     },
-    [setChoice, setMotionChoice, setVeil, setLocale],
+    [setChoice, setMotionChoice, setVeil, setPanelOpacity, setLocale],
   );
 }

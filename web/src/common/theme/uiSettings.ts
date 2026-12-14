@@ -1,10 +1,11 @@
 /**
  * @file uiSettings.ts
- * @description 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도)의 모양과 그것을 읽는 함수입니다. 서버, 제공자, 설정 창이 함께 씁니다.
+ * @description 화면 설정(테마, 표시 언어, 움직임 줄이기, 막의 투명도, 판의 바탕 진하기)의 모양과 그것을 읽는 함수입니다. 서버, 제공자, 설정 창이 함께 씁니다.
  * @module common/theme/uiSettings
  */
 
 import { isMotionChoice, type MotionChoice } from "@/common/theme/motion";
+import { isPanelOpacity, parsePanelOpacity } from "@/common/theme/panelOpacity";
 import { isThemeChoice, type ThemeChoice } from "@/common/theme/themes";
 import { parseVeil, sanitizeVeilPatch, type VeilTransparency } from "@/common/theme/veil";
 import { isLocaleId, type LocaleId } from "@/i18n/config";
@@ -21,11 +22,17 @@ export type UiSettings = {
   motion: MotionChoice;
   /** 화면 모드마다의 막의 투명도(퍼센트) */
   veil: VeilTransparency;
+  /** 판의 바탕 진하기(퍼센트). 고른 적이 없으면 null이고 테마의 값을 따릅니다. */
+  panelOpacity: number | null;
 };
 
-/** 화면 설정에서 바꿀 항목. 막의 투명도는 바꿀 모드만 적습니다. */
-export type UiSettingsPatch = Partial<Omit<UiSettings, "veil">> & {
+/** 판의 바탕 진하기를 주고받을 때의 항목 이름. 백엔드(backend/app/schemas/ui_settings.py)와 같습니다. */
+const PANEL_OPACITY_FIELD = "panel_opacity";
+
+/** 화면 설정에서 바꿀 항목. 막의 투명도는 바꿀 모드만 적습니다. 판의 바탕 진하기는 고른 값만 적습니다. */
+export type UiSettingsPatch = Partial<Omit<UiSettings, "veil" | "panelOpacity">> & {
   veil?: Partial<VeilTransparency>;
+  panelOpacity?: number;
 };
 
 /**
@@ -42,10 +49,11 @@ export function parseUiSettings(data: unknown): UiSettings | null {
     return null;
   }
   const veil = parseVeil((data as Record<string, unknown>).veil);
-  if (veil === null) {
+  const panelOpacity = parsePanelOpacity((data as Record<string, unknown>)[PANEL_OPACITY_FIELD]);
+  if (veil === null || panelOpacity === null) {
     return null;
   }
-  return { theme, locale, motion, veil };
+  return { theme, locale, motion, veil, panelOpacity: panelOpacity.value };
 }
 
 /**
@@ -68,6 +76,10 @@ export function sanitizeUiSettingsPatch(body: Record<string, unknown>): UiSettin
       patch.motion = value;
       continue;
     }
+    if (name === PANEL_OPACITY_FIELD && isPanelOpacity(value)) {
+      patch.panelOpacity = value;
+      continue;
+    }
     const veil = name === "veil" ? sanitizeVeilPatch(value) : null;
     if (veil !== null) {
       patch.veil = veil;
@@ -76,4 +88,17 @@ export function sanitizeUiSettingsPatch(body: Record<string, unknown>): UiSettin
     return null;
   }
   return Object.keys(patch).length === 0 ? null : patch;
+}
+
+/**
+ * 바꿀 항목을 백엔드에 보낼 모양으로 바꿉니다. 브라우저와 웹 서버가 같은 모양을 씁니다.
+ * @param {UiSettingsPatch} patch - 바꿀 항목
+ * @returns {Record<string, unknown>} 요청의 본문
+ */
+export function toUiSettingsBody(patch: UiSettingsPatch): Record<string, unknown> {
+  const { panelOpacity, ...rest } = patch;
+  if (panelOpacity === undefined) {
+    return rest;
+  }
+  return { ...rest, [PANEL_OPACITY_FIELD]: panelOpacity };
 }

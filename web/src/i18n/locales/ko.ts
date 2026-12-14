@@ -880,6 +880,7 @@ export const ko = {
         maximized: "최대화 모드의 막 투명도",
       },
       veilPercent: "{value}%",
+      panelOpacity: "판의 바탕 진하기",
       display: {
         markMonitor: "마크를 띄울 모니터",
         markMonitors: {
