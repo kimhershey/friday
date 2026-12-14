@@ -23,6 +23,15 @@ export function switchTone(state: SwitchState): RowTone {
 }
 
 /**
+ * 자동 시작이 꺼져 있는 것이 확인됐는지 봅니다. 마지막 확인의 안내에서 "PC를 켜면 바로 시작합니다"를 뺄지 고르는 데 씁니다.
+ * @param {StartupStatus | null} status - 자동 시작의 상태. 아직 읽지 못했으면 null
+ * @returns {boolean} 꺼져 있다고 읽었으면 true. 켜져 있거나 읽지 못했으면 false
+ */
+export function isAutostartOff(status: StartupStatus | null): boolean {
+  return status !== null && status.autostart === "off";
+}
+
+/**
  * Windows의 설정을 켜고 끌 수 있는지 봅니다. 호스트 에이전트가 읽은 값이 있을 때만 됩니다.
  * @param {StartupStatus | null} status - 자동 시작의 상태. 아직 읽지 못했으면 null
  * @param {SwitchState} state - 그 설정의 상태

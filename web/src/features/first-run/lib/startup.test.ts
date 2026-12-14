@@ -11,7 +11,7 @@ import {
   sanitizeStartupBody,
   toStartupBody,
 } from "@/features/first-run/lib/startupParse";
-import { canSwitch, switchTone } from "@/features/first-run/lib/startupView";
+import { canSwitch, isAutostartOff, switchTone } from "@/features/first-run/lib/startupView";
 import type { StartupStatus } from "@/features/first-run/types/startup";
 
 const READY_JSON = {
@@ -84,5 +84,15 @@ describe("canSwitch", () => {
     expect(canSwitch(READY, READY.autoLogin)).toBe(false);
     expect(canSwitch({ ...READY, availability: "unsupported" }, "on")).toBe(false);
     expect(canSwitch(null, "on")).toBe(false);
+  });
+});
+
+describe("isAutostartOff", () => {
+  it("꺼져 있다고 읽었을 때만 참이다", () => {
+    expect(isAutostartOff({ ...READY, autostart: "off" })).toBe(true);
+    expect(isAutostartOff(READY)).toBe(false);
+    // 읽지 못했으면 꺼졌다고 단정하지 않습니다.
+    expect(isAutostartOff({ ...READY, autostart: "unknown" })).toBe(false);
+    expect(isAutostartOff(null)).toBe(false);
   });
 });

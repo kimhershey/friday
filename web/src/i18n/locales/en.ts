@@ -1878,6 +1878,8 @@ export const en: LocaleStrings = {
       noChatModel:
         "The chat slot has no model. FRIDAY cannot answer until you import a model and put it in the slot.",
       note: "After you start, FRIDAY goes down to the tray and waits. From then on it starts with the PC, without a login. Say “Friday” and the mark appears in the middle of the main monitor.",
+      noteWithoutAutostart:
+        "After you start, FRIDAY goes down to the tray and waits. Say “Friday” and the mark appears in the middle of the main monitor.",
       start: "Start",
       starting: "Starting",
     },
