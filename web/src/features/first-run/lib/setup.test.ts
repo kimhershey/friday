@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseSetupStatus } from "@/features/first-run/lib/setupParse";
+import { parseSetupCompletion, parseSetupStatus } from "@/features/first-run/lib/setupParse";
 import {
   chatModelTone,
   checkTone,
@@ -141,5 +141,21 @@ describe("모델 세기", () => {
     expect(chatModelTone(null)).toBe("warn");
     expect(speechModelTone("ready")).toBe("ok");
     expect(speechModelTone("stopped")).toBe("warn");
+  });
+});
+
+describe("parseSetupCompletion", () => {
+  it("마친 시각을 읽는다", () => {
+    expect(parseSetupCompletion({ completed_at: null })).toEqual({ completedAt: null });
+    expect(parseSetupCompletion({ completed_at: "2026-12-05T09:00:00+00:00" })).toEqual({
+      completedAt: "2026-12-05T09:00:00+00:00",
+    });
+  });
+
+  it("모양이 다르면 받지 않는다", () => {
+    // 마쳤는지 알 수 없는 답을 "아직"으로 잘못 읽지 않습니다.
+    expect(parseSetupCompletion(null)).toBeNull();
+    expect(parseSetupCompletion({})).toBeNull();
+    expect(parseSetupCompletion({ completed_at: 1 })).toBeNull();
   });
 });

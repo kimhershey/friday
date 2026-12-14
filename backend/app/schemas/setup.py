@@ -146,3 +146,13 @@ class SetupStatusResponse(_Schema):
     completed_at: datetime | None
     pc: PcChecks
     models: SetupModels
+
+
+class SetupCompletionResponse(_Schema):
+    """
+    첫 설정을 마쳤는지. 화면을 처음 그릴 때 첫 설정 화면을 열지 고르는 데 씁니다.
+
+    @param completed_at: 첫 설정을 마친 시각. 아직 마치지 않았으면 None
+    """
+
+    completed_at: datetime | None

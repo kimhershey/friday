@@ -16,7 +16,7 @@ import {
   formatGigabytesFromMb,
   hasChatModel,
 } from "@/features/first-run/lib/setupView";
-import { switchTone } from "@/features/first-run/lib/startupView";
+import { isAutostartOff, switchTone } from "@/features/first-run/lib/startupView";
 import { WAKE_TRIAL_TARGET } from "@/features/first-run/types/audio";
 import type { SetupStatus } from "@/features/first-run/types/setup";
 import type { StartupStatus } from "@/features/first-run/types/startup";
@@ -67,6 +67,8 @@ export function ConfirmStep(props: ConfirmStepProps): ReactNode {
     return t(`firstRun.confirm.startupStates.${startup.autostart}`, { mode });
   };
   const startupTone = startup === null ? "muted" : switchTone(startup.autostart);
+  // 자동 시작을 껐으면 "PC를 켜면 바로 시작합니다"라는 말을 뺀 안내를 보입니다.
+  const noteText = isAutostartOff(startup) ? labels.noteWithoutAutostart : labels.note;
 
   return (
     <div>
@@ -74,7 +76,7 @@ export function ConfirmStep(props: ConfirmStepProps): ReactNode {
       <SetupRow label={labels.models} value={modelsText} tone={modelsTone} />
       <SetupRow label={labels.startup} value={startupText()} tone={startupTone} />
       {!hasChatModel(models) && <p className={styles.warning}>{labels.noChatModel}</p>}
-      <p className={styles.note}>{labels.note}</p>
+      <p className={styles.note}>{noteText}</p>
       <div className={styles.actions}>
         <button
           type="button"

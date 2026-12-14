@@ -22,6 +22,7 @@ from backend.app.schemas.setup import (
     GpuCheck,
     OsCheck,
     PcChecks,
+    SetupCompletionResponse,
     SetupModels,
     SetupStatusResponse,
     SpeechModelState,
@@ -209,6 +210,17 @@ class SetupService:
         return SetupStatusResponse(
             completed_at=_parse_completed_at(completed_value), pc=pc, models=models
         )
+
+    async def read_completion(self) -> SetupCompletionResponse:
+        """
+        첫 설정을 마쳤는지만 읽습니다. DB만 보고 바깥(음성 서버, Chrome, 저장소)에는 묻지 않아,
+        음성 서버가 떠 있지 않아 점검이 늦을 때에도 곧바로 답합니다.
+
+        @returns: 첫 설정을 마친 시각
+        """
+        async with session_scope(self._session_factory) as session:
+            completed_value = await SettingsRepository(session).get(SETUP_COMPLETED_SETTING_KEY)
+        return SetupCompletionResponse(completed_at=_parse_completed_at(completed_value))
 
     async def complete(self) -> SetupStatusResponse:
         """
