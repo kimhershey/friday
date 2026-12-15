@@ -1,12 +1,13 @@
 """
 @file bundled.py
-@description 설치 파일 만들기 — 내려받은 PostgreSQL과 llama-server에서 필요한 파일만 런타임 패키지에 옮깁니다.
+@description 설치 파일 만들기 — 내려받은 PostgreSQL과 llama-server에서 필요한 파일만, 호출어 모델은 그대로 런타임 패키지에 옮깁니다.
 @module deploy.package.bundled
 """
 
+import shutil
 from pathlib import PurePosixPath
 
-from deploy.package.components import CUDA_RUNTIME, LLAMA_SERVER, POSTGRES
+from deploy.package.components import CUDA_RUNTIME, LLAMA_SERVER, POSTGRES, WAKE_MODEL
 from deploy.package.context import BuildContext
 from deploy.package.download import PackageBuildError, extract, fetch
 
@@ -38,6 +39,8 @@ _LLAMA_SERVER_PROGRAM = "llama-server.exe"
 _LIBRARY_SUFFIX = ".dll"
 _PROGRAM_SUFFIX = ".exe"
 _LICENSE_PREFIX = "license"
+# faster-whisper가 모델의 폴더에서 읽는, 꼭 있어야 하는 파일.
+_WAKE_MODEL_WEIGHTS = "model.bin"
 
 
 def choose_postgres_file(path: PurePosixPath) -> PurePosixPath | None:
@@ -118,3 +121,24 @@ async def stage_llama(context: BuildContext) -> None:
     if not (target / _LLAMA_SERVER_PROGRAM).is_file():
         raise PackageBuildError(f"llama.cpp의 묶음에 {_LLAMA_SERVER_PROGRAM}이 없습니다.")
     context.say(f"llama-server {LLAMA_SERVER.version}의 파일 {count}개를 옮겼습니다.")
+
+
+async def stage_wake_model(context: BuildContext) -> None:
+    """
+    호출어를 가리는 Whisper 모델의 파일을 받아 런타임 패키지에 둡니다.
+
+    처음 켰을 때 모델을 내려받는 동안(몇 분) 호출어를 듣지 못하는 일이 없게 합니다.
+
+    @param context: 빌드의 환경
+    @raises PackageBuildError: 받지 못했거나 체크섬이 다를 때, 모델의 가중치 파일이 없을 때
+    """
+    downloads = context.work_dir / _DOWNLOADS_FOLDER / WAKE_MODEL.folder
+    target = context.layout.wake_model / WAKE_MODEL.folder
+    target.mkdir(parents=True, exist_ok=True)
+    # 파일마다 받아 체크섬을 확인한 뒤 모델의 폴더에 옮깁니다.
+    for component in WAKE_MODEL.files:
+        shutil.copyfile(fetch(component, downloads), target / component.file_name)
+
+    if not (target / _WAKE_MODEL_WEIGHTS).is_file():
+        raise PackageBuildError(f"호출어 모델의 {_WAKE_MODEL_WEIGHTS}이 없습니다.")
+    context.say(f"호출어 모델 {WAKE_MODEL.name}의 파일 {len(WAKE_MODEL.files)}개를 옮겼습니다.")

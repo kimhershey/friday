@@ -106,8 +106,10 @@ def build_phrase_recognizer(wake: AgentWakeSettings) -> WhisperPhraseRecognizer:
     @param wake: 호출어 설정
     @returns: 인식기
     """
+    # 설치 파일에 함께 담긴 모델이 있으면 그 폴더를 읽어, 처음 켰을 때도 내려받지 않고 바로 듣습니다.
+    bundled = wake.bundled_model_dir
     options = PhraseModelOptions(
-        model=wake.model,
+        model=wake.model if bundled is None else str(bundled),
         device=wake.model_device,
         compute_type=wake.model_compute_type,
         cpu_threads=wake.model_cpu_threads,

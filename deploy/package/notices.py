@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from email.parser import HeaderParser
 from pathlib import Path
 
-from deploy.package.components import DOWNLOADED_COMPONENTS
+from deploy.package.components import DOWNLOADED_COMPONENTS, WAKE_MODEL
 from deploy.package.context import BuildContext
 
 PROJECT_NAME = "FRIDAY"
@@ -190,6 +190,9 @@ def render_notices(
     for component in DOWNLOADED_COMPONENTS:
         lines.append(f"  {component.name} {component.version} — {component.license}")
         lines.append(f"    {component.homepage}")
+    # 함께 담은 모델(호출어를 가리는 Whisper 모델).
+    lines.append(f"  {WAKE_MODEL.name} {WAKE_MODEL.version} — {WAKE_MODEL.license}")
+    lines.append(f"    {WAKE_MODEL.homepage}")
     lines += [
         "",
         "Python packages (runtime\\python\\Lib\\site-packages)",

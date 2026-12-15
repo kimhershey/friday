@@ -83,6 +83,9 @@ _BUNDLED_POSTGRES = "pgsql/bin"
 _BUNDLED_LLAMA = "llama"
 _BUNDLED_NODE = "node"
 _LLAMA_SERVER_PROGRAM = "llama-server"
+# 함께 설치된 호출어 모델: 런타임 폴더의 wake-model 아래, 모델의 이름으로 된 폴더에 놓입니다.
+_BUNDLED_WAKE_MODEL = "wake-model"
+_WAKE_MODEL_WEIGHTS = "model.bin"
 _NODE_PROGRAM = "node"
 
 
@@ -375,6 +378,22 @@ class AgentWakeSettings(FridaySettings):
     def resolved_model_cache_dir(self) -> Path:
         """저장소 루트 기준으로 푼, 내려받은 모델을 두는 폴더."""
         return resolve_project_path(self.model_cache_dir)
+
+    @property
+    def bundled_model_dir(self) -> Path | None:
+        """
+        설치 파일에 함께 담긴 호출어 모델의 폴더. 이것이 있으면 내려받지 않고 바로 읽습니다.
+
+        모델을 이름(small 등)으로 적었고, 그 이름의 모델이 설치 폴더에 있을 때만 돌려줍니다.
+        모델의 폴더를 직접 적었거나 저장소를 받아 그대로 돌릴 때는 None입니다.
+        """
+        is_bare_name = Path(self.model).name == self.model
+        if not is_bare_name:
+            return None
+        directory = bundled_directory(f"{_BUNDLED_WAKE_MODEL}/{self.model}")
+        if directory is None or not (directory / _WAKE_MODEL_WEIGHTS).is_file():
+            return None
+        return directory
 
 
 class AgentAudioSettings(FridaySettings):

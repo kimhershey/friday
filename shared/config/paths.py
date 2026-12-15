@@ -8,7 +8,7 @@
 
 - `FRIDAY_DATA_DIR`: 데이터 폴더. `.env`와 `var/`(로그, Data Storage, 내장 DB)가 여기에 놓입니다.
   프로그램 폴더와 따로 두어, 새 판을 깔거나 지워도 데이터가 남습니다.
-- `FRIDAY_RUNTIME_DIR`: 함께 설치된 런타임 폴더(Node.js, PostgreSQL, llama-server).
+- `FRIDAY_RUNTIME_DIR`: 함께 설치된 런타임 폴더(Node.js, PostgreSQL, llama-server, 호출어 모델).
 - `FRIDAY_LAUNCHER_PATH`: 실행 파일의 위치. 로그온하면 시작하는 작업이 이 파일을 띄웁니다.
 """
 

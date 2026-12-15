@@ -12,7 +12,7 @@ import pytest
 
 from deploy.package.__main__ import PART_NAMES, choose_parts, read_project_version
 from deploy.package.bundled import choose_llama_file, choose_postgres_file
-from deploy.package.components import DOWNLOADED_COMPONENTS, Component
+from deploy.package.components import DOWNLOADED_COMPONENTS, WAKE_MODEL, Component
 from deploy.package.download import PackageBuildError, extract, fetch, sha256_of
 from deploy.package.installer import installer_name
 from deploy.package.launcher import file_version
@@ -25,6 +25,7 @@ from deploy.package.notices import (
 from deploy.package.stage import find_local_settings, is_app_file
 from deploy.package.vcruntime import choose_runtime_folder, copy_missing_libraries
 from shared.config.paths import PROJECT_ROOT
+from shared.config.settings import AgentWakeSettings
 
 # ── 코드 고르기 ──────────────────────────────────────────────
 
@@ -133,6 +134,17 @@ def test_components_are_pinned_with_https_and_sha256() -> None:
         assert component.file_name.endswith(".zip")
 
 
+def test_wake_model_is_pinned_and_named_like_the_default_model() -> None:
+    # 함께 담는 폴더 이름이 기본 모델 이름과 같아야 에이전트가 찾습니다.
+    assert WAKE_MODEL.folder == AgentWakeSettings.model_fields["model"].default
+    names = {file.file_name for file in WAKE_MODEL.files}
+    assert {"model.bin", "config.json", "tokenizer.json", "vocabulary.txt"} <= names
+    for file in WAKE_MODEL.files:
+        assert file.url.startswith("https://huggingface.co/")
+        assert WAKE_MODEL.version in file.url
+        assert len(file.sha256) == 64
+
+
 # ── 내려받기와 풀기 ──────────────────────────────────────────
 
 
@@ -207,6 +219,7 @@ def test_parts_run_in_build_order() -> None:
     assert choose_parts(skip=["llama", "installer"], only=[])[-1] == "compile"
     assert choose_parts(skip=[], only=["installer", "launcher"]) == ["launcher", "installer"]
     assert PART_NAMES.index("vcruntime") > PART_NAMES.index("llama")
+    assert PART_NAMES.index("wake-model") < PART_NAMES.index("installer")
     assert PART_NAMES[-1] == "installer"
 
 
@@ -265,6 +278,8 @@ def test_notices_list_every_package_and_bundled_program() -> None:
     for component in DOWNLOADED_COMPONENTS:
         assert component.name in text
         assert component.version in text
+    assert WAKE_MODEL.name in text
+    assert WAKE_MODEL.license in text
 
 
 # ── Visual C++ 런타임 ────────────────────────────────────────

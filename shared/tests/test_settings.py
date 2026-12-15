@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from shared.config.settings import (
     AgentStatusSettings,
+    AgentWakeSettings,
     BackendEndpointSettings,
     BackupSettings,
     DatabaseServerSettings,
@@ -228,6 +229,37 @@ def test_bundled_programs_are_the_defaults_when_installed_together(
     server = DatabaseServerSettings(_env_file=None)
     assert server.bin_dir == runtime / "pgsql/bin"
     assert server.is_managed is True
+
+
+def test_bundled_wake_model_is_found_by_the_model_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _bundle(tmp_path, "wake-model/small/model.bin")
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(runtime))
+    monkeypatch.delenv("FRIDAY_AGENT_WAKE_MODEL", raising=False)
+
+    assert AgentWakeSettings(_env_file=None).bundled_model_dir == runtime / "wake-model/small"
+    # 다른 이름의 모델은 담겨 있지 않으니 내려받습니다.
+    assert AgentWakeSettings(_env_file=None, model="base").bundled_model_dir is None
+    # 모델의 폴더를 직접 적으면 그 폴더를 씁니다.
+    own = str(tmp_path / "own" / "small")
+    assert AgentWakeSettings(_env_file=None, model=own).bundled_model_dir is None
+
+
+def test_wake_model_folder_without_weights_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _bundle(tmp_path, "wake-model/small/config.json")
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(runtime))
+    monkeypatch.delenv("FRIDAY_AGENT_WAKE_MODEL", raising=False)
+
+    assert AgentWakeSettings(_env_file=None).bundled_model_dir is None
+
+
+def test_no_runtime_folder_means_no_bundled_wake_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FRIDAY_RUNTIME_DIR", raising=False)
+
+    assert AgentWakeSettings(_env_file=None).bundled_model_dir is None
 
 
 def test_configured_locations_win_over_bundled_programs(

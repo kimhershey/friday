@@ -25,7 +25,7 @@ import tomllib
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
-from deploy.package.bundled import stage_llama, stage_postgres
+from deploy.package.bundled import stage_llama, stage_postgres, stage_wake_model
 from deploy.package.context import BuildContext
 from deploy.package.download import PackageBuildError
 from deploy.package.installer import build_installer
@@ -87,6 +87,7 @@ PARTS: tuple[tuple[str, Part], ...] = (
     ("node", stage_node),
     ("postgres", stage_postgres),
     ("llama", stage_llama),
+    ("wake-model", stage_wake_model),
     ("vcruntime", stage_vc_runtime),
     ("launcher", build_launchers),
     ("licenses", _licenses),

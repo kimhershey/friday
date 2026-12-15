@@ -11,19 +11,23 @@ import asyncio
 import wave
 from pathlib import Path
 
+import pytest
 from pydantic import SecretStr
 
 from agent.settings import AgentSettings
 from agent.tests.sound_fakes import FakeProgramVolumes, FakeStreams
 from agent.tests.voice_fakes import FakeLink, until
+from agent.voice import assembly
 from agent.voice.assembly import (
     Voice,
+    build_phrase_recognizer,
     build_sound_ducker,
     build_voice,
     build_wake_probe_rules,
 )
 from agent.wake.silero_speech_detector import VAD_SAMPLE_RATE, WINDOW_SAMPLES
 from agent.wake.wake_phrase import DEFAULT_WAKE_FORMS
+from agent.wake.whisper_phrase_recognizer import PhraseModelOptions
 from shared.config.settings import (
     AgentAudioSettings,
     AgentBackendLinkSettings,
@@ -254,3 +258,30 @@ async def test_the_built_ducker_writes_its_record_where_the_settings_say(tmp_pat
     await ducker.aclose()
     assert volumes.levels["music"] == 0.8
     assert not state_path.exists()
+
+
+def _built_model_name(monkeypatch: pytest.MonkeyPatch, wake: AgentWakeSettings) -> str:
+    """조립한 인식기가 읽을 모델을 돌려줍니다. 인식기는 만들기만 하고 모델은 읽지 않습니다."""
+    seen: list[PhraseModelOptions] = []
+    monkeypatch.setattr(assembly, "WhisperPhraseRecognizer", seen.append)
+    build_phrase_recognizer(wake)
+    return seen[0].model
+
+
+def test_recognizer_reads_the_wake_model_installed_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "runtime" / "wake-model" / "small"
+    folder.mkdir(parents=True)
+    (folder / "model.bin").write_bytes(b"")
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(tmp_path / "runtime"))
+
+    assert _built_model_name(monkeypatch, AgentWakeSettings(model="small")) == str(folder)
+
+
+def test_recognizer_downloads_the_named_model_without_a_bundled_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FRIDAY_RUNTIME_DIR", raising=False)
+
+    assert _built_model_name(monkeypatch, AgentWakeSettings(model="small")) == "small"
