@@ -42,10 +42,7 @@ export function isHeard(devices: AudioDevices): boolean {
  * @param {boolean} hasHeard - 이 마이크로 충분히 큰 소리가 한 번이라도 들어왔는지
  * @returns {MicrophoneState} 마이크의 상태
  */
-export function microphoneState(
-  devices: AudioDevices | null,
-  hasHeard: boolean,
-): MicrophoneState {
+export function microphoneState(devices: AudioDevices | null, hasHeard: boolean): MicrophoneState {
   if (devices === null) {
     return "checking";
   }
@@ -96,16 +93,8 @@ export function deviceOptions(names: string[], current: string): string[] {
   return [current, ...names];
 }
 
-/** 이 상태에서 듣기로 바뀌면 호출어를 알아들은 것입니다. 생각 중은 이름만 부른 말을 확인한 뒤입니다. */
-const WAKE_ORIGINS: ReadonlySet<VoiceState> = new Set<VoiceState>([
-  "idle",
-  "thinking",
-]);
-
 /**
  * 음성 상태가 바뀔 때 호출어를 알아들은 횟수를 셉니다. 기다리다가 듣기로 바뀌면 알아들은 것입니다.
- * 듣는 중에 이름만 다시 부르면 생각 중을 거쳐 듣기로 돌아오므로 그것도 셉니다.
- * 답을 말한 뒤의 후속 대기(말하는 중 → 듣기)는 세지 않습니다.
  * @param {number} count - 지금까지 센 횟수
  * @param {VoiceState | null} previous - 앞의 음성 상태
  * @param {VoiceState | null} next - 바뀐 음성 상태
@@ -116,12 +105,7 @@ export function nextWakeCount(
   previous: VoiceState | null,
   next: VoiceState | null,
 ): number {
-  // 1) 듣기로 바뀐 것이 아니면 세지 않습니다.
-  if (next !== "listening" || previous === null) {
-    return count;
-  }
-  // 2) 기다림이나 이름만 부른 말을 확인한 뒤에서 온 듣기만 셉니다.
-  const isWake = WAKE_ORIGINS.has(previous);
+  const isWake = previous === "idle" && next === "listening";
   if (!isWake) {
     return count;
   }
