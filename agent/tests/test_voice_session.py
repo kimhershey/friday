@@ -438,6 +438,19 @@ async def test_utterance_result_needs_no_action(voice: _Voice) -> None:
     assert voice.link.kinds() == [KIND_VOICE_LISTENING]
 
 
+async def test_hearing_only_the_call_name_starts_listening(voice: _Voice) -> None:
+    await voice.microphone.hear(_QUIET)
+    voice.link.clear()
+
+    # 백엔드가 부르는 이름만 들었다고 하면 호출로 보고 그 뒤의 말을 듣습니다.
+    result = UtteranceResult(utterance_id="u1", outcome=UtteranceOutcome.CALLED)
+    await voice.deliver(KIND_UTTERANCE_RESULT, result)
+    await voice.microphone.hear(_SPEECH)
+
+    assert voice.link.kinds(skip=_LEVELS)[:2] == [KIND_VOICE_LISTENING, KIND_UTTERANCE_START]
+    assert voice.session.listening_state is ListeningState.LISTENING
+
+
 async def test_microphone_is_ignored_while_disconnected(voice: _Voice) -> None:
     voice.link.is_connected = False
 

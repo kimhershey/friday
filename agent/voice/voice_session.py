@@ -39,6 +39,7 @@ from shared.domain.voice import (
     LevelSource,
     ListeningState,
     SpeechEndReason,
+    UtteranceOutcome,
 )
 from shared.protocol.envelope import Envelope
 from shared.protocol.host_link import (
@@ -440,8 +441,12 @@ class VoiceSession:
     async def _on_utterance_result(
         self, payload: UtteranceResult, _envelope: Envelope, _channel: LinkChannel
     ) -> None:
-        # 말을 넘긴 뒤에는 이미 대기로 돌아와 있어 따로 할 일이 없습니다. 기록만 남깁니다.
+        # 말을 넘긴 뒤에는 이미 대기로 돌아와 있습니다. 결과는 기록만 남깁니다.
         logger.debug("넘긴 말의 결과: %s", payload.outcome)
+        if payload.outcome is not UtteranceOutcome.CALLED:
+            return
+        # 부르는 이름만 들렸으면 호출로 봅니다. 응답음을 내고 그 뒤의 말을 듣습니다.
+        await self.call()
 
     # ── 재생의 진행(PlaybackListener) ───────────────────────────
 

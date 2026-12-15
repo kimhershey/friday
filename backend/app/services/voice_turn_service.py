@@ -75,6 +75,7 @@ from backend.app.services.voice_phrases import (
     answer_command,
     approval_question,
     classify_approval_answer,
+    is_call_only,
     is_stop_command,
     notice_for_error,
     sources_notice,
@@ -666,11 +667,16 @@ class VoiceTurnService:
         if not text:
             await self._reply(utterance, UtteranceOutcome.IGNORED)
             return
+
+        # 3) 부르는 이름만 했으면 모델에 넘기지 않습니다. 에이전트가 응답음을 내고 이어서 듣습니다.
+        if is_call_only(text, call_name=self._settings.call_name):
+            await self._reply(utterance, UtteranceOutcome.CALLED)
+            return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)
         self._not_heard_count = 0
         self._note_heard(text)
 
-        # 3) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
+        # 4) 울리는 알람에 한 대답("일어났어", "5분만 더")은 대화로 넘기지 않고 바로 따릅니다(SC-02).
         #    "그만"도 알람이 울리는 동안에는 알람을 끄라는 말이므로 멈춤 명령보다 먼저 봅니다.
         if self._alarms is not None:
             alarm_notice = await self._alarms.answer_by_voice(text)
@@ -678,17 +684,17 @@ class VoiceTurnService:
                 await self._say_notice(utterance, alarm_notice)
                 return
 
-        # 4) 멈춤 명령은 대화로 넘기지 않습니다. 하던 답은 말이 시작될 때 이미 멈췄습니다(VR-21).
+        # 5) 멈춤 명령은 대화로 넘기지 않습니다. 하던 답은 말이 시작될 때 이미 멈췄습니다(VR-21).
         #    방금 멈춘 턴이 도구를 썼으면 어디까지 했는지도 말합니다(AG-03).
         if is_stop_command(text, call_name=self._settings.call_name):
             await self._say_notice(utterance, stop_notice(_report_of(utterance.interrupted)))
             return
 
-        # 5) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
+        # 6) 앞선 말의 턴이 기록을 마친 뒤에 답을 만듭니다. 대화의 순서가 섞이지 않게 합니다.
         if previous is not None and not previous.done():
             await asyncio.wait([previous])
 
-        # 6) "다시 말해 줘"와 "계속해"는 앞서 한 답을 다시 들려줍니다(VR-13). 이어 말할 것이 없는
+        # 7) "다시 말해 줘"와 "계속해"는 앞서 한 답을 다시 들려줍니다(VR-13). 이어 말할 것이 없는
         #    "계속해"는 보통의 말처럼 모델에 넘깁니다.
         command = answer_command(text, call_name=self._settings.call_name)
         if command is not None and await self._say_again(utterance, command):

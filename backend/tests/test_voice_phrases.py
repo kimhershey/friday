@@ -15,6 +15,7 @@ from backend.app.services.voice_phrases import (
     answer_command,
     approval_question,
     classify_approval_answer,
+    is_call_only,
     is_stop_command,
     notice_for_error,
     source_name,
@@ -46,6 +47,23 @@ def test_short_stop_phrases_are_stop_commands(text: str) -> None:
 )
 def test_sentences_that_only_mention_stopping_go_to_the_model(text: str) -> None:
     assert not is_stop_command(text, call_name=_NAME)
+
+
+@pytest.mark.parametrize(
+    "text", ["프라이데이", "프라이데이?", " 프라이데이. ", "프라이데이, 프라이데이"]
+)
+def test_only_the_call_name_is_a_call(text: str) -> None:
+    assert is_call_only(text, call_name=_NAME)
+
+
+@pytest.mark.parametrize("text", ["", "...", "프라이데이 불 켜 줘", "오늘 날씨 어때?", "프라이"])
+def test_anything_more_than_the_call_name_is_not_a_call(text: str) -> None:
+    assert not is_call_only(text, call_name=_NAME)
+
+
+def test_call_follows_the_configured_call_name() -> None:
+    assert is_call_only("Friday!", call_name="friday")
+    assert not is_call_only("프라이데이", call_name="금요일")
 
 
 def test_stop_command_follows_the_configured_call_name() -> None:

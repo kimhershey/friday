@@ -129,6 +129,8 @@ class UtteranceOutcome(StrEnum):
     ACCEPTED = "accepted"
     # 잡음이거나 알아들은 글이 없어 입력으로 세지 않았습니다.
     IGNORED = "ignored"
+    # 부르는 이름("프라이데이")만 들렸습니다. 모델에 넘기지 않고, 에이전트가 호출로 보고 이어서 듣습니다.
+    CALLED = "called"
 
 
 class SpeechEndReason(StrEnum):

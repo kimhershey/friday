@@ -398,6 +398,28 @@ async def test_noise_is_ignored_without_an_answer(
     assert await _messages(client, conversation_id) == []
 
 
+async def test_only_the_call_name_is_a_call_without_an_answer(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+) -> None:
+    recognizer.results.append(Transcript(text="프라이데이."))
+    conversation_id = await _new_conversation(client)
+
+    await _listening(agent, ListeningState.LISTENING)
+    await _say(agent, "u1")
+
+    # 부르기만 한 말은 모델에 넘기지 않습니다. 에이전트가 호출로 보고 이어서 듣습니다.
+    result = await agent.expect(KIND_UTTERANCE_RESULT)
+    assert result == {"utterance_id": "u1", "outcome": "called"}
+    await app.state.voice_turn_service.drain()
+    assert agent.pending_kinds() == []
+    assert synthesizer.texts == []
+    assert await _messages(client, conversation_id) == []
+
+
 async def test_barge_in_after_the_answer_is_generated_keeps_what_was_spoken(
     app: FastAPI,
     agent: FakeAgentLink,

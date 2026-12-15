@@ -255,6 +255,23 @@ def answer_command(text: str, *, call_name: str) -> AnswerCommand | None:
     return None
 
 
+def is_call_only(text: str, *, call_name: str) -> bool:
+    """
+    알아들은 말이 부르는 이름뿐인지 봅니다. "프라이데이", "프라이데이?", "프라이데이 프라이데이"처럼
+    부르기만 한 말은 모델에 넘기지 않고 호출로 다룹니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름
+    @returns: 부르는 이름 말고 다른 말이 없으면 True
+    """
+    letters = _NOT_LETTERS.sub("", text).lower()
+    name = _NOT_LETTERS.sub("", call_name).lower()
+    # 이름이 한 번도 없으면 호출이 아닙니다. 이름을 모두 떼고 남는 말이 없어야 부르기만 한 말입니다.
+    if not name or name not in letters:
+        return False
+    return letters.replace(name, "") == ""
+
+
 def _command_letters(text: str, *, call_name: str) -> str:
     """명령과 견줄 글을 만듭니다: 빈칸과 문장 부호를 빼고, 앞에 붙은 부르는 이름을 뗍니다."""
     letters = _NOT_LETTERS.sub("", text)
