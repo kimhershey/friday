@@ -39,6 +39,8 @@ class StopReason(StrEnum):
     ENGINE_UNAVAILABLE = "engine_unavailable"
     ENGINE_TIMEOUT = "engine_timeout"
     ENGINE_ERROR = "engine_error"
+    # 사람이 없는 무인 실행에서 허락하지 않은 동작이 거부되어, 남은 일을 하지 않고 멈췄습니다.
+    TOOL_REFUSED = "tool_refused"
 
 
 class FailureClass(StrEnum):

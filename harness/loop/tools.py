@@ -29,6 +29,8 @@ class ToolResult:
     @param is_repeatable: 성공한 뒤에도 같은 인자로 다시 불러 실행해도 되는지. 아무것도 바꾸지 않는 조회와,
         지금 화면이나 페이지에 따라 하는 일이 달라지는 조작(요소 번호로 누르기 따위)만 True입니다.
         False면 같은 턴에서 같은 호출은 실패했을 때만 다시 실행합니다.
+    @param ends_turn: 이 결과로 턴을 멈춰야 하는지. 무인 실행에서 허락하지 않은 동작이 거부되면 True이고,
+        턴 실행기는 남은 도구와 모델 호출을 하지 않고 멈춥니다.
     """
 
     text: str
@@ -37,6 +39,7 @@ class ToolResult:
     trust: Trust = Trust.TRUSTED
     sensitive: bool = False
     is_repeatable: bool = False
+    ends_turn: bool = False
 
 
 class ToolProvider(Protocol):

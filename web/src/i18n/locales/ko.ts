@@ -165,6 +165,7 @@ export const ko = {
       time_limit: "정해진 시간을 넘겨 멈췄습니다.",
       repeated_tool_call: "같은 도구 호출이 되풀이되어 멈췄습니다.",
       tool_format: "모델이 도구 호출의 모양을 지키지 못해 멈췄습니다.",
+      tool_refused: "허락하지 않은 동작이 거부되어 남은 일을 하지 않고 멈췄습니다.",
       context_overflow: "대화가 모델이 읽을 수 있는 길이를 넘었습니다. 새 대화를 시작해 주세요.",
       fallback: "요청을 처리하지 못했습니다.",
     },

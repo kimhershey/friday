@@ -361,7 +361,11 @@ class ToolGatewayService:
             attempt.outcome = ExecutionOutcome.REFUSED
             attempt.result_summary = reason
             attempt.state.refused.append(summary.title)
-            return _error(_REFUSED.format(reason=reason))
+            # 무인 실행은 하나라도 거부되면 남은 일을 하지 않고 멈춥니다. 승인받은 범위를 넘었기 때문입니다.
+            is_unattended = attempt.channel is RequestChannel.UNATTENDED
+            return ToolResult(
+                text=_REFUSED.format(reason=reason), is_error=True, ends_turn=is_unattended
+            )
 
         # 5. 승인: 2·3등급은 사용자의 대답을 받은 뒤에만 수행합니다.
         if needs_approval(decision.grade):

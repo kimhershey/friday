@@ -252,6 +252,8 @@ async def test_unattended_mode_never_asks_and_never_runs_approval_grades(
         ]
 
     assert [result.is_error for result in results] == [False, True, True]
+    # 무인 실행에서 거부한 결과는 턴을 멈추게 합니다. 남은 일을 하지 않습니다.
+    assert [result.ends_turn for result in results] == [False, True, True]
     assert (len(allowed.calls), len(blocked.calls), len(asking.calls)) == (1, 0, 0)
     assert kit.approvals.pending == ()
     outcomes = [record.outcome for record in await kit.records()]

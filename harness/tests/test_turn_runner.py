@@ -327,6 +327,26 @@ async def test_text_from_separate_model_calls_is_shown_on_separate_lines() -> No
     assert result.answer == "지금은 오후 3시입니다."
 
 
+async def test_a_refusal_that_ends_the_turn_stops_the_rest() -> None:
+    refused = ToolResult(
+        text="허락하지 않은 동작이라 하지 않았습니다.", is_error=True, ends_turn=True
+    )
+    tools = _EchoTools(refused)
+    kit = RunnerKit(
+        [_tool_script("write"), text_script("파일을 만들었습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "done.txt를 만들어 줘")
+
+    # 거부된 뒤에는 모델을 다시 부르지 않아, 한 것처럼 답을 지어낼 틈이 없습니다.
+    assert len(kit.engine.requests) == 1
+    assert result.stop_reason is StopReason.TOOL_REFUSED
+    assert result.outcome is not TurnOutcome.COMPLETED
+    assert result.answer == ""
+
+
 async def test_a_call_that_failed_is_run_again() -> None:
     tools = _EchoTools(ToolResult(text="시계를 읽지 못했습니다.", is_error=True))
     kit = RunnerKit(

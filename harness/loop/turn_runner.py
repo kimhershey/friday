@@ -586,6 +586,11 @@ class TurnRunner:
             )
             yield ToolFinished(call_id=call.id, is_error=result.is_error)
 
+            # 허락하지 않은 동작이 거부돼 턴을 멈춰야 하면, 남은 도구와 모델 호출을 하지 않습니다.
+            if result.ends_turn:
+                stop.append(StopReason.TOOL_REFUSED)
+                return
+
     def _leaks_special_token(self, sentence: str) -> bool:
         """답의 문장에 모델의 특수 토큰이 글로 들어 있는지 봅니다. 사용자에게 보이거나 읽히면 안 되는 글입니다."""
         return any(special in sentence for special in self._engine.profile.neutralize)

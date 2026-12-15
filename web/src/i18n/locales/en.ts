@@ -167,6 +167,7 @@ export const en: LocaleStrings = {
       time_limit: "Stopped after the time limit.",
       repeated_tool_call: "Stopped because the same tool call kept repeating.",
       tool_format: "Stopped because the model did not follow the tool call format.",
+      tool_refused: "Stopped without doing the rest because an action that was not allowed was refused.",
       context_overflow: "The conversation is longer than the model can read. Start a new chat.",
       fallback: "The request could not be handled.",
     },

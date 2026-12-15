@@ -202,15 +202,56 @@ async def test_a_command_schedule_runs_with_lookups_only_until_the_user_raises_i
     output = await creator.run(arguments, _CONTEXT)
 
     view = await _only(service)
-    # 조회만 한다는 것과, 바꾸는 일이 필요하면 등급을 올려야 한다는 것을 모델이 알리게 적어 둡니다.
-    assert "조회하는 도구만" in output.text
-    assert "등급을 올려야" in output.text
+    # 조회만 한다는 것과, 바꾸는 일이 필요하면 등급을 정해 다시 만들어야 한다는 것을 알리게 적어 둡니다.
+    assert "조회만 합니다" in output.text
+    assert "grade를 정해 다시 만들어야" in output.text
     assert (view.command, view.title) == ("오늘의 뉴스를 요약해 줘", "오늘의 뉴스를 요약해 줘")
     assert (view.unattended_grade, view.wakes_pc, view.shuts_down_after) == (0, True, False)
     assert (summary.title, summary.target) == ("명령 예약 만들기", "매일 오전 8시")
     assert summary.detail == "오늘의 뉴스를 요약해 줘"
     assert summary.impact is not None
     assert "사람이 없어도" in summary.impact
+    assert "조회(0등급)만" in summary.impact
+
+
+async def test_a_command_schedule_is_approved_with_the_grade_it_needs(
+    creator: CreateScheduleTool, service: ScheduleService
+) -> None:
+    arguments = {
+        "kind": "command",
+        "when": "매일 8시",
+        "command": r"C:\_check에 done.txt를 만들어 줘",
+        "grade": 1,
+    }
+
+    summary = await creator.summarize(arguments)
+    output = await creator.run(arguments, _CONTEXT)
+
+    # 승인 창에 그 시각에 사람 없이 할 범위와, 넘으면 멈춘다는 것이 보입니다.
+    assert summary.impact is not None
+    assert "가벼운 변경(1등급)까지" in summary.impact
+    assert "멈추고" in summary.impact
+    # 승인하면 그 등급으로 저장합니다. 조회만 하는 예약이 아니므로 알림은 붙이지 않습니다.
+    view = await _only(service)
+    assert view.unattended_grade == 1
+    assert "[알림]" not in output.text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"kind": "command", "when": "매일 8시", "command": "정리해 줘", "grade": 3},
+        {"kind": "command", "when": "매일 8시", "command": "정리해 줘", "grade": "2"},
+        {"kind": "alarm", "when": "내일 7시", "grade": 1},
+    ],
+)
+async def test_a_grade_out_of_range_or_on_another_kind_is_refused(
+    creator: CreateScheduleTool, service: ScheduleService, arguments: dict[str, object]
+) -> None:
+    with pytest.raises(ToolError):
+        await creator.run(arguments, _CONTEXT)
+
+    assert (await service.list_schedules()).items == []
 
 
 async def test_the_approval_summary_tells_what_is_set_and_when(

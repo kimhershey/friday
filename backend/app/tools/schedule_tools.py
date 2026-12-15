@@ -34,6 +34,7 @@ from shared.domain.schedule_phrases import parse_time_phrase, say_moment, say_sc
 from shared.domain.schedules import (
     MAX_SCHEDULE_COMMAND_CHARACTERS,
     MAX_SCHEDULE_TITLE_CHARACTERS,
+    MAX_UNATTENDED_GRADE,
     ScheduleKind,
     ScheduleTime,
 )
@@ -108,16 +109,44 @@ def _line(view: ScheduleView, service: ScheduleService) -> str:
     return "- " + " · ".join(parts)
 
 
+def _read_grade(value: Any) -> PermissionGrade:
+    """
+    명령 예약에 허락할 등급을 읽습니다. 비우면 조회만(0등급)입니다.
+
+    @param value: 모델이 적은 값
+    @returns: 0~2등급
+    @raises ToolError: 정수가 아니거나 범위를 벗어났을 때
+    """
+    if value is None:
+        return PermissionGrade.READ
+    is_integer = isinstance(value, int) and not isinstance(value, bool)
+    if not is_integer or not 0 <= value <= MAX_UNATTENDED_GRADE:
+        raise ToolError(f"grade는 0부터 {MAX_UNATTENDED_GRADE}까지의 정수로 적습니다.")
+    return PermissionGrade(value)
+
+
 def _name(view: ScheduleView) -> str:
     """예약을 가리키는 말(예: 알람 "기상")."""
     return f'{_KIND_NAMES[view.kind]} "{view.title}"'
 
 
-# 조회만 허락한 명령 예약을 만들었을 때 모델에 덧붙이는 글. 사용자에게 그대로 알리게 합니다.
+# 명령 예약이 그 시각에 사람 없이 해도 되는 동작의 범위. 승인 창과 모델에 보이는 글입니다.
+_GRADE_SCOPES = {
+    PermissionGrade.READ: "찾아보기와 읽기 같은 조회(0등급)만 합니다",
+    PermissionGrade.LIGHT: (
+        "파일·폴더 만들기와 옮기기, 프로그램 열기 같은 가벼운 변경(1등급)까지 묻지 않고 합니다"
+    ),
+    PermissionGrade.REVERSIBLE: (
+        "셸 명령, 휴지통으로 지우기 같은 되돌릴 수 있는 변경(2등급)까지 묻지 않고 합니다"
+    ),
+}
+# 승인 창에 덧붙이는, 정한 등급을 넘을 때의 동작.
+_OVER_GRADE = "그보다 높은 동작이 필요해지면 그 자리에서 멈추고 하지 못했다고 남깁니다."
+# 조회만 하는 명령 예약을 만들었을 때 모델에 덧붙이는 글. 사용자에게 그대로 알리게 합니다.
 _READ_ONLY_COMMAND = (
-    "[알림] 이 명령 예약은 그 시각에 조회하는 도구만 씁니다. 파일을 만들거나 바꾸기, 프로그램 열기, "
-    "명령 실행처럼 무엇을 바꾸는 일은 하지 않습니다. 시킨 일에 그런 일이 들어 있으면, 예약 창에서 "
-    "이 예약이 쓸 수 있는 등급을 올려야 한다고 사용자에게 알려 주세요."
+    "[알림] 이 명령 예약은 그 시각에 조회만 합니다. 시킨 일에 파일을 만들거나 바꾸기, 프로그램 열기, "
+    "명령 실행처럼 무엇을 바꾸는 일이 들어 있으면 그 시각에 멈춥니다. 그런 일이 필요하면 이 예약을 "
+    "지우고 grade를 정해 다시 만들어야 한다고 사용자에게 알려 주세요."
 )
 
 
@@ -190,7 +219,8 @@ class CreateScheduleTool(Tool):
                 "알람, 타이머, 알림, 명령 예약을 만듭니다. kind는 alarm(대답할 때까지 울리는 알람과 타이머), "
                 "reminder(그 시각에 할 일을 알려 줌), command(그 시각에 프라이데이가 일을 수행)입니다. "
                 "when에는 사용자가 말한 때를 그대로 넣습니다(예: '내일 아침 7시', '10분 뒤', '매주 월요일 9시', "
-                "'평일 매일 7시'). 결과에 읽은 때가 적혀 있으니 사용자에게 그대로 말해 줍니다."
+                "'평일 매일 7시'). 결과에 읽은 때가 적혀 있으니 사용자에게 그대로 말해 줍니다. "
+                "명령 예약은 시킨 일에 필요한 등급을 grade로 함께 정합니다."
             ),
             parameters={
                 "type": "object",
@@ -219,6 +249,17 @@ class CreateScheduleTool(Tool):
                     "wake_pc": {
                         "type": "boolean",
                         "description": "PC가 절전이나 최대 절전이어도 깨워서 할지. 비우면 알람만 깨웁니다.",
+                    },
+                    "grade": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MAX_UNATTENDED_GRADE,
+                        "description": (
+                            "kind가 command일 때만: 그 시각에 사람 없이 해도 되는 동작의 가장 높은 등급. "
+                            "0은 찾아보기와 읽기만, 1은 파일·폴더 만들기와 옮기기, 프로그램 열기, "
+                            "2는 셸 명령과 휴지통으로 지우기까지. 시킨 일에 꼭 필요한 만큼만 적습니다. "
+                            "사용자가 이 등급을 보고 승인합니다. 비우면 0입니다."
+                        ),
                     },
                 },
                 "required": ["kind", "when"],
@@ -258,6 +299,9 @@ class CreateScheduleTool(Tool):
             raise ToolError("그 시각에 수행할 일을 command에 적어 다시 부르세요.")
         if kind is not ScheduleKind.COMMAND and command:
             raise ToolError("command는 kind가 command일 때만 적습니다.")
+        grade = _read_grade(arguments.get("grade"))
+        if kind is not ScheduleKind.COMMAND and grade is not PermissionGrade.READ:
+            raise ToolError("grade는 kind가 command일 때만 적습니다.")
         if not title:
             title = command[:MAX_SCHEDULE_TITLE_CHARACTERS] if command else _DEFAULT_ALARM_TITLE
 
@@ -267,6 +311,7 @@ class CreateScheduleTool(Tool):
             command=command or None,
             when=ScheduleWhen.from_domain(spec),
             wakes_pc=arguments.get("wake_pc"),
+            unattended_grade=int(grade),
         )
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
@@ -279,10 +324,11 @@ class CreateScheduleTool(Tool):
                 target=f"{body.title} · {when}",
                 impact="예약 창에서 언제든 고치거나 지울 수 있습니다.",
             )
+        scope = _GRADE_SCOPES[PermissionGrade(body.unattended_grade)]
         return ActionSummary(
             title="명령 예약 만들기",
             target=when,
-            impact="그 시각에 사람이 없어도 수행합니다. 조회하는 도구만 씁니다.",
+            impact=f"그 시각에 사람이 없어도 수행하며, {scope}. {_OVER_GRADE}",
             detail=body.command,
         )
 
@@ -296,7 +342,7 @@ class CreateScheduleTool(Tool):
 
         when = say_schedule_time(view.when.to_domain())
         text = f"{_name(view)}을(를) 맞췄습니다. 때: {when}. 번호: {view.id}"
-        # 명령 예약은 사람이 없을 때 조회만 합니다. 바꾸는 일이 필요하면 사용자에게 알리게 적어 둡니다.
+        # 조회만 하는 명령 예약이면, 바꾸는 일이 필요할 때 어떻게 하는지 사용자에게 알리게 적어 둡니다.
         if view.command is not None and view.unattended_grade == PermissionGrade.READ:
             text = f"{text}\n{_READ_ONLY_COMMAND}"
         return ToolOutput(text=text, summary=when)

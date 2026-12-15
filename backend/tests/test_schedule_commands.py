@@ -34,14 +34,13 @@ from backend.app.services.schedule_notice_phrases import (
     SUMMARY_RESTARTED,
     SUMMARY_TIMED_OUT,
 )
-from backend.app.services.tool_grading import UNATTENDED_TOOL_REASON
 from backend.tests.chat_fakes import AnswerHold, ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.report_fakes import forget_reports
 from backend.tests.tool_fakes import tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink, FakeSynthesizer
 from harness.engines.scripted import text_script
-from harness.messages import BlockKind, Role, TextPart
+from harness.messages import BlockKind, TextPart
 from shared.config.settings import ScheduleClockSettings
 from shared.db.engine import SessionFactory, create_session_factory, session_scope
 from shared.db.repositories.schedules_repository import SchedulesRepository
@@ -189,12 +188,6 @@ async def _activities(client: httpx.AsyncClient, command: str) -> list[dict[str,
     return list(reversed(mine))
 
 
-def _tool_results(engines: ScriptedEngines) -> list[str]:
-    """모델에 마지막으로 보낸 요청에 든 도구 결과의 글을 내줍니다."""
-    request = engines.engines[-1].requests[-1]
-    return [message.plain_text for message in request.messages if message.role is Role.TOOL]
-
-
 # ── 수행과 기록 ────────────────────────────────────────────
 
 
@@ -253,16 +246,17 @@ async def test_a_command_uses_tools_only_up_to_the_grade_it_was_given(
     await assign_model(db_engine)
     fact = f"아침에는 뉴스를 듣는다 {uuid.uuid4().hex[:8]}"
     save = tool_call_script("save_memory", json.dumps({"text": fact}, ensure_ascii=False))
-    engines.scripts.extend(
-        [save, text_script("기억하지 못했어요."), save, text_script("기억했어요.")]
-    )
+    # 거부되면 모델을 다시 부르지 않으므로, 0등급 예약에는 답의 대본이 없습니다.
+    engines.scripts.extend([save, save, text_script("기억했어요.")])
 
-    # 0등급만 허락한 예약: 기억을 바꾸는 도구는 수행하지 않고 까닭을 모델에 돌려줍니다.
+    # 0등급만 허락한 예약: 기억을 바꾸는 도구는 수행하지 않고, 그 자리에서 멈춥니다.
     command = f"이건 기억해 둬 {uuid.uuid4().hex[:8]}"
+    calls_before = sum(len(engine.requests) for engine in engines.engines)
     refused_run = await _add(session_factory, command=command, unattended_grade=0)
     await commands.tick()
     await commands.drain()
-    assert UNATTENDED_TOOL_REASON in _tool_results(engines)[0]
+    # 거부된 뒤에는 모델을 다시 부르지 않아, 한 것처럼 답을 지어낼 틈이 없습니다.
+    assert sum(len(engine.requests) for engine in engines.engines) == calls_before + 1
     # 모델이 무어라 답했든, 거부된 동작이 있으면 성공이 아니라 하지 못한 까닭을 남깁니다.
     run = await _get(session_factory, refused_run)
     assert run.status == RunStatus.FAILED.value
