@@ -7,14 +7,16 @@
 import socket
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.core.app import create_app
 from backend.app.core.settings import BackendSettings
+from backend.app.services.setup_service import SETUP_COMPLETED_SETTING_KEY
 from shared.config.settings import (
     AgentBackendLinkSettings,
     AlarmSettings,
@@ -42,6 +44,8 @@ from shared.config.settings import (
     WebBackendLinkSettings,
     WebEndpointSettings,
 )
+from shared.db.engine import create_session_factory, session_scope
+from shared.db.repositories.settings_repository import SettingsRepository
 from shared.protocol.service_token import build_authorization_value
 
 WEB_TOKEN = "w" * 43
@@ -152,3 +156,21 @@ def web_headers() -> dict[str, str]:
 def agent_headers() -> dict[str, str]:
     """호스트 에이전트가 붙이는 서비스 토큰 머리말(IF-03)."""
     return {"Authorization": build_authorization_value(AGENT_TOKEN)}
+
+
+@pytest.fixture
+async def setup_completed(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    """
+    첫 설정을 마친 상태에서 시작하고, 끝나면 지웁니다.
+
+    첫 설정 전에는 호스트 에이전트가 붙자마자 호출 연습을 켜라는 명령을 받습니다. 붙은 뒤의 명령을
+    차례대로 보는 테스트는 이 준비물로 그 명령을 빼고 봅니다.
+    """
+    factory = create_session_factory(db_engine)
+    async with session_scope(factory) as session:
+        await SettingsRepository(session).set(
+            SETUP_COMPLETED_SETTING_KEY, "2026-12-01T00:00:00+00:00"
+        )
+    yield
+    async with session_scope(factory) as session:
+        await SettingsRepository(session).delete(SETUP_COMPLETED_SETTING_KEY)

@@ -40,7 +40,7 @@ class MatchThreshold(Protocol):
 
 
 class FollowUpListener(Protocol):
-    """이어서 듣는 시간을 바꿀 수 있는 음성 대화. `VoiceSession`이 이 모양입니다."""
+    """이어서 듣는 시간과 호출 연습을 바꿀 수 있는 음성 대화. `VoiceSession`이 이 모양입니다."""
 
     @property
     def follow_up_seconds(self) -> float:
@@ -49,6 +49,15 @@ class FollowUpListener(Protocol):
 
     def set_follow_up_seconds(self, seconds: float) -> None:
         """이어서 듣는 시간을 바꿉니다. 다음 대답부터 따릅니다."""
+        ...
+
+    @property
+    def is_wake_trial(self) -> bool:
+        """호출 연습 중인지."""
+        ...
+
+    def set_wake_trial(self, is_on: bool) -> None:
+        """호출 연습을 켜거나 끕니다."""
         ...
 
 
@@ -132,6 +141,11 @@ class ListeningSettingsControl:
             logger.info(
                 "말하는 동안 다른 소리를 낮출지를 바꿨습니다 (%s)", arguments.lowers_other_sounds
             )
+
+        # 4) 호출 연습(첫 설정 화면): 호출어를 들으면 응답음만 내고 대기로 돌아갑니다.
+        if arguments.wake_trial is not None:
+            self._session.set_wake_trial(arguments.wake_trial)
+            logger.info("호출 연습을 바꿨습니다 (%s)", arguments.wake_trial)
         return self._read()
 
     def _read(self) -> ListeningStatusData:
@@ -142,4 +156,5 @@ class ListeningSettingsControl:
             lowers_other_sounds=None if other_sounds is None else other_sounds.is_enabled,
             speech_threshold=self._threshold,
             wake_match=self._match,
+            wake_trial=self._session.is_wake_trial,
         )

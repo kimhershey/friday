@@ -36,6 +36,8 @@ class ListeningRules:
     @param max_utterance_seconds: 말 하나의 가장 긴 길이. 넘으면 거기서 끝난 것으로 봅니다.
     @param pre_roll_seconds: 말소리로 듣기 시작할 때, 시작을 알아챈 때보다 이만큼 앞의 소리부터 넘깁니다.
     @param barge_in_on_speech: 재생 중에 호출어가 아닌 말소리로도 끼어들 수 있는지
+    @param wake_trial_hold_seconds: 호출 연습 중에 호출어를 들었을 때 듣는 모습을 보이는 시간.
+        응답음이 끝날 만큼 보인 뒤 대기로 돌아갑니다.
     """
 
     follow_up_seconds: float
@@ -45,6 +47,7 @@ class ListeningRules:
     max_utterance_seconds: float
     pre_roll_seconds: float
     barge_in_on_speech: bool
+    wake_trial_hold_seconds: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,10 @@ class ListeningMachine:
         self._utterance: _Utterance | None = None
         self._is_playing = False
         self._follow_up_left_seconds = 0.0
+        # 호출 연습(첫 설정 화면): 호출어를 들으면 응답음만 내고 말은 넘기지 않습니다.
+        self._is_wake_trial = False
+        # 호출 연습 중에 듣는 모습을 더 보일 시간(초). 0이면 보이는 중이 아닙니다.
+        self._trial_hold_left_seconds = 0.0
         # 말소리로 듣기 시작할 수 있을 때만 채우는 직전 소리(토막, 길이).
         self._pre_roll: deque[tuple[bytes, float]] = deque()
         self._pre_roll_seconds = 0.0
@@ -154,6 +161,21 @@ class ListeningMachine:
     def is_capturing(self) -> bool:
         """말을 넘기는 중인지. 이때만 마이크의 소리 크기를 잽니다."""
         return self._state is ListeningState.LISTENING
+
+    @property
+    def is_wake_trial(self) -> bool:
+        """호출 연습 중인지. 첫 설정을 마치기 전에 켜집니다."""
+        return self._is_wake_trial
+
+    def set_wake_trial(self, is_on: bool) -> None:
+        """
+        호출 연습을 켜거나 끕니다. 켜면 호출어를 들어도 응답음만 내고 대기로 돌아갑니다.
+
+        듣고 있던 말과 듣는 모습을 보이던 시간은 그대로 끝까지 둡니다.
+
+        @param is_on: 켜면 True
+        """
+        self._is_wake_trial = is_on
 
     @property
     def follow_up_seconds(self) -> float:
@@ -195,6 +217,8 @@ class ListeningMachine:
         change = self._gate.update(is_speech, seconds)
         if self._utterance is not None:
             return self._hear_utterance(self._utterance, frame, seconds, change)
+        if self._trial_hold_left_seconds > 0:
+            return self._hear_trial_hold(seconds)
 
         # 1) 말소리만으로 시작할 수 있는 때에만 직전 소리를 잠깐 들고 있습니다.
         can_start_on_speech = self._can_start_on_speech()
@@ -248,7 +272,9 @@ class ListeningMachine:
         """
         self._is_playing = False
         seconds = self._rules.follow_up_seconds if follow_up_seconds is None else follow_up_seconds
-        can_follow_up = is_completed and self._state is ListeningState.STANDBY and seconds > 0
+        is_standby = self._state is ListeningState.STANDBY
+        # 호출 연습 중에는 대답을 하지 않으므로 이어서 듣지도 않습니다.
+        can_follow_up = is_completed and is_standby and seconds > 0 and not self._is_wake_trial
         if not can_follow_up:
             return []
         self._state = ListeningState.FOLLOW_UP
@@ -269,6 +295,7 @@ class ListeningMachine:
         if self._utterance is not None:
             effects.append(CancelUtterance(self._utterance.utterance_id))
             self._utterance = None
+        self._trial_hold_left_seconds = 0.0
         self._restart_speech_watch()
         self._state = ListeningState.MUTED if is_muted else ListeningState.STANDBY
         effects.append(ReportState(self._state))
@@ -295,6 +322,7 @@ class ListeningMachine:
             effects.append(CancelUtterance(self._utterance.utterance_id))
             self._utterance = None
         self._is_playing = False
+        self._trial_hold_left_seconds = 0.0
         self._restart_speech_watch()
         if self._state in (ListeningState.MUTED, ListeningState.STANDBY):
             return effects
@@ -306,12 +334,16 @@ class ListeningMachine:
         """백엔드와의 연결이 끊겼을 때 부릅니다. 넘기던 말과 재생을 잊고 대기로 돌아갑니다."""
         self._utterance = None
         self._is_playing = False
+        self._trial_hold_left_seconds = 0.0
         self._restart_speech_watch()
         if self._state is not ListeningState.MUTED:
             self._state = ListeningState.STANDBY
 
     def _can_start_on_speech(self) -> bool:
         """호출어 없이 말소리만으로 듣기 시작할 수 있는 때인지."""
+        # 호출 연습 중에는 말을 넘기지 않습니다.
+        if self._is_wake_trial:
+            return False
         if self._state is ListeningState.FOLLOW_UP:
             return True
         return self._is_playing and self._rules.barge_in_on_speech
@@ -341,6 +373,9 @@ class ListeningMachine:
 
     def _begin_on_wake(self, wake: WakeHit) -> list[Effect]:
         """호출어로 시작합니다. 호출만 했는지, 명령을 한 숨에 이어 말했는지에 따라 달리 셉니다."""
+        if self._is_wake_trial:
+            return self._acknowledge_trial()
+
         # 말이 아직 이어지는 중인지는 문을 되돌리기 전에 봐 둡니다.
         is_still_speaking = self._gate.is_open
         utterance, effects = self._begin(has_speech=wake.has_more_speech)
@@ -362,6 +397,26 @@ class ListeningMachine:
         if not is_still_speaking:
             return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
         return effects
+
+    def _acknowledge_trial(self) -> list[Effect]:
+        """호출 연습: 듣는 모습을 잠깐 보이고 응답음을 냅니다. 말은 넘기지 않습니다."""
+        # 이미 보이는 중이면 한 번의 호출로 봅니다.
+        if self._trial_hold_left_seconds > 0:
+            return []
+        self._drop_pre_roll()
+        self._gate.reset()
+        self._state = ListeningState.LISTENING
+        self._trial_hold_left_seconds = self._rules.wake_trial_hold_seconds
+        return [ReportState(ListeningState.LISTENING), AcknowledgeWake()]
+
+    def _hear_trial_hold(self, seconds: float) -> list[Effect]:
+        """호출 연습 중에 듣는 모습을 보인 시간을 세고, 다 되면 대기로 돌아갑니다."""
+        self._trial_hold_left_seconds -= seconds
+        if self._trial_hold_left_seconds > 0:
+            return []
+        self._trial_hold_left_seconds = 0.0
+        self._state = ListeningState.STANDBY
+        return [ReportState(ListeningState.STANDBY)]
 
     def _hear_utterance(
         self, utterance: _Utterance, frame: bytes, seconds: float, change: GateChange | None

@@ -5,7 +5,8 @@
 
 호출어와 말소리는 호스트 에이전트가 듣습니다. 이 서비스는 지금 값을 호스트 에이전트에 묻고,
 바꿀 때는 호스트 에이전트가 받아들인 값만 settings 테이블에 적어 둡니다. 호스트 에이전트가
-다시 붙으면(재시작) 적어 둔 값을 알려 줍니다. 환경변수(FRIDAY_AGENT_VOICE_FOLLOW_UP_SECONDS,
+다시 붙으면(재시작) 적어 둔 값을 알려 줍니다. 첫 설정을 마치기 전에는 호출 연습도 켜 두고,
+마치면 끕니다(UI-18). 환경변수(FRIDAY_AGENT_VOICE_FOLLOW_UP_SECONDS,
 FRIDAY_AGENT_WAKE_VAD_THRESHOLD)의 값은 처음 값이고, 감도 "보통"의 기준입니다.
 """
 
@@ -28,6 +29,7 @@ from backend.app.services.host_control_service import (
     HostControlService,
     HostUnavailableError,
 )
+from backend.app.services.setup_service import SETUP_COMPLETED_SETTING_KEY
 from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
 from shared.domain.listening import (
@@ -217,19 +219,25 @@ class ListeningSettingsService:
 
     async def restore(self) -> None:
         """
-        적어 둔 듣기 설정을 호스트 에이전트에 알립니다. 바꾼 적이 없으면 아무것도 하지 않습니다.
+        적어 둔 듣기 설정과 호출 연습 여부를 호스트 에이전트에 알립니다.
 
-        호스트 에이전트가 받지 않으면(소리 장치 없이 돎) 남겨만 둡니다.
+        첫 설정을 마치기 전이면 호출 연습을 켭니다. 호스트 에이전트가 받지 않으면(소리 장치 없이 돎) 남겨만 둡니다.
         """
+        # 1) 적어 둔 값과 첫 설정을 마쳤는지를 읽습니다.
         async with session_scope(self._session_factory) as session:
-            stored = await SettingsRepository(session).get_by_prefix(LISTENING_SETTING_PREFIX)
+            settings = SettingsRepository(session)
+            stored = await settings.get_by_prefix(LISTENING_SETTING_PREFIX)
+            completed_at = await settings.get(SETUP_COMPLETED_SETTING_KEY)
         sensitivity = _read_sensitivity(stored.get(SENSITIVITY_KEY))
         follow_up = _read_follow_up(stored.get(FOLLOW_UP_KEY))
         lowers_other_sounds = _read_flag(stored.get(OTHER_SOUNDS_KEY))
         threshold = _read_threshold(stored.get(THRESHOLD_KEY))
         match = _read_match(stored.get(MATCH_KEY))
+
+        # 2) 호출 연습은 첫 설정을 마칠 때까지 켭니다. 마친 뒤에는 바꾼 값이 있을 때만 알립니다.
+        is_wake_trial = completed_at is None
         values = (sensitivity, follow_up, lowers_other_sounds, threshold, match)
-        if all(value is None for value in values):
+        if not is_wake_trial and all(value is None for value in values):
             return
         arguments = ListeningSetArguments(
             wake_sensitivity=sensitivity,
@@ -237,7 +245,10 @@ class ListeningSettingsService:
             lowers_other_sounds=lowers_other_sounds,
             speech_threshold=threshold,
             wake_match=match,
+            wake_trial=True if is_wake_trial else None,
         )
+
+        # 3) 호스트 에이전트에 알립니다.
         try:
             await self._control.run(
                 COMMAND_LISTENING_SET,
@@ -247,6 +258,24 @@ class ListeningSettingsService:
             )
         except HostControlError as error:
             logger.info("적어 둔 듣기 설정을 호스트 에이전트가 받지 않았습니다: %s", error.detail)
+
+    async def end_wake_trial(self) -> None:
+        """
+        첫 설정을 마쳤으니 호출 연습을 끕니다. 이제부터 호출어 뒤의 말을 명령으로 듣습니다.
+
+        호스트 에이전트가 없거나 받지 않으면 남겨만 둡니다. 다시 붙을 때 첫 설정을 마친 것을 보고 켜지 않습니다.
+        """
+        try:
+            await self._control.run(
+                COMMAND_LISTENING_SET,
+                ListeningSetArguments(wake_trial=False),
+                ListeningStatusData,
+                timeout_seconds=_TIMEOUT_SECONDS,
+            )
+        except HostControlError as error:
+            logger.info(
+                "호출 연습을 끄라는 말을 호스트 에이전트가 받지 않았습니다: %s", error.detail
+            )
 
     async def aclose(self) -> None:
         """알리던 일을 그만두고 끝나기를 기다립니다."""

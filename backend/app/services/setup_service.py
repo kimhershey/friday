@@ -10,7 +10,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -142,6 +142,7 @@ class SetupService:
     @param speech: 음성 서버의 상태를 묻는 어댑터
     @param speech_names: 화면에 보일 음성 모델의 이름
     @param now: 지금 시각을 내주는 함수(테스트에서 바꿉니다)
+    @param on_completed: 첫 설정을 처음 마쳤을 때 부르는 함수(호출 연습 끄기). 없으면 None
     """
 
     def __init__(
@@ -156,6 +157,7 @@ class SetupService:
         speech: SpeechServerProbe,
         speech_names: SpeechModelNames,
         now: Callable[[], datetime] = _utc_now,
+        on_completed: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._host = host
@@ -166,6 +168,7 @@ class SetupService:
         self._speech = speech
         self._speech_names = speech_names
         self._now = now
+        self._on_completed = on_completed
 
     async def read(self) -> SetupStatusResponse:
         """
@@ -228,11 +231,17 @@ class SetupService:
 
         @returns: 적은 뒤의 상태
         """
+        # 1) 처음 마친 때만 시각을 적습니다.
         async with session_scope(self._session_factory) as session:
             settings = SettingsRepository(session)
             existing = _parse_completed_at(await settings.get(SETUP_COMPLETED_SETTING_KEY))
-            if existing is None:
+            is_first_completion = existing is None
+            if is_first_completion:
                 await settings.set(SETUP_COMPLETED_SETTING_KEY, self._now().isoformat())
+
+        # 2) 처음 마쳤으면 알립니다(호출 연습을 끕니다).
+        if is_first_completion and self._on_completed is not None:
+            await self._on_completed()
         return await self.read()
 
     async def _read_free_bytes(self) -> int | None:

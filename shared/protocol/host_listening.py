@@ -36,6 +36,7 @@ class ListeningStatusData(_Message):
         이 PC에서 다른 프로그램의 음량을 다룰 수 없으면 None
     @param speech_threshold: 말소리로 보는 확률의 문턱. 낮을수록 작은 소리에도 반응합니다.
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
+    @param wake_trial: 호출 연습 중인지. 첫 설정을 마치기 전에는 호출어를 들어도 응답음만 냅니다.
     """
 
     wake_sensitivity: WakeSensitivity | None
@@ -43,6 +44,7 @@ class ListeningStatusData(_Message):
     lowers_other_sounds: bool | None = None
     speech_threshold: SpeechThreshold
     wake_match: WakeMatch
+    wake_trial: bool = False
 
 
 class ListeningSetArguments(_Message):
@@ -55,6 +57,7 @@ class ListeningSetArguments(_Message):
         다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 흘려보냅니다.
     @param speech_threshold: 말소리로 보는 확률의 문턱. 감도와 함께 적으면 이 값을 따릅니다.
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들일지
+    @param wake_trial: 호출 연습을 켤지. 켜면 호출어를 들어도 응답음만 내고 대기로 돌아갑니다.
     """
 
     wake_sensitivity: WakeSensitivity | None = None
@@ -62,3 +65,4 @@ class ListeningSetArguments(_Message):
     lowers_other_sounds: bool | None = None
     speech_threshold: SpeechThreshold | None = None
     wake_match: WakeMatch | None = None
+    wake_trial: bool | None = None

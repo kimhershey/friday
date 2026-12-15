@@ -40,7 +40,8 @@ from shared.protocol.host_hotkeys import (
 from shared.protocol.service_token import build_authorization_value
 from shared.storage.local_file_storage import LocalFileStorage
 
-pytestmark = pytest.mark.db
+# 첫 설정 전이면 붙자마자 호출 연습을 켜라는 명령이 먼저 오므로, 마친 상태에서 봅니다.
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("setup_completed")]
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _DEFAULTS = {

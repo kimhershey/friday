@@ -219,6 +219,19 @@ class VoiceSession:
         """
         self._machine.set_follow_up_seconds(seconds)
 
+    @property
+    def is_wake_trial(self) -> bool:
+        """호출 연습 중인지(첫 설정 화면). 호출어를 들어도 응답음만 내고 대기로 돌아갑니다."""
+        return self._machine.is_wake_trial
+
+    def set_wake_trial(self, is_on: bool) -> None:
+        """
+        호출 연습을 켜거나 끕니다. 백엔드가 첫 설정을 마치기 전에 켜고, 마치면 끕니다.
+
+        @param is_on: 켜면 True
+        """
+        self._machine.set_wake_trial(is_on)
+
     async def set_muted(self, is_muted: bool) -> None:
         """
         음소거를 켜거나 끕니다(VO-08). 켜져 있는 동안은 마이크의 소리를 감지기에 넘기지 않습니다.

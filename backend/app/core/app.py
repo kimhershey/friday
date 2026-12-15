@@ -612,6 +612,8 @@ def create_app(
     setup_service = SetupService(
         session_factory=session_factory,
         host=host_connection_service,
+        # 첫 설정을 마치면 호출 연습(호출어에 응답음만)을 끄고 평소처럼 듣게 합니다.
+        on_completed=listening_settings_service.end_wake_trial,
         slots=slot_service,
         overview=system_overview_service,
         space=data_storage if isinstance(data_storage, LocalFileStorage) else None,

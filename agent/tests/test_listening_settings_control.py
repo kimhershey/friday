@@ -22,13 +22,17 @@ class _Detector:
 
 
 class _Session:
-    """이어서 듣는 시간만 쥔 음성 대화."""
+    """이어서 듣는 시간과 호출 연습만 쥔 음성 대화."""
 
     def __init__(self, follow_up_seconds: float) -> None:
         self.follow_up_seconds = follow_up_seconds
+        self.is_wake_trial = False
 
     def set_follow_up_seconds(self, seconds: float) -> None:
         self.follow_up_seconds = seconds
+
+    def set_wake_trial(self, is_on: bool) -> None:
+        self.is_wake_trial = is_on
 
 
 def _control(
@@ -188,3 +192,26 @@ async def test_configured_wake_match_is_applied_at_start() -> None:
     )
 
     assert phrase.min_similarity == 0.8
+
+
+async def test_wake_trial_is_switched_and_reported() -> None:
+    # 첫 설정을 마치기 전에는 백엔드가 호출 연습을 켜고, 마치면 끕니다.
+    session = _Session(8.0)
+    control = _control(session, [_Detector()])
+
+    turned_on = await control.change(ListeningSetArguments(wake_trial=True))
+    was_on = session.is_wake_trial
+    turned_off = await control.change(ListeningSetArguments(wake_trial=False))
+
+    assert (was_on, turned_on.wake_trial) == (True, True)
+    assert (session.is_wake_trial, turned_off.wake_trial) == (False, False)
+
+
+async def test_other_changes_leave_the_wake_trial_alone() -> None:
+    session = _Session(8.0)
+    session.set_wake_trial(True)
+    control = _control(session, [_Detector()])
+
+    await control.change(ListeningSetArguments(follow_up_seconds=4.0))
+
+    assert session.is_wake_trial is True

@@ -26,6 +26,7 @@ from backend.app.services.listening_settings_service import (
     SENSITIVITY_KEY,
     THRESHOLD_KEY,
 )
+from backend.app.services.setup_service import SETUP_COMPLETED_SETTING_KEY
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.db.engine import create_session_factory, session_scope
@@ -45,7 +46,8 @@ from shared.protocol.host_listening import (
 from shared.protocol.service_token import build_authorization_value
 from shared.storage.local_file_storage import LocalFileStorage
 
-pytestmark = pytest.mark.db
+# 첫 설정 전이면 붙자마자 호출 연습을 켜라는 명령이 먼저 오므로, 마친 상태에서 봅니다.
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("setup_completed")]
 
 _HEADERS = {"Authorization": build_authorization_value(WEB_TOKEN)}
 _PATH = "/settings/listening"
@@ -187,6 +189,7 @@ async def test_a_changed_sensitivity_is_applied_and_remembered(
         "lowers_other_sounds": None,
         "speech_threshold": None,
         "wake_match": None,
+        "wake_trial": None,
     }
     assert response.status_code == 200
     assert response.json()["wake_sensitivity"] == "high"
@@ -207,6 +210,7 @@ async def test_follow_up_can_be_turned_off(
         "lowers_other_sounds": None,
         "speech_threshold": None,
         "wake_match": None,
+        "wake_trial": None,
     }
     assert response.json()["follow_up_seconds"] == 0.0
     assert await _stored(db_engine, FOLLOW_UP_KEY) == 0
@@ -276,6 +280,7 @@ async def test_remembered_settings_are_sent_when_the_agent_connects(
         "lowers_other_sounds": None,
         "speech_threshold": None,
         "wake_match": None,
+        "wake_trial": None,
     }
     assert host.is_connected is True
     link.disconnect()
@@ -366,6 +371,7 @@ async def test_the_remembered_choice_about_other_sounds_is_sent_when_the_agent_c
         "lowers_other_sounds": False,
         "speech_threshold": None,
         "wake_match": None,
+        "wake_trial": None,
     }
     link.disconnect()
     await serving
@@ -450,3 +456,51 @@ async def test_remembered_threshold_and_match_are_sent_when_the_agent_connects(
     link.disconnect()
     await serving
     await app.state.listening_settings_service.aclose()
+
+
+# ── 호출 연습(첫 설정 화면) ─────────────────────────────────────
+
+
+async def test_wake_trial_is_on_until_the_setup_is_completed(
+    client: httpx.AsyncClient, app: FastAPI, db_engine: AsyncEngine
+) -> None:
+    # 첫 설정을 마치기 전입니다.
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).delete(SETUP_COMPLETED_SETTING_KEY)
+
+    # 1) 붙자마자 호출 연습을 켜라고 합니다. 바꾼 듣기 설정이 없어도 알립니다.
+    host: HostConnectionService = app.state.host_connection_service
+    link = FakeAgentLink()
+    serving = asyncio.create_task(host.serve(link))
+    await link.hello(capabilities=(CAPABILITY_CONTROL,))
+    turned_on = await _answer(link, _status())
+    await asyncio.sleep(0)
+
+    assert turned_on["command"] == COMMAND_LISTENING_SET
+    assert turned_on["arguments"]["wake_trial"] is True
+
+    # 2) 첫 설정을 마치면 호출 연습을 끄라고 합니다.
+    completing = asyncio.create_task(client.post("/setup/complete"))
+    turned_off = await _answer(link, _status())
+    response = await completing
+
+    assert response.status_code == 200
+    assert turned_off["command"] == COMMAND_LISTENING_SET
+    assert turned_off["arguments"]["wake_trial"] is False
+    assert turned_off["arguments"]["follow_up_seconds"] is None
+    link.disconnect()
+    await serving
+    await app.state.listening_settings_service.aclose()
+
+
+async def test_completing_the_setup_without_the_agent_still_completes(
+    client: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).delete(SETUP_COMPLETED_SETTING_KEY)
+
+    # 호스트 에이전트가 없어도 마칩니다. 다시 붙을 때 마친 것을 보고 연습을 켜지 않습니다.
+    response = await client.post("/setup/complete")
+
+    assert response.status_code == 200
+    assert response.json()["completed_at"] is not None

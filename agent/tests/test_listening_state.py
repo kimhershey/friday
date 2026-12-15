@@ -545,3 +545,80 @@ def test_emergency_stop_keeps_the_mute() -> None:
 
     assert machine.stop() == []
     assert machine.state is ListeningState.MUTED
+
+
+# ── 호출 연습(첫 설정 화면) ─────────────────────────────────────
+
+
+def _trial_machine() -> ListeningMachine:
+    machine = _machine(replace(_RULES, wake_trial_hold_seconds=1.0))  # 4토막
+    machine.set_wake_trial(True)
+    return machine
+
+
+def test_wake_trial_chimes_and_returns_to_standby_without_sending_speech() -> None:
+    machine = _trial_machine()
+
+    called = _wake(machine)
+    held = _quiet(machine, 3)
+    back = _quiet(machine)
+
+    # 대기 → 호출(듣는 모습) → 응답음 → 대기. 말은 넘기지 않습니다.
+    assert called == [_LISTENING, _CHIME]
+    assert held == []
+    assert back == [_STANDBY]
+    assert machine.state is ListeningState.STANDBY
+
+
+def test_wake_trial_counts_three_calls_in_a_row() -> None:
+    machine = _trial_machine()
+
+    effects: list[Effect] = []
+    for _ in range(3):
+        effects += _wake(machine)
+        effects += _quiet(machine, 4)
+
+    assert effects == [_LISTENING, _CHIME, _STANDBY] * 3
+
+
+def test_wake_trial_ignores_a_call_while_it_is_still_showing_the_last_one() -> None:
+    machine = _trial_machine()
+
+    first = _wake(machine)
+    again = _wake(machine)
+
+    # 듣는 모습을 보이는 동안의 호출은 같은 호출로 봅니다.
+    assert first == [_LISTENING, _CHIME]
+    assert again == []
+
+
+def test_wake_trial_also_answers_the_call_button() -> None:
+    machine = _trial_machine()
+
+    assert machine.call() == [_LISTENING, _CHIME]
+    assert _quiet(machine, 4) == [_STANDBY]
+
+
+def test_wake_trial_sends_nothing_on_plain_speech_or_after_playback() -> None:
+    machine = _trial_machine()
+
+    # 재생이 끝나도 이어서 듣지 않고, 말소리만으로는 시작하지 않습니다.
+    machine.playback_began()
+    assert machine.playback_ended(is_completed=True) == []
+    assert [*_speech(machine), *_speech(machine), *_quiet(machine, 4)] == []
+
+
+def test_muting_ends_the_wake_trial_call() -> None:
+    machine = _trial_machine()
+    _wake(machine)
+
+    assert machine.set_muted(True) == [ReportState(ListeningState.MUTED)]
+    assert machine.set_muted(False) == [_STANDBY]
+    assert _quiet(machine, 4) == []
+
+
+def test_turning_the_wake_trial_off_listens_as_usual() -> None:
+    machine = _trial_machine()
+    machine.set_wake_trial(False)
+
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u1"), _CHIME]
