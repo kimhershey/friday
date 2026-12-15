@@ -622,3 +622,14 @@ def test_turning_the_wake_trial_off_listens_as_usual() -> None:
     machine.set_wake_trial(False)
 
     assert _wake(machine) == [_LISTENING, BeginUtterance("u1"), _CHIME]
+
+
+def test_losing_the_backend_turns_the_wake_trial_off() -> None:
+    # 끊긴 사이에 첫 설정을 마쳤을 수 있으므로 끕니다. 첫 설정 전이면 다시 붙을 때 백엔드가 켭니다.
+    machine = _trial_machine()
+    _wake(machine)
+
+    machine.reset()
+
+    assert machine.is_wake_trial is False
+    assert _wake(machine) == [_LISTENING, BeginUtterance("u1"), _CHIME]

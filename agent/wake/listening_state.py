@@ -171,7 +171,7 @@ class ListeningMachine:
         """
         호출 연습을 켜거나 끕니다. 켜면 호출어를 들어도 응답음만 내고 대기로 돌아갑니다.
 
-        듣고 있던 말과 듣는 모습을 보이던 시간은 그대로 끝까지 둡니다.
+        듣고 있던 말과 듣는 모습을 보이던 시간은 그대로 끝까지 둡니다. 백엔드와의 연결이 끊기면 꺼집니다.
 
         @param is_on: 켜면 True
         """
@@ -334,6 +334,9 @@ class ListeningMachine:
         """백엔드와의 연결이 끊겼을 때 부릅니다. 넘기던 말과 재생을 잊고 대기로 돌아갑니다."""
         self._utterance = None
         self._is_playing = False
+        # 호출 연습도 끕니다. 첫 설정 전이면 다시 붙을 때 백엔드가 다시 켭니다. 끊긴 사이에
+        # 첫 설정을 마쳤으면 끄라는 말을 받지 못했어도 평소처럼 듣습니다.
+        self._is_wake_trial = False
         self._trial_hold_left_seconds = 0.0
         self._restart_speech_watch()
         if self._state is not ListeningState.MUTED:
