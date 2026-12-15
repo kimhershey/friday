@@ -78,6 +78,10 @@ _NOT_ABSOLUTE = "경로는 드라이브나 사용자 폴더(~)부터 적은 전�
 _MISSING = "찾을 수 없습니다: {path}"
 _NOT_FOLDER = "폴더가 없습니다: {path}"
 _EXISTS = "같은 이름이 이미 있어 하지 않았습니다: {path}"
+_NO_SUCH_FOLDER = (
+    "옮길 자리 {path}가 없어 하지 않았습니다. 그 폴더 안에 두려면 먼저 폴더를 만드세요. "
+    "이름을 바꾸려는 것이면 확장자까지 적으세요."
+)
 _PROTECTED = "시스템 폴더나 사용자 폴더 자체는 바꾸지 않습니다: {path}"
 _SAME_PLACE = "원래 자리와 새 자리가 같습니다: {path}"
 _INSIDE_ITSELF = "폴더를 자기 안으로 옮기거나 복사할 수 없습니다: {path}"
@@ -341,7 +345,14 @@ class LocalFileManager:
             is_itself = _is_same(source, destination)
         self._guard(destination)
 
-        # 2) 같은 자리, 자기 안, 없는 폴더, 이미 있는 이름은 하지 않습니다.
+        # 2) 확장자가 있는 파일을 확장자 없는 없는 이름으로 보내면 폴더로 보낸 것으로 봅니다.
+        #    그대로 하면 "archive"처럼 확장자 없는 파일이 생기므로 하지 않고 까닭을 알립니다.
+        is_new_name = not is_folder and not _exists(destination)
+        drops_suffix = source.is_file() and bool(source.suffix) and not destination.suffix
+        if is_new_name and drops_suffix:
+            raise _fail(_NO_SUCH_FOLDER.format(path=destination))
+
+        # 3) 같은 자리, 자기 안, 없는 폴더, 이미 있는 이름은 하지 않습니다.
         #    같은 것을 가리켜도 대소문자만 바꾸는 이름 변경이 아니면(하드 링크 등) 이미 있는 이름입니다.
         is_case_rename = is_itself and _is_case_rename(source, destination)
         if is_itself and destination == source:

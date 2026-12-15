@@ -393,6 +393,33 @@ async def test_find_files_says_so_when_nothing_matches(
     assert output.summary == "0건"
 
 
+async def test_find_files_without_a_query_lists_the_folder(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = FindFilesTool(host=control, timezone="Asia/Seoul")
+
+    _output, request = await _run(
+        tool, {"query": "", "folder": "C:\\Agent\\_check"}, agent, FileSearchData(root="C:\\")
+    )
+
+    # 찾는 말 없이 폴더만 주면 그 안의 이름을 모두 찾습니다.
+    assert request["arguments"]["query"] == "*"
+    assert request["arguments"]["root"] == "C:\\Agent\\_check"
+
+
+async def test_find_files_without_query_or_folder_says_how_to_call_it(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = FindFilesTool(host=control, timezone="Asia/Seoul")
+
+    output = await tool.run({"query": "  "}, _CONTEXT)
+
+    # 호스트에 보내지 않고, 다시 부를 때 고칠 것을 알립니다.
+    assert output.is_error
+    assert "folder" in output.text
+    assert agent.pending_kinds() == []
+
+
 async def test_open_create_move_copy_delete_send_their_commands(
     control: HostControlService, agent: FakeAgentLink
 ) -> None:

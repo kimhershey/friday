@@ -329,7 +329,7 @@ def test_a_schedule_only_looks_after_reading_outside_content() -> None:
         assert reason == UNATTENDED_EXTERNAL_REASON
 
 
-def test_registry_tells_an_unattended_turn_only_what_it_may_use() -> None:
+def test_registry_tells_an_unattended_turn_every_built_in_tool() -> None:
     registry = ToolRegistry(
         [
             FakeTool("look", PermissionGrade.READ, unattended_allowed=True),
@@ -342,8 +342,9 @@ def test_registry_tells_an_unattended_turn_only_what_it_may_use() -> None:
     def names(allowed: PermissionGrade) -> list[str]:
         return [d.name for d in registry.definitions(unattended_grade=allowed)]
 
-    assert names(PermissionGrade.READ) == ["look"]
-    assert names(PermissionGrade.LIGHT) == ["look", "note"]
+    # 허락한 등급을 넘는 도구도 알려 줍니다. 알려 주지 않으면 모델이 한 것처럼 지어낼 수 있습니다.
+    # 부르면 게이트웨이가 등급대로 거부합니다. 바깥 프로그램(MCP)의 도구는 알려 주지 않습니다.
+    assert names(PermissionGrade.READ) == ["look", "note", "move"]
     assert names(PermissionGrade.REVERSIBLE) == ["look", "note", "move"]
     assert len(registry.definitions()) == 4
 
@@ -361,7 +362,8 @@ def test_registry_keeps_registration_order() -> None:
 
     assert [d.name for d in registry.definitions()] == ["b_tool", "a_tool"]
     assert [d.name for d in registry.definitions(unattended_grade=PermissionGrade.READ)] == [
-        "a_tool"
+        "b_tool",
+        "a_tool",
     ]
     assert registry.get("a_tool") is not None
     assert registry.get("missing") is None

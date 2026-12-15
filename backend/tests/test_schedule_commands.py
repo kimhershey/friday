@@ -232,8 +232,8 @@ async def test_a_due_command_runs_without_anyone_and_its_result_is_kept(
     names = [tool.name for tool in request.tools]
     assert "get_current_time" in names
     assert "web_search" in names
-    assert "save_memory" not in names
-    assert "control_power" not in names
+    # 허락한 등급을 넘는 도구도 알려 줍니다. 부르면 거부하고 실패로 남깁니다(아래 시험).
+    assert "save_memory" in names
 
     # 도구를 쓴 것은 무인 실행으로 활동 기록에 남습니다.
     [record] = await _activities(client, command)
@@ -259,10 +259,15 @@ async def test_a_command_uses_tools_only_up_to_the_grade_it_was_given(
 
     # 0등급만 허락한 예약: 기억을 바꾸는 도구는 수행하지 않고 까닭을 모델에 돌려줍니다.
     command = f"이건 기억해 둬 {uuid.uuid4().hex[:8]}"
-    await _add(session_factory, command=command, unattended_grade=0)
+    refused_run = await _add(session_factory, command=command, unattended_grade=0)
     await commands.tick()
     await commands.drain()
     assert UNATTENDED_TOOL_REASON in _tool_results(engines)[0]
+    # 모델이 무어라 답했든, 거부된 동작이 있으면 성공이 아니라 하지 못한 까닭을 남깁니다.
+    run = await _get(session_factory, refused_run)
+    assert run.status == RunStatus.FAILED.value
+    assert run.result_summary is not None
+    assert "허락한 등급" in run.result_summary
 
     # 1등급까지 허락한 예약: 같은 도구를 묻지 않고 수행합니다.
     await _add(session_factory, command=command, unattended_grade=1)

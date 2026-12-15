@@ -65,11 +65,13 @@ class UnattendedResult:
     @param is_completed: 끝까지 했는지. 한도나 오류로 멈췄으면 False
     @param answer: 모델이 남긴 답
     @param stop_reason: 한도나 오류로 멈췄으면 그 까닭의 부호
+    @param refused: 허락한 등급을 넘거나 무인으로 할 수 없어 거부한 동작의 이름
     """
 
     is_completed: bool
     answer: str
     stop_reason: str | None
+    refused: tuple[str, ...] = ()
 
 
 class UnattendedTurnService:
@@ -151,20 +153,36 @@ class UnattendedTurnService:
             state=ConversationState(user_summary=user_summary),
         )
 
-        # 3) 턴을 돌립니다. 도구 게이트웨이에는 허락한 등급을 알려 둡니다.
-        result = await self._run_turn(runtime.runner, request, command, max_grade)
+        # 3) 턴을 돌립니다. 도구 게이트웨이에는 허락한 등급을 알려 두고, 거부한 호출을 받아 둡니다.
+        refused: list[str] = []
+        result = await self._run_turn(runtime.runner, request, command, max_grade, refused)
         if result is None:
-            return UnattendedResult(is_completed=False, answer="", stop_reason=None)
+            return UnattendedResult(
+                is_completed=False, answer="", stop_reason=None, refused=tuple(refused)
+            )
+
+        # 4) 거부된 동작이 있으면, 모델이 했다고 답했더라도 끝까지 한 것으로 보지 않습니다.
+        is_completed = result.outcome is TurnOutcome.COMPLETED and not refused
         return UnattendedResult(
-            is_completed=result.outcome is TurnOutcome.COMPLETED,
+            is_completed=is_completed,
             answer=result.answer.strip(),
             stop_reason=result.stop_reason.value if result.stop_reason is not None else None,
+            refused=tuple(refused),
         )
 
     async def _run_turn(
-        self, runner: TurnRunner, request: TurnRequest, command: str, max_grade: PermissionGrade
+        self,
+        runner: TurnRunner,
+        request: TurnRequest,
+        command: str,
+        max_grade: PermissionGrade,
+        refused: list[str],
     ) -> TurnResult | None:
-        """턴을 끝까지 돌려 결과를 내줍니다. 도구 호출에는 시킨 일과 허락한 등급을 이어 붙입니다."""
+        """
+        턴을 끝까지 돌려 결과를 내줍니다. 도구 호출에는 시킨 일과 허락한 등급을 이어 붙입니다.
+
+        @param refused: 게이트웨이가 거부한 호출의 이름을 적어 줄 곳
+        """
         if self._tools is None:
             return await _collect(runner, request)
         with self._tools.turn(
@@ -172,6 +190,7 @@ class UnattendedTurnService:
             conversation_id=None,
             request_text=command,
             unattended_grade=max_grade,
+            refused=refused,
         ):
             return await _collect(runner, request)
 

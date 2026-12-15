@@ -48,6 +48,7 @@ from harness.loop.trace import (
     TurnOutcome,
     TurnTrace,
 )
+from harness.loop.typed_paths import restore_typed_paths
 from harness.messages import (
     BlockKind,
     Message,
@@ -226,6 +227,8 @@ class _TurnState:
     answer: str = ""
     finished: bool = False
     crashed: bool = False
+    # 앞선 모델 호출이 내보낸 글이 있어, 다음에 내보낼 글 앞에 줄을 바꿔야 하는지.
+    break_before_next: bool = False
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -240,6 +243,25 @@ def _engine_stop_reason(error: EngineError) -> StopReason:
 def _mentions_tool(text: str, name: str) -> bool:
     """글에 도구 이름이 낱말로 나오는지 봅니다. 다른 이름의 일부(`open_program_list`)는 셈하지 않습니다."""
     return re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(name)}(?![A-Za-z0-9_-])", text) is not None
+
+
+# 한 턴에서 모델을 여러 번 부를 때 앞 호출의 글과 다음 호출의 글 사이에 넣는 줄바꿈.
+# 넣지 않으면 "확인하겠습니다.다시 확인하겠습니다."처럼 붙어 보입니다.
+_CALL_BREAK = "\n\n"
+
+
+def _answer_delta(state: _TurnState, text: str) -> AnswerDelta:
+    """
+    내보낼 답의 조각을 만듭니다. 앞선 모델 호출이 글을 내보냈으면 이 호출의 첫 조각 앞에서 줄을 바꿉니다.
+
+    @param state: 턴의 상태
+    @param text: 내보낼 글
+    @returns: 답의 조각
+    """
+    if not state.break_before_next:
+        return AnswerDelta(text)
+    state.break_before_next = False
+    return AnswerDelta(_CALL_BREAK + text.lstrip())
 
 
 def _nudge_message(text: str) -> Message:
@@ -433,13 +455,13 @@ class TurnRunner:
                             continue
                         if is_clean(sentence, allowed):
                             text_parts.append(sentence)
-                            yield AnswerDelta(sentence)
+                            yield _answer_delta(state, sentence)
                             continue
                         if is_last_attempt:
                             cleaned = strip_foreign(sentence, allowed)
                             state.language_stripped = True
                             text_parts.append(cleaned)
-                            yield AnswerDelta(cleaned)
+                            yield _answer_delta(state, cleaned)
                             continue
                         violated = True
                         break
@@ -456,7 +478,7 @@ class TurnRunner:
                                 continue
                             cleaned = strip_foreign(sentence, allowed)
                             text_parts.append(cleaned)
-                            yield AnswerDelta(cleaned)
+                            yield _answer_delta(state, cleaned)
                         break
 
             state.model_calls.append(
@@ -476,10 +498,15 @@ class TurnRunner:
             if violated:
                 state.language_retries += 1
                 if text_parts:
+                    # 받는 쪽은 그때까지 받은 답을 모두 지우므로, 다시 받는 글 앞에서는 줄을 바꾸지 않습니다.
+                    state.break_before_next = False
                     yield AnswerRestarted()
                 nudges = [*extra_messages, _nudge_message(_LANGUAGE_NUDGE)]
                 continue
 
+            # 이 호출이 글을 내보냈으면, 다음 호출의 글은 줄을 바꿔 잇습니다.
+            if text_parts:
+                state.break_before_next = True
             outcome.text = "".join(text_parts)
             outcome.reasoning = "".join(reasoning_parts)
             outcome.usage = usage
@@ -506,8 +533,12 @@ class TurnRunner:
         실행하지 않고 그렇다고 알립니다(메모장을 켜라는 말 한 번에 메모장이 여러 개 뜨지 않게).
         """
         turn_index = request.input_message.meta.turn_index
+        typed_text = request.input_message.plain_text
 
-        for call in calls:
+        for listed in calls:
+            # 사용자가 적은 경로를 모델이 바꿔 썼으면(`\_`의 `\`가 빠짐) 적은 대로 되돌립니다.
+            call = restore_typed_paths(listed, typed_text)
+
             # 같은 호출의 반복이 한도를 넘으면 실행하지 않고 멈춥니다.
             reason = tracker.before_tool_call(call)
             if reason is not None:

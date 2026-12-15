@@ -676,11 +676,15 @@ class ConversationService:
         has_external_content = any(
             message.trust is Trust.UNTRUSTED for message in result.new_messages
         )
+        # 도구로 일을 한 턴의 답은 그 일의 결과("파일을 만들었습니다")라 기억할 사실이 아닙니다.
+        # 사용자의 말에서만 뽑아, 턴마다 시킨 일이 기억으로 쌓이지 않게 합니다.
+        used_tools = any(message.role is Role.TOOL for message in result.new_messages)
+        assistant_text = "" if used_tools else result.answer
         await self._memory.remember_exchange(
             extractor=turn.runtime.fact_extractor,
             conversation_id=turn.conversation_id,
             user_text=turn.request.input_message.plain_text,
-            assistant_text=result.answer,
+            assistant_text=assistant_text,
             has_external_content=has_external_content,
         )
 

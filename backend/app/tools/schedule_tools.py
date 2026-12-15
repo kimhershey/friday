@@ -113,6 +113,14 @@ def _name(view: ScheduleView) -> str:
     return f'{_KIND_NAMES[view.kind]} "{view.title}"'
 
 
+# 조회만 허락한 명령 예약을 만들었을 때 모델에 덧붙이는 글. 사용자에게 그대로 알리게 합니다.
+_READ_ONLY_COMMAND = (
+    "[알림] 이 명령 예약은 그 시각에 조회하는 도구만 씁니다. 파일을 만들거나 바꾸기, 프로그램 열기, "
+    "명령 실행처럼 무엇을 바꾸는 일은 하지 않습니다. 시킨 일에 그런 일이 들어 있으면, 예약 창에서 "
+    "이 예약이 쓸 수 있는 등급을 올려야 한다고 사용자에게 알려 주세요."
+)
+
+
 class ListSchedulesTool(Tool):
     """예약을 알아보는 도구."""
 
@@ -288,6 +296,9 @@ class CreateScheduleTool(Tool):
 
         when = say_schedule_time(view.when.to_domain())
         text = f"{_name(view)}을(를) 맞췄습니다. 때: {when}. 번호: {view.id}"
+        # 명령 예약은 사람이 없을 때 조회만 합니다. 바꾸는 일이 필요하면 사용자에게 알리게 적어 둡니다.
+        if view.command is not None and view.unattended_grade == PermissionGrade.READ:
+            text = f"{text}\n{_READ_ONLY_COMMAND}"
         return ToolOutput(text=text, summary=when)
 
 

@@ -278,6 +278,30 @@ async def test_move_needs_the_destination_folder_to_exist(desk: _Desk) -> None:
     assert (desk.home / "a.txt").is_file()
 
 
+async def test_file_sent_to_a_missing_name_without_extension_is_not_renamed(desk: _Desk) -> None:
+    desk.write("_check/report.txt", "글")
+
+    moved = await _refused(desk.files.move(_transfer("~/_check/report.txt", "~/_check/archive")))
+    copied = await _refused(desk.files.copy(_transfer("~/_check/report.txt", "~/_check/archive")))
+
+    # 확장자 없는 "archive" 파일을 만들지 않고, 폴더를 먼저 만들라고 알립니다.
+    assert "폴더를 만드세요" in moved.detail
+    assert "폴더를 만드세요" in copied.detail
+    assert (desk.home / "_check" / "report.txt").read_text(encoding="utf-8") == "글"
+    assert not (desk.home / "_check" / "archive").exists()
+
+
+async def test_names_without_extension_can_still_be_renamed(desk: _Desk) -> None:
+    desk.write("README", "글")
+    desk.write("box/a.txt", "가")
+
+    await desk.files.move(_transfer("~/README", "~/NOTES"))
+    await desk.files.move(_transfer("~/box", "~/상자"))
+
+    assert (desk.home / "NOTES").read_text(encoding="utf-8") == "글"
+    assert (desk.home / "상자" / "a.txt").is_file()
+
+
 async def test_move_refuses_same_place_and_into_itself(desk: _Desk) -> None:
     desk.write("box/a.txt")
 

@@ -143,6 +143,7 @@ class _TurnState:
     @param progress: 이 턴이 도구로 어디까지 했는지. 턴이 멈추면 부른 쪽이 읽습니다(AG-03).
     @param has_external_content: 이 턴에서 외부 내용을 읽었는지
     @param unattended_grade: 무인 실행에서 써도 되는 가장 높은 등급. 예약에 허락해 둔 값입니다(SC-04).
+    @param refused: 거부한 호출의 이름을 적어 둘 곳. 무인 수행이 끝난 뒤 결과를 가리는 데 씁니다.
     """
 
     conversation_id: uuid.UUID | None = None
@@ -151,6 +152,7 @@ class _TurnState:
     progress: TurnProgress = field(default_factory=TurnProgress)
     has_external_content: bool = False
     unattended_grade: PermissionGrade = PermissionGrade.READ
+    refused: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -222,6 +224,7 @@ class ToolGatewayService:
         dialog: ActionDialog | None = None,
         progress: TurnProgress | None = None,
         unattended_grade: PermissionGrade = PermissionGrade.READ,
+        refused: list[str] | None = None,
     ) -> Iterator[None]:
         """
         턴 하나가 도는 동안을 감쌉니다. 감싼 동안의 도구 호출에 대화와 사용자의 말을 이어 붙입니다.
@@ -232,6 +235,7 @@ class ToolGatewayService:
         @param dialog: 수행하기 전에 사용자와 말을 주고받는 쪽. 음성 턴이 넘깁니다.
         @param progress: 어디까지 했는지 적어 둘 곳. 넘기면 턴이 멈춘 뒤에도 부른 쪽이 읽을 수 있습니다.
         @param unattended_grade: 무인 실행에서 써도 되는 가장 높은 등급. 사람이 있는 턴에서는 쓰지 않습니다.
+        @param refused: 넘기면 거부한 호출의 이름을 여기에 적습니다. 턴이 끝난 뒤 부른 쪽이 읽습니다.
         """
         self._turns[turn_id] = _TurnState(
             conversation_id=conversation_id,
@@ -239,6 +243,7 @@ class ToolGatewayService:
             dialog=dialog,
             progress=progress if progress is not None else TurnProgress(),
             unattended_grade=unattended_grade,
+            refused=refused if refused is not None else [],
         )
         try:
             yield
@@ -355,6 +360,7 @@ class ToolGatewayService:
         if reason is not None:
             attempt.outcome = ExecutionOutcome.REFUSED
             attempt.result_summary = reason
+            attempt.state.refused.append(summary.title)
             return _error(_REFUSED.format(reason=reason))
 
         # 5. 승인: 2·3등급은 사용자의 대답을 받은 뒤에만 수행합니다.

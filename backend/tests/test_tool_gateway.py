@@ -241,8 +241,11 @@ async def test_unattended_mode_never_asks_and_never_runs_approval_grades(
     blocked = FakeTool("open", PermissionGrade.LIGHT)
     asking = FakeTool("sleep", PermissionGrade.REVERSIBLE, unattended_allowed=True)
     kit = _build(db_engine, [allowed, blocked, asking])
+    refused: list[str] = []
 
-    with _in_turn(kit):
+    with kit.gateway.turn(
+        kit.turn_id, conversation_id=uuid.uuid4(), request_text=kit.turn_id, refused=refused
+    ):
         results = [
             await kit.call(name, mode=ExecutionMode.UNATTENDED)
             for name in ("search", "open", "sleep")
@@ -257,9 +260,11 @@ async def test_unattended_mode_never_asks_and_never_runs_approval_grades(
         ExecutionOutcome.REFUSED,
         ExecutionOutcome.REFUSED,
     ]
-    # 모델에도 무인 실행에서 쓸 수 있는 도구만 알려 줍니다.
+    # 거부한 호출은 부른 쪽이 넘긴 목록에 남습니다. 무인 수행은 이것을 보고 실패로 남깁니다.
+    assert len(refused) == 2
+    # 모델에는 내장 도구를 모두 알려 줍니다. 등급을 넘는 호출은 위처럼 거부합니다.
     listed = await kit.gateway.list_tools(ExecutionMode.UNATTENDED, turn_id=kit.turn_id)
-    assert [definition.name for definition in listed] == ["search", "sleep"]
+    assert [definition.name for definition in listed] == ["search", "open", "sleep"]
     assert len(await kit.gateway.list_tools(ExecutionMode.SCREEN_CHAT, turn_id=kit.turn_id)) == 3
 
 

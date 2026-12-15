@@ -43,6 +43,7 @@ from backend.app.services.schedule_notice_phrases import (
     command_done_notice,
     command_failed_notice,
     power_due_notice,
+    refused_summary,
 )
 from backend.app.services.schedule_notice_service import ScheduleNoticeService
 from backend.app.services.unattended_turn_service import NotReadyError, UnattendedTurnService
@@ -270,6 +271,10 @@ class ScheduleCommandService:
             await self._fail(job, SUMMARY_ERROR)
             return
 
+        # 허락하지 않은 동작이 거부됐으면, 모델이 했다고 답했더라도 하지 못한 까닭을 남깁니다.
+        if result.refused:
+            await self._fail(job, refused_summary(result.refused))
+            return
         # 끝까지 하지 못했으면, 모델이 남긴 말이 있더라도 실패로 남깁니다.
         if not result.is_completed:
             await self._fail(job, result.answer or SUMMARY_STOPPED)

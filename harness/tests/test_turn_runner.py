@@ -307,6 +307,26 @@ async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None
     assert result.answer == "지금은 21시 14분이에요."
 
 
+async def test_text_from_separate_model_calls_is_shown_on_separate_lines() -> None:
+    said_first: list[EngineEvent] = [
+        TextDelta(text="확인하겠습니다."),
+        ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+        Finished(reason=FinishReason.TOOL_CALLS),
+    ]
+    kit = RunnerKit(
+        [said_first, text_script("지금은 오후 3시입니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    events, result = await _run(kit, "지금 몇 시야?")
+
+    # 앞 호출의 안내와 뒤 호출의 답이 붙지 않게 줄을 바꿔 잇습니다. 저장하는 답에는 넣지 않습니다.
+    shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
+    assert shown == "확인하겠습니다.\n\n지금은 오후 3시입니다."
+    assert result.answer == "지금은 오후 3시입니다."
+
+
 async def test_a_call_that_failed_is_run_again() -> None:
     tools = _EchoTools(ToolResult(text="시계를 읽지 못했습니다.", is_error=True))
     kit = RunnerKit(
@@ -472,7 +492,7 @@ async def test_spoken_answer_gets_its_tool_from_a_separate_step() -> None:
 
     # 1. 응답: 먼저 낸 말은 버리지 않습니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
-    assert answers == ["시각을 확인하겠습니다.", "지금은 21시 14분이에요."]
+    assert answers == ["시각을 확인하겠습니다.", "\n\n지금은 21시 14분이에요."]
     assert AnswerRestarted not in [type(event) for event in events]
     # 2. 도구 실행: 생각에 나온 도구와 '할 일 없음'만 주고 도구 호출만 받습니다.
     step = kit.engine.requests[1]

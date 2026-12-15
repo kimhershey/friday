@@ -199,9 +199,12 @@ async def test_a_command_schedule_runs_with_lookups_only_until_the_user_raises_i
     }
 
     summary = await creator.summarize(arguments)
-    await creator.run(arguments, _CONTEXT)
+    output = await creator.run(arguments, _CONTEXT)
 
     view = await _only(service)
+    # 조회만 한다는 것과, 바꾸는 일이 필요하면 등급을 올려야 한다는 것을 모델이 알리게 적어 둡니다.
+    assert "조회하는 도구만" in output.text
+    assert "등급을 올려야" in output.text
     assert (view.command, view.title) == ("오늘의 뉴스를 요약해 줘", "오늘의 뉴스를 요약해 줘")
     assert (view.unattended_grade, view.wakes_pc, view.shuts_down_after) == (0, True, False)
     assert (summary.title, summary.target) == ("명령 예약 만들기", "매일 오전 8시")

@@ -67,9 +67,19 @@ _PATH_HELP = (
     "바탕 화면, 문서, 다운로드는 ~/Desktop, ~/Documents, ~/Downloads입니다. "
     "경로를 모르면 짐작하지 말고 find_files로 먼저 찾습니다."
 )
-_DESTINATION_HELP = "새 경로. 이미 있는 폴더를 적으면 그 안에 같은 이름으로 둡니다. 같은 이름이 있으면 하지 않습니다."
+_DESTINATION_HELP = (
+    "새 경로. 이미 있는 폴더를 적으면 그 안에 같은 이름으로 둡니다. 같은 이름이 있으면 하지 않습니다. "
+    "없는 폴더 안에 두려면 먼저 create_folder로 만드세요."
+)
 _HOST_FAILED = "{action} 못했습니다. {detail}"
 _MISSING = "찾을 수 없습니다: {path}"
+# 찾는 말도 폴더도 없을 때. 같은 호출을 되풀이하지 않게 고칠 길을 적습니다.
+_NOTHING_TO_FIND = (
+    "찾을 말(query)도 폴더(folder)도 없습니다. 이름에 든 말을 적거나, 폴더의 목록을 보려면 "
+    "folder에 그 폴더의 전체 경로를 적어 다시 부르세요."
+)
+# 찾는 말 없이 폴더만 주었을 때 그 안의 이름을 모두 찾는 모양.
+_EVERYTHING = "*"
 
 
 def _path_parameter(description: str = _PATH_HELP) -> dict[str, Any]:
@@ -176,9 +186,8 @@ class FindFilesTool(_FileTool):
                     "type": "string",
                     "description": (
                         "이름에 들어 있는 말. 여러 낱말을 적으면 모두 든 이름을 찾습니다. "
-                        "*.pdf처럼 모양으로도 찾습니다."
+                        "*.pdf처럼 모양으로도 찾습니다. 폴더 안의 것을 모두 보려면 비우고 folder만 적습니다."
                     ),
-                    "minLength": 1,
                     "maxLength": 200,
                 },
                 "folder": _path_parameter(
@@ -196,11 +205,12 @@ class FindFilesTool(_FileTool):
                     "maximum": _MAX_SEARCH_LIMIT,
                 },
             },
-            ["query"],
+            [],
         )
         description = (
             "이 PC에서 이름으로 파일과 폴더를 찾아 전체 경로를 알려 줍니다. 파일의 내용은 읽지 않습니다. "
-            "파일을 열거나 옮기거나 지우기 전에 정확한 경로를 알아내는 데 씁니다."
+            "파일을 열거나 옮기거나 지우기 전에 정확한 경로를 알아내는 데 씁니다. "
+            "폴더의 목록을 볼 때는 query를 비우고 folder에 그 폴더를 적습니다."
         )
         spec = _spec(
             "find_files",
@@ -217,8 +227,10 @@ class FindFilesTool(_FileTool):
         self._zone = ZoneInfo(timezone)
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
-        """무엇을 찾는지 적습니다."""
-        return ActionSummary(title=self._spec.title, target=str(arguments["query"]))
+        """무엇을 찾는지 적습니다. 찾는 말이 없으면 목록을 볼 폴더를 적습니다."""
+        query = str(arguments.get("query") or "").strip()
+        target = query or str(arguments.get("folder") or "")
+        return ActionSummary(title=self._spec.title, target=target)
 
     def _line(self, index: int, entry: FileEntry) -> str:
         """찾은 것 하나를 한 줄로 적습니다."""
@@ -228,11 +240,16 @@ class FindFilesTool(_FileTool):
         return f"{index}. {entry.path} ({format_bytes(entry.size_bytes)}, 바뀐 때 {changed})"
 
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
-        """호스트 에이전트에 찾게 하고 목록을 돌려줍니다."""
-        query = str(arguments["query"])
+        """호스트 에이전트에 찾게 하고 목록을 돌려줍니다. 찾는 말 없이 폴더만 주면 그 안을 모두 보입니다."""
+        query = str(arguments.get("query") or "").strip()
+        folder = str(arguments.get("folder") or "").strip() or None
+
+        # 찾는 말도 폴더도 없으면 사용자 폴더 전체를 늘어놓게 되므로 하지 않고 고칠 길을 알립니다.
+        if not query and folder is None:
+            return ToolOutput(text=_NOTHING_TO_FIND, is_error=True)
         request = FileSearchArguments(
-            query=query,
-            root=arguments.get("folder") or None,
+            query=query or _EVERYTHING,
+            root=folder,
             kind=FileKind(arguments.get("kind") or FileKind.ANY),
             limit=int(arguments.get("limit") or _DEFAULT_SEARCH_LIMIT),
         )
@@ -248,7 +265,7 @@ class FindFilesTool(_FileTool):
         if found.is_truncated:
             more = "\n더 있을 수 있습니다. 찾는 말을 좁히거나 폴더를 정해 다시 찾으세요."
         if not found.items:
-            text = f'"{query}"에 맞는 이름을 찾지 못했습니다(찾은 곳: {found.root}).{more}'
+            text = f'"{request.query}"에 맞는 이름을 찾지 못했습니다(찾은 곳: {found.root}).{more}'
             return ToolOutput(text=text, summary="0건")
         lines = [self._line(index, entry) for index, entry in enumerate(found.items, start=1)]
         text = f"[찾은 곳] {found.root}\n" + "\n".join(lines) + more

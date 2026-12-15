@@ -19,6 +19,7 @@ from backend.app.schemas.memories import MemoryCreateBody
 from backend.app.services.memory_service import MemoryService
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
+from backend.tests.tool_fakes import tool_call_script
 from harness.engines.errors import EngineUnavailableError
 from harness.engines.scripted import text_script
 from shared.db.engine import create_session_factory, session_scope
@@ -267,6 +268,21 @@ async def test_a_limit_out_of_range_is_refused(client: httpx.AsyncClient, max_co
 
 
 # ── 대화에서 뽑고 쓰기 ─────────────────────────────────────────
+
+
+async def test_a_turn_that_used_tools_gives_only_the_users_words_for_facts(
+    client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend(
+        [tool_call_script("get_current_time"), text_script("done.txt 파일을 만들었습니다.")]
+    )
+
+    await _say(client, app, "지금 몇 시인지 알려 줘")
+
+    # 도구로 일을 한 턴의 답은 그 일의 결과라 기억할 사실을 뽑는 데 쓰지 않습니다.
+    fact_request = engines.engines[-1].fact_requests[0]
+    assert fact_request.messages[1].plain_text == "사용자: 지금 몇 시인지 알려 줘"
 
 
 async def test_facts_from_a_turn_are_saved_and_used_in_the_next_conversation(

@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from backend.app.schemas.tools import ToolList, ToolView
 from backend.app.services.tool_arguments import check_schema
-from backend.app.services.tool_grading import is_offered_unattended
+from backend.app.services.tool_grading import is_listed_unattended
 from backend.app.tools.base import Tool
 from harness.engines.ports import ToolDefinition
 from shared.domain.tools import ExecutionLocation, PermissionGrade
@@ -93,13 +93,14 @@ class ToolRegistry:
         """
         모델에 알려 줄 도구 정의를 등록한 순서대로 내줍니다.
 
-        @param unattended_grade: 무인 실행이면 예약에 허락해 둔 가장 높은 등급. 그 안에서 써도 되는
-            도구만 내줍니다. 사람이 있는 턴이면 None
+        @param unattended_grade: 무인 실행이면 예약에 허락해 둔 가장 높은 등급. 사람이 있는 턴이면 None.
+            무인 실행에는 MCP가 아닌 도구를 모두 내줍니다. 등급을 넘는 호출은 게이트웨이가 거부합니다.
         """
+        is_unattended = unattended_grade is not None
         return tuple(
             _definition(tool)
             for tool in self._tools.values()
-            if unattended_grade is None or is_offered_unattended(tool, unattended_grade)
+            if not is_unattended or is_listed_unattended(tool)
         )
 
 

@@ -99,6 +99,20 @@ def is_offered_unattended(tool: Tool, allowed: PermissionGrade) -> bool:
     return tool.spec.base_grade <= allowed
 
 
+def is_listed_unattended(tool: Tool) -> bool:
+    """
+    무인 실행에서 모델에 알려 줄 도구인지 봅니다. 허락한 등급을 넘는 내장 도구도 알려 줍니다.
+
+    알려 주지 않으면 모델은 할 수 없는 일을 했다고 지어낼 수 있습니다. 알려 준 도구를 부르면
+    게이트웨이가 등급대로 거부하고, 무인 수행은 그 거부를 보고 실패로 남깁니다(SC-04).
+    MCP 서버의 도구는 바깥 프로그램이라 알려 주지 않습니다.
+
+    @param tool: 도구
+    @returns: 알려 주면 True
+    """
+    return tool.spec.location is not ExecutionLocation.MCP
+
+
 def refusal_reason(
     tool: Tool,
     decision: GradeDecision,
