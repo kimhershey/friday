@@ -125,6 +125,9 @@ def _read_grade(value: Any) -> PermissionGrade:
     return PermissionGrade(value)
 
 
+_ID_NOT_FOR_USER = " (바꾸거나 지울 때 쓰는 번호입니다. 사용자에게는 말하지 마세요.)"
+
+
 def _name(view: ScheduleView) -> str:
     """예약을 가리키는 말(예: 알람 "기상")."""
     return f'{_KIND_NAMES[view.kind]} "{view.title}"'
@@ -341,7 +344,8 @@ class CreateScheduleTool(Tool):
             raise _tool_error(error) from error
 
         when = say_schedule_time(view.when.to_domain())
-        text = f"{_name(view)}을(를) 맞췄습니다. 때: {when}. 번호: {view.id}"
+        # 번호는 바꾸거나 지울 때 쓰라고 알려 주되, 사용자에게 읽어 주지 않게 적어 둡니다.
+        text = f"{_name(view)}을(를) 맞췄습니다. 때: {when}. 번호: {view.id}{_ID_NOT_FOR_USER}"
         # 조회만 하는 명령 예약이면, 바꾸는 일이 필요할 때 어떻게 하는지 사용자에게 알리게 적어 둡니다.
         if view.command is not None and view.unattended_grade == PermissionGrade.READ:
             text = f"{text}\n{_READ_ONLY_COMMAND}"

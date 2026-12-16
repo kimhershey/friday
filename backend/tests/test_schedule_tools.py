@@ -150,6 +150,7 @@ async def test_an_alarm_is_set_from_what_the_user_said(
     assert (
         output.text
         == f'알람 "알람"을(를) 맞췄습니다. 때: 12월 4일 금요일 오전 7시. 번호: {view.id}'
+        " (바꾸거나 지울 때 쓰는 번호입니다. 사용자에게는 말하지 마세요.)"
     )
     assert output.summary == "12월 4일 금요일 오전 7시"
     assert not output.is_error

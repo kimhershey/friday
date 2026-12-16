@@ -26,6 +26,12 @@ from shared.domain.tools import PermissionGrade, ToolGroup
 
 # 찾기 결과로 돌려주는 최대 건수.
 _MAX_RESULTS = 20
+# 기억이 없을 때. 작은 모델은 "아까 내가 뭐라고 했어?"에도 기억을 찾고, 없으면 앞의 대화에 있는데도
+# "기억에 없습니다"라고 답하곤 합니다.
+_NOTHING_FOUND = (
+    "찾은 기억이 없습니다. 이 대화에서 사용자가 앞서 한 말을 묻는 것이면, 기억이 아니라 앞의 대화를 보고 "
+    "답하세요."
+)
 # 낱말로 찾을 때 빼는 말: 사용자나 프라이데이를 가리키는 말과 기억하라는 말.
 _SELF_WORDS = frozenset(
     {
@@ -146,7 +152,7 @@ class SearchMemoriesTool(Tool):
                     ]
         items = items[:_MAX_RESULTS]
         if not items:
-            return ToolOutput(text="찾은 기억이 없습니다.", summary="0건")
+            return ToolOutput(text=_NOTHING_FOUND, summary="0건")
 
         lines = [f"- [{item.id}] {item.text}" for item in items]
         return ToolOutput(text="\n".join(lines), summary=f"{len(items)}건")

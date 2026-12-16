@@ -32,6 +32,8 @@ _REQUEST_ACT_PATTERN = re.compile(
     r"(?:요청|문의|질문|부탁|지시)(?:을\s*)?(?:했|하였|함)"
     r"|물어(?:보았|봤|보았습니|봤습니)|물었|상호\s*작용"
 )
+# 뽑을 사실이 없다는 말이나 대화 자체를 두고 한 말("기억할 만한 이전 대화 내용이 없습니다").
+_META_PATTERN = re.compile(r"기억할|대화 내용|이전 대화|사실이 없|정보가 없")
 # 이번 대화 때만 맞는 글. "사용자는 오늘 기분이 우울하다", "모레 오후 3시에 치과 알림을 설정해야 한다"처럼
 # 오늘·내일 같은 말로 그날에 묶인 글은 며칠 뒤에 읽으면 틀린 말이 되므로 버립니다.
 _TRANSIENT_PATTERN = re.compile(
@@ -83,6 +85,8 @@ def parse_facts(content: str, *, max_facts: int, max_characters: int) -> list[st
         if _REQUEST_ACT_PATTERN.search(fact) is not None:
             continue
         if _TRANSIENT_PATTERN.search(fact) is not None:
+            continue
+        if _META_PATTERN.search(fact) is not None:
             continue
         fact = fact[:max_characters].rstrip()
         key = fact.lower()
