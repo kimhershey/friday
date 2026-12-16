@@ -780,25 +780,79 @@ async def test_repeating_without_a_planned_next_tool_leaves_the_answer_to_the_mo
     assert result.answer == "찾았습니다."
 
 
-async def test_claiming_an_unfinished_planned_step_runs_that_tool() -> None:
+async def test_saying_it_is_done_does_not_run_a_tool_only_weighed_in_earlier_reasoning() -> None:
     tools = _TwoTools()
     kit = RunnerKit(
         [
-            _planned_call_script("`find`로 찾고 `launch`로 실행한다.", "find"),
-            _spoken_script("다 했다고 알린다.", "찾아서 실행했습니다."),
-            _tool_script(name="launch"),
-            text_script("실행했습니다."),
+            _planned_call_script("`find`를 쓰거나 `launch`를 쓸 수 있다. `find`로 한다.", "find"),
+            _spoken_script("다 했다고 알린다.", "찾았습니다."),
         ],
         spec=make_spec(tools_bundle="core"),
         tools=tools,
     )
 
-    _, result = await _run(kit, "찾아서 실행해 줘")
+    _, result = await _run(kit, "찾아 줘")
 
-    # 앞선 생각에서 쓰기로 한 `launch`를 쓰지 않고 "실행했습니다"라고 답하면, 그 도구만 주고 실행합니다.
-    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
-    assert [call.name for call in tools.calls] == ["find", "launch"]
-    assert result.answer == "실행했습니다."
+    # 앞선 생각이 대안으로 따져 본 도구(`launch`)를, 다 했다는 답 뒤에 따로 실행하지 않습니다.
+    assert len(kit.engine.requests) == 2
+    assert [call.name for call in tools.calls] == ["find"]
+    assert result.answer == "찾았습니다."
+
+
+async def test_saying_it_is_done_does_not_run_a_tool_named_while_looking_back() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _tool_script(name="find"),
+            _spoken_script(
+                "앞서 `launch`로 만들었고 이번에 `find`로 찾았다. 알린다.", "찾았습니다."
+            ),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아 줘")
+
+    # 끝난 일을 알리는 답의 생각이 지난 일을 되짚으며 이름을 댄 도구는 실행하지 않습니다.
+    assert len(kit.engine.requests) == 2
+    assert [call.name for call in tools.calls] == ["find"]
+    assert result.answer == "찾았습니다."
+
+
+async def test_a_tool_call_written_as_text_is_not_shown_and_is_run_as_a_call() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            [TextDelta('clock(zone="Asia/Seoul")'), Finished(reason=FinishReason.STOP)],
+            _tool_script(),
+            text_script("지금은 21시 14분입니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "지금 몇 시야?")
+
+    # 답에 글로 적은 도구 호출은 사용자에게 보이지 않고, 도구 실행 단계가 그 도구로 실제로 부릅니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert all("clock(" not in text for text in answers)
+    assert [tool.name for tool in kit.engine.requests[1].tools] == ["clock", NO_ACTION_TOOL.name]
+    assert [call.name for call in tools.calls] == ["clock"]
+    assert result.answer == "지금은 21시 14분입니다."
+
+
+async def test_a_sentence_naming_a_tool_is_still_shown() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [text_script("clock 도구로 시각을 볼 수 있습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "무엇을 할 수 있어?")
+
+    assert result.answer == "clock 도구로 시각을 볼 수 있습니다."
 
 
 async def test_repeating_with_nothing_left_to_do_gets_an_answer_without_tools() -> None:

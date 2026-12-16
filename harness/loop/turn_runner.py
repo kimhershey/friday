@@ -99,13 +99,17 @@ _ALREADY_DONE = (
 )
 # 성공한 호출만 되풀이하고 새로 할 일도 없을 때, 도구 없이 답만 하게 하며 붙이는 알림.
 _ANSWER_NOW = (
-    "요청한 일은 앞의 도구 결과로 끝났습니다. 도구를 다시 부르지 말고, "
-    "도구 결과에 적힌 대로 실제로 한 일만 사용자에게 짧게 답하세요."
+    "[알림] 도구를 다시 부르지 말고, 도구 결과에 적힌 대로 실제로 한 일만 사용자에게 짧게 답하세요. "
+    "사용자는 이 알림을 보지 못하므로 알림에 대해서는 말하지 마세요."
 )
 # 앞선 모델 호출이 이미 내보낸 문장과 이만큼 비슷하면 같은 말로 보고 다시 내보내지 않습니다.
 _SAME_SENTENCE_RATIO = 0.85
 # 이보다 짧은 문장("네.")은 견주지 않습니다.
 _MIN_COMPARED_CHARACTERS = 6
+# 답에 글로 적은 도구 호출: 문장 전체가 `이름(인자)` 꼴입니다(코드 표시 기호나 끝의 마침표는 봐줍니다).
+_WRITTEN_CALL = re.compile(
+    r"\s*[`*]*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*[`*]*\s*[.;]?\s*", re.DOTALL
+)
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
@@ -222,6 +226,8 @@ class _CallOutcome:
     usage: Usage | None = None
     format_error: bool = False
     over_time: bool = False
+    # 답 대신 글로 적어 낸 도구 호출의 도구 이름. 그 글은 내보내지 않습니다.
+    written_calls: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -291,6 +297,20 @@ def _unused_tools(
 def _named_in(tools: Sequence[ToolDefinition], texts: Sequence[str]) -> tuple[ToolDefinition, ...]:
     """글 가운데 어느 하나에라도 이름이 낱말로 나오는 도구를 고릅니다."""
     return tuple(tool for tool in tools if any(_mentions_tool(text, tool.name) for text in texts))
+
+
+def _written_tool_call(sentence: str, tools: Sequence[ToolDefinition]) -> str | None:
+    """
+    문장이 도구 호출을 글로 적은 것('create_folder(path="C:\\\\a")')이면 그 도구 이름을 돌려줍니다.
+
+    작은 모델은 도구를 부르는 대신 호출을 답에 글로 적곤 합니다. 문장 전체가 이 턴에 준 도구의
+    호출 꼴일 때만 셉니다. "open_program을 불렀습니다"처럼 도구 이름이 들어간 말은 세지 않습니다.
+    """
+    match = _WRITTEN_CALL.fullmatch(sentence)
+    if match is None:
+        return None
+    name = match.group(1)
+    return name if any(tool.name == name for tool in tools) else None
 
 
 def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:
@@ -512,6 +532,12 @@ class TurnRunner:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
                         if self._leaks_special_token(sentence):
                             continue
+                        # 도구 호출을 글로 적은 문장('create_folder(path="...")')은 사용자에게 보이거나
+                        # 읽히면 안 됩니다. 내보내지 않고, 도구 실행 단계가 그 도구를 받도록 이름만 남깁니다.
+                        written = _written_tool_call(sentence, context.tools)
+                        if written is not None:
+                            outcome.written_calls.append(written)
+                            continue
                         # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
                         if _repeats_said(sentence, state.said):
                             text_parts.append(sentence)
@@ -720,8 +746,8 @@ class TurnRunner:
 
         작은 모델은 생각에서는 도구를 쓰기로 해 놓고, 생각이 끝난 뒤 첫머리에 글을 쓰기 시작하면
         "메모장을 열겠습니다"처럼 말만 하고 턴을 끝내곤 합니다. 그 답은 그대로 두고 도구만 따로 받습니다.
-        생각에 이름이 나온 도구만 줍니다. 생각이 없거나 이미 도구를 쓴 턴이면, 답이 일을 했다(하겠다)고
-        말할 때 쓰지 않은 도구를 모두 줍니다.
+        생각에 이름이 나온 도구를 줍니다. 생각이 없으면, 답이 일을 했다(하겠다)고 말할 때 쓰지 않은
+        도구를 모두 줍니다.
         이번 턴에 이미 쓴 도구는 주지 않습니다. 그 결과를 전하는 말에서 같은 일을 두 번 하지 않게 하면서도,
         "찾아본 뒤 실행하기"처럼 다음 단계를 말로만 하고 멈춘 경우에는 남은 도구를 받아 이어 갑니다.
         쓰지 않은 도구를 하나씩 쓰거나 '할 일 없음'에서 끝나므로, 단계가 끝없이 되풀이되지 않습니다.
@@ -733,20 +759,19 @@ class TurnRunner:
         if outcome.tool_calls or outcome.over_time:
             return ()
         unused = _unused_tools(tools, state)
-        named = _named_in(unused, (outcome.reasoning,))
-        if named:
-            return named
-        # 생각에 도구 이름이 없어도 말로 일을 하겠다고 했으면 쓰지 않은 도구를 모두 줍니다.
-        # 도구를 이미 쓴 턴은 여러 단계의 일입니다: 다음 단계를 하겠다는 말만 셉니다("검색했습니다"처럼
-        # 끝난 일을 알리는 말까지 세면 다 끝난 뒤에도 도구를 또 부릅니다).
+        # 답에 글로 적어 낸 도구 호출도 그 도구를 쓰려던 것으로 봅니다.
+        named = _named_in(unused, (outcome.reasoning, *outcome.written_calls))
+        # 도구를 이미 쓴 턴은 여러 단계의 일입니다. 다음 단계를 하겠다고 말했거나("실행하겠습니다"),
+        # 말 없이 생각만 하고 멈췄을 때만 이어 갑니다. "바꿨습니다"처럼 끝난 일을 알리는 답 뒤에는 주지
+        # 않습니다: 그때의 생각은 "앞서 create_schedule로 만들었고 이제 update_schedule로 바꿨다"처럼
+        # 한 일과 대안을 되짚으며 도구 이름을 늘어놓으므로, 다 한 일 위에 시키지 않은 일(알림을 하나 더
+        # 만들기, 파일 만들기)을 더 하게 됩니다.
         if state.tool_calls:
             if promises_action(outcome.text):
-                return unused
-            # "메모장을 열고 하이라고 적었습니다"처럼 일을 다 했다고 답했는데, 이번 턴의 앞선 생각에서
-            # 쓰기로 한 도구(type_text)를 아직 쓰지 않았으면 그 도구만 줍니다. 말만 하고 하지 않은 일을 잇습니다.
-            if claims_action(outcome.text):
-                return _named_in(unused, _turn_reasoning(state))
-            return ()
+                return named or unused
+            return named if not outcome.text.strip() else ()
+        if named:
+            return named
         # 생각이 있는 첫 단계에서는 주지 않습니다: "오늘은 여기까지 하겠습니다" 같은 인사말에 도구를
         # 모두 주면 아무 도구나 고르는 일이 생깁니다. 생각이 없으면 한 일과 할 일을 모두 셉니다.
         if not outcome.reasoning and claims_action(outcome.text):
@@ -866,9 +891,12 @@ class TurnRunner:
             candidates = self._tool_step_candidates(offered, state, outcome)
             if candidates and tracker.before_model_call() is None:
                 outcome.tool_calls = await self._tool_step(request, state, context, candidates)
-            # 도구를 주지 않았는데 글로 도구 호출을 만들어 냈으면 실행하지 않습니다.
-            if answer_only:
+            # 도구를 주지 않았는데 글로 도구 호출을 만들어 냈으면 실행하지 않습니다. 답할 말도 없이
+            # 호출만 냈으면 같은 호출을 되풀이하는 것이므로, 빈 답으로 끝났다고 하지 않고 한도로 멈춥니다.
+            if answer_only and outcome.tool_calls:
                 outcome.tool_calls = ()
+                if not outcome.text.strip():
+                    stop.append(StopReason.REPEATED_TOOL_CALL)
 
             completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
             state.turn_messages.append(
