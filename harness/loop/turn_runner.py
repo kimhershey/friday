@@ -380,6 +380,39 @@ _FUNCTION_WORDS = frozenset(
 )
 
 
+# 하네스가 사용자 메시지에 붙이는 블록의 꼬리표.
+_BLOCK_OPEN = re.compile(r"<(?:" + "|".join(kind.value for kind in BlockKind) + r")>")
+_BLOCK_CLOSE = re.compile(r"</(?:" + "|".join(kind.value for kind in BlockKind) + r")>")
+
+
+def _without_echoed_block(sentence: str, in_block: bool) -> tuple[str, bool]:
+    """
+    문장에서 하네스의 블록을 베껴 쓴 부분(여는 꼬리표부터 닫는 꼬리표까지)을 뺍니다.
+
+    @param sentence: 답의 문장
+    @param in_block: 앞 문장까지 블록 안이었는지
+    @returns (남은 글, 이 문장 뒤에도 블록 안인지). 남은 글이 비면 문장을 통째로 뺍니다.
+    """
+    kept: list[str] = []
+    rest = sentence
+    while rest:
+        if in_block:
+            closed = _BLOCK_CLOSE.search(rest)
+            if closed is None:
+                return "".join(kept), True
+            rest = rest[closed.end() :]
+            in_block = False
+            continue
+        opened = _BLOCK_OPEN.search(rest)
+        if opened is None:
+            kept.append(rest)
+            break
+        kept.append(rest[: opened.start()])
+        rest = rest[opened.end() :]
+        in_block = True
+    return "".join(kept), in_block
+
+
 def _english_welcome(request_text: str) -> bool:
     """사용자의 말로 보아 영어 문장이 답에 나와도 되는지 봅니다."""
     return _HANGUL.search(request_text) is None or _ENGLISH_REQUEST.search(request_text) is not None
@@ -625,6 +658,8 @@ class TurnRunner:
             violated = False
             # 일을 했다는 문장과 그 뒤의 문장은 응답이 끝날 때까지 잡아 둡니다(도구를 부르면 버림).
             held: list[str] = []
+            # 하네스의 블록을 베껴 쓰는 중인지.
+            in_block = False
             call_started = self._clock()
 
             chat_request = ChatRequest(
@@ -661,6 +696,12 @@ class TurnRunner:
                             continue
                         if self._leaks_special_token(sentence):
                             continue
+                        # 하네스가 붙인 블록(<situation> … </situation>)을 모델이 답에 베껴 쓰면, 여는
+                        # 꼬리표부터 닫는 꼬리표까지의 문장을 내보내지 않습니다.
+                        if in_block or _BLOCK_OPEN.search(sentence) is not None:
+                            sentence, in_block = _without_echoed_block(sentence, in_block)
+                            if not sentence.strip():
+                                continue
                         # 도구 호출을 글로 적은 문장('create_folder(path="...")')은 사용자에게 보이거나
                         # 읽히면 안 됩니다. 내보내지 않고, 도구 실행 단계가 그 도구를 받도록 이름만 남깁니다.
                         written = _written_tool_call(sentence, context.tools)

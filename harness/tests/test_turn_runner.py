@@ -762,6 +762,27 @@ async def test_thinking_written_in_english_as_the_answer_is_not_said() -> None:
     assert "tool result" not in result.answer
 
 
+async def test_a_copied_situation_block_is_not_said() -> None:
+    kit = RunnerKit(
+        [
+            text_script(
+                "<situation>\n시각: 2026-12-17 목요일 01:13\n입력: 화면\n</situation>\n\n"
+                "어떤 메모장 창인지 알려 주십시오."
+            )
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    events, result = await _run(kit, "메모장 창 최대화해줘")
+
+    # 하네스가 붙인 상황 블록을 베껴 쓴 부분은 빼고 나머지만 답합니다.
+    shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
+    assert "situation" not in shown
+    assert "시각:" not in shown
+    assert result.answer.strip() == "어떤 메모장 창인지 알려 주십시오."
+
+
 async def test_english_is_said_when_the_user_asks_for_it() -> None:
     answer = "This is the sentence that you asked me to translate into English."
     kit = RunnerKit([text_script(answer)], spec=make_spec(tools_bundle="core"), tools=_EchoTools())
