@@ -622,6 +622,25 @@ async def test_next_step_spoken_after_a_tool_gets_only_the_unused_tools() -> Non
     assert result.trace.tool_steps == 1
 
 
+async def test_a_promise_about_work_already_done_runs_no_other_tool() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _tool_script(name="find"),
+            _spoken_script("`find`를 불러 기억해 두었다. 결과를 알린다.", "기억하겠습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "기억해 줘")
+
+    # 생각이 이미 실행한 `find`만 가리키므로 "하겠습니다"는 한 일을 두고 한 말입니다.
+    assert [call.name for call in tools.calls] == ["find"]
+    assert result.trace.tool_steps == 0
+    assert result.answer == "기억하겠습니다."
+
+
 async def test_tool_step_can_be_turned_off_or_unavailable() -> None:
     script = [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다.")]
     off = make_spec(tools_bundle="core").model_copy(

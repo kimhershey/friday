@@ -866,7 +866,14 @@ class TurnRunner:
         # 만들기, 파일 만들기)을 더 하게 됩니다.
         if state.tool_calls:
             if promises_action(outcome.spoken):
-                return named or unused
+                if named:
+                    return named
+                # "기억하겠습니다"처럼 약속하는 말이라도, 생각이 이미 실행한 도구만 가리키면 한 일을 두고
+                # 하는 말입니다. 남은 도구를 모두 주면 시키지 않은 일(클립보드에 넣기, 절차 저장)을 하게 됩니다.
+                used = tuple(tool for tool in tools if tool not in unused)
+                if _named_in(used, (outcome.reasoning,)):
+                    return ()
+                return unused
             if not outcome.spoken.strip():
                 return named
             # 다만 "가나다라고 입력했습니다"처럼, 사용자가 적으라고 준 글을 다뤘다고 하는데 이번 턴의 어느
