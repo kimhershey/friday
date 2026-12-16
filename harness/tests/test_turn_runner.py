@@ -821,6 +821,37 @@ async def test_claiming_to_have_written_text_no_tool_got_runs_the_planned_tool()
     assert result.answer == "넣었습니다."
 
 
+async def test_the_rest_of_the_given_text_goes_to_the_tool_that_took_the_first_part() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            [
+                ReasoningDelta("`launch`로 적는다. `find`로 파일을 만들 수도 있다."),
+                ToolCallDelta(index=0, id="call_1", name="launch", arguments='{"text": "할 일"}'),
+                Finished(reason=FinishReason.TOOL_CALLS),
+            ],
+            _spoken_script("알린다.", "우유 사기라고 넣었습니다."),
+            _tool_script(name="launch", arguments='{"text": "\\n우유 사기"}'),
+            text_script("넣었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "할 일이라고 쓰고 다음 줄에 우유 사기라고 써 줘")
+
+    # '할 일'을 받은 도구가 '우유 사기'도 맡습니다. 대안으로만 생각한 `find`는 주지 않습니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert [call.name for call in tools.calls] == ["launch", "launch"]
+    # 도구 실행 단계가 도구를 받았으므로, 그 전에 한 "넣었습니다"는 내보내지도 기록하지도 않습니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["넣었습니다."]
+    assert "우유 사기라고 넣었습니다" not in "".join(
+        m.text for m in kit.engine.requests[3].messages
+    )
+    assert result.answer == "넣었습니다."
+
+
 async def test_saying_it_is_done_does_not_run_a_tool_named_while_looking_back() -> None:
     tools = _TwoTools()
     kit = RunnerKit(

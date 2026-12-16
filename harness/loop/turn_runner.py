@@ -66,6 +66,7 @@ from harness.parsing.action_claim import (
     claims_action,
     promises_action,
     reports_action,
+    requested_texts,
     unbacked_texts,
 )
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
@@ -232,6 +233,14 @@ class _CallOutcome:
     over_time: bool = False
     # 답 대신 글로 적어 낸 도구 호출의 도구 이름. 그 글은 내보내지 않습니다.
     written_calls: list[str] = field(default_factory=list)
+    # 도구 없이 끝난 응답에서 일을 했다는 문장부터 잡아 둔 문장. 도구 실행 단계가 도구를 받으면 버리고,
+    # 받지 않으면 그때 내보냅니다. 아직 `text`에 들지 않았습니다.
+    held: list[str] = field(default_factory=list)
+
+    @property
+    def spoken(self) -> str:
+        """이 응답이 한 말 전체(잡아 둔 문장까지)."""
+        return self.text + "".join(self.held)
 
 
 @dataclass
@@ -343,6 +352,20 @@ def _string_values(value: object) -> list[str]:
     if isinstance(value, list | tuple):
         return [text for item in value for text in _string_values(item)]
     return []
+
+
+def _carriers(
+    tools: Sequence[ToolDefinition], state: "_TurnState", request_text: str
+) -> tuple[ToolDefinition, ...]:
+    """이번 턴에 사용자가 준 글(requested_texts)을 인자로 받은 적이 있는 도구를 고릅니다."""
+    given = [re.sub(r"\s+", "", text) for text in requested_texts(request_text)]
+    names: set[str] = set()
+    for message in state.turn_messages:
+        for call in message.tool_calls:
+            values = [re.sub(r"\s+", "", value) for value in _string_values(call.arguments)]
+            if any(text in value for text in given for value in values):
+                names.add(call.name)
+    return tuple(tool for tool in tools if tool.name in names)
 
 
 def _turn_backing(state: "_TurnState") -> list[str]:
@@ -552,7 +575,6 @@ class TurnRunner:
 
                     # 문장이 완성될 때마다 점검해서 내보냅니다.
                     sentences: list[str] = []
-                    releasing = False
                     if isinstance(event, TextDelta):
                         sentences = splitter.feed(event.text)
                     elif isinstance(event, ReasoningDelta):
@@ -564,11 +586,6 @@ class TurnRunner:
                         sentences = splitter.flush()
                         usage = event.usage
                         finish_reason = event.reason.value
-                        # 도구를 부르지 않고 끝났으면 잡아 둔 문장은 이 답의 말입니다. 차례대로 내보냅니다.
-                        if not accumulator.has_calls:
-                            sentences = [*held, *sentences]
-                            held = []
-                            releasing = True
 
                     for sentence in sentences:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
@@ -585,11 +602,11 @@ class TurnRunner:
                         if _repeats_said(sentence, state.said):
                             text_parts.append(sentence)
                             continue
-                        # "메모장에 가나다를 작성했습니다"처럼 일을 했다는 문장은, 같은 응답이 도구를 부르면
-                        # 도구를 실행하기도 전에 한 말입니다. 응답이 끝날 때까지 잡아 두고, 도구를 불렀으면
-                        # 버립니다(기록에도 남기지 않아 다음 턴이 따라 하지 않게). 순서를 지키려고 그 뒤의 문장도
-                        # 함께 잡아 둡니다. 도구 없이 끝난 답이면 끝에서 내보냅니다.
-                        if not releasing and (held or reports_action(sentence)):
+                        # "메모장에 가나다를 작성했습니다"처럼 일을 했다는 문장은, 이 응답이나 뒤따르는 도구
+                        # 실행 단계가 도구를 부르면 도구를 실행하기도 전에 한 말입니다. 그때까지 잡아 두고,
+                        # 도구를 불렀으면 버립니다(기록에도 남기지 않아 다음 턴이 따라 하지 않게). 순서를 지키려고
+                        # 그 뒤의 문장도 함께 잡아 둡니다. 도구 없이 끝나면 `_release_held`가 내보냅니다.
+                        if held or reports_action(sentence):
                             held.append(sentence)
                             continue
                         if is_clean(sentence, allowed):
@@ -618,6 +635,7 @@ class TurnRunner:
                             cleaned = strip_foreign(sentence, allowed)
                             text_parts.append(cleaned)
                             yield _answer_delta(state, cleaned)
+                        held = []
                         break
 
             state.model_calls.append(
@@ -651,6 +669,8 @@ class TurnRunner:
             outcome.text = "".join(text_parts)
             outcome.reasoning = "".join(reasoning_parts)
             outcome.usage = usage
+            # 이 응답이 도구를 불렀으면 잡아 둔 문장은 실행 전에 한 말이라 버립니다.
+            outcome.held = [] if accumulator.has_calls else held
             if outcome.over_time:
                 return
             try:
@@ -784,6 +804,30 @@ class TurnRunner:
         async for event in self._run_tools(request, state, calls, tracker, stop):
             yield event
 
+    async def _release_held(
+        self, state: _TurnState, outcome: _CallOutcome, allowed: frozenset[Script]
+    ) -> AsyncGenerator[TurnEvent]:
+        """
+        도구 없이 끝난 응답에서 잡아 두었던 문장을 차례대로 내보내고 답에 더합니다.
+
+        다시 생성할 때가 지났으므로 다른 나라 글자가 섞였으면 그 글자만 지웁니다.
+        """
+        if not outcome.held:
+            return
+        # 같은 응답의 앞 문장에 이어지므로 줄을 바꾸지 않습니다.
+        if outcome.text:
+            state.break_before_next = False
+        for sentence in outcome.held:
+            cleaned = sentence
+            if not is_clean(sentence, allowed):
+                cleaned = strip_foreign(sentence, allowed)
+                state.language_stripped = True
+            outcome.text += cleaned
+            state.said.append(cleaned)
+            yield _answer_delta(state, cleaned)
+        outcome.held = []
+        state.break_before_next = True
+
     def _leaks_special_token(self, sentence: str) -> bool:
         """답의 문장에 모델의 특수 토큰이 글로 들어 있는지 봅니다. 사용자에게 보이거나 읽히면 안 되는 글입니다."""
         return any(special in sentence for special in self._engine.profile.neutralize)
@@ -821,22 +865,25 @@ class TurnRunner:
         # 한 일과 대안을 되짚으며 도구 이름을 늘어놓으므로, 다 한 일 위에 시키지 않은 일(알림을 하나 더
         # 만들기, 파일 만들기)을 더 하게 됩니다.
         if state.tool_calls:
-            if promises_action(outcome.text):
+            if promises_action(outcome.spoken):
                 return named or unused
-            if not outcome.text.strip():
+            if not outcome.spoken.strip():
                 return named
             # 다만 "가나다라고 입력했습니다"처럼, 사용자가 적으라고 준 글을 다뤘다고 하는데 이번 턴의 어느
-            # 도구도 그 글을 받거나 돌려주지 않았으면 말로만 한 것입니다. 앞선 생각에서 쓰기로 한 도구를 줍니다.
-            if claims_action(outcome.text) and unbacked_texts(
-                request_text, outcome.text, _turn_backing(state)
+            # 도구도 그 글을 받거나 돌려주지 않았으면 말로만 한 것입니다. 사용자가 준 다른 글을 이미 받은 도구가
+            # 있으면("오늘 할 일"을 적은 type_text) 남은 글("우유 사기")도 그 도구의 일이라 그 도구를 다시 줍니다.
+            # 없으면 앞선 생각에서 쓰기로 한 도구를 줍니다.
+            if claims_action(outcome.spoken) and unbacked_texts(
+                request_text, outcome.spoken, _turn_backing(state)
             ):
-                return _named_in(unused, _turn_reasoning(state))
+                carriers = _carriers(tools, state, request_text)
+                return carriers or _named_in(unused, _turn_reasoning(state))
             return ()
         if named:
             return named
         # 생각이 있는 첫 단계에서는 주지 않습니다: "오늘은 여기까지 하겠습니다" 같은 인사말에 도구를
         # 모두 주면 아무 도구나 고르는 일이 생깁니다. 생각이 없으면 한 일과 할 일을 모두 셉니다.
-        if not outcome.reasoning and claims_action(outcome.text):
+        if not outcome.reasoning and claims_action(outcome.spoken):
             return unused
         return ()
 
@@ -959,8 +1006,14 @@ class TurnRunner:
             # 호출만 냈으면 같은 호출을 되풀이하는 것이므로, 빈 답으로 끝났다고 하지 않고 한도로 멈춥니다.
             if answer_only and outcome.tool_calls:
                 outcome.tool_calls = ()
-                if not outcome.text.strip():
+                if not outcome.spoken.strip():
                     stop.append(StopReason.REPEATED_TOOL_CALL)
+
+            # 잡아 둔 "했습니다" 문장: 도구를 받았으면 실행 전에 한 말이라 버리고, 아니면 이제 내보냅니다.
+            if outcome.tool_calls:
+                outcome.held = []
+            async for event in self._release_held(state, outcome, allowed):
+                yield event
 
             completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
             state.turn_messages.append(
