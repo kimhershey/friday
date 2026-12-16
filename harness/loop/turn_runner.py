@@ -357,6 +357,40 @@ def _string_values(value: object) -> list[str]:
     return []
 
 
+# 영어로 답해도 되는 요청: 한글이 없거나, 영어·번역을 말함.
+_ENGLISH_REQUEST = re.compile(r"영어|영문|번역|통역|english|translate", re.IGNORECASE)
+_HANGUL = re.compile(r"[가-힣]")
+_LATIN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+# 한글 없이 영어 낱말이 이만큼 넘고 영어 문장의 기능어도 여럿이면 생각이 새어 나온 것으로 봅니다.
+# 프로그램 이름이나 제목("Microsoft Edge WebView2 Runtime")은 기능어가 드물어 걸리지 않습니다.
+_STRAY_ENGLISH_WORDS = 8
+_STRAY_FUNCTION_WORDS = 2
+_FUNCTION_WORDS = frozenset(
+    {"the", "is", "are", "was", "i", "to", "this", "that", "should", "need", "will", "it", "my"}
+)
+
+
+def _english_welcome(request_text: str) -> bool:
+    """사용자의 말로 보아 영어 문장이 답에 나와도 되는지 봅니다."""
+    return _HANGUL.search(request_text) is None or _ENGLISH_REQUEST.search(request_text) is not None
+
+
+def _stray_english(sentence: str) -> bool:
+    """
+    한글 없이 영어 낱말이 여럿 이어진 문장인지 봅니다.
+
+    작은 모델은 도구 없이 답하게 하면 "*   The tool result indicated an error..."처럼 영어로 적은 생각을
+    답으로 내보내곤 합니다. 코드 표시(`…`) 안의 낱말은 세지 않습니다.
+    """
+    if _HANGUL.search(sentence) is not None:
+        return False
+    plain = re.sub(r"`[^`]*`", " ", sentence)
+    words = [word.lower() for word in _LATIN_WORD.findall(plain)]
+    if len(words) < _STRAY_ENGLISH_WORDS:
+        return False
+    return sum(word in _FUNCTION_WORDS for word in words) >= _STRAY_FUNCTION_WORDS
+
+
 def _show_executed_arguments(state: "_TurnState", call_id: str, arguments: dict[str, Any]) -> None:
     """
     이번 턴의 기록에서 이 호출의 인자를 실제로 실행한 인자로 바꿉니다.
@@ -567,6 +601,7 @@ class TurnRunner:
         """
         max_retries = self._spec.limits.language_retries
         nudges: list[Message] = list(extra_messages)
+        english_ok = _english_welcome(request.input_message.plain_text)
 
         for attempt in range(max_retries + 1):
             is_last_attempt = attempt == max_retries
@@ -611,6 +646,9 @@ class TurnRunner:
 
                     for sentence in sentences:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
+                        # 한국어로 묻는 사용자에게 생각을 영어로 적은 문장이 답으로 새어 나온 것도 같습니다.
+                        if not english_ok and _stray_english(sentence):
+                            continue
                         if self._leaks_special_token(sentence):
                             continue
                         # 도구 호출을 글로 적은 문장('create_folder(path="...")')은 사용자에게 보이거나
@@ -760,6 +798,12 @@ class TurnRunner:
             )
             if result.arguments is not None and result.arguments != call.arguments:
                 _show_executed_arguments(state, call.id, result.arguments)
+                # 기록에 보인 인자 그대로 다시 불러도 이미 한 일로 봅니다.
+                tracker.record_result(
+                    call.model_copy(update={"arguments": result.arguments}),
+                    is_error=result.is_error,
+                    is_repeatable=result.is_repeatable,
+                )
 
             text = result.text
             if tracker.take_repeat_warning():

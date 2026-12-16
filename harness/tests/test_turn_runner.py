@@ -721,6 +721,56 @@ async def test_arguments_fixed_by_the_tool_side_are_what_the_model_sees_it_calle
     assert result.answer == "적었습니다."
 
 
+async def test_calling_again_with_the_arguments_the_tool_side_ran_is_not_run_again() -> None:
+    tools = _EchoTools(ToolResult(text="적었습니다(줄바꿈 1번).", arguments={"text": "\n반가워"}))
+    kit = RunnerKit(
+        [
+            _tool_script(arguments='{"text": "반가워"}'),
+            _tool_script(arguments='{"text": "\\n반가워"}'),
+            text_script("적었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "한 줄 더 반가워라고 써줘")
+
+    # 기록에 보인 인자를 그대로 베껴 다시 불러도 이미 한 일이라 두 번 적지 않습니다.
+    assert len(tools.calls) == 1
+    assert result.answer == "적었습니다."
+
+
+async def test_thinking_written_in_english_as_the_answer_is_not_said() -> None:
+    kit = RunnerKit(
+        [
+            text_script(
+                "*   The tool result indicated a warning, so I should not call the tool again. "
+                "좋은 하루 보내십시오. Microsoft Edge WebView2 Runtime Update Service."
+            )
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    events, result = await _run(kit, "한 줄 더 반가워라고 써줘")
+
+    # 한국어로 물었는데 영어로 적은 생각 문장은 빼고, 한국어 문장과 이름은 그대로 둡니다.
+    shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
+    assert "tool result" not in shown
+    assert "좋은 하루 보내십시오." in shown
+    assert "Microsoft Edge WebView2" in shown
+    assert "tool result" not in result.answer
+
+
+async def test_english_is_said_when_the_user_asks_for_it() -> None:
+    answer = "This is the sentence that you asked me to translate into English."
+    kit = RunnerKit([text_script(answer)], spec=make_spec(tools_bundle="core"), tools=_EchoTools())
+
+    _, result = await _run(kit, "이 문장을 영어로 번역해 줘")
+
+    assert result.answer == answer
+
+
 async def test_tool_step_can_be_turned_off_or_unavailable() -> None:
     script = [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다.")]
     off = make_spec(tools_bundle="core").model_copy(
