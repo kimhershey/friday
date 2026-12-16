@@ -704,6 +704,23 @@ async def test_an_answer_that_needs_no_tool_after_all_is_said() -> None:
     assert result.answer == "안녕하세요. 좋은 밤입니다."
 
 
+async def test_arguments_fixed_by_the_tool_side_are_what_the_model_sees_it_called() -> None:
+    fixed = {"text": "\n반가워"}
+    tools = _EchoTools(ToolResult(text="적었습니다(줄바꿈 1번).", arguments=fixed))
+    kit = RunnerKit(
+        [_tool_script(arguments='{"text": "반가워"}'), text_script("적었습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "한 줄 더 반가워라고 써줘")
+
+    # 다음 모델 호출의 기록에는 실제로 실행한 인자가 보여, 결과와 어긋나 보이지 않습니다.
+    [called] = [m for m in kit.engine.requests[1].messages if m.tool_calls]
+    assert [call.arguments for call in called.tool_calls] == [fixed]
+    assert result.answer == "적었습니다."
+
+
 async def test_tool_step_can_be_turned_off_or_unavailable() -> None:
     script = [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다.")]
     off = make_spec(tools_bundle="core").model_copy(

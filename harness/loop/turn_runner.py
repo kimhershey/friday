@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from harness.context.assembler import (
     AssembledContext,
@@ -354,6 +355,25 @@ def _string_values(value: object) -> list[str]:
     if isinstance(value, list | tuple):
         return [text for item in value for text in _string_values(item)]
     return []
+
+
+def _show_executed_arguments(state: "_TurnState", call_id: str, arguments: dict[str, Any]) -> None:
+    """
+    이번 턴의 기록에서 이 호출의 인자를 실제로 실행한 인자로 바꿉니다.
+
+    "한 줄 더 반가워라고 써줘"에 모델은 "반가워"를 적으라고 했지만 도구 쪽은 줄바꿈을 붙여 적었습니다. 기록이
+    모델이 부른 대로 남아 있으면 모델은 결과("줄바꿈 1번")와 어긋난다고 보고 같은 호출을 되풀이합니다.
+    """
+    for index in range(len(state.turn_messages) - 1, -1, -1):
+        message = state.turn_messages[index]
+        if not any(call.id == call_id for call in message.tool_calls):
+            continue
+        calls = tuple(
+            call.model_copy(update={"arguments": arguments}) if call.id == call_id else call
+            for call in message.tool_calls
+        )
+        state.turn_messages[index] = message.model_copy(update={"tool_calls": calls})
+        return
 
 
 def _carriers(
@@ -738,6 +758,8 @@ class TurnRunner:
             tracker.record_result(
                 call, is_error=result.is_error, is_repeatable=result.is_repeatable
             )
+            if result.arguments is not None and result.arguments != call.arguments:
+                _show_executed_arguments(state, call.id, result.arguments)
 
             text = result.text
             if tracker.take_repeat_warning():

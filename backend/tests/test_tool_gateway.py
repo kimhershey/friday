@@ -851,10 +851,11 @@ async def test_arguments_are_fitted_to_what_the_user_said_before_running(
     kit = _build(db_engine, [tool])
 
     with _in_turn(kit):
-        await kit.call("write", {"text": "가"})
+        result = await kit.call("write", {"text": "가"})
 
-    # 채운 인자로 실행하고, 기록에도 채운 인자를 남깁니다.
+    # 채운 인자로 실행하고, 기록에도 채운 인자를 남기며, 턴 실행기에도 실행한 인자를 알립니다.
     assert tool.calls == [{"text": "가", "said": kit.turn_id}]
+    assert result.arguments == {"text": "가", "said": kit.turn_id}
     [record] = await kit.records()
     assert record.arguments == {"text": "가", "said": kit.turn_id}
 

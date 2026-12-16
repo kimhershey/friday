@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -176,6 +176,8 @@ class _Attempt:
     outcome: ExecutionOutcome = ExecutionOutcome.CANCELLED
     result_summary: str | None = None
     duration_ms: int | None = None
+    # normalize·fit_to_request로 인자를 바로잡았는지. 바로잡았으면 실행한 인자를 턴 실행기에 알려 줍니다.
+    fitted: bool = False
 
 
 class ToolGatewayService:
@@ -319,6 +321,7 @@ class ToolGatewayService:
         if normalized != call.arguments:
             call = call.model_copy(update={"arguments": normalized})
             attempt.call = call
+            attempt.fitted = True
         attempt.arguments = mask_secrets(call.arguments, spec.secret_fields)
 
         # 2. 형식 검증: 틀리면 실행하지 않고 무엇이 틀렸는지 모델에 알립니다.
@@ -408,7 +411,12 @@ class ToolGatewayService:
         # 찾아본 웹 자료는 답 아래에 출처로 보이도록 턴에 적어 둡니다.
         if output.sources and not output.is_error:
             attempt.state.progress.cite(output.sources)
-        return self._result(tool, output)
+        result = self._result(tool, output)
+        # 바로잡은 인자로 실행했으면 그 인자를 알려, 모델의 호출 기록이 실제와 같게 합니다.
+        # 비밀 값을 담는 도구는 기록에 다시 쓰지 않습니다.
+        if attempt.fitted and not spec.secret_fields:
+            result = replace(result, arguments=dict(attempt.call.arguments))
+        return result
 
     async def _wait_for_approval(self, attempt: _Attempt, draft: ApprovalDraft) -> ApprovalResult:
         """승인을 묻고 대답을 기다립니다. 기다리다 턴이 멈춰도 요청이 어떻게 끝났는지 기록에 남깁니다."""

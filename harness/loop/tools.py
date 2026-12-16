@@ -9,7 +9,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from harness.engines.ports import ToolDefinition
 from harness.loop.modes import ExecutionMode
@@ -31,6 +31,9 @@ class ToolResult:
         False면 같은 턴에서 같은 호출은 실패했을 때만 다시 실행합니다.
     @param ends_turn: 이 결과로 턴을 멈춰야 하는지. 무인 실행에서 허락하지 않은 동작이 거부되면 True이고,
         턴 실행기는 남은 도구와 모델 호출을 하지 않고 멈춥니다.
+    @param arguments: 도구 쪽이 인자를 바로잡아 실행했으면 실제로 실행한 인자. 턴 실행기는 모델의 호출 기록을
+        이 인자로 바꿔, 모델이 자기가 부른 인자와 결과가 어긋난다고 보고 같은 일을 되풀이하지 않게 합니다.
+        바꾼 것이 없으면 None
     """
 
     text: str
@@ -40,6 +43,7 @@ class ToolResult:
     sensitive: bool = False
     is_repeatable: bool = False
     ends_turn: bool = False
+    arguments: dict[str, Any] | None = None
 
 
 class ToolProvider(Protocol):
