@@ -80,7 +80,8 @@ _REFUSED = (
 )
 _UNAPPROVED_TEXTS: dict[ApprovalStatus, str] = {
     ApprovalStatus.DENIED: (
-        "사용자가 거부해서 수행하지 않았습니다. 다시 시도하지 말고, 하지 않았다고 알리세요."
+        "사용자가 승인 창에서 거부해서 수행하지 않았습니다. 다시 시도하지 말고, 승인이 필요하다거나 "
+        "다시 요청하라고 하지 말고, 거부하셔서 하지 않았다고만 알리세요."
     ),
     ApprovalStatus.TIMED_OUT: (
         "승인을 물었지만 대답이 없어 취소했습니다. 수행하지 않았다고 알리세요."
