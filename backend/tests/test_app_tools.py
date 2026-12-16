@@ -677,3 +677,23 @@ def test_other_windows_are_arranged(
     control: HostControlService, arguments: dict[str, Any], request_text: str
 ) -> None:
     assert ArrangeWindowTool(host=control).mismatch(arguments, request_text) is None
+
+
+@pytest.mark.parametrize(
+    ("action", "succeeded", "is_sent_back"),
+    [
+        ("play_pause", frozenset({"browser_open", "browser_click"}), True),
+        ("stop", frozenset({"browser_click"}), True),
+        ("next", frozenset({"browser_click"}), False),
+        ("play_pause", frozenset({"open_program"}), False),
+        ("play_pause", frozenset(), False),
+    ],
+)
+def test_media_key_is_not_pressed_over_a_video_page_opened_in_the_turn(
+    control: HostControlService, action: str, succeeded: frozenset[str], is_sent_back: bool
+) -> None:
+    tool = ControlMediaTool(host=control)
+
+    # 영상 페이지는 저절로 재생되므로, 같은 턴에 재생/일시정지를 누르면 오히려 멈춥니다.
+    reason = tool.out_of_order({"action": action}, "유튜브에서 스텔라장 노래 틀어줘", succeeded)
+    assert (reason is not None) is is_sent_back

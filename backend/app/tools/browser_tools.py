@@ -119,6 +119,11 @@ def _element_line(element: PageElement) -> str:
     return f"{element.ref}. {_name_of(element)}{tail}"
 
 
+# 페이지의 영상이나 소리가 재생 중인지. 영상 링크를 누른 뒤 재생했다고 알려도 되는지 가리는 데 씁니다.
+_MEDIA_PLAYING = "재생: 이 페이지에서 영상이나 소리가 재생 중입니다."
+_MEDIA_NOT_PLAYING = "재생: 이 페이지의 영상은 재생 중이 아닙니다."
+
+
 def _page_text(view: PageView) -> str:
     """본 페이지를 모델이 읽을 글로 적습니다. 요소의 번호를 앞에 둡니다."""
     lines = (line.strip() for line in view.text.splitlines())
@@ -127,7 +132,12 @@ def _page_text(view: PageView) -> str:
         body = f"{body[:_MAX_BODY_CHARACTERS]}\n(페이지가 길어 앞부분만 적었습니다.)"
     elements = "\n".join(_element_line(element) for element in view.elements) or "(없음)"
     title = view.title.strip() or view.url
-    return f"제목: {title}\n주소: {view.url}\n\n[조작할 수 있는 요소]\n{elements}\n\n[본문]\n{body}"
+    media = ""
+    if view.playing_media is True:
+        media = f"\n{_MEDIA_PLAYING}"
+    elif view.playing_media is False:
+        media = f"\n{_MEDIA_NOT_PLAYING}"
+    return f"제목: {title}\n주소: {view.url}{media}\n\n[조작할 수 있는 요소]\n{elements}\n\n[본문]\n{body}"
 
 
 def _output(view: PageView) -> ToolOutput:
@@ -217,7 +227,10 @@ class BrowserOpenTool(_BrowserTool):
         description = (
             "사용자가 보는 Chrome 창에서 사이트를 엽니다. 사용자가 사이트를 열어 달라고 하거나, 사이트에서 "
             "누르고 입력해야 하는 일을 할 때 씁니다. 글만 읽으면 되는 일에는 read_web_page를 씁니다. "
-            "결과로 페이지의 본문과 조작할 수 있는 요소의 번호를 알려 줍니다."
+            "결과로 페이지의 본문과 조작할 수 있는 요소의 번호를 알려 줍니다. 사이트 안에서 찾을 일이면 "
+            "검색 결과 주소를 바로 엽니다(유튜브: https://www.youtube.com/results?search_query=검색어). "
+            "유튜브에서 틀어 달라고 하면 검색 결과에서 영상 제목 링크를 누릅니다(사용자가 고르지 않았으면 맨 "
+            "위의 영상). 영상 페이지가 열리면 저절로 재생됩니다."
         )
         spec = _spec("browser_open", "사이트 열기", description, parameters, PermissionGrade.LIGHT)
         super().__init__(operations=operations, spec=spec)

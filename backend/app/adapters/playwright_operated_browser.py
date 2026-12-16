@@ -163,13 +163,33 @@ _SNAPSHOT = """
     elements.push({ ref, ...describe(el) });
   }
   const hasPaymentForm = Array.from(document.querySelectorAll('input')).some(isPaymentField);
+  // 보이는 영상이나 소리. 없으면 null, 하나라도 재생 중이면 true.
+  const media = Array.from(document.querySelectorAll('video, audio'))
+    .filter((m) => m.tagName.toLowerCase() === 'audio' || isVisible(m));
+  // 소리를 끈 채 도는 미리보기(검색 결과의 영상 미리보기)는 재생으로 치지 않습니다.
+  const playingMedia = media.length === 0 ? null
+    : media.some((m) => !m.paused && !m.ended && !m.muted && m.volume > 0);
   return {
     text: document.body ? document.body.innerText : '',
     elements,
     has_payment_form: hasPaymentForm,
+    playing_media: playingMedia,
   };
 }
 """
+
+# 보이는 영상이 없거나, 있으면 하나라도 소리를 내며 재생을 시작했는지(그때까지 기다림).
+_MEDIA_STARTED = """() => {
+  const media = Array.from(document.querySelectorAll('video')).filter((m) => {
+    const box = m.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  });
+  return media.length === 0 || media.some((m) => !m.paused && !m.ended && !m.muted);
+}"""
+_MEDIA_WAIT_MS = 3000
+
+# 사람이 누르지 않아도 영상이 소리와 함께 재생되게 하는 Chrome 설정.
+_AUTOPLAY_WITH_SOUND = "--autoplay-policy=no-user-gesture-required"
 
 
 def _element(ref: int, data: dict[str, Any]) -> PageElement:
@@ -237,6 +257,9 @@ class PlaywrightOperatedBrowser:
             )
             # 파일 받기는 PC에 파일을 만드는 일이라 여기서는 하지 않습니다.
             options["accept_downloads"] = False
+            # 틀어 달라고 한 영상이 소리와 함께 재생되게 합니다. 영상 링크가 미리보기에 가려져 누르기를
+            # 링크에 바로 보내면 Chrome이 사람이 누른 것으로 보지 않아, 영상이 소리 없이 재생됩니다.
+            options["args"] = [*options.get("args", ()), _AUTOPLAY_WITH_SOUND]
             context = await self._playwright.chromium.launch_persistent_context(
                 str(self._profile_dir), **options
             )
@@ -283,15 +306,20 @@ class PlaywrightOperatedBrowser:
         if refusal is not None:
             raise refusal
         await settle(page)
+        # 영상 페이지는 열리고 조금 뒤에 저절로 재생됩니다. 재생 중인지 알리기 전에 잠깐 기다립니다.
+        with contextlib.suppress(PlaywrightError):
+            await page.wait_for_function(_MEDIA_STARTED, timeout=_MEDIA_WAIT_MS)
         title = await page.title()
         content = await page.evaluate(_SNAPSHOT, None)
         elements = tuple(_element(int(item["ref"]), item) for item in content.get("elements") or ())
+        playing = content.get("playing_media")
         return PageView(
             url=page.url,
             title=title,
             text=str(content.get("text") or ""),
             elements=elements,
             has_payment_form=bool(content.get("has_payment_form")),
+            playing_media=playing if isinstance(playing, bool) else None,
         )
 
     async def open(self, url: str) -> PageView:

@@ -177,6 +177,15 @@ _MEDIA_LABELS = {
     MediaAction.PREVIOUS: "이전",
     MediaAction.STOP: "정지",
 }
+# 웹 페이지를 열거나 다루는 도구. 같은 턴에 이 도구로 영상 페이지를 열었으면 영상은 저절로 재생됩니다.
+_WEB_PAGE_TOOLS = frozenset({"browser_open", "browser_click", "browser_type"})
+# 재생 중인 것을 멈추게 하는 동작.
+_STOPPING_ACTIONS = frozenset({MediaAction.PLAY_PAUSE, MediaAction.STOP})
+_PAGE_PLAYS_BY_ITSELF = (
+    "누르지 않았습니다. 이번 턴에 웹 페이지를 열었습니다. 웹 페이지의 영상은 영상 페이지가 열리면 저절로 "
+    "재생되므로, 이 키를 누르면 재생 중인 영상이 오히려 멈춥니다. 영상 페이지를 열었으면 이미 재생한 "
+    "것입니다. 더 할 일은 없으니, 다시 시도하겠다고 하지 말고 무엇을 틀었는지(영상 제목)만 알리세요."
+)
 _MEDIA_PRESSED = (
     "{label} 키를 눌렀습니다. 재생 중인 것이 있었는지, 실제로 바뀌었는지는 알 수 없습니다."
 )
@@ -685,7 +694,8 @@ class ControlMediaTool(_AppTool):
     def __init__(self, *, host: HostControlService) -> None:
         description = (
             "재생 중인 음악이나 영상에 재생/일시정지, 다음, 이전, 정지를 시킵니다. 키보드의 미디어 키를 "
-            "누르는 것과 같아, 어느 프로그램이 받는지는 Windows가 정합니다."
+            "누르는 것과 같아, 어느 프로그램이 받는지는 Windows가 정합니다. 웹 페이지의 영상을 처음 틀 "
+            "때는 쓰지 않습니다(유튜브는 영상 링크를 누르면 저절로 재생되고, 이 키는 재생 중인 것을 멈춥니다)."
         )
         properties = {
             "action": {
@@ -703,6 +713,19 @@ class ControlMediaTool(_AppTool):
             PermissionGrade.LIGHT,
         )
         super().__init__(host=host, spec=spec)
+
+    def out_of_order(
+        self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]
+    ) -> str | None:
+        """
+        같은 턴에 웹 페이지를 열었으면 재생/일시정지와 정지는 하지 않고 돌려보냅니다.
+
+        "유튜브에서 ○○ 노래 틀어줘"에 영상을 누른 뒤 "재생하겠습니다"라며 이 키를 누르면, 저절로 재생되던
+        영상이 멈춥니다.
+        """
+        if MediaAction(arguments["action"]) in _STOPPING_ACTIONS and succeeded & _WEB_PAGE_TOOLS:
+            return _PAGE_PLAYS_BY_ITSELF
+        return None
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """어떤 동작인지 적습니다."""

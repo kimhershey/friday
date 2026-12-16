@@ -223,6 +223,28 @@ async def test_click_names_what_it_presses_and_returns_the_next_page() -> None:
         await click.summarize({"element": 3})
 
 
+@pytest.mark.parametrize(
+    ("playing", "line"),
+    [
+        (True, "재생: 이 페이지에서 영상이나 소리가 재생 중입니다."),
+        (False, "재생: 이 페이지의 영상은 재생 중이 아닙니다."),
+        (None, None),
+    ],
+)
+async def test_the_page_says_whether_its_video_is_playing(
+    playing: bool | None, line: str | None
+) -> None:
+    video = PageView(url=_RESULT_URL, title="노래 영상", text="영상 설명", playing_media=playing)
+    browser = FakeOperatedBrowser(after={(_SHOP_URL, 1): video})
+    operations = await _opened(browser)
+
+    output = await BrowserClickTool(operations=operations).run({"element": 1}, _CONTEXT)
+
+    # 영상 링크를 누른 뒤 재생했다고 알려도 되는지 모델이 알 수 있게 합니다. 영상이 없으면 적지 않습니다.
+    head = output.text.split("\n\n")[0].splitlines()
+    assert head[2:] == ([line] if line is not None else [])
+
+
 async def test_unknown_element_is_reported_and_nothing_is_pressed() -> None:
     browser = FakeOperatedBrowser()
     operations = await _opened(browser)

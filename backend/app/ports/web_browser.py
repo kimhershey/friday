@@ -130,6 +130,7 @@ class PageView:
     @param text: 화면에 보이는 본문의 글
     @param elements: 조작할 수 있는 요소(화면에 나온 순서)
     @param has_payment_form: 결제 정보를 넣는 칸이 있는 페이지인지
+    @param playing_media: 페이지의 영상이나 소리가 재생 중인지. 영상이나 소리가 없는 페이지면 None
     """
 
     url: str
@@ -137,6 +138,7 @@ class PageView:
     text: str
     elements: tuple[PageElement, ...] = ()
     has_payment_form: bool = False
+    playing_media: bool | None = None
 
 
 class OperatedBrowser(Protocol):
