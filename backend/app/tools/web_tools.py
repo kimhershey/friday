@@ -17,6 +17,7 @@ from backend.app.ports.web_browser import (
     WebBrowserUnavailableError,
     WebHostNotFoundError,
     WebOfflineError,
+    WebSearchRefusedError,
 )
 from backend.app.services.web_search_results import SearchHit
 from backend.app.services.web_service import PageReading, WebService
@@ -47,6 +48,11 @@ _UNAVAILABLE = (
 _NOT_FOUND = "사이트를 찾지 못했습니다. 주소가 틀렸거나 인터넷이 끊겼습니다."
 _FAILED = "페이지를 열지 못했습니다: {reason}"
 _NO_RESULTS = "검색 결과가 없습니다. 검색어를 바꿔 다시 찾아보세요."
+_SEARCH_REFUSED = (
+    "검색 엔진이 자동 검색을 막아(사람 확인 화면) 결과를 받지 못했습니다. 결과가 없는 것이 아니니 "
+    "검색어를 바꿔 되풀이하지 마세요. 특정 사이트에서 찾거나 틀어야 하면 browser_open으로 그 사이트의 "
+    "검색 주소를 열어 화면을 보며 하고, 아니면 사용자에게 웹 검색이 막혀 확인하지 못했다고 알리세요."
+)
 _SEARCH_HEAD = "검색어: {query}\n검색한 시각: {time}\n"
 _SEARCH_TAIL = "자세한 내용이 필요하면 read_web_page로 주소를 열어 읽으세요."
 _TRUNCATED = "\n(페이지가 길어 앞부분만 읽었습니다.)"
@@ -62,6 +68,8 @@ def _failure(error: WebBrowserError) -> ToolError:
         return ToolError(_NOT_FOUND)
     if isinstance(error, WebBlockedError):
         return ToolError(str(error))
+    if isinstance(error, WebSearchRefusedError):
+        return ToolError(_SEARCH_REFUSED)
     return ToolError(_FAILED.format(reason=str(error) or "알 수 없는 오류"))
 
 

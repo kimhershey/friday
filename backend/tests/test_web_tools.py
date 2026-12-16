@@ -115,6 +115,27 @@ async def test_search_without_results_says_so() -> None:
     assert output.sources == ()
 
 
+async def test_search_blocked_by_a_human_check_is_not_reported_as_no_results() -> None:
+    # 헤드리스 Chrome에는 DuckDuckGo가 결과 대신 사람 확인 화면을 보냅니다. "결과 없음"으로 넘기면
+    # 모델이 검색어가 틀린 줄 알고 그만두므로, 막혔다고 알리고 브라우저로 사이트를 열게 합니다.
+    browser = FakeWebBrowser()
+    browser.pages[_SEARCH_URL] = LoadedPage(
+        url=_SEARCH_URL,
+        title="DuckDuckGo",
+        text=(
+            "Unfortunately, bots use DuckDuckGo too.\n"
+            "Please complete the following challenge to confirm this search was made by a human."
+        ),
+        links=(),
+    )
+
+    with pytest.raises(ToolError) as raised:
+        await _search_tool(browser).run({"query": "서울 날씨"}, _CONTEXT)
+
+    assert "자동 검색을 막아" in str(raised.value)
+    assert "browser_open" in str(raised.value)
+
+
 @pytest.mark.parametrize("error", [WebOfflineError("끊김"), WebHostNotFoundError("이름 없음")])
 async def test_search_while_offline_tells_the_model_not_to_guess(error: WebBrowserError) -> None:
     # 검색 엔진의 이름을 찾지 못하는 것도 인터넷이 끊긴 것으로 봅니다(WB-04).

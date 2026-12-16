@@ -7,6 +7,7 @@
 브라우저를 실제로 다루는 일은 어댑터(SVC-BLT-13)가 맡습니다.
 """
 
+import logging
 from dataclasses import dataclass
 from urllib.parse import quote_plus
 
@@ -15,11 +16,38 @@ from backend.app.ports.web_browser import (
     WebBrowser,
     WebHostNotFoundError,
     WebOfflineError,
+    WebSearchRefusedError,
 )
 from backend.app.services.connectivity_service import ConnectivityService
 from backend.app.services.web_address_guard import WebAddressGuard
 from backend.app.services.web_search_results import SearchHit, extract_results
 from shared.config.settings import BrowserSettings
+
+logger = logging.getLogger(__name__)
+
+SEARCH_REFUSED = "검색 엔진이 자동 검색을 막고 사람인지 확인하는 화면을 보냈습니다."
+
+# 검색 엔진이 결과 대신 보내는 사람 확인 화면에 나오는 말(소문자). 엔진마다 다르므로 흔한 것을 모읍니다.
+_CHALLENGE_MARKERS = (
+    "bots use duckduckgo too",
+    "confirm this search was made by a human",
+    "unusual traffic from your computer",
+    "verify you are human",
+    "are you a robot",
+    "i'm not a robot",
+    "captcha",
+)
+
+
+def is_search_challenge(text: str) -> bool:
+    """
+    검색 결과 페이지의 본문이 사람 확인 화면인지 봅니다.
+
+    @param text: 결과 페이지의 본문
+    @returns 사람 확인 화면의 말이 있으면 True
+    """
+    lowered = text.lower()
+    return any(marker in lowered for marker in _CHALLENGE_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -98,9 +126,15 @@ class WebService:
             # 검색 엔진의 이름을 찾지 못하면 주소가 틀린 것이 아니라 인터넷이 끊긴 것입니다.
             self._note(is_online=False)
             raise WebOfflineError(str(error)) from error
-        return extract_results(
+        hits = extract_results(
             page.links, engine_url=engine_url, limit=self._settings.search_result_limit
         )
+        # 결과가 없을 때, 검색 엔진이 결과 대신 사람 확인 화면을 보냈는지 가립니다. 그 화면을 "결과 없음"으로
+        # 넘기면 모델이 검색어가 틀린 줄 알고 그만두거나 "찾을 수 없다"고 답합니다.
+        if not hits and is_search_challenge(page.text):
+            logger.warning("검색 엔진이 자동 검색을 막아 사람 확인 화면을 보냈습니다: %s", page.url)
+            raise WebSearchRefusedError(SEARCH_REFUSED)
+        return hits
 
     async def read(self, url: str) -> PageReading:
         """

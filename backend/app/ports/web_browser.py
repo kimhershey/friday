@@ -26,6 +26,10 @@ class WebBlockedError(WebBrowserError):
     """접속을 막은 주소입니다(PC 내부 주소, 사설 대역, http와 https가 아닌 주소)."""
 
 
+class WebSearchRefusedError(WebBrowserError):
+    """검색 엔진이 결과 대신 사람인지 확인하는 화면(CAPTCHA)을 보냈습니다. 결과가 없는 것과 다릅니다."""
+
+
 class WebBrowserUnavailableError(WebBrowserError):
     """브라우저를 띄우지 못했습니다(Chrome이 설치되어 있지 않은 경우 등)."""
 
