@@ -26,6 +26,41 @@ from shared.domain.tools import PermissionGrade, ToolGroup
 
 # 찾기 결과로 돌려주는 최대 건수.
 _MAX_RESULTS = 20
+# 낱말로 찾을 때 빼는 말: 사용자나 프라이데이를 가리키는 말과 기억하라는 말.
+_SELF_WORDS = frozenset(
+    {
+        "나",
+        "내",
+        "저",
+        "제",
+        "사용자",
+        "프라이데이",
+        "기억",
+        "기억해",
+        "기억해줘",
+        "기억해 줘",
+        "정보",
+    }
+)
+# 낱말 끝에서 떼는 조사. 긴 것부터 맞춥니다.
+_PARTICLES = (
+    "에서",
+    "으로",
+    "이랑",
+    "랑",
+    "은",
+    "는",
+    "이",
+    "가",
+    "을",
+    "를",
+    "의",
+    "에",
+    "도",
+    "로",
+    "와",
+    "과",
+)
 
 _NOT_FOUND = "그런 기억이 없습니다. search_memories로 번호를 다시 확인하세요."
 
@@ -36,6 +71,26 @@ def _parse_id(value: Any) -> uuid.UUID:
         return uuid.UUID(str(value))
     except ValueError as error:
         raise ToolError(_NOT_FOUND) from error
+
+
+def _search_words(query: str) -> list[str]:
+    """
+    기억을 낱말로 찾을 때 쓸 말을 뽑습니다. 조사를 떼고, 자기를 가리키는 말과 한 글자는 뺍니다.
+
+    "내가 좋아하는 계절" → ["좋아하는", "계절"]
+    """
+    words: list[str] = []
+    for raw in query.split():
+        word = raw.strip(".,!?\"'")
+        for particle in _PARTICLES:
+            if word.endswith(particle) and len(word) > len(particle) + 1:
+                word = word[: -len(particle)]
+                break
+        if word in _SELF_WORDS or word.rstrip("가는의") in _SELF_WORDS:
+            continue
+        if len(word) >= 2:
+            words.append(word)
+    return words
 
 
 class SearchMemoriesTool(Tool):
@@ -75,7 +130,21 @@ class SearchMemoriesTool(Tool):
         """찾는 말이 든 기억을 새로 넣은 것부터 알려 줍니다."""
         query = str(arguments.get("query") or "").strip()
         found = await self._memory.list_memories(query=query or None)
-        items = found.items[:_MAX_RESULTS]
+        items = list(found.items)
+        # 말 그대로는 없으면 낱말로 다시 찾습니다. 모델은 "내가 좋아하는 계절"처럼 사용자의 말투로 찾는데,
+        # 기억은 "사용자가 좋아하는 계절은 가을입니다"처럼 적혀 있어 통째로는 맞지 않습니다.
+        # 낱말이 가장 많이 든 기억들만 알려 줍니다("생일 언제"에는 '생일'이 든 기억).
+        if not items and query:
+            words = _search_words(query)
+            if words:
+                everything = (await self._memory.list_memories()).items
+                hits = [sum(word in item.text for word in words) for item in everything]
+                best = max(hits, default=0)
+                if best > 0:
+                    items = [
+                        item for item, hit in zip(everything, hits, strict=True) if hit == best
+                    ]
+        items = items[:_MAX_RESULTS]
         if not items:
             return ToolOutput(text="찾은 기억이 없습니다.", summary="0건")
 

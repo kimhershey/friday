@@ -247,6 +247,26 @@ async def test_lookup_returns_memories_with_their_ids(
     assert (record["grade"], record["outcome"], record["result_summary"]) == (0, "succeeded", "1건")
 
 
+async def test_lookup_in_the_users_words_finds_the_memory_by_its_words(
+    client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    marker = uuid.uuid4().hex[:8]
+    memory_id = await _add_memory(client, f"사용자가 좋아하는 계절은 가을{marker}입니다.")
+    arguments = json.dumps({"query": f"내가 좋아하는 가을{marker}"})
+    engines.scripts.extend(
+        [tool_call_script("search_memories", arguments), text_script("가을입니다.")]
+    )
+    conversation_id = await _new_conversation(client)
+
+    await client.post(f"/conversations/{conversation_id}/turns", json={"text": "좋아하는 계절?"})
+
+    # 말 그대로는 없지만, '내가'와 조사를 뺀 낱말이 모두 든 기억을 찾아 줍니다.
+    assert _tool_results(engines) == [
+        f"- [{memory_id}] 사용자가 좋아하는 계절은 가을{marker}입니다."
+    ]
+
+
 # ── 승인을 받는 도구 ──────────────────────────────────────────
 
 

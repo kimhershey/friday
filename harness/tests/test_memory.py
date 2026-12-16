@@ -4,6 +4,8 @@
 @module harness.tests.test_memory
 """
 
+import json
+
 import pytest
 
 from harness.context.memory import FactExtractor, format_facts, parse_facts
@@ -40,6 +42,27 @@ def _extractor(engine: ScriptedEngine) -> FactExtractor:
 )
 def test_facts_are_read_from_json_or_lines(content: str, expected: list[str]) -> None:
     assert parse_facts(content, max_facts=10, max_characters=200) == expected
+
+
+def test_what_the_user_asked_this_time_is_not_a_fact() -> None:
+    content = json.dumps(
+        [
+            "사용자는 회의 알림 설정을 요청했다",
+            "치과 알림을 삭제해 달라는 요청을 했다",
+            "사용자는 자신의 컴퓨터 상태에 대해 문의했습니다.",
+            "사용자가 AI의 이름을 물어보았다",
+            "사용자는 PC에서 작동하는 개인 비서와 상호작용하고 있다.",
+            "사용자는 답을 짧게 해 달라고 늘 요청한다",
+            "사용자의 생일은 3월 5일이다",
+        ],
+        ensure_ascii=False,
+    )
+
+    # 이번에 시키거나 물은 일은 버리고, 늘 그런 선호와 사실만 남깁니다.
+    assert parse_facts(content, max_facts=10, max_characters=200) == [
+        "사용자는 답을 짧게 해 달라고 늘 요청한다",
+        "사용자의 생일은 3월 5일이다",
+    ]
 
 
 def test_facts_are_deduplicated_trimmed_and_capped() -> None:

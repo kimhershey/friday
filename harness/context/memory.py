@@ -25,6 +25,13 @@ _FACT_PREFIX = "- "
 
 # 모델이 사실이 없다는 뜻으로 적곤 하는 글. 사실로 저장하지 않습니다.
 _NON_FACTS = frozenset({"[]", "none", "n/a", "null", "없음"})
+# 이번 대화에서 사용자가 한 일(무엇을 시키거나 물은 것)을 적은 글. 지시문이 뽑지 말라고 해도 작은 모델은
+# "사용자는 회의 알림 설정을 요청했다", "사용자가 AI의 이름을 물어보았다"처럼 적곤 합니다. 오래 기억할
+# 사실이 아니므로 버립니다. 선호를 적은 "결론부터 듣기를 원한다" 같은 글은 남깁니다.
+_REQUEST_ACT_PATTERN = re.compile(
+    r"(?:요청|문의|질문|부탁)(?:을\s*)?(?:했|하였|함)"
+    r"|물어(?:보았|봤|보았습니|봤습니)|물었|상호\s*작용"
+)
 _JSON_ARRAY_PATTERN = re.compile(r"\[.*\]", re.DOTALL)
 _LIST_MARKER_PATTERN = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 _QUOTES = "\"'"
@@ -67,6 +74,8 @@ def parse_facts(content: str, *, max_facts: int, max_characters: int) -> list[st
     for item in _coerce_to_list(content):
         fact = item.strip().strip(_QUOTES).strip()
         if not fact or fact.lower() in _NON_FACTS:
+            continue
+        if _REQUEST_ACT_PATTERN.search(fact) is not None:
             continue
         fact = fact[:max_characters].rstrip()
         key = fact.lower()
