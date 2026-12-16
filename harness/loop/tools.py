@@ -29,6 +29,8 @@ class ToolResult:
     @param is_repeatable: 성공한 뒤에도 같은 인자로 다시 불러 실행해도 되는지. 아무것도 바꾸지 않는 조회와,
         지금 화면이나 페이지에 따라 하는 일이 달라지는 조작(요소 번호로 누르기 따위)만 True입니다.
         False면 같은 턴에서 같은 호출은 실패했을 때만 다시 실행합니다.
+    @param operates_page: 지금 화면이나 웹 페이지를 다루는 조작인지(요소 번호로 누르기, 화면 조작). 이런 일은
+        다음 단계도 같은 도구로 이어 갑니다(검색한 뒤 결과 누르기).
     @param ends_turn: 이 결과로 턴을 멈춰야 하는지. 무인 실행에서 허락하지 않은 동작이 거부되면 True이고,
         턴 실행기는 남은 도구와 모델 호출을 하지 않고 멈춥니다.
     @param arguments: 도구 쪽이 인자를 바로잡아 실행했으면 실제로 실행한 인자. 턴 실행기는 모델의 호출 기록을
@@ -42,6 +44,7 @@ class ToolResult:
     trust: Trust = Trust.TRUSTED
     sensitive: bool = False
     is_repeatable: bool = False
+    operates_page: bool = False
     ends_turn: bool = False
     arguments: dict[str, Any] | None = None
 

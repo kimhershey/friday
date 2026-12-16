@@ -641,6 +641,70 @@ async def test_a_promise_about_work_already_done_runs_no_other_tool() -> None:
     assert result.answer == "기억하겠습니다."
 
 
+async def test_a_promise_to_go_on_with_the_page_gets_the_page_tool_again() -> None:
+    tools = _TwoTools(ToolResult(text="검색 결과 페이지", is_repeatable=True, operates_page=True))
+    kit = RunnerKit(
+        [
+            _tool_script(name="find", arguments='{"element": 4}'),
+            _spoken_script("`find`로 검색했다. 이제 `find`로 영상을 누른다.", "재생하겠습니다."),
+            _tool_script(name="find", arguments='{"element": 31}'),
+            text_script("스텔라장의 노래를 틀었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "유튜브에서 스텔라장 노래 틀어줘")
+
+    # 페이지를 다루는 도구는 이미 썼어도 다음 단계(결과 누르기)를 위해 다시 줍니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["find", NO_ACTION_TOOL.name]
+    assert [call.arguments["element"] for call in tools.calls] == [4, 31]
+    assert result.answer.endswith("스텔라장의 노래를 틀었습니다.")
+
+
+class _PageTools(_EchoTools):
+    """웹 페이지를 다루는 도구 둘(누르기와 화면 조작)을 주는 제공자."""
+
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
+        return (
+            ToolDefinition(
+                name="click",
+                description="누릅니다.",
+                parameters={"type": "object", "properties": {"element": {"type": "integer"}}},
+            ),
+            ToolDefinition(
+                name="operate",
+                description="화면을 다룹니다.",
+                parameters={"type": "object", "properties": {"goal": {"type": "string"}}},
+            ),
+        )
+
+
+async def test_an_argument_written_as_text_is_not_said_and_the_page_work_goes_on() -> None:
+    tools = _PageTools(ToolResult(text="유튜브", is_repeatable=True, operates_page=True))
+    kit = RunnerKit(
+        [
+            _tool_script(name="click", arguments='{"element": 4}'),
+            _spoken_script(
+                "`click`으로 검색창을 눌렀다.", "goal: 검색창에 스텔라장 노래를 입력한다."
+            ),
+            _tool_script(name="click", arguments='{"element": 31}'),
+            text_script("노래를 틀었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "유튜브에서 스텔라장 노래 틀어줘")
+
+    # 인자를 글로 적은 줄은 사용자에게 하는 말이 아니라 내보내지 않고, 페이지 일을 이어 갑니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["노래를 틀었습니다."]
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["click", NO_ACTION_TOOL.name]
+    assert [call.arguments["element"] for call in tools.calls] == [4, 31]
+    assert result.answer == "노래를 틀었습니다."
+
+
 async def test_listed_items_left_over_go_to_the_tool_that_took_the_first_one() -> None:
     tools = _TwoTools()
     kit = RunnerKit(
@@ -1123,6 +1187,28 @@ async def test_a_sentence_already_said_in_the_turn_is_not_said_again() -> None:
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
     assert answers == ["지금 시각을 알려 드리겠습니다.", "\n\n21시 14분입니다."]
     assert result.answer.startswith("지금 시각을 알려드리겠습니다.")
+
+
+async def test_saying_it_is_done_after_saying_it_will_be_done_is_said() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            [
+                TextDelta("카카오톡을 실행하겠습니다."),
+                ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+                Finished(reason=FinishReason.TOOL_CALLS),
+            ],
+            text_script("카카오톡을 실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, _ = await _run(kit, "카톡 켜줘")
+
+    # 글자가 거의 같아도 하겠다는 말 뒤의 "했습니다"는 되풀이가 아니라 다 했다는 알림입니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["카카오톡을 실행하겠습니다.", "\n\n카카오톡을 실행했습니다."]
 
 
 async def test_saying_it_is_done_before_the_tool_runs_is_not_said() -> None:

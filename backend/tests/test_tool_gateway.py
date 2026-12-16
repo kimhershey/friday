@@ -42,6 +42,7 @@ from shared.domain.tools import (
     ExecutionOutcome,
     PermissionGrade,
     RequestChannel,
+    ToolGroup,
 )
 from shared.protocol.host_control import ScreenRect
 
@@ -798,6 +799,20 @@ async def test_results_of_sensitive_tools_carry_the_mark(db_engine: AsyncEngine)
     # 모델에는 결과를 그대로 돌려주고, 학습 데이터로 모을 때 빼라는 표시만 붙입니다.
     assert (private.text, private.sensitive) == ("복사한 글", True)
     assert plain.sensitive is False
+
+
+async def test_results_of_page_operations_say_so(db_engine: AsyncEngine) -> None:
+    clicker = FakeTool("click", PermissionGrade.READ, group=ToolGroup.BROWSER)
+    clock = FakeTool("clock", PermissionGrade.READ)
+    kit = _build(db_engine, [clicker, clock])
+
+    with _in_turn(kit):
+        clicked = await kit.call("click")
+        plain = await kit.call("clock")
+
+    # 웹 페이지나 화면을 다룬 결과만 표시해, 턴 실행기가 다음 단계도 같은 도구로 잇게 합니다.
+    assert clicked.operates_page is True
+    assert plain.operates_page is False
 
 
 # ── 사용자가 한 말과 맞지 않는 호출 ─────────────────────────────

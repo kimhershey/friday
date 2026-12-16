@@ -43,6 +43,7 @@ class FakeTool(Tool):
     @param hold: 넘기면 이 신호가 켜질 때까지 실행을 붙잡아 둡니다.
     @param operated: 결과에 실을, 도구가 다룬 창
     @param sensitive: 결과에 사적인 내용이 담길 수 있는 도구인지
+    @param group: 도구 묶음
     """
 
     def __init__(
@@ -63,6 +64,7 @@ class FakeTool(Tool):
         secret_fields: frozenset[str] = frozenset(),
         operated: OperatedWindow | None = None,
         sensitive: bool = False,
+        group: ToolGroup = ToolGroup.LOOKUP,
     ) -> None:
         self._spec = ToolSpec(
             name=name,
@@ -70,7 +72,7 @@ class FakeTool(Tool):
             description=f"{name} 시험용 도구",
             parameters=parameters if parameters is not None else _ANY_OBJECT,
             base_grade=grade,
-            group=ToolGroup.LOOKUP,
+            group=group,
             location=location,
             reads_external=reads_external,
             sends_external=sends_external,

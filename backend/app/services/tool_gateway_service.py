@@ -542,6 +542,7 @@ class ToolGatewayService:
             # 사적인 내용이 담길 수 있는 결과는 표시해 두어, 학습 데이터로 모을 때 뺍니다(TR-13).
             sensitive=spec.sensitive,
             is_repeatable=_is_repeatable(spec),
+            operates_page=spec.group in _STATE_DEPENDENT_GROUPS,
         )
 
     async def _record(self, attempt: _Attempt) -> None:

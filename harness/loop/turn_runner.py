@@ -269,6 +269,8 @@ class _TurnState:
     only_repeats: bool = False
     # 앞선 모델 호출들이 이번 턴에 내보낸 문장. 같은 말을 두 번 내보내지(읽지) 않는 데 씁니다.
     said: list[str] = field(default_factory=list)
+    # 이번 턴에 쓴, 지금 화면이나 웹 페이지를 다루는 도구의 이름(browser_click 따위).
+    page_tools: set[str] = field(default_factory=set)
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -329,6 +331,28 @@ def _written_tool_call(sentence: str, tools: Sequence[ToolDefinition]) -> str | 
         return None
     name = match.group(1)
     return name if any(tool.name == name for tool in tools) else None
+
+
+# 도구의 인자를 글로 적은 줄("goal: 검색창에 스텔라장 노래를 입력한다", "**element**: 4").
+_WRITTEN_ARGUMENT = re.compile(r"\s*[`*]*([A-Za-z_][A-Za-z0-9_]*)[`*]*\s*[:=]\s*\S.*", re.DOTALL)
+
+
+def _written_argument(sentence: str, tools: Sequence[ToolDefinition]) -> bool:
+    """
+    문장이 도구의 인자를 글로 적은 줄인지 봅니다. 사용자에게 하는 말이 아니므로 내보내지 않습니다.
+
+    작은 모델은 도구를 부르는 대신 "goal: …"처럼 인자를 답에 적고 멈추곤 합니다. 줄 첫머리의 이름이
+    이 턴에 준 도구의 인자 이름일 때만 셉니다.
+    """
+    match = _WRITTEN_ARGUMENT.fullmatch(sentence)
+    if match is None:
+        return False
+    key = match.group(1)
+    for tool in tools:
+        properties = tool.parameters.get("properties")
+        if isinstance(properties, dict) and key in properties:
+            return True
+    return False
 
 
 def _first_person(sentence: str) -> str:
@@ -493,9 +517,13 @@ def _repeats_said(sentence: str, said: Sequence[str]) -> bool:
     current = _comparable(sentence)
     if len(current) < _MIN_COMPARED_CHARACTERS:
         return False
+    # "카카오톡을 실행하겠습니다" 뒤의 "카카오톡을 실행했습니다"는 글자는 거의 같아도 같은 말이 아닙니다.
+    # 한 일을 알리는 말이라, 하겠다는 말과는 견주지 않습니다(버리면 "하겠습니다"만 남습니다).
+    reports = reports_action(sentence)
     return any(
         difflib.SequenceMatcher(None, current, _comparable(earlier)).ratio() >= _SAME_SENTENCE_RATIO
         for earlier in said
+        if not (reports and promises_action(earlier))
     )
 
 
@@ -708,6 +736,9 @@ class TurnRunner:
                         if written is not None:
                             outcome.written_calls.append(written)
                             continue
+                        # 인자를 글로 적은 줄("goal: …")도 사용자에게 하는 말이 아닙니다.
+                        if _written_argument(sentence, context.tools):
+                            continue
                         sentence = _first_person(sentence)
                         # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
                         if _repeats_said(sentence, state.said):
@@ -847,6 +878,9 @@ class TurnRunner:
             tracker.record_result(
                 call, is_error=result.is_error, is_repeatable=result.is_repeatable
             )
+            # 번호를 잘못 골라 실패한 누르기도, 다음 단계에서 같은 도구로 다시 해야 합니다.
+            if result.operates_page:
+                state.page_tools.add(call.name)
             if result.arguments is not None and result.arguments != call.arguments:
                 _show_executed_arguments(state, call.id, result.arguments)
                 # 기록에 보인 인자 그대로 다시 불러도 이미 한 일로 봅니다.
@@ -1009,6 +1043,15 @@ class TurnRunner:
             # "메모장, 계산기, 그림판 순서대로 켜줘"에 메모장만 열고 "계산기를 실행했습니다. 이제 그림판을
             # 실행하겠습니다"라고 하면, 늘어놓은 대상 가운데 남은 것은 앞 대상을 다룬 도구(open_program)의
             # 일입니다. 이미 쓴 도구라도 다시 줍니다(같은 인자의 되풀이는 한도가 막습니다).
+            # 다만 웹 페이지나 화면을 다루는 도구는 같은 도구로 다음 단계를 이어 갑니다. "유튜브에서 스텔라장
+            # 노래 틀어줘"에 검색까지 하고 "재생하겠습니다"라며 멈췄으면, 결과를 누르는 일은 검색 칸을 누른
+            # 그 도구(browser_click)의 일입니다.
+            used = tuple(tool for tool in tools if tool not in unused)
+            page_named = tuple(
+                tool
+                for tool in _named_in(used, (outcome.reasoning,))
+                if tool.name in state.page_tools
+            )
             pending = unbacked_items(request_text, outcome.spoken, _turn_backing(state))
             carriers = _carriers(tools, state, listed_items(request_text)) if pending else ()
             if promises_action(outcome.spoken):
@@ -1018,12 +1061,11 @@ class TurnRunner:
                     return carriers
                 # "기억하겠습니다"처럼 약속하는 말이라도, 생각이 이미 실행한 도구만 가리키면 한 일을 두고
                 # 하는 말입니다. 남은 도구를 모두 주면 시키지 않은 일(클립보드에 넣기, 절차 저장)을 하게 됩니다.
-                used = tuple(tool for tool in tools if tool not in unused)
                 if _named_in(used, (outcome.reasoning,)):
-                    return ()
+                    return page_named
                 return unused
             if not outcome.spoken.strip():
-                return named
+                return (*named, *page_named)
             if claims_action(outcome.spoken) and carriers:
                 return carriers
             # 다만 "가나다라고 입력했습니다"처럼, 사용자가 적으라고 준 글을 다뤘다고 하는데 이번 턴의 어느
