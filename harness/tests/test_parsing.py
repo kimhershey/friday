@@ -7,7 +7,13 @@
 import pytest
 
 from harness.engines.ports import ReasoningDelta, TextDelta, ToolCallDelta
-from harness.parsing.action_claim import MAX_CLAIM_CHARACTERS, claims_action, promises_action
+from harness.parsing.action_claim import (
+    MAX_CLAIM_CHARACTERS,
+    claims_action,
+    promises_action,
+    requested_texts,
+    unbacked_texts,
+)
 from harness.parsing.language_check import (
     ALL_SCRIPTS,
     Script,
@@ -309,3 +315,39 @@ def test_promise_is_told_apart_from_a_report() -> None:
     assert promises_action("바로 열게요")
     assert not promises_action("유튜브에서 스텔라장을 검색했습니다.")
     assert not promises_action("이름을 알려 주시면 도와드리겠습니다.")
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        ("메모장 열어서 가나다라고 써", ("가나다",)),
+        ("메모장에 '안녕'이라고 적어 줘", ("안녕",)),
+        ("오늘 할 일이라고 쓴 다음 우유 사기라고 써줘", ("할 일", "사기")),
+        ("클립보드에 프라이데이 테스트라고 복사해줘", ("테스트",)),
+        ('"좋은 아침" 검색해 줘', ("좋은 아침",)),
+        ("메모장 켜줘", ()),
+        ("회의 알림 9시 30분으로 바꿔줘", ()),
+    ],
+)
+def test_texts_the_user_gave_to_write_are_picked_out(
+    request_text: str, expected: tuple[str, ...]
+) -> None:
+    assert requested_texts(request_text) == expected
+
+
+def test_text_said_to_be_written_but_given_to_no_tool_is_unbacked() -> None:
+    request = "메모장 열어서 가나다라고 써"
+    answer = "가나다라고 메모장에 입력했습니다."
+
+    # 메모장만 열었으면 '가나다'는 어느 도구에도 가지 않았습니다.
+    assert unbacked_texts(request, answer, ["메모장", "실행했습니다: 메모장."]) == ("가나다",)
+    # 적는 도구가 받았으면 근거가 있습니다. 빈칸이 달라도 같은 글로 봅니다.
+    assert unbacked_texts(request, answer, ["메모장", "가나다"]) == ()
+    assert unbacked_texts("할 일이라고 써", "할일을 적었습니다.", ["오늘 할 일\n우유"]) == ()
+    # 답이 그 글을 다뤘다고 말하지 않으면 셈하지 않습니다.
+    assert unbacked_texts(request, "메모장을 열었습니다.", ["메모장"]) == ()
+
+
+@pytest.mark.parametrize("answer", ["하이라고 적었습니다.", "글을 썼습니다.", "바로 적겠습니다."])
+def test_writing_is_an_action(answer: str) -> None:
+    assert claims_action(answer)

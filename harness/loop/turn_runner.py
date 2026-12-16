@@ -62,7 +62,7 @@ from harness.messages import (
     tool_message,
     user_message,
 )
-from harness.parsing.action_claim import claims_action, promises_action
+from harness.parsing.action_claim import claims_action, promises_action, unbacked_texts
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.sentence_splitter import SentenceSplitter
@@ -96,11 +96,6 @@ _ALREADY_DONE = (
     "사용자의 요청 가운데 아직 하지 않은 일이 있으면 같은 호출을 되풀이하지 말고 그 일에 맞는 "
     "다른 도구를 부르세요. 다 했으면 도구로 실제로 한 일만 사용자에게 답하고, "
     "하지 않은 일을 했다고 말하지 마세요."
-)
-# 성공한 호출만 되풀이하고 새로 할 일도 없을 때, 도구 없이 답만 하게 하며 붙이는 알림.
-_ANSWER_NOW = (
-    "[알림] 도구를 다시 부르지 말고, 도구 결과에 적힌 대로 실제로 한 일만 사용자에게 짧게 답하세요. "
-    "사용자는 이 알림을 보지 못하므로 알림에 대해서는 말하지 마세요."
 )
 # 앞선 모델 호출이 이미 내보낸 문장과 이만큼 비슷하면 같은 말로 보고 다시 내보내지 않습니다.
 _SAME_SENTENCE_RATIO = 0.85
@@ -320,6 +315,28 @@ def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:
         for message in state.turn_messages
         if message.role is Role.ASSISTANT and message.reasoning
     )
+
+
+def _string_values(value: object) -> list[str]:
+    """도구 인자에 든 글을 모두 꺼냅니다(목록과 사전 안까지)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _string_values(item)]
+    if isinstance(value, list | tuple):
+        return [text for item in value for text in _string_values(item)]
+    return []
+
+
+def _turn_backing(state: "_TurnState") -> list[str]:
+    """이번 턴에 도구가 받은 인자 값과 돌려준 결과를 모읍니다. 답이 한 일의 근거입니다."""
+    texts: list[str] = []
+    for message in state.turn_messages:
+        for call in message.tool_calls:
+            texts.extend(_string_values(call.arguments))
+        if message.role is Role.TOOL:
+            texts.append(message.text)
+    return texts
 
 
 def _comparable(sentence: str) -> str:
@@ -739,7 +756,11 @@ class TurnRunner:
         return any(special in sentence for special in self._engine.profile.neutralize)
 
     def _tool_step_candidates(
-        self, tools: Sequence[ToolDefinition], state: _TurnState, outcome: _CallOutcome
+        self,
+        tools: Sequence[ToolDefinition],
+        state: _TurnState,
+        outcome: _CallOutcome,
+        request_text: str,
     ) -> tuple[ToolDefinition, ...]:
         """
         말로만 답한 뒤 도구 실행 단계를 따로 부를지 정하고, 그 단계에 줄 도구를 고릅니다.
@@ -769,7 +790,15 @@ class TurnRunner:
         if state.tool_calls:
             if promises_action(outcome.text):
                 return named or unused
-            return named if not outcome.text.strip() else ()
+            if not outcome.text.strip():
+                return named
+            # 다만 "가나다라고 입력했습니다"처럼, 사용자가 적으라고 준 글을 다뤘다고 하는데 이번 턴의 어느
+            # 도구도 그 글을 받거나 돌려주지 않았으면 말로만 한 것입니다. 앞선 생각에서 쓰기로 한 도구를 줍니다.
+            if claims_action(outcome.text) and unbacked_texts(
+                request_text, outcome.text, _turn_backing(state)
+            ):
+                return _named_in(unused, _turn_reasoning(state))
+            return ()
         if named:
             return named
         # 생각이 있는 첫 단계에서는 주지 않습니다: "오늘은 여기까지 하겠습니다" 같은 인사말에 도구를
@@ -888,7 +917,9 @@ class TurnRunner:
 
             # 말로만 답했는데 도구를 쓰려 했으면: 답은 그대로 두고 도구 실행 단계를 따로 불러,
             # 받은 도구 호출을 그 답에 잇습니다. 한도에 닿았으면 부르지 않고 답만 남깁니다.
-            candidates = self._tool_step_candidates(offered, state, outcome)
+            candidates = self._tool_step_candidates(
+                offered, state, outcome, request.input_message.plain_text
+            )
             if candidates and tracker.before_model_call() is None:
                 outcome.tool_calls = await self._tool_step(request, state, context, candidates)
             # 도구를 주지 않았는데 글로 도구 호출을 만들어 냈으면 실행하지 않습니다. 답할 말도 없이
@@ -931,10 +962,11 @@ class TurnRunner:
                 if stop:
                     return
                 # 생각에서 쓰기로 한 다음 도구도 없으면 할 일은 끝났습니다. 같은 호출을 한도까지 되풀이하다
-                # "하겠습니다"만 남기고 멈추지 않게, 도구 없이 한 일을 답하게 합니다.
+                # "하겠습니다"만 남기고 멈추지 않게, 도구 없이 한 일을 답하게 합니다. 따로 알림을 붙이지
+                # 않습니다: 되풀이한 호출의 결과(_ALREADY_DONE)가 이미 한 일만 답하라고 알리고, 사용자 자리의
+                # 알림을 더 붙이면 작은 모델은 그 알림에 "알겠습니다"라고 대꾸합니다.
                 if state.only_repeats:
                     answer_only = True
-                    extra_messages = [_nudge_message(_ANSWER_NOW)]
 
     async def run(self, request: TurnRequest) -> AsyncGenerator[TurnEvent]:
         """

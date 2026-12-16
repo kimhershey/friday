@@ -9,9 +9,13 @@
 알아보는 말은 PC나 기기를 다루는 동사의 지난 일(했습니다, 열었어요)과 할 일(열겠습니다, 열게요)입니다.
 "열지 못했습니다"처럼 하지 못했다는 말, "답할게요", "설명하겠습니다"처럼 말하는 일을 가리키는 말, "도와드리겠습니다",
 긴 설명 속에 지나가듯 나온 말은 셈하지 않습니다.
+
+도구를 쓴 뒤의 답은 `unbacked_texts`로 봅니다. 사용자가 적으라고 준 글을 답은 적었다고 하는데 어느 도구의
+인자나 결과에도 그 글이 없으면, 다음 단계를 말로만 하고 멈춘 것입니다.
 """
 
 import re
+from collections.abc import Sequence
 
 # 이보다 긴 답은 설명으로 보고 점검하지 않습니다. 말로만 한 답은 대개 한두 문장입니다.
 MAX_CLAIM_CHARACTERS = 120
@@ -51,6 +55,8 @@ _PAST_STEMS = (
     "뒀",
     "놓았",
     "놨",
+    "적었",
+    "썼",
 )
 _FUTURE_STEMS = (
     "하겠",
@@ -80,6 +86,8 @@ _FUTURE_STEMS = (
     "두겠",
     "놓겠",
     "보겠",
+    "적겠",
+    "쓰겠",
 )
 _PROMISE_STEMS = (
     "할게",
@@ -109,6 +117,8 @@ _PROMISE_STEMS = (
     "둘게",
     "놓을게",
     "볼게",
+    "적을게",
+    "쓸게",
 )
 
 
@@ -163,3 +173,80 @@ def promises_action(text: str) -> bool:
     """
     answer = _short(text)
     return answer is not None and _PROMISE.search(answer) is not None
+
+
+# 사용자가 적거나 찾으라고 준 글을 가리키는 꼴: 따옴표 안의 글, "가나다라고 써"의 '가나다'.
+_QUOTES = "\"'“”‘’"
+_QUOTED = re.compile(rf"[{_QUOTES}]([^{_QUOTES}\n]{{1,60}})[{_QUOTES}]")
+_SAID_AS = re.compile(rf"(.+)라고[{_QUOTES}.,!?]*")
+_HANGUL_FIRST = 0xAC00
+_HANGUL_LAST = 0xD7A3
+_FINAL_CONSONANT_COUNT = 28
+# 이보다 짧은 글('가')은 다른 말에 섞여 나오기 쉬워 견주지 않습니다.
+_MIN_TEXT_CHARACTERS = 2
+
+
+def _has_final_consonant(character: str) -> bool:
+    """한글 글자에 받침이 있는지 봅니다. "일이라고"의 '이'처럼 받침 뒤에 붙는 '이'를 떼려고 씁니다."""
+    code = ord(character)
+    return (
+        _HANGUL_FIRST <= code <= _HANGUL_LAST
+        and (code - _HANGUL_FIRST) % _FINAL_CONSONANT_COUNT != 0
+    )
+
+
+def _compact(text: str) -> str:
+    """빈칸을 모두 뺍니다. "오늘 할 일"과 "오늘할일"을 같은 글로 견주려고 씁니다."""
+    return re.sub(r"\s+", "", text)
+
+
+def requested_texts(request: str) -> tuple[str, ...]:
+    """
+    사용자의 말에서 적거나 찾으라고 준 글을 뽑습니다. 따옴표 안의 글과 '~(이)라고' 앞의 말입니다.
+
+    "메모장에 가나다라고 써" → '가나다', "할 일이라고 적어" → '할 일'(한 글자면 앞 낱말까지 붙입니다).
+
+    @param request: 사용자의 말
+    @returns 뽑은 글. 없으면 빈 튜플
+    """
+    found = [match.group(1).strip() for match in _QUOTED.finditer(request)]
+    words = request.split()
+    for index, word in enumerate(words):
+        match = _SAID_AS.fullmatch(word)
+        if match is None:
+            continue
+        text = match.group(1)
+        # 받침이나 닫는 따옴표 뒤의 '이'는 '이라고'의 것입니다("일이라고", "'안녕'이라고").
+        if len(text) >= _MIN_TEXT_CHARACTERS and text.endswith("이"):
+            before = text[-2]
+            if before in _QUOTES or _has_final_consonant(before):
+                text = text[:-1]
+        text = text.strip(_QUOTES)
+        if len(text) < _MIN_TEXT_CHARACTERS and index > 0:
+            text = f"{words[index - 1].strip(_QUOTES)} {text}"
+        found.append(text)
+    return tuple(
+        dict.fromkeys(text for text in found if len(_compact(text)) >= _MIN_TEXT_CHARACTERS)
+    )
+
+
+def unbacked_texts(request: str, answer: str, backing: Sequence[str]) -> tuple[str, ...]:
+    """
+    답이 다뤘다고 말하는 사용자의 글 가운데, 도구의 인자와 결과 어디에도 없는 글을 고릅니다.
+
+    작은 모델은 메모장을 연 다음 글을 적는 도구를 부르지 않고 "가나다라고 입력했습니다"라고 답하곤 합니다.
+    사용자가 준 글('가나다')이 답에는 있는데 이번 턴의 어느 도구도 그 글을 받거나 돌려주지 않았으면,
+    말로만 하고 하지 않은 일입니다.
+
+    @param request: 사용자의 말
+    @param answer: 모델의 답
+    @param backing: 이번 턴의 도구 인자 값과 도구 결과
+    @returns 답에만 있는 글. 없으면 빈 튜플
+    """
+    said = _compact(answer)
+    backed = [_compact(text) for text in backing]
+    return tuple(
+        text
+        for text in requested_texts(request)
+        if _compact(text) in said and not any(_compact(text) in other for other in backed)
+    )

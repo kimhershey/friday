@@ -302,8 +302,8 @@ async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None
     assert len(tools.calls) == 1
     assert sum(isinstance(event, ToolStarted) for event in events) == 1
     third_request = kit.engine.requests[2]
-    assert third_request.messages[-2].role is Role.TOOL
-    assert third_request.messages[-2].text.startswith(
+    assert third_request.messages[-1].role is Role.TOOL
+    assert third_request.messages[-1].text.startswith(
         "[알림] 이번 요청에서 같은 도구를 같은 인자로 이미"
     )
     # 새로 할 일이 없으면 도구 없이 답을 받습니다.
@@ -799,6 +799,28 @@ async def test_saying_it_is_done_does_not_run_a_tool_only_weighed_in_earlier_rea
     assert result.answer == "찾았습니다."
 
 
+async def test_claiming_to_have_written_text_no_tool_got_runs_the_planned_tool() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _planned_call_script("`find`로 연 뒤 `launch`로 가나다를 넣는다.", "find"),
+            _spoken_script("알린다.", "가나다라고 넣었습니다."),
+            _tool_script(name="launch", arguments='{"text": "가나다"}'),
+            text_script("넣었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "가나다라고 넣어 줘")
+
+    # 사용자가 준 글('가나다')을 넣었다고 답했는데 어느 도구도 그 글을 받지 않았으면, 앞선 생각에서
+    # 쓰기로 한 도구를 주고 실행합니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert [call.name for call in tools.calls] == ["find", "launch"]
+    assert result.answer == "넣었습니다."
+
+
 async def test_saying_it_is_done_does_not_run_a_tool_named_while_looking_back() -> None:
     tools = _TwoTools()
     kit = RunnerKit(
@@ -872,8 +894,9 @@ async def test_repeating_with_nothing_left_to_do_gets_an_answer_without_tools() 
     # 할 일이 끝났는데 성공한 호출만 되풀이하면, 한도까지 되풀이하지 않고 도구 없이 답을 받습니다.
     answer_request = kit.engine.requests[2]
     assert answer_request.tools == ()
-    assert answer_request.messages[-1].role is Role.USER
-    assert "도구를 다시 부르지 말고" in answer_request.messages[-1].text
+    # 따로 알림을 붙이지 않습니다. 마지막은 되풀이한 호출에 돌려준, 한 일만 답하라는 도구 결과입니다.
+    assert answer_request.messages[-1].role is Role.TOOL
+    assert "실제로 한 일만" in answer_request.messages[-1].text
     assert result.stop_reason is None
     assert result.answer == "찾았습니다."
 
