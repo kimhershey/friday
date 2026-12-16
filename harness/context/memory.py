@@ -32,6 +32,11 @@ _REQUEST_ACT_PATTERN = re.compile(
     r"(?:요청|문의|질문|부탁|지시)(?:을\s*)?(?:했|하였|함)"
     r"|물어(?:보았|봤|보았습니|봤습니)|물었|상호\s*작용"
 )
+# 이번 대화 때만 맞는 글. "사용자는 오늘 기분이 우울하다", "모레 오후 3시에 치과 알림을 설정해야 한다"처럼
+# 오늘·내일 같은 말로 그날에 묶인 글은 며칠 뒤에 읽으면 틀린 말이 되므로 버립니다.
+_TRANSIENT_PATTERN = re.compile(
+    r"(?<![가-힣])(?:오늘|내일|모레|어제|그저께|방금|아까)(?:[은는에도의]|\s|$)"
+)
 _JSON_ARRAY_PATTERN = re.compile(r"\[.*\]", re.DOTALL)
 _LIST_MARKER_PATTERN = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 _QUOTES = "\"'"
@@ -76,6 +81,8 @@ def parse_facts(content: str, *, max_facts: int, max_characters: int) -> list[st
         if not fact or fact.lower() in _NON_FACTS:
             continue
         if _REQUEST_ACT_PATTERN.search(fact) is not None:
+            continue
+        if _TRANSIENT_PATTERN.search(fact) is not None:
             continue
         fact = fact[:max_characters].rstrip()
         key = fact.lower()

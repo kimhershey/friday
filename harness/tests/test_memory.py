@@ -66,6 +66,24 @@ def test_what_the_user_asked_this_time_is_not_a_fact() -> None:
     ]
 
 
+def test_what_is_true_only_today_is_not_a_fact() -> None:
+    content = json.dumps(
+        [
+            "사용자는 오늘 기분이 우울하다고 표현했다",
+            "모레 오후 3시에 치과 관련 알림을 설정해야 한다",
+            "사용자는 방금 계산기를 켰다",
+            "사용자는 평일에는 7시에 일어난다",
+            "사용자는 내일로 미루는 습관이 싫다",
+        ],
+        ensure_ascii=False,
+    )
+
+    assert parse_facts(content, max_facts=10, max_characters=200) == [
+        "사용자는 평일에는 7시에 일어난다",
+        "사용자는 내일로 미루는 습관이 싫다",
+    ]
+
+
 def test_facts_are_deduplicated_trimmed_and_capped() -> None:
     content = (
         '["Chrome을 쓴다", "chrome을 쓴다", "\'따옴표\'", "' + "가" * 50 + '", "넷째", "다섯째"]'
