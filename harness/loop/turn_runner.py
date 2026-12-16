@@ -116,6 +116,8 @@ _WRITTEN_CALL = re.compile(
 )
 # 문장 첫머리에서 자기 이름을 주어로 쓴 꼴("프라이데이가 열었습니다", "프라이데이, 검색이 막혔습니다").
 # 시스템 프롬프트가 그러지 말라고 해도 작은 모델은 자주 씁니다. 1인칭으로 바꿔 내보냅니다.
+# 답 첫머리의 말머리. 뒤의 쉼표와 빈칸까지 뗍니다.
+_PREFACE = re.compile(r"(\s*)(?:결론적으로|결론부터 말씀드리면|요약하면|요약하자면)\s*,?\s*")
 _OWN_NAME_SUBJECT = re.compile(r"(\s*)프라이데이\s*(께서|가|는|,)\s*")
 _FIRST_PERSON = {"께서": "제가 ", "가": "제가 ", "는": "저는 ", ",": ""}
 _REPEAT_WARNING = (
@@ -330,7 +332,15 @@ def _written_tool_call(sentence: str, tools: Sequence[ToolDefinition]) -> str | 
 
 
 def _first_person(sentence: str) -> str:
-    """문장 첫머리의 "프라이데이가/는/,"를 "제가/저는/(없음)"으로 바꿉니다. 문장 가운데의 이름은 두습니다."""
+    """
+    문장 첫머리의 "프라이데이가/는/,"를 "제가/저는/(없음)"으로 바꿉니다. 문장 가운데의 이름은 두습니다.
+
+    "결론적으로," "요약하면," 같은 말머리도 뗍니다. '결론을 먼저 적는다'는 답변 규칙을 작은 모델이 말머리로
+    따라 적곤 하는데, 짧은 답 앞에 붙으면 어색합니다.
+    """
+    preface = _PREFACE.match(sentence)
+    if preface is not None and sentence[preface.end() :].strip():
+        sentence = preface.group(1) + sentence[preface.end() :]
     match = _OWN_NAME_SUBJECT.match(sentence)
     if match is None:
         return sentence

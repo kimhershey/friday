@@ -1145,6 +1145,19 @@ async def test_its_own_name_as_the_subject_is_said_in_the_first_person() -> None
     assert result.answer == "제가 곁에 있습니다. 저는 지금 쉬는 중입니다. 저는 프라이데이입니다."
 
 
+async def test_a_preface_like_in_conclusion_is_dropped() -> None:
+    kit = RunnerKit(
+        [text_script("결론적으로, 현재 화면 밝기는 100%입니다. 요약하면 밝습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "밝기 몇이야?")
+
+    # '결론을 먼저 적는다'는 규칙을 말머리로 따라 적은 "결론적으로,"는 뗍니다.
+    assert result.answer == "현재 화면 밝기는 100%입니다. 밝습니다."
+
+
 async def test_an_answer_that_opens_by_calling_its_own_name_drops_it() -> None:
     kit = RunnerKit(
         [text_script("프라이데이, 검색이 막혀 확인하지 못했습니다.")],
