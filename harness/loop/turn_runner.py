@@ -11,6 +11,7 @@
 """
 
 import asyncio
+import difflib
 import re
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
@@ -96,6 +97,15 @@ _ALREADY_DONE = (
     "다른 도구를 부르세요. 다 했으면 도구로 실제로 한 일만 사용자에게 답하고, "
     "하지 않은 일을 했다고 말하지 마세요."
 )
+# 성공한 호출만 되풀이하고 새로 할 일도 없을 때, 도구 없이 답만 하게 하며 붙이는 알림.
+_ANSWER_NOW = (
+    "요청한 일은 앞의 도구 결과로 끝났습니다. 도구를 다시 부르지 말고, "
+    "도구 결과에 적힌 대로 실제로 한 일만 사용자에게 짧게 답하세요."
+)
+# 앞선 모델 호출이 이미 내보낸 문장과 이만큼 비슷하면 같은 말로 보고 다시 내보내지 않습니다.
+_SAME_SENTENCE_RATIO = 0.85
+# 이보다 짧은 문장("네.")은 견주지 않습니다.
+_MIN_COMPARED_CHARACTERS = 6
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
@@ -233,6 +243,8 @@ class _TurnState:
     break_before_next: bool = False
     # 직전에 받은 도구 호출이 모두 이번 턴에 이미 성공한 호출의 되풀이여서 하나도 실행하지 않았는지.
     only_repeats: bool = False
+    # 앞선 모델 호출들이 이번 턴에 내보낸 문장. 같은 말을 두 번 내보내지(읽지) 않는 데 씁니다.
+    said: list[str] = field(default_factory=list)
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -287,6 +299,27 @@ def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:
         message.reasoning
         for message in state.turn_messages
         if message.role is Role.ASSISTANT and message.reasoning
+    )
+
+
+def _comparable(sentence: str) -> str:
+    """문장을 견주려고 빈칸과 문장 부호를 뺍니다."""
+    return re.sub(r"[\s.,!?~'\"“”‘’()]", "", sentence)
+
+
+def _repeats_said(sentence: str, said: Sequence[str]) -> bool:
+    """
+    앞선 모델 호출이 이미 내보낸 문장과 거의 같은 문장인지 봅니다.
+
+    작은 모델은 도구를 부르기 전에 "색을 기억했습니다"라고 말하고, 결과를 받은 뒤 같은 말을 또 하곤 합니다.
+    음성으로는 같은 말을 두 번 듣게 되므로 뒤의 것을 내보내지 않습니다.
+    """
+    current = _comparable(sentence)
+    if len(current) < _MIN_COMPARED_CHARACTERS:
+        return False
+    return any(
+        difflib.SequenceMatcher(None, current, _comparable(earlier)).ratio() >= _SAME_SENTENCE_RATIO
+        for earlier in said
     )
 
 
@@ -479,6 +512,10 @@ class TurnRunner:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
                         if self._leaks_special_token(sentence):
                             continue
+                        # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
+                        if _repeats_said(sentence, state.said):
+                            text_parts.append(sentence)
+                            continue
                         if is_clean(sentence, allowed):
                             text_parts.append(sentence)
                             yield _answer_delta(state, sentence)
@@ -526,6 +563,7 @@ class TurnRunner:
                 if text_parts:
                     # 받는 쪽은 그때까지 받은 답을 모두 지우므로, 다시 받는 글 앞에서는 줄을 바꾸지 않습니다.
                     state.break_before_next = False
+                    state.said.clear()
                     yield AnswerRestarted()
                 nudges = [*extra_messages, _nudge_message(_LANGUAGE_NUDGE)]
                 continue
@@ -533,6 +571,7 @@ class TurnRunner:
             # 이 호출이 글을 내보냈으면, 다음 호출의 글은 줄을 바꿔 잇습니다.
             if text_parts:
                 state.break_before_next = True
+            state.said.extend(text_parts)
             outcome.text = "".join(text_parts)
             outcome.reasoning = "".join(reasoning_parts)
             outcome.usage = usage
@@ -788,6 +827,8 @@ class TurnRunner:
         allowed = self._allowed_scripts(request)
         turn_index = request.input_message.meta.turn_index
         extra_messages: list[Message] = []
+        # 켜지면 도구를 주지 않고 답만 받습니다(할 일이 끝났는데 성공한 호출만 되풀이할 때).
+        answer_only = False
 
         while True:
             # 한도 확인: 모델 호출 수와 전체 시간.
@@ -796,10 +837,11 @@ class TurnRunner:
                 stop.append(reason)
                 return
 
+            offered = () if answer_only else tools
             context = self._assembler.assemble(
                 request.state,
                 request.input_message,
-                tools=tools,
+                tools=offered,
                 turn_messages=state.turn_messages,
             )
             state.context = context
@@ -821,9 +863,12 @@ class TurnRunner:
 
             # 말로만 답했는데 도구를 쓰려 했으면: 답은 그대로 두고 도구 실행 단계를 따로 불러,
             # 받은 도구 호출을 그 답에 잇습니다. 한도에 닿았으면 부르지 않고 답만 남깁니다.
-            candidates = self._tool_step_candidates(tools, state, outcome)
+            candidates = self._tool_step_candidates(offered, state, outcome)
             if candidates and tracker.before_model_call() is None:
                 outcome.tool_calls = await self._tool_step(request, state, context, candidates)
+            # 도구를 주지 않았는데 글로 도구 호출을 만들어 냈으면 실행하지 않습니다.
+            if answer_only:
+                outcome.tool_calls = ()
 
             completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
             state.turn_messages.append(
@@ -857,6 +902,11 @@ class TurnRunner:
                     yield event
                 if stop:
                     return
+                # 생각에서 쓰기로 한 다음 도구도 없으면 할 일은 끝났습니다. 같은 호출을 한도까지 되풀이하다
+                # "하겠습니다"만 남기고 멈추지 않게, 도구 없이 한 일을 답하게 합니다.
+                if state.only_repeats:
+                    answer_only = True
+                    extra_messages = [_nudge_message(_ANSWER_NOW)]
 
     async def run(self, request: TurnRequest) -> AsyncGenerator[TurnEvent]:
         """

@@ -270,7 +270,8 @@ async def test_model_call_limit_stops_the_turn() -> None:
 
 async def test_same_tool_call_repeated_stops_the_turn() -> None:
     limits = LoopLimits(same_call_repeats=2)
-    tools = _EchoTools()
+    # 실패한 호출은 다시 실행하므로, 같은 호출을 한도 넘게 되풀이하면 멈춥니다.
+    tools = _EchoTools(ToolResult(text="시계를 읽지 못했습니다.", is_error=True))
     kit = RunnerKit(
         [_tool_script() for _ in range(3)],
         spec=make_spec(limits=limits, tools_bundle="core"),
@@ -280,8 +281,7 @@ async def test_same_tool_call_repeated_stops_the_turn() -> None:
     _, result = await _run(kit, "몇 시야?")
 
     assert result.stop_reason is StopReason.REPEATED_TOOL_CALL
-    # 성공한 호출은 다시 실행하지 않으므로 한 번만 실행됩니다.
-    assert len(tools.calls) == 1
+    assert len(tools.calls) == 2
 
 
 async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None:
@@ -301,9 +301,13 @@ async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None
     # 같은 호출을 또 요청해도 실행하지 않고, 이미 했다고 모델에 알립니다(메모장이 여러 개 뜨지 않게).
     assert len(tools.calls) == 1
     assert sum(isinstance(event, ToolStarted) for event in events) == 1
-    third_request = kit.engine.requests[2].messages
-    assert third_request[-1].role is Role.TOOL
-    assert third_request[-1].text.startswith("[알림] 이번 요청에서 같은 도구를 같은 인자로 이미")
+    third_request = kit.engine.requests[2]
+    assert third_request.messages[-2].role is Role.TOOL
+    assert third_request.messages[-2].text.startswith(
+        "[알림] 이번 요청에서 같은 도구를 같은 인자로 이미"
+    )
+    # 새로 할 일이 없으면 도구 없이 답을 받습니다.
+    assert third_request.tools == ()
     assert result.answer == "지금은 21시 14분이에요."
 
 
@@ -795,3 +799,49 @@ async def test_claiming_an_unfinished_planned_step_runs_that_tool() -> None:
     assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
     assert [call.name for call in tools.calls] == ["find", "launch"]
     assert result.answer == "실행했습니다."
+
+
+async def test_repeating_with_nothing_left_to_do_gets_an_answer_without_tools() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _planned_call_script("`find`로 찾는다.", "find"),
+            _planned_call_script("`find`를 다시 부른다.", "find"),
+            text_script("찾았습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아 줘")
+
+    # 할 일이 끝났는데 성공한 호출만 되풀이하면, 한도까지 되풀이하지 않고 도구 없이 답을 받습니다.
+    answer_request = kit.engine.requests[2]
+    assert answer_request.tools == ()
+    assert answer_request.messages[-1].role is Role.USER
+    assert "도구를 다시 부르지 말고" in answer_request.messages[-1].text
+    assert result.stop_reason is None
+    assert result.answer == "찾았습니다."
+
+
+async def test_a_sentence_already_said_in_the_turn_is_not_said_again() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            [
+                TextDelta("좋아하는 색을 파란색으로 기억했습니다."),
+                ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+                Finished(reason=FinishReason.TOOL_CALLS),
+            ],
+            text_script("좋아하는 색은 파란색으로 기억했습니다. 더 필요한 것이 있습니까?"),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "파란색을 좋아한다고 기억해")
+
+    # 화면과 소리로는 같은 말을 한 번만 내보내고, 기록에는 모델이 한 말을 그대로 남깁니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["좋아하는 색을 파란색으로 기억했습니다.", "\n\n더 필요한 것이 있습니까?"]
+    assert result.answer.startswith("좋아하는 색은 파란색으로 기억했습니다.")
