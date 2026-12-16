@@ -722,3 +722,76 @@ async def test_report_of_finished_steps_does_not_call_more_tools() -> None:
 
     assert result.trace.tool_steps == 0
     assert result.answer == "찾아서 실행했습니다."
+
+
+def _planned_call_script(reasoning: str, name: str) -> list[EngineEvent]:
+    """생각한 뒤 도구 하나를 부르는 대본을 만듭니다."""
+    return [
+        ReasoningDelta(reasoning),
+        ToolCallDelta(index=0, id="call_1", name=name, arguments="{}"),
+        Finished(reason=FinishReason.TOOL_CALLS),
+    ]
+
+
+async def test_repeating_a_finished_call_moves_on_to_the_tool_named_in_reasoning() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _planned_call_script("`find`로 찾은 뒤 `launch`로 실행한다.", "find"),
+            _planned_call_script("먼저 `find`를 부른다.", "find"),
+            _tool_script(name="launch"),
+            text_script("찾아서 실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아서 실행해 줘")
+
+    # 되풀이한 `find`는 다시 실행하지 않고, 생각에서 쓰기로 한 `launch`를 도구 실행 단계로 받아 실행합니다.
+    assert [call.name for call in tools.calls] == ["find", "launch"]
+    step = kit.engine.requests[2]
+    assert step.require_tool
+    assert [tool.name for tool in step.tools] == ["launch", NO_ACTION_TOOL.name]
+    assert result.trace.tool_steps == 1
+    assert result.answer == "찾아서 실행했습니다."
+
+
+async def test_repeating_without_a_planned_next_tool_leaves_the_answer_to_the_model() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _planned_call_script("`find`를 부른다.", "find"),
+            _planned_call_script("`find`를 다시 부른다.", "find"),
+            text_script("찾았습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아 줘")
+
+    assert [call.name for call in tools.calls] == ["find"]
+    assert result.trace.tool_steps == 0
+    assert result.answer == "찾았습니다."
+
+
+async def test_claiming_an_unfinished_planned_step_runs_that_tool() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _planned_call_script("`find`로 찾고 `launch`로 실행한다.", "find"),
+            _spoken_script("다 했다고 알린다.", "찾아서 실행했습니다."),
+            _tool_script(name="launch"),
+            text_script("실행했습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    _, result = await _run(kit, "찾아서 실행해 줘")
+
+    # 앞선 생각에서 쓰기로 한 `launch`를 쓰지 않고 "실행했습니다"라고 답하면, 그 도구만 주고 실행합니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert [call.name for call in tools.calls] == ["find", "launch"]
+    assert result.answer == "실행했습니다."

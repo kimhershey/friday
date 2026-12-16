@@ -92,7 +92,9 @@ NO_ACTION_TOOL = ToolDefinition(
 # 이번 턴에 이미 성공한 호출을 또 요청했을 때 실행하는 대신 돌려주는 글. 같은 호출은 실패했을 때만 다시 합니다.
 _ALREADY_DONE = (
     "[알림] 이번 요청에서 같은 도구를 같은 인자로 이미 불러 성공했으므로 다시 실행하지 않았습니다. "
-    "앞의 결과를 이어 다음 일을 하거나, 다 했으면 사용자에게 답하세요."
+    "사용자의 요청 가운데 아직 하지 않은 일이 있으면 같은 호출을 되풀이하지 말고 그 일에 맞는 "
+    "다른 도구를 부르세요. 다 했으면 도구로 실제로 한 일만 사용자에게 답하고, "
+    "하지 않은 일을 했다고 말하지 마세요."
 )
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
@@ -229,6 +231,8 @@ class _TurnState:
     crashed: bool = False
     # 앞선 모델 호출이 내보낸 글이 있어, 다음에 내보낼 글 앞에 줄을 바꿔야 하는지.
     break_before_next: bool = False
+    # 직전에 받은 도구 호출이 모두 이번 턴에 이미 성공한 호출의 되풀이여서 하나도 실행하지 않았는지.
+    only_repeats: bool = False
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -262,6 +266,28 @@ def _answer_delta(state: _TurnState, text: str) -> AnswerDelta:
         return AnswerDelta(text)
     state.break_before_next = False
     return AnswerDelta(_CALL_BREAK + text.lstrip())
+
+
+def _unused_tools(
+    tools: Sequence[ToolDefinition], state: "_TurnState"
+) -> tuple[ToolDefinition, ...]:
+    """이번 턴에 아직 실행하지 않은 도구를 고릅니다."""
+    used = {call.name for call in state.tool_calls}
+    return tuple(tool for tool in tools if tool.name not in used)
+
+
+def _named_in(tools: Sequence[ToolDefinition], texts: Sequence[str]) -> tuple[ToolDefinition, ...]:
+    """글 가운데 어느 하나에라도 이름이 낱말로 나오는 도구를 고릅니다."""
+    return tuple(tool for tool in tools if any(_mentions_tool(text, tool.name) for text in texts))
+
+
+def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:
+    """이번 턴에 모델이 앞서 한 생각을 모읍니다."""
+    return tuple(
+        message.reasoning
+        for message in state.turn_messages
+        if message.role is Role.ASSISTANT and message.reasoning
+    )
 
 
 def _nudge_message(text: str) -> Message:
@@ -534,6 +560,7 @@ class TurnRunner:
         """
         turn_index = request.input_message.meta.turn_index
         typed_text = request.input_message.plain_text
+        state.only_repeats = bool(calls)
 
         for listed in calls:
             # 사용자가 적은 경로를 모델이 바꿔 썼으면(`\_`의 `\`가 빠짐) 적은 대로 되돌립니다.
@@ -556,6 +583,7 @@ class TurnRunner:
                 )
                 continue
 
+            state.only_repeats = False
             yield ToolStarted(call)
             started = self._clock()
             result = await self._tools.execute(call, turn_id=request.turn_id, mode=request.mode)
@@ -591,6 +619,56 @@ class TurnRunner:
                 stop.append(StopReason.TOOL_REFUSED)
                 return
 
+    def _tool_step_available(self, tools: Sequence[ToolDefinition]) -> bool:
+        """도구 실행 단계를 따로 부를 수 있는지 봅니다(명세가 켜 두었고 엔진이 도구 호출을 강제할 수 있음)."""
+        return (
+            bool(tools) and self._spec.tools.separate_step and self._engine.profile.can_require_tool
+        )
+
+    async def _step_after_repeat(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        tools: Sequence[ToolDefinition],
+        tracker: LimitTracker,
+        stop: list[StopReason],
+    ) -> AsyncGenerator[TurnEvent]:
+        """
+        이미 성공한 호출만 되풀이했을 때, 생각에서 쓰기로 한 다음 도구를 도구 실행 단계로 받아 실행합니다.
+
+        작은 모델은 "메모장 켜서 하이라고 적어 줘"에서 생각으로는 `open_program` 다음에 `type_text`를 쓰기로
+        해 놓고도 `open_program`만 거듭 부르다가, 적지 않은 글을 적었다고 답하곤 합니다. 되풀이를 알리는 것만으로는
+        다음 단계로 넘어가지 못하므로, 이번 턴의 생각에 이름이 나온 아직 쓰지 않은 도구와 '할 일 없음'만 주고
+        하나를 고르게 합니다. 생각에 그런 도구가 없으면 되풀이 알림만 두고 모델이 답하게 합니다.
+        """
+        if not self._tool_step_available(tools):
+            return
+        candidates = _named_in(_unused_tools(tools, state), _turn_reasoning(state))
+        if not candidates or tracker.before_model_call() is not None:
+            return
+
+        context = self._assembler.assemble(
+            request.state,
+            request.input_message,
+            tools=tools,
+            turn_messages=state.turn_messages,
+        )
+        state.context = context
+        calls = await self._tool_step(request, state, context, candidates)
+        if not calls:
+            return
+        state.turn_messages.append(
+            assistant_message(
+                "",
+                tool_calls=calls,
+                meta=MessageMeta(
+                    created_at=self._now(), turn_index=request.input_message.meta.turn_index
+                ),
+            )
+        )
+        async for event in self._run_tools(request, state, calls, tracker, stop):
+            yield event
+
     def _leaks_special_token(self, sentence: str) -> bool:
         """답의 문장에 모델의 특수 토큰이 글로 들어 있는지 봅니다. 사용자에게 보이거나 읽히면 안 되는 글입니다."""
         return any(special in sentence for special in self._engine.profile.neutralize)
@@ -611,22 +689,25 @@ class TurnRunner:
 
         @returns 도구 실행 단계에 줄 도구. 부르지 않으면 빈 튜플
         """
-        if not tools or not self._spec.tools.separate_step:
-            return ()
-        if not self._engine.profile.can_require_tool:
+        if not self._tool_step_available(tools):
             return ()
         if outcome.tool_calls or outcome.over_time:
             return ()
-        used = {call.name for call in state.tool_calls}
-        unused = tuple(tool for tool in tools if tool.name not in used)
-        named = tuple(tool for tool in unused if _mentions_tool(outcome.reasoning, tool.name))
+        unused = _unused_tools(tools, state)
+        named = _named_in(unused, (outcome.reasoning,))
         if named:
             return named
         # 생각에 도구 이름이 없어도 말로 일을 하겠다고 했으면 쓰지 않은 도구를 모두 줍니다.
         # 도구를 이미 쓴 턴은 여러 단계의 일입니다: 다음 단계를 하겠다는 말만 셉니다("검색했습니다"처럼
         # 끝난 일을 알리는 말까지 세면 다 끝난 뒤에도 도구를 또 부릅니다).
         if state.tool_calls:
-            return unused if promises_action(outcome.text) else ()
+            if promises_action(outcome.text):
+                return unused
+            # "메모장을 열고 하이라고 적었습니다"처럼 일을 다 했다고 답했는데, 이번 턴의 앞선 생각에서
+            # 쓰기로 한 도구(type_text)를 아직 쓰지 않았으면 그 도구만 줍니다. 말만 하고 하지 않은 일을 잇습니다.
+            if claims_action(outcome.text):
+                return _named_in(unused, _turn_reasoning(state))
+            return ()
         # 생각이 있는 첫 단계에서는 주지 않습니다: "오늘은 여기까지 하겠습니다" 같은 인사말에 도구를
         # 모두 주면 아무 도구나 고르는 일이 생깁니다. 생각이 없으면 한 일과 할 일을 모두 셉니다.
         if not outcome.reasoning and claims_action(outcome.text):
@@ -769,6 +850,13 @@ class TurnRunner:
                 yield event
             if stop:
                 return
+
+            # 이미 성공한 호출만 되풀이했으면, 생각에서 쓰기로 한 다음 도구로 넘어가게 합니다.
+            if state.only_repeats:
+                async for event in self._step_after_repeat(request, state, tools, tracker, stop):
+                    yield event
+                if stop:
+                    return
 
     async def run(self, request: TurnRequest) -> AsyncGenerator[TurnEvent]:
         """
