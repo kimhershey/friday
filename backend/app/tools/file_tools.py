@@ -81,6 +81,15 @@ _NOTHING_TO_FIND = (
 )
 # 찾는 말 없이 폴더만 주었을 때 그 안의 이름을 모두 찾는 모양.
 _EVERYTHING = "*"
+# 사용자가 이름으로 말하는 잘 알려진 폴더와 그 경로.
+_KNOWN_FOLDERS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"바탕\s*화면"), "~/Desktop"),
+    (re.compile(r"다운로드"), "~/Downloads"),
+    (re.compile(r"내\s*문서|문서\s*폴더"), "~/Documents"),
+    (re.compile(r"사진\s*폴더|그림\s*폴더"), "~/Pictures"),
+    (re.compile(r"음악\s*폴더"), "~/Music"),
+    (re.compile(r"동영상\s*폴더|비디오\s*폴더"), "~/Videos"),
+)
 # "메모장 열고 써", "켜서 적어"처럼 프로그램을 연 다음 그 창에 적으라는 말.
 _OPEN_THEN_WRITE = re.compile(
     r"(?:열고|열어서|켜고|켜서|실행하고|실행해서|띄우고|띄워서).*(?:써|쓰고|쓴|적어|적고|작성|입력)"
@@ -236,6 +245,18 @@ class FindFilesTool(_FileTool):
         )
         super().__init__(host=host, spec=spec)
         self._zone = ZoneInfo(timezone)
+
+    def fit_to_request(self, arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
+        """
+        찾는 말도 폴더도 없이 불렀는데 사용자가 잘 알려진 폴더(바탕화면, 다운로드 …)를 말했으면 그 폴더를
+        채웁니다. "바탕화면에 있는 파일 목록 보여줘"에 작은 모델은 둘 다 비워 부르곤 합니다.
+        """
+        if str(arguments.get("query") or "").strip() or str(arguments.get("folder") or "").strip():
+            return arguments
+        for pattern, folder in _KNOWN_FOLDERS:
+            if pattern.search(request_text) is not None:
+                return {**arguments, "folder": folder}
+        return arguments
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """무엇을 찾는지 적습니다. 찾는 말이 없으면 목록을 볼 폴더를 적습니다."""

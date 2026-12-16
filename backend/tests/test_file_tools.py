@@ -545,3 +545,28 @@ def test_a_file_made_when_asked_to_write_in_an_opened_window_is_sent_back(
     # "메모장 열고 ○○라고 써"는 창에 적는 일이므로 파일을 만들지 않고 돌려보냅니다.
     reason = tool.mismatch({"path": "C:\\a\\할일.txt", "text": "청소"}, request_text)
     assert (reason is not None) is is_sent_back
+
+
+@pytest.mark.parametrize(
+    ("request_text", "arguments", "fitted"),
+    [
+        (
+            "바탕화면에 있는 파일 목록 보여줘",
+            {"kind": "any"},
+            {"kind": "any", "folder": "~/Desktop"},
+        ),
+        ("다운로드 폴더에 뭐 있어?", {}, {"folder": "~/Downloads"}),
+        # 찾는 말이나 폴더가 있으면 그대로 둡니다.
+        ("바탕화면에서 보고서 찾아줘", {"query": "보고서"}, {"query": "보고서"}),
+        ("파일 목록 보여줘", {}, {}),
+    ],
+)
+def test_a_well_known_folder_the_user_named_is_filled_in(
+    control: HostControlService,
+    request_text: str,
+    arguments: dict[str, Any],
+    fitted: dict[str, Any],
+) -> None:
+    tool = FindFilesTool(host=control, timezone="Asia/Seoul")
+
+    assert tool.fit_to_request(arguments, request_text) == fitted
