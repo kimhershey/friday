@@ -112,3 +112,38 @@ def test_names_are_folded_for_comparison() -> None:
     assert search_keys("크롬") == ("googlechrome", "chrome", "크롬")
     assert search_keys("메모장") == ("메모장", "notepad")
     assert search_keys("처음 듣는 이름") == ("처음듣는이름",)
+
+
+_GAMES = [
+    "League of Legends",
+    "Teamfight Tactics",
+    "Riot Client",
+    "LOST ARK",
+    "STOVE",
+    "STOVE(NEW)",
+    "PUBG: BATTLEGROUNDS",
+    "메이플스토리",
+    "이터널 리턴",
+    "베리드 스타즈",
+    "Discord",
+]
+
+
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("롤", "League of Legends"),
+        ("리그 오브 레전드", "League of Legends"),
+        ("롤체", "Teamfight Tactics"),
+        ("로아", "LOST ARK"),
+        ("로스트아크", "LOST ARK"),
+        ("배그", "PUBG: BATTLEGROUNDS"),
+        ("메이플", "메이플스토리"),
+        ("이리", "이터널 리턴"),
+        ("스토브", "STOVE"),
+        ("라이엇", "Riot Client"),
+        ("디코", "Discord"),
+    ],
+)
+def test_games_are_found_by_the_short_names_people_use(spoken: str, expected: str) -> None:
+    assert _found(spoken, _GAMES) == [expected]

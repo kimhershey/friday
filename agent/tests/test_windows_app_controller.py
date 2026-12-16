@@ -9,7 +9,11 @@
 import sys
 
 from agent.control.ports import InstalledApp
-from agent.control.windows_app_controller import build_app_controller, parse_start_apps
+from agent.control.windows_app_controller import (
+    build_app_controller,
+    launcher_games,
+    parse_start_apps,
+)
 
 
 def test_start_menu_list_is_read_from_json() -> None:
@@ -31,6 +35,24 @@ def test_single_entry_and_empty_or_broken_output_are_handled() -> None:
     ]
     assert parse_start_apps("") == []
     assert parse_start_apps("Get-StartApps : 오류") == []
+
+
+def test_games_that_launchers_installed_are_opened_through_the_launcher() -> None:
+    entries = [
+        ("Steam App 578080", "PUBG: BATTLEGROUNDS"),
+        ("Stove App 45", "LOST ARK "),
+        ("Steam App 413150", "Stardew Valley"),
+        ("Steam App 1", ""),
+        ("Stove App 45", "LOST ARK"),
+        ("Google Chrome", "Google Chrome"),
+        ("Steam App x", "이름만"),
+    ]
+
+    # 시작 메뉴에 이미 있는 게임(Stardew Valley)은 시작 메뉴의 항목을 쓰고, 같은 게임은 한 번만 더합니다.
+    assert launcher_games(entries, ["Stardew Valley", "Steam"]) == [
+        InstalledApp("PUBG: BATTLEGROUNDS", "steam://rungameid/578080"),
+        InstalledApp("LOST ARK", "sgup://run/45"),
+    ]
 
 
 def test_program_control_is_only_built_on_windows() -> None:

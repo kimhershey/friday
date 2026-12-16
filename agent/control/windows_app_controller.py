@@ -12,8 +12,13 @@ Windows에서만 씁니다. 다른 운영체제에서는 이 모듈에 구현이
 
 import json
 import os
+import re
+import subprocess
 import sys
+from collections.abc import Iterable
+from pathlib import Path
 
+from agent.control.app_names import fold_name
 from agent.control.ports import AppController, AppWindow, InstalledApp, WindowShowState
 from agent.control.windows_powershell import run_powershell
 from shared.protocol.host_control import ScreenRect
@@ -22,6 +27,15 @@ from shared.protocol.host_control import ScreenRect
 _LIST_APPS_SCRIPT = "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
 _LIST_APPS_SECONDS = 30.0
 _APPS_FOLDER = "shell:AppsFolder\\{launch_id}"
+# 시작 메뉴에 없는 게임. 게임 런처가 설치 기록(프로그램 제거 목록)에 남긴 키 이름과, 그 게임을 여는
+# 런처의 주소입니다. Steam 게임과 STOVE 게임(로스트아크 따위)은 시작 메뉴에 항목을 두지 않곤 합니다.
+_LAUNCHER_GAMES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Steam App (\d+)$"), "steam://rungameid/{number}"),
+    (re.compile(r"^Stove App (\d+)$"), "sgup://run/{number}"),
+)
+_UNINSTALL_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+# 실행 식별 값이 주소("steam://…")인지.
+_URL_LAUNCH = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 # 스토어 앱의 창을 대신 띄우는 프로세스. 이 창들은 제목으로 묶고, 프로세스를 강제로 끝내지 않습니다.
 _FRAME_HOST = "applicationframehost.exe"
 
@@ -51,6 +65,30 @@ def parse_start_apps(output: str) -> list[InstalledApp]:
     return apps
 
 
+def launcher_games(entries: Iterable[tuple[str, str]], known: Iterable[str]) -> list[InstalledApp]:
+    """
+    게임 런처가 설치 기록에 남긴 항목을, 그 런처의 주소로 여는 설치된 프로그램으로 바꿉니다.
+
+    @param entries: 설치 기록의 (키 이름, 보이는 이름). "Steam App 578080", "PUBG: BATTLEGROUNDS" 따위
+    @param known: 시작 메뉴에서 이미 모은 이름. 같은 이름의 게임은 시작 메뉴의 항목을 쓰므로 더하지 않습니다
+    @returns: 런처가 여는 게임들(같은 게임은 한 번만)
+    """
+    seen = {fold_name(name) for name in known}
+    games: list[InstalledApp] = []
+    for key, display_name in entries:
+        name = display_name.strip()
+        folded = fold_name(name)
+        if not folded or folded in seen:
+            continue
+        for pattern, address in _LAUNCHER_GAMES:
+            matched = pattern.match(key.strip())
+            if matched is not None:
+                seen.add(folded)
+                games.append(InstalledApp(name=name, launch_id=address.format(number=matched[1])))
+                break
+    return games
+
+
 def build_app_controller() -> AppController | None:
     """
     이 운영체제에서 프로그램과 창을 다루는 구현을 만듭니다.
@@ -66,6 +104,7 @@ def build_app_controller() -> AppController | None:
 
 if sys.platform == "win32":
     import ctypes
+    import winreg
     from ctypes import wintypes
 
     import psutil
@@ -239,6 +278,32 @@ if sys.platform == "win32":
         except psutil.Error:
             return None
 
+    def _uninstall_entries() -> list[tuple[str, str]]:
+        """프로그램 제거 목록에서 게임 런처가 남긴 항목의 (키 이름, 보이는 이름)을 모읍니다."""
+        places = (
+            (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
+            (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY),
+            (winreg.HKEY_CURRENT_USER, 0),
+        )
+        entries: list[tuple[str, str]] = []
+        for root, view in places:
+            try:
+                with winreg.OpenKey(root, _UNINSTALL_KEY, 0, winreg.KEY_READ | view) as parent:
+                    for index in range(winreg.QueryInfoKey(parent)[0]):
+                        key = winreg.EnumKey(parent, index)
+                        if not any(pattern.match(key) for pattern, _ in _LAUNCHER_GAMES):
+                            continue
+                        try:
+                            with winreg.OpenKey(parent, key) as child:
+                                display_name, _kind = winreg.QueryValueEx(child, "DisplayName")
+                        except OSError:
+                            continue
+                        if isinstance(display_name, str):
+                            entries.append((key, display_name))
+            except OSError:
+                continue
+        return entries
+
     class WindowsAppController:
         """Windows의 시작 메뉴 목록과 user32로 프로그램과 창을 다루는 구현."""
 
@@ -247,12 +312,19 @@ if sys.platform == "win32":
             _user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(_DPI_AWARENESS_PER_MONITOR_V2))
 
         def installed(self) -> list[InstalledApp]:
-            """시작 메뉴의 앱 목록을 모읍니다."""
+            """시작 메뉴의 앱 목록과, 시작 메뉴에 없이 게임 런처가 설치한 게임을 모읍니다."""
             output = run_powershell(_LIST_APPS_SCRIPT, seconds=_LIST_APPS_SECONDS)
-            return parse_start_apps(output)
+            apps = parse_start_apps(output)
+            return [*apps, *launcher_games(_uninstall_entries(), (app.name for app in apps))]
 
         def launch(self, app: InstalledApp) -> None:
-            """시작 메뉴에서 누른 것처럼 프로그램을 실행합니다."""
+            """시작 메뉴에서 누른 것처럼 프로그램을 실행합니다. 런처의 주소면 그 런처에 맡깁니다."""
+            if _URL_LAUNCH.match(app.launch_id):
+                # 런처가 관리자 권한을 물으면(STOVE) 사용자가 답할 때까지 실행 요청이 돌아오지 않습니다.
+                # 기다리지 않도록 탐색기에 주소를 넘기고 바로 돌아옵니다.
+                explorer = Path(os.environ.get("SYSTEMROOT", "C:\\Windows")) / "explorer.exe"
+                subprocess.Popen([str(explorer), app.launch_id], close_fds=True)  # noqa: S603
+                return
             os.startfile(_APPS_FOLDER.format(launch_id=app.launch_id))  # noqa: S606
 
         def windows(self) -> list[AppWindow]:
