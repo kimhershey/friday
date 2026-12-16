@@ -10,8 +10,10 @@ from harness.engines.ports import ReasoningDelta, TextDelta, ToolCallDelta
 from harness.parsing.action_claim import (
     MAX_CLAIM_CHARACTERS,
     claims_action,
+    listed_items,
     promises_action,
     requested_texts,
+    unbacked_items,
     unbacked_texts,
 )
 from harness.parsing.language_check import (
@@ -351,3 +353,30 @@ def test_text_said_to_be_written_but_given_to_no_tool_is_unbacked() -> None:
 @pytest.mark.parametrize("answer", ["하이라고 적었습니다.", "글을 썼습니다.", "바로 적겠습니다."])
 def test_writing_is_an_action(answer: str) -> None:
     assert claims_action(answer)
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        ("메모장, 계산기, 그림판 순서대로 켜줘", ("메모장", "계산기", "그림판")),
+        ("크롬, 엣지를 켜줘", ("크롬", "엣지")),
+        ("컴퓨터 상태 알려줘", ()),
+    ],
+)
+def test_items_listed_with_commas_are_read(request_text: str, expected: tuple[str, ...]) -> None:
+    assert listed_items(request_text) == expected
+
+
+def test_listed_items_said_to_be_handled_but_given_to_no_tool_are_unbacked() -> None:
+    request = "메모장, 계산기, 그림판 순서대로 켜줘"
+    answer = "계산기를 실행했습니다. 이제 그림판을 실행하겠습니다."
+
+    assert unbacked_items(request, answer, ["메모장", "실행했습니다: 메모장."]) == (
+        "계산기",
+        "그림판",
+    )
+    # 목록의 어느 것도 아직 다루지 않았으면(처음 하겠다는 말) 셈하지 않습니다.
+    assert unbacked_items(request, "메모장, 계산기, 그림판을 켜겠습니다.", []) == ()
+    # 다 다뤘거나 답이 남은 것을 말하지 않으면 셈하지 않습니다.
+    assert unbacked_items(request, answer, ["메모장", "계산기", "그림판"]) == ()
+    assert unbacked_items(request, "켰습니다.", ["메모장"]) == ()

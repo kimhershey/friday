@@ -252,6 +252,89 @@ def unbacked_texts(request: str, answer: str, backing: Sequence[str]) -> tuple[s
     )
 
 
+# 낱말 끝에서 떼는 조사. 긴 것부터 맞춥니다.
+_WORD_PARTICLES = (
+    "에서",
+    "으로",
+    "이랑",
+    "까지",
+    "부터",
+    "하고",
+    "랑",
+    "은",
+    "는",
+    "을",
+    "를",
+    "의",
+    "에",
+    "도",
+    "로",
+    "와",
+    "과",
+    "만",
+    "가",
+)
+# 쉼표로 늘어놓은 목록을 이루는 낱말은 두 글자 이상이어야 대상으로 봅니다.
+_MIN_ITEM_CHARACTERS = 2
+
+
+def _strip_particle(word: str) -> str:
+    """낱말 끝의 조사를 하나 뗍니다. 떼면 한 글자만 남는 낱말은 그대로 둡니다."""
+    word = word.strip(_QUOTES + " ")
+    for particle in _WORD_PARTICLES:
+        if word.endswith(particle) and len(word) > len(particle) + 1:
+            return word[: -len(particle)]
+    return word
+
+
+def listed_items(request: str) -> tuple[str, ...]:
+    """
+    사용자가 쉼표로 늘어놓은 일의 대상을 뽑습니다. 쉼표 앞의 마지막 낱말과 쉼표 뒤의 첫 낱말입니다.
+
+    "메모장, 계산기, 그림판 순서대로 켜줘" → ('메모장', '계산기', '그림판')
+    """
+    parts = request.split(",")
+    if len(parts) < 2:
+        return ()
+    items: list[str] = []
+    for index, part in enumerate(parts):
+        words = part.split()
+        if not words:
+            continue
+        ends = []
+        if index > 0:
+            ends.append(words[0])
+        if index < len(parts) - 1:
+            ends.append(words[-1])
+        for raw in ends:
+            item = _strip_particle(raw)
+            if len(item) >= _MIN_ITEM_CHARACTERS and item not in items:
+                items.append(item)
+    return tuple(items)
+
+
+def unbacked_items(request: str, answer: str, backing: Sequence[str]) -> tuple[str, ...]:
+    """
+    사용자가 늘어놓은 대상 가운데, 답이 다뤘다고 말하는데 도구 어디에도 없는 것을 고릅니다.
+
+    "메모장, 계산기, 그림판 순서대로 켜줘"에 메모장만 연 뒤 "계산기를 실행했습니다. 이제 그림판을
+    실행하겠습니다"라고 하면 ('계산기', '그림판')입니다. 목록의 어느 것도 도구가 다루지 않았으면 아직 일을
+    시작하지 않은 것이라 셈하지 않습니다(빈 튜플). 따옴표나 '~라고'로 준 글은 `unbacked_texts`가 봅니다.
+
+    @param request: 사용자의 말
+    @param answer: 모델의 답 가운데 일을 했다거나 하겠다는 문장
+    @param backing: 이번 턴의 도구 인자 값과 도구 결과
+    @returns 답에만 있는 대상. 없으면 빈 튜플
+    """
+    items = listed_items(request)
+    backed = [_compact(text) for text in backing]
+    done = [item for item in items if any(_compact(item) in other for other in backed)]
+    if not done:
+        return ()
+    said = _compact(answer)
+    return tuple(item for item in items if item not in done and _compact(item) in said)
+
+
 def reports_action(sentence: str) -> bool:
     """
     문장이 일을 했다고 알리는지 봅니다("메모장을 열었습니다"). 하겠다는 말은 셈하지 않습니다.

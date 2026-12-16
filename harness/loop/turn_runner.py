@@ -64,9 +64,11 @@ from harness.messages import (
 )
 from harness.parsing.action_claim import (
     claims_action,
+    listed_items,
     promises_action,
     reports_action,
     requested_texts,
+    unbacked_items,
     unbacked_texts,
 )
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
@@ -355,10 +357,10 @@ def _string_values(value: object) -> list[str]:
 
 
 def _carriers(
-    tools: Sequence[ToolDefinition], state: "_TurnState", request_text: str
+    tools: Sequence[ToolDefinition], state: "_TurnState", texts: Sequence[str]
 ) -> tuple[ToolDefinition, ...]:
-    """이번 턴에 사용자가 준 글(requested_texts)을 인자로 받은 적이 있는 도구를 고릅니다."""
-    given = [re.sub(r"\s+", "", text) for text in requested_texts(request_text)]
+    """이번 턴에 사용자가 준 글(texts) 가운데 하나라도 인자로 받은 적이 있는 도구를 고릅니다."""
+    given = [re.sub(r"\s+", "", text) for text in texts]
     names: set[str] = set()
     for message in state.turn_messages:
         for call in message.tool_calls:
@@ -606,7 +608,11 @@ class TurnRunner:
                         # 실행 단계가 도구를 부르면 도구를 실행하기도 전에 한 말입니다. 그때까지 잡아 두고,
                         # 도구를 불렀으면 버립니다(기록에도 남기지 않아 다음 턴이 따라 하지 않게). 순서를 지키려고
                         # 그 뒤의 문장도 함께 잡아 둡니다. 도구 없이 끝나면 `_release_held`가 내보냅니다.
-                        if held or reports_action(sentence):
+                        if (
+                            held
+                            or reports_action(sentence)
+                            or self._guessing(state, context.tools, reasoning_parts, sentence)
+                        ):
                             held.append(sentence)
                             continue
                         if is_clean(sentence, allowed):
@@ -804,6 +810,24 @@ class TurnRunner:
         async for event in self._run_tools(request, state, calls, tracker, stop):
             yield event
 
+    def _guessing(
+        self,
+        state: _TurnState,
+        tools: Sequence[ToolDefinition],
+        reasoning_parts: Sequence[str],
+        sentence: str,
+    ) -> bool:
+        """
+        도구를 하나도 실행하기 전에, 도구를 쓸 생각을 하면서 내놓은 사실 문장인지 봅니다.
+
+        "지금 화면 밝기가 몇이야?"에 get_system_settings를 쓰려고 생각하면서 "밝기는 50입니다"라고 먼저
+        답하는 일이 있습니다. 도구의 결과를 보기 전에 한 말이라 짐작입니다. 일을 했다는 문장처럼 잡아 두고,
+        도구 실행 단계가 도구를 받으면 버립니다. "확인하겠습니다" 같은 약속은 잡지 않습니다.
+        """
+        if state.tool_calls or not tools or promises_action(sentence):
+            return False
+        return bool(_named_in(tools, ("".join(reasoning_parts),)))
+
     async def _release_held(
         self, state: _TurnState, outcome: _CallOutcome, allowed: frozenset[Script]
     ) -> AsyncGenerator[TurnEvent]:
@@ -865,9 +889,16 @@ class TurnRunner:
         # 한 일과 대안을 되짚으며 도구 이름을 늘어놓으므로, 다 한 일 위에 시키지 않은 일(알림을 하나 더
         # 만들기, 파일 만들기)을 더 하게 됩니다.
         if state.tool_calls:
+            # "메모장, 계산기, 그림판 순서대로 켜줘"에 메모장만 열고 "계산기를 실행했습니다. 이제 그림판을
+            # 실행하겠습니다"라고 하면, 늘어놓은 대상 가운데 남은 것은 앞 대상을 다룬 도구(open_program)의
+            # 일입니다. 이미 쓴 도구라도 다시 줍니다(같은 인자의 되풀이는 한도가 막습니다).
+            pending = unbacked_items(request_text, outcome.spoken, _turn_backing(state))
+            carriers = _carriers(tools, state, listed_items(request_text)) if pending else ()
             if promises_action(outcome.spoken):
                 if named:
                     return named
+                if carriers:
+                    return carriers
                 # "기억하겠습니다"처럼 약속하는 말이라도, 생각이 이미 실행한 도구만 가리키면 한 일을 두고
                 # 하는 말입니다. 남은 도구를 모두 주면 시키지 않은 일(클립보드에 넣기, 절차 저장)을 하게 됩니다.
                 used = tuple(tool for tool in tools if tool not in unused)
@@ -876,6 +907,8 @@ class TurnRunner:
                 return unused
             if not outcome.spoken.strip():
                 return named
+            if claims_action(outcome.spoken) and carriers:
+                return carriers
             # 다만 "가나다라고 입력했습니다"처럼, 사용자가 적으라고 준 글을 다뤘다고 하는데 이번 턴의 어느
             # 도구도 그 글을 받거나 돌려주지 않았으면 말로만 한 것입니다. 사용자가 준 다른 글을 이미 받은 도구가
             # 있으면("오늘 할 일"을 적은 type_text) 남은 글("우유 사기")도 그 도구의 일이라 그 도구를 다시 줍니다.
@@ -883,7 +916,7 @@ class TurnRunner:
             if claims_action(outcome.spoken) and unbacked_texts(
                 request_text, outcome.spoken, _turn_backing(state)
             ):
-                carriers = _carriers(tools, state, request_text)
+                carriers = _carriers(tools, state, requested_texts(request_text))
                 return carriers or _named_in(unused, _turn_reasoning(state))
             return ()
         if named:

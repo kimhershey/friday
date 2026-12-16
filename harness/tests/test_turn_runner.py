@@ -641,6 +641,69 @@ async def test_a_promise_about_work_already_done_runs_no_other_tool() -> None:
     assert result.answer == "기억하겠습니다."
 
 
+async def test_listed_items_left_over_go_to_the_tool_that_took_the_first_one() -> None:
+    tools = _TwoTools()
+    kit = RunnerKit(
+        [
+            _tool_script(name="launch", arguments='{"text": "메모장"}'),
+            _spoken_script(
+                "`launch`로 메모장을 켰다.", "계산기를 켰습니다. 이제 그림판을 켜겠습니다."
+            ),
+            _tool_script(name="launch", arguments='{"text": "계산기"}'),
+            _tool_script(name="launch", arguments='{"text": "그림판"}'),
+            text_script("모두 켰습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "메모장, 계산기, 그림판 순서대로 켜줘")
+
+    # 이미 쓴 `launch`라도 남은 계산기와 그림판을 위해 다시 줍니다.
+    assert [tool.name for tool in kit.engine.requests[2].tools] == ["launch", NO_ACTION_TOOL.name]
+    assert [call.arguments["text"] for call in tools.calls] == ["메모장", "계산기", "그림판"]
+    # 계산기를 켜기 전에 한 "켰습니다"는 내보내지 않습니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["모두 켰습니다."]
+    assert result.answer == "모두 켰습니다."
+
+
+async def test_a_guess_said_before_looking_with_a_tool_is_not_said() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            _spoken_script("`clock`으로 시각을 본다.", "지금은 9시입니다."),
+            _tool_script(),
+            text_script("지금은 21시 14분입니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "지금 몇 시야?")
+
+    # 도구를 보기 전에 한 짐작("9시")은 도구 실행 단계가 도구를 받았으므로 내보내지 않습니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["지금은 21시 14분입니다."]
+    assert result.answer == "지금은 21시 14분입니다."
+
+
+async def test_an_answer_that_needs_no_tool_after_all_is_said() -> None:
+    kit = RunnerKit(
+        [_spoken_script("`clock`은 필요 없다. 인사만 하면 된다.", "안녕하세요. 좋은 밤입니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+    kit.engine.scripts.append(_tool_script(name=NO_ACTION_TOOL.name))
+
+    events, result = await _run(kit, "안녕")
+
+    # 잡아 두었던 문장은 도구 실행 단계가 '할 일 없음'을 고르면 그대로 내보냅니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert "".join(answers) == "안녕하세요. 좋은 밤입니다."
+    assert result.answer == "안녕하세요. 좋은 밤입니다."
+
+
 async def test_tool_step_can_be_turned_off_or_unavailable() -> None:
     script = [_spoken_script("`clock`을 부른다.", "시계를 열겠습니다.")]
     off = make_spec(tools_bundle="core").model_copy(
