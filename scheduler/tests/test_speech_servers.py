@@ -146,6 +146,19 @@ def test_the_tts_server_is_declared_only_when_cosyvoice_is_set_up(
     assert tts.uses_gpu
 
 
+def test_without_cosyvoice_windows_speaks_with_its_own_voice_off_the_gpu(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    servers = _declare(tts=TtsEngineSettings(windows_voice=True, _env_file=None))
+
+    # CosyVoice가 없어도 Windows 음성으로 말하도록 음성 합성 서버를 띄웁니다. GPU는 쓰지 않습니다.
+    assert [server.spec.name for server in servers] == ["stt", "tts"]
+    assert not servers[1].uses_gpu
+    assert "Windows 음성" in caplog.text
+
+
 def test_the_tts_server_can_be_turned_off() -> None:
     servers = _declare(
         servers=SpeechServerSettings(tts_enabled=False, _env_file=None), tts=_configured_tts()

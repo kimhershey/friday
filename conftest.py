@@ -92,3 +92,13 @@ def test_database_settings(migrated_database_url: str) -> DatabaseSettings:
         password=SecretStr(parsed.password or ""),
         _env_file=None,
     )
+
+
+@pytest.fixture(autouse=True)
+def _windows_voice_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    테스트가 운영체제와 상관없이 같게 돌도록, CosyVoice 대신 Windows 음성으로 말하기를 꺼 둡니다.
+
+    Windows 음성을 다루는 테스트는 설정에 `windows_voice=True`를 직접 넘겨 켭니다.
+    """
+    monkeypatch.setenv("FRIDAY_TTS_WINDOWS_VOICE", "false")

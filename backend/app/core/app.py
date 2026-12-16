@@ -625,8 +625,8 @@ def create_app(
         speech=speech_server_probe,
         speech_names=SpeechModelNames(
             stt=settings.stt.model,
-            tts=settings.tts.resolved_model_dir.name,
-            tts_is_configured=settings.tts.is_configured,
+            tts=settings.tts.engine_name,
+            tts_is_configured=settings.tts.can_speak,
         ),
     )
 

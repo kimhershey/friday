@@ -9,6 +9,7 @@
 """
 
 import ipaddress
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Self
@@ -626,12 +627,17 @@ class SttEngineSettings(FridaySettings):
         return self.device.strip().lower() != "cpu"
 
 
+# CosyVoice 대신 Windows의 음성으로 말할 때 화면에 보이는 엔진의 이름.
+WINDOWS_VOICE_NAME = "Windows 음성"
+
+
 class TtsEngineSettings(FridaySettings):
     """
     음성 합성 서버(EU-07)가 CosyVoice 2를 돌리는 방법.
 
     CosyVoice는 자기 Python 환경(3.10)에서만 돌아, 그 Python과 받아 둔 저장소의 위치를 받습니다.
-    둘 중 하나라도 비어 있으면 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+    둘 중 하나라도 비어 있으면 Windows에서는 Windows에 깔린 한국어 음성(SAPI)으로 대신 말하고,
+    그 밖의 운영체제에서는 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
 
     @param cosyvoice_python: CosyVoice를 깐 Python의 실행 파일
     @param cosyvoice_repo_dir: 받아 둔 CosyVoice 저장소의 폴더
@@ -642,6 +648,7 @@ class TtsEngineSettings(FridaySettings):
     @param fp16: 반정밀도로 돌릴지. GPU 메모리를 덜 쓰지만 소리가 달라질 수 있습니다.
     @param start_timeout_seconds: 모델을 올릴 때까지 기다리는 시간
     @param request_timeout_seconds: 문장 하나를 기다리는 시간
+    @param windows_voice: CosyVoice가 설정되지 않았을 때 Windows의 한국어 음성으로 대신 말할지
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_TTS_")
@@ -655,6 +662,7 @@ class TtsEngineSettings(FridaySettings):
     fp16: bool = False
     start_timeout_seconds: Annotated[float, Field(gt=0)] = 600.0
     request_timeout_seconds: Annotated[float, Field(gt=0)] = 30.0
+    windows_voice: bool = True
 
     @field_validator("cosyvoice_python", "cosyvoice_repo_dir", mode="before")
     @classmethod
@@ -668,6 +676,21 @@ class TtsEngineSettings(FridaySettings):
     def is_configured(self) -> bool:
         """CosyVoice의 Python과 저장소의 위치가 모두 적혀 있는지."""
         return self.cosyvoice_python is not None and self.cosyvoice_repo_dir is not None
+
+    @property
+    def uses_windows_voice(self) -> bool:
+        """CosyVoice 대신 Windows의 음성(SAPI)으로 말하는지. Windows에서 CosyVoice를 설정하지 않았을 때입니다."""
+        return self.windows_voice and not self.is_configured and sys.platform == "win32"
+
+    @property
+    def can_speak(self) -> bool:
+        """음성 합성 서버를 띄울 수 있는지(CosyVoice가 설정됐거나 Windows 음성으로 대신함)."""
+        return self.is_configured or self.uses_windows_voice
+
+    @property
+    def engine_name(self) -> str:
+        """화면에 보일 음성 합성 엔진의 이름."""
+        return WINDOWS_VOICE_NAME if self.uses_windows_voice else self.resolved_model_dir.name
 
     @property
     def resolved_model_dir(self) -> Path:
