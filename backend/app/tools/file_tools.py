@@ -7,6 +7,7 @@
 결과를 모델이 읽을 글로 적습니다. 등급 규칙은 `backend.app.services.file_operation_rules`에 있습니다.
 """
 
+import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -80,6 +81,16 @@ _NOTHING_TO_FIND = (
 )
 # 찾는 말 없이 폴더만 주었을 때 그 안의 이름을 모두 찾는 모양.
 _EVERYTHING = "*"
+# "메모장 열고 써", "켜서 적어"처럼 프로그램을 연 다음 그 창에 적으라는 말.
+_OPEN_THEN_WRITE = re.compile(
+    r"(?:열고|열어서|켜고|켜서|실행하고|실행해서|띄우고|띄워서).*(?:써|쓰고|쓴|적어|적고|작성|입력)"
+)
+# 파일로 남기라는 말. 있으면 파일을 만드는 것이 맞을 수 있습니다.
+_FILE_WORDS = re.compile(r"파일|저장|\.[A-Za-z0-9]{1,5}\b")
+_WRITE_IN_WINDOW = (
+    "사용자는 프로그램을 열어 그 창에 적으라고 했고 파일을 만들라고 하지 않았습니다. 파일을 만들지 말고, "
+    "열지 않았으면 open_program으로 연 다음 type_text로 적으세요."
+)
 
 
 def _path_parameter(description: str = _PATH_HELP) -> dict[str, Any]:
@@ -361,6 +372,19 @@ class CreateTextFileTool(_FileTool):
             "create_text_file", "파일 만들기", description, parameters, PermissionGrade.LIGHT
         )
         super().__init__(host=host, spec=spec)
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        "메모장 열고 ○○라고 써 줘"처럼 창에 적으라는 말에 파일을 만들려 하면 돌려보냅니다.
+
+        작은 모델은 이때 바탕 화면에 "할일목록.txt" 같은 파일을 만들고 "메모장 파일이 생성되었습니다"라고
+        답하곤 합니다. 사용자가 파일이나 저장을 말했으면 따지지 않습니다.
+        """
+        if _OPEN_THEN_WRITE.search(request_text) is None:
+            return None
+        if _FILE_WORDS.search(request_text) is not None:
+            return None
+        return _WRITE_IN_WINDOW
 
     def raise_grade(self, arguments: dict[str, Any]) -> GradeRaise | None:
         """시스템 폴더면 금지로, 자동 실행 자리면 승인으로 올립니다."""

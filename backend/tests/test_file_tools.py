@@ -525,3 +525,23 @@ async def test_file_tools_say_why_when_the_agent_is_away(control: HostControlSer
         await FindFilesTool(host=control, timezone="Asia/Seoul").run({"query": "a"}, _CONTEXT)
     with pytest.raises(ToolError, match="지울 것을 알아보지 못했습니다"):
         await DeletePathTool(host=control).summarize({"path": "~/a.txt"})
+
+
+@pytest.mark.parametrize(
+    ("request_text", "is_sent_back"),
+    [
+        ("메모장 열고 할 일 목록이라고 쓰고 다음 줄에 청소라고 써줘", True),
+        ("메모장 켜서 안녕이라고 적어줘", True),
+        ("바탕화면에 할일.txt 파일 만들어서 청소라고 적어줘", False),
+        ("메모장 열고 메모라고 쓴 다음 바탕화면에 저장해줘", False),
+        ("할 일 목록 파일로 만들어 줘", False),
+    ],
+)
+def test_a_file_made_when_asked_to_write_in_an_opened_window_is_sent_back(
+    control: HostControlService, request_text: str, is_sent_back: bool
+) -> None:
+    tool = CreateTextFileTool(host=control)
+
+    # "메모장 열고 ○○라고 써"는 창에 적는 일이므로 파일을 만들지 않고 돌려보냅니다.
+    reason = tool.mismatch({"path": "C:\\a\\할일.txt", "text": "청소"}, request_text)
+    assert (reason is not None) is is_sent_back
