@@ -7,6 +7,7 @@
 - 클립보드에서 읽은 글은 바깥에서 온 글로 봅니다(웹에서 복사한 글일 수 있음).
 """
 
+import re
 from typing import Any
 
 from pydantic import BaseModel
@@ -103,6 +104,16 @@ class _TextTool(Tool):
             raise ToolError(_HOST_FAILED.format(action=action, detail=error.detail)) from error
 
 
+# "메모장 열고 써", "켜서 적어"처럼 프로그램을 연 다음에 적으라는 말.
+_OPEN_THEN = re.compile(r"(?:열고|열어서|켜고|켜서|실행하고|실행해서|띄우고|띄워서)")
+# 적을 창을 맨 앞에 두는 도구.
+_OPENING_TOOLS = frozenset({"open_program", "switch_to_program"})
+_OPEN_FIRST = (
+    "사용자는 프로그램을 연 다음 적으라고 했는데 이번 요청에서 아직 열지 않았습니다. "
+    "지금 적으면 맨 앞에 있는 다른 창에 적힙니다. 먼저 open_program으로 그 프로그램을 열고 나서 적으세요."
+)
+
+
 class TypeTextTool(_TextTool):
     """지금 쓰는 창의 커서 자리에 글을 받아 적는 도구."""
 
@@ -137,6 +148,16 @@ class TypeTextTool(_TextTool):
             timeout_seconds=_SECONDS + _TIMEOUT_MARGIN_SECONDS,
         )
         super().__init__(host=host, spec=spec)
+
+    def out_of_order(
+        self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]
+    ) -> str | None:
+        """사용자가 프로그램을 연 다음 적으라고 했는데 이번 턴에 아직 열지 않았으면 돌려보냅니다."""
+        if _OPEN_THEN.search(request_text) is None:
+            return None
+        if succeeded & _OPENING_TOOLS:
+            return None
+        return _OPEN_FIRST
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """적을 글의 앞부분을 적습니다."""

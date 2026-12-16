@@ -153,6 +153,8 @@ class _TurnState:
     has_external_content: bool = False
     unattended_grade: PermissionGrade = PermissionGrade.READ
     refused: list[str] = field(default_factory=list)
+    # 이번 턴에 성공한 도구의 이름. 도구가 시킨 차례를 따지는 데 씁니다(`Tool.out_of_order`).
+    succeeded: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -328,6 +330,10 @@ class ToolGatewayService:
         # 사용자가 한 말과 맞지 않는 호출은 승인을 묻지 않고 모델에 돌려보냅니다.
         request_text = attempt.state.request_text
         mismatch = tool.mismatch(call.arguments, request_text) if request_text else None
+        if mismatch is None and request_text:
+            mismatch = tool.out_of_order(
+                call.arguments, request_text, frozenset(attempt.state.succeeded)
+            )
         if mismatch is not None:
             attempt.outcome = ExecutionOutcome.INVALID
             attempt.result_summary = mismatch
@@ -459,6 +465,8 @@ class ToolGatewayService:
         else:
             is_failure = output.is_error
             attempt.outcome = ExecutionOutcome.FAILED if is_failure else ExecutionOutcome.SUCCEEDED
+            if not is_failure:
+                attempt.state.succeeded.add(spec.name)
         finally:
             if announcer is not None:
                 announcer.cancel()

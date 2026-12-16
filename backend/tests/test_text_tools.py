@@ -116,6 +116,26 @@ def test_typing_after_outside_content_needs_approval(control: HostControlService
 
 
 @pytest.mark.parametrize(
+    ("request_text", "succeeded", "is_early"),
+    [
+        ("메모장 열고 가나다라고 써", frozenset(), True),
+        ("계산기 켜고 메모장도 켜서 안녕이라고 써줘", frozenset({"web_search"}), True),
+        ("메모장 열고 가나다라고 써", frozenset({"open_program"}), False),
+        ("메모장으로 가서 열어서 써", frozenset({"switch_to_program"}), False),
+        ("하이라고 적어 줘", frozenset(), False),
+    ],
+)
+def test_typing_before_opening_the_program_asked_for_is_sent_back(
+    control: HostControlService, request_text: str, succeeded: frozenset[str], is_early: bool
+) -> None:
+    tool = TypeTextTool(host=control)
+
+    # "열고 써"인데 아직 열지 않았으면, 맨 앞의 다른 창에 적히지 않게 실행하지 않고 돌려보냅니다.
+    reason = tool.out_of_order({"text": "가나다"}, request_text, succeeded)
+    assert (reason is not None) is is_early
+
+
+@pytest.mark.parametrize(
     ("text", "target"),
     [
         ("내일 회의는 3시", "내일 회의는 3시"),

@@ -810,6 +810,33 @@ class _PickyTool(FakeTool):
         return None if "PC" in request_text else "PC를 다루지 않았습니다."
 
 
+class _AfterOpenTool(FakeTool):
+    """이번 턴에 "open"이 성공한 뒤에만 차례가 맞다고 하는 시험용 도구."""
+
+    def out_of_order(
+        self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]
+    ) -> str | None:
+        return None if "open" in succeeded else "먼저 여세요."
+
+
+async def test_call_made_too_early_is_sent_back_until_its_step_is_done(
+    db_engine: AsyncEngine,
+) -> None:
+    opener = FakeTool("open", PermissionGrade.READ, result="열었습니다.")
+    writer = _AfterOpenTool("write", PermissionGrade.READ, result="적었습니다.")
+    kit = _build(db_engine, [opener, writer])
+
+    with _in_turn(kit):
+        early = await kit.call("write", {})
+        await kit.call("open", {})
+        late = await kit.call("write", {})
+
+    # 이른 호출은 실행하지 않고 까닭을 돌려주며, 앞 단계가 성공한 뒤에는 실행합니다.
+    assert (early.text, early.is_error) == ("먼저 여세요.", True)
+    assert (late.text, late.is_error) == ("적었습니다.", False)
+    assert len(writer.calls) == 1
+
+
 async def test_mismatched_call_is_sent_back_without_asking(db_engine: AsyncEngine) -> None:
     tool = _PickyTool("power", PermissionGrade.REVERSIBLE, result="껐습니다.")
     kit = _build(db_engine, [tool])

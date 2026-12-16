@@ -201,6 +201,22 @@ class Tool(ABC):
         """
         return None
 
+    def out_of_order(
+        self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]
+    ) -> str | None:
+        """
+        사용자가 시킨 차례로 보아 이 호출이 아직 이르면 까닭을 알려 줍니다. 기본은 따지지 않습니다.
+
+        "메모장 열고 ○○라고 써"에서 메모장을 열기도 전에 글을 적으면, 맨 앞에 있던 다른 창(메신저 등)에
+        적히게 됩니다. `mismatch`처럼 승인을 묻기 전에 불리고, 이른 호출은 실행하지 않고 모델에 돌려보냅니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @param request_text: 사용자가 한 말
+        @param succeeded: 이번 턴에 성공한 도구의 이름
+        @returns: 모델에 돌려줄 까닭. 차례가 맞으면 None
+        """
+        return None
+
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """
         이 인자로 무엇을 하는지 사람이 읽는 말로 요약합니다. 기본은 도구의 이름만 씁니다.
