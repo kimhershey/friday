@@ -33,6 +33,10 @@ logger = logging.getLogger(__name__)
 MILLISECONDS = 1000
 # 본문이 열린 뒤 나머지가 다 실릴 때까지 더 기다리는 시간(초). 넘어도 읽은 데까지 씁니다.
 _SETTLE_SECONDS = 3.0
+# 화면을 스크립트로 그리는 사이트는 load 뒤에도 본문이 비어 있습니다. 본문이 생기기를 더 기다리는 시간.
+_CONTENT_SECONDS = 3.0
+# 이만큼 글이 생기면 본문이 그려진 것으로 봅니다.
+_CONTENT_READY = "() => !!document.body && document.body.innerText.trim().length > 200"
 # 글을 읽는 데 필요 없어 받지 않는 자원.
 _SKIPPED_RESOURCES = frozenset({"image", "media", "font"})
 # Chrome은 이 PC로 가는 접속을 프록시 없이 바로 보냅니다. 그것까지 프록시를 지나게 하는 표시입니다.
@@ -188,6 +192,12 @@ async def settle(page: Page) -> None:
     try:
         await page.wait_for_load_state("load", timeout=_SETTLE_SECONDS * MILLISECONDS)
     except PlaywrightTimeoutError:
+        return
+    # 유튜브 검색 결과처럼 load 뒤에 스크립트가 본문을 그리는 페이지는 본문이 생길 때까지 조금 더
+    # 기다립니다. 그대로 읽으면 결과가 없는 빈 페이지로 보여, 모델이 사용자에게 직접 찾으라고 답합니다.
+    try:
+        await page.wait_for_function(_CONTENT_READY, timeout=_CONTENT_SECONDS * MILLISECONDS)
+    except PlaywrightError:
         return
 
 
