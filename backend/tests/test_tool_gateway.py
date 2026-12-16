@@ -837,6 +837,28 @@ async def test_call_made_too_early_is_sent_back_until_its_step_is_done(
     assert len(writer.calls) == 1
 
 
+class _FittingTool(FakeTool):
+    """사용자의 말(턴 번호)을 인자 "said"에 채우는 시험용 도구."""
+
+    def fit_to_request(self, arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
+        return {**arguments, "said": request_text}
+
+
+async def test_arguments_are_fitted_to_what_the_user_said_before_running(
+    db_engine: AsyncEngine,
+) -> None:
+    tool = _FittingTool("write", PermissionGrade.READ, result="적었습니다.")
+    kit = _build(db_engine, [tool])
+
+    with _in_turn(kit):
+        await kit.call("write", {"text": "가"})
+
+    # 채운 인자로 실행하고, 기록에도 채운 인자를 남깁니다.
+    assert tool.calls == [{"text": "가", "said": kit.turn_id}]
+    [record] = await kit.records()
+    assert record.arguments == {"text": "가", "said": kit.turn_id}
+
+
 async def test_mismatched_call_is_sent_back_without_asking(db_engine: AsyncEngine) -> None:
     tool = _PickyTool("power", PermissionGrade.REVERSIBLE, result="껐습니다.")
     kit = _build(db_engine, [tool])

@@ -314,6 +314,8 @@ class ToolGatewayService:
         attempt.location = spec.location
         # 뜻이 분명한 잘못 적은 인자는 검증 전에 바로잡습니다(예: 모니터 번호 칸의 "second").
         normalized = tool.normalize(call.arguments)
+        if attempt.state.request_text:
+            normalized = tool.fit_to_request(normalized, attempt.state.request_text)
         if normalized != call.arguments:
             call = call.model_copy(update={"arguments": normalized})
             attempt.call = call

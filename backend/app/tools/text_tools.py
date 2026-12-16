@@ -117,10 +117,8 @@ _OPEN_FIRST = (
 _NEW_LINE = re.compile(r"(?:한\s*줄\s*더|(?:다음|아래|아랫|새)\s*줄에?|줄\s*바꿔서?)\s*")
 # 새 줄에 적을 글의 끝: '라고'나 쉼표.
 _LINE_TEXT_END = re.compile(r"라고|,")
-_NEW_LINE_FIRST = (
-    "사용자는 '{text}'를 새 줄에 적으라고 했는데 글에 줄바꿈이 없습니다. 그대로 적으면 앞 글에 "
-    "붙어 버립니다. 글 앞에 줄바꿈(\\n)을 넣어 다시 부르세요."
-)
+# 모델이 줄바꿈 대신 글자 그대로 적은 백슬래시와 n.
+_LITERAL_NEW_LINE = "\\n"
 
 
 def _compact(text: str) -> str:
@@ -175,22 +173,30 @@ class TypeTextTool(_TextTool):
         )
         super().__init__(host=host, spec=spec)
 
-    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+    def fit_to_request(self, arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
         """
-        사용자가 새 줄에 적으라고 한 글을 줄바꿈 없이 적으려 하면 돌려보냅니다.
+        사용자가 새 줄에 적으라고 한 글이면 줄바꿈을 채웁니다.
 
         "한 줄 더 반가워라고 써줘"에 "반가워"만 적으면 앞 줄의 "안녕" 뒤에 붙어 "안녕반가워"가 됩니다.
-        글 안 어디에든 줄바꿈이 있으면 따지지 않습니다(여러 줄을 한 번에 적는 경우).
+        이때 글 앞에 줄바꿈을 붙입니다. 모델이 줄바꿈 대신 글자 그대로 적은 백슬래시와 n도 줄바꿈으로
+        바꿉니다. 새 줄에 적으라는 말이 없으면 건드리지 않습니다.
         """
-        text = str(arguments.get("text", ""))
-        if "\n" in text or not text.strip():
-            return None
-        typed = _compact(text)
-        for wanted in _new_line_texts(request_text):
-            line = _compact(wanted)
-            if line.startswith(typed) or typed.startswith(line):
-                return _NEW_LINE_FIRST.format(text=wanted)
-        return None
+        text = arguments.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return arguments
+        wanted = _new_line_texts(request_text)
+        if not wanted:
+            return arguments
+        fitted = text.replace(_LITERAL_NEW_LINE, "\n")
+        if "\n" not in fitted:
+            typed = _compact(fitted)
+            for line in (_compact(item) for item in wanted):
+                if line.startswith(typed) or typed.startswith(line):
+                    fitted = "\n" + fitted
+                    break
+        if fitted == text:
+            return arguments
+        return {**arguments, "text": fitted}
 
     def out_of_order(
         self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]

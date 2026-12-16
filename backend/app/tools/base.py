@@ -188,6 +188,19 @@ class Tool(ABC):
         """
         return arguments
 
+    def fit_to_request(self, arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
+        """
+        사용자가 한 말로 보아 뜻이 분명하게 빠진 것을 인자에 채웁니다. 기본은 그대로 둡니다.
+
+        작은 모델은 "다음 줄에 ○○라고 써"에 줄바꿈 없이 ○○만 적곤 하고, 돌려보내도 줄바꿈을 넣는 법을
+        모릅니다(글자 그대로 백슬래시와 n을 적음). 사용자가 분명히 말한 것만 채웁니다.
+
+        @param arguments: 형식 검증 전의 인자
+        @param request_text: 사용자가 한 말
+        @returns: 채운 인자(새 dict). 바꿀 것이 없으면 받은 것을 그대로 돌려줘도 됩니다.
+        """
+        return arguments
+
     def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
         """
         사용자가 한 말에 이 호출이 맞지 않음이 분명하면 까닭을 알려 줍니다. 기본은 따지지 않습니다.
