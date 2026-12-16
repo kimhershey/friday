@@ -136,6 +136,28 @@ def test_typing_before_opening_the_program_asked_for_is_sent_back(
 
 
 @pytest.mark.parametrize(
+    ("request_text", "text", "is_sent_back"),
+    [
+        ("한 줄 더 반가워라고 써줘", "반가워", True),
+        ("한 줄 더 반가워라고 써줘", "\n반가워", False),
+        ("할 일이라고 쓰고 다음 줄에 청소, 그 다음 줄에 빨래라고 써줘", "할 일", False),
+        ("할 일이라고 쓰고 다음 줄에 청소, 그 다음 줄에 빨래라고 써줘", "청소", True),
+        ("할 일이라고 쓰고 다음 줄에 청소, 그 다음 줄에 빨래라고 써줘", "할 일\n청소\n빨래", False),
+        ("장보기라고 쓰고 그 아래 줄에 계란, 우유라고 써줘", "계란, 우유", True),
+        ("메모장에 가나다라고 써", "가나다", False),
+    ],
+)
+def test_text_asked_for_on_a_new_line_without_a_line_break_is_sent_back(
+    control: HostControlService, request_text: str, text: str, is_sent_back: bool
+) -> None:
+    tool = TypeTextTool(host=control)
+
+    # 새 줄에 적으라는 글을 줄바꿈 없이 적으면 앞 글에 붙으므로 실행하지 않고 돌려보냅니다.
+    reason = tool.mismatch({"text": text}, request_text)
+    assert (reason is not None) is is_sent_back
+
+
+@pytest.mark.parametrize(
     ("text", "target"),
     [
         ("내일 회의는 3시", "내일 회의는 3시"),

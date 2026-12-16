@@ -113,6 +113,32 @@ _OPEN_FIRST = (
     "지금 적으면 맨 앞에 있는 다른 창에 적힙니다. 먼저 open_program으로 그 프로그램을 열고 나서 적으세요."
 )
 
+# "다음 줄에 우유라고", "한 줄 더 반가워라고"처럼 새 줄에 적으라는 말.
+_NEW_LINE = re.compile(r"(?:한\s*줄\s*더|(?:다음|아래|아랫|새)\s*줄에?|줄\s*바꿔서?)\s*")
+# 새 줄에 적을 글의 끝: '라고'나 쉼표.
+_LINE_TEXT_END = re.compile(r"라고|,")
+_NEW_LINE_FIRST = (
+    "사용자는 '{text}'를 새 줄에 적으라고 했는데 글에 줄바꿈이 없습니다. 그대로 적으면 앞 글에 "
+    "붙어 버립니다. 글 앞에 줄바꿈(\\n)을 넣어 다시 부르세요."
+)
+
+
+def _compact(text: str) -> str:
+    """빈칸을 모두 지운 글."""
+    return re.sub(r"\s+", "", text)
+
+
+def _new_line_texts(request_text: str) -> list[str]:
+    """사용자가 새 줄에 적으라고 한 글을 뽑습니다. "다음 줄에 우유 사기라고" → '우유 사기'."""
+    texts: list[str] = []
+    for marker in _NEW_LINE.finditer(request_text):
+        rest = request_text[marker.end() :]
+        end = _LINE_TEXT_END.search(rest)
+        text = (rest[: end.start()] if end is not None else "").strip().strip("\"'")
+        if text:
+            texts.append(text)
+    return texts
+
 
 class TypeTextTool(_TextTool):
     """지금 쓰는 창의 커서 자리에 글을 받아 적는 도구."""
@@ -148,6 +174,23 @@ class TypeTextTool(_TextTool):
             timeout_seconds=_SECONDS + _TIMEOUT_MARGIN_SECONDS,
         )
         super().__init__(host=host, spec=spec)
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        사용자가 새 줄에 적으라고 한 글을 줄바꿈 없이 적으려 하면 돌려보냅니다.
+
+        "한 줄 더 반가워라고 써줘"에 "반가워"만 적으면 앞 줄의 "안녕" 뒤에 붙어 "안녕반가워"가 됩니다.
+        글 안 어디에든 줄바꿈이 있으면 따지지 않습니다(여러 줄을 한 번에 적는 경우).
+        """
+        text = str(arguments.get("text", ""))
+        if "\n" in text or not text.strip():
+            return None
+        typed = _compact(text)
+        for wanted in _new_line_texts(request_text):
+            line = _compact(wanted)
+            if line.startswith(typed) or typed.startswith(line):
+                return _NEW_LINE_FIRST.format(text=wanted)
+        return None
 
     def out_of_order(
         self, arguments: dict[str, Any], request_text: str, succeeded: frozenset[str]
