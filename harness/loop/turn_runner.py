@@ -105,6 +105,10 @@ _MIN_COMPARED_CHARACTERS = 6
 _WRITTEN_CALL = re.compile(
     r"\s*[`*]*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*[`*]*\s*[.;]?\s*", re.DOTALL
 )
+# 문장 첫머리에서 자기 이름을 주어로 쓴 꼴("프라이데이가 열었습니다", "프라이데이, 검색이 막혔습니다").
+# 시스템 프롬프트가 그러지 말라고 해도 작은 모델은 자주 씁니다. 1인칭으로 바꿔 내보냅니다.
+_OWN_NAME_SUBJECT = re.compile(r"(\s*)프라이데이\s*(께서|가|는|,)\s*")
+_FIRST_PERSON = {"께서": "제가 ", "가": "제가 ", "는": "저는 ", ",": ""}
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
@@ -306,6 +310,14 @@ def _written_tool_call(sentence: str, tools: Sequence[ToolDefinition]) -> str | 
         return None
     name = match.group(1)
     return name if any(tool.name == name for tool in tools) else None
+
+
+def _first_person(sentence: str) -> str:
+    """문장 첫머리의 "프라이데이가/는/,"를 "제가/저는/(없음)"으로 바꿉니다. 문장 가운데의 이름은 두습니다."""
+    match = _OWN_NAME_SUBJECT.match(sentence)
+    if match is None:
+        return sentence
+    return match.group(1) + _FIRST_PERSON[match.group(2)] + sentence[match.end() :]
 
 
 def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:
@@ -555,6 +567,7 @@ class TurnRunner:
                         if written is not None:
                             outcome.written_calls.append(written)
                             continue
+                        sentence = _first_person(sentence)
                         # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
                         if _repeats_said(sentence, state.said):
                             text_parts.append(sentence)

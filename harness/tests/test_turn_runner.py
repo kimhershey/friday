@@ -922,3 +922,32 @@ async def test_a_sentence_already_said_in_the_turn_is_not_said_again() -> None:
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
     assert answers == ["좋아하는 색을 파란색으로 기억했습니다.", "\n\n더 필요한 것이 있습니까?"]
     assert result.answer.startswith("좋아하는 색은 파란색으로 기억했습니다.")
+
+
+async def test_its_own_name_as_the_subject_is_said_in_the_first_person() -> None:
+    kit = RunnerKit(
+        [
+            text_script(
+                "프라이데이가 곁에 있습니다. 프라이데이는 지금 쉬는 중입니다. 저는 프라이데이입니다."
+            )
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "준비됐어?")
+
+    # 문장 첫머리의 "프라이데이가/는"만 바꾸고, 이름을 말하는 문장은 그대로 둡니다.
+    assert result.answer == "제가 곁에 있습니다. 저는 지금 쉬는 중입니다. 저는 프라이데이입니다."
+
+
+async def test_an_answer_that_opens_by_calling_its_own_name_drops_it() -> None:
+    kit = RunnerKit(
+        [text_script("프라이데이, 검색이 막혀 확인하지 못했습니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "날씨 알려줘")
+
+    assert result.answer == "검색이 막혀 확인하지 못했습니다."
