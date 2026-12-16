@@ -396,6 +396,25 @@ async def test_turn_that_did_not_complete_is_not_remembered(
     assert await _texts(client) == []
 
 
+async def test_a_turn_that_saved_a_memory_with_the_tool_is_not_mined_again(
+    client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend(
+        [
+            tool_call_script("save_memory", '{"text": "사용자의 생일은 3월 5일입니다."}'),
+            text_script("생일을 기억해 두었습니다."),
+        ]
+    )
+    engines.fact_scripts.append(text_script('["사용자의 생일은 3월 5일이다"]'))
+
+    await _say(client, app, "내 생일은 3월 5일이야. 기억해 줘")
+
+    # 기억 도구로 넣은 턴에서 또 뽑으면 같은 사실이 말만 바뀌어 겹칩니다.
+    assert engines.engines[-1].fact_requests == []
+    assert await _texts(client) == ["사용자의 생일은 3월 5일입니다."]
+
+
 async def test_fact_already_known_is_not_saved_again(
     client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
 ) -> None:

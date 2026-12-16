@@ -342,8 +342,9 @@ class CreateTextFileTool(_FileTool):
 
     def __init__(self, *, host: HostControlService) -> None:
         description = (
-            "글이 든 새 파일을 만듭니다(메모, 목록, 초안 등). 이미 있는 파일은 덮어쓰지 않습니다. "
-            "확장자까지 적습니다(예: .txt, .md)."
+            "글이 든 새 파일을 만듭니다. 사용자가 파일로 만들거나 저장해 달라고 할 때 씁니다. "
+            "'메모장 열고 ○○라고 써 줘'처럼 프로그램 창에 적는 일에는 쓰지 않고 type_text를 씁니다. "
+            "이미 있는 파일은 덮어쓰지 않습니다. 확장자까지 적습니다(예: .txt, .md)."
         )
         parameters = _object(
             {

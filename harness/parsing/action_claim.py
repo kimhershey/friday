@@ -250,3 +250,16 @@ def unbacked_texts(request: str, answer: str, backing: Sequence[str]) -> tuple[s
         for text in requested_texts(request)
         if _compact(text) in said and not any(_compact(text) in other for other in backed)
     )
+
+
+def reports_action(sentence: str) -> bool:
+    """
+    문장이 일을 했다고 알리는지 봅니다("메모장을 열었습니다"). 하겠다는 말은 셈하지 않습니다.
+
+    도구를 부르는 응답 안에서 도구를 실행하기도 전에 "작성했습니다"라고 하는 문장을 가릴 때 씁니다.
+
+    @param sentence: 답의 문장 하나
+    @returns 짧은 문장에 했다는 말이 있으면 True
+    """
+    answer = _short(sentence)
+    return answer is not None and _PAST.search(answer) is not None

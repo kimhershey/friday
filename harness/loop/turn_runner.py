@@ -62,7 +62,12 @@ from harness.messages import (
     tool_message,
     user_message,
 )
-from harness.parsing.action_claim import claims_action, promises_action, unbacked_texts
+from harness.parsing.action_claim import (
+    claims_action,
+    promises_action,
+    reports_action,
+    unbacked_texts,
+)
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.sentence_splitter import SentenceSplitter
@@ -528,6 +533,8 @@ class TurnRunner:
             finish_reason: str | None = None
             first_token_ms: int | None = None
             violated = False
+            # 일을 했다는 문장과 그 뒤의 문장은 응답이 끝날 때까지 잡아 둡니다(도구를 부르면 버림).
+            held: list[str] = []
             call_started = self._clock()
 
             chat_request = ChatRequest(
@@ -545,6 +552,7 @@ class TurnRunner:
 
                     # 문장이 완성될 때마다 점검해서 내보냅니다.
                     sentences: list[str] = []
+                    releasing = False
                     if isinstance(event, TextDelta):
                         sentences = splitter.feed(event.text)
                     elif isinstance(event, ReasoningDelta):
@@ -556,6 +564,11 @@ class TurnRunner:
                         sentences = splitter.flush()
                         usage = event.usage
                         finish_reason = event.reason.value
+                        # 도구를 부르지 않고 끝났으면 잡아 둔 문장은 이 답의 말입니다. 차례대로 내보냅니다.
+                        if not accumulator.has_calls:
+                            sentences = [*held, *sentences]
+                            held = []
+                            releasing = True
 
                     for sentence in sentences:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
@@ -571,6 +584,13 @@ class TurnRunner:
                         # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
                         if _repeats_said(sentence, state.said):
                             text_parts.append(sentence)
+                            continue
+                        # "메모장에 가나다를 작성했습니다"처럼 일을 했다는 문장은, 같은 응답이 도구를 부르면
+                        # 도구를 실행하기도 전에 한 말입니다. 응답이 끝날 때까지 잡아 두고, 도구를 불렀으면
+                        # 버립니다(기록에도 남기지 않아 다음 턴이 따라 하지 않게). 순서를 지키려고 그 뒤의 문장도
+                        # 함께 잡아 둡니다. 도구 없이 끝난 답이면 끝에서 내보냅니다.
+                        if not releasing and (held or reports_action(sentence)):
+                            held.append(sentence)
                             continue
                         if is_clean(sentence, allowed):
                             text_parts.append(sentence)
@@ -592,7 +612,7 @@ class TurnRunner:
                     # 음성 대화의 전체 시간 제한: 받던 답은 여기까지로 하고 멈춥니다.
                     if tracker.is_over_time():
                         outcome.over_time = True
-                        for sentence in splitter.flush():
+                        for sentence in [*held, *splitter.flush()]:
                             if self._leaks_special_token(sentence):
                                 continue
                             cleaned = strip_foreign(sentence, allowed)

@@ -906,22 +906,46 @@ async def test_a_sentence_already_said_in_the_turn_is_not_said_again() -> None:
     kit = RunnerKit(
         [
             [
-                TextDelta("좋아하는 색을 파란색으로 기억했습니다."),
+                TextDelta("지금 시각을 알려 드리겠습니다."),
                 ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
                 Finished(reason=FinishReason.TOOL_CALLS),
             ],
-            text_script("좋아하는 색은 파란색으로 기억했습니다. 더 필요한 것이 있습니까?"),
+            text_script("지금 시각을 알려드리겠습니다. 21시 14분입니다."),
         ],
         spec=make_spec(tools_bundle="core"),
         tools=tools,
     )
 
-    events, result = await _run(kit, "파란색을 좋아한다고 기억해")
+    events, result = await _run(kit, "지금 몇 시야?")
 
     # 화면과 소리로는 같은 말을 한 번만 내보내고, 기록에는 모델이 한 말을 그대로 남깁니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
-    assert answers == ["좋아하는 색을 파란색으로 기억했습니다.", "\n\n더 필요한 것이 있습니까?"]
-    assert result.answer.startswith("좋아하는 색은 파란색으로 기억했습니다.")
+    assert answers == ["지금 시각을 알려 드리겠습니다.", "\n\n21시 14분입니다."]
+    assert result.answer.startswith("지금 시각을 알려드리겠습니다.")
+
+
+async def test_saying_it_is_done_before_the_tool_runs_is_not_said() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            [
+                TextDelta("메모장에 가나다를 적었습니다. 파일은 바탕 화면에 있습니다."),
+                ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+                Finished(reason=FinishReason.TOOL_CALLS),
+            ],
+            text_script("가나다를 적었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "가나다라고 적어 줘")
+
+    # 도구를 부르는 응답에서 실행 전에 한 "적었습니다"와 그 뒤의 말은 내보내지도, 기록하지도 않습니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["가나다를 적었습니다."]
+    assert "바탕 화면" not in kit.engine.requests[1].messages[-2].text
+    assert result.answer == "가나다를 적었습니다."
 
 
 async def test_its_own_name_as_the_subject_is_said_in_the_first_person() -> None:

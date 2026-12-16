@@ -95,6 +95,9 @@ from shared.domain.voice import VoiceActivity
 
 logger = logging.getLogger(__name__)
 
+# 사용자가 시켜 기억을 넣거나 지우는 도구. 이 도구를 쓴 턴에서는 기억을 따로 뽑지 않습니다.
+_MEMORY_TOOL_NAMES = frozenset({"save_memory", "delete_memory"})
+
 CHAT_SLOT = "chat_main"
 _TITLE_LIMIT = 60
 # 한 턴에 읽어 오는 지난 메시지 수. 실제로 모델에 넣을 양은 컨텍스트 조립기가 예산으로 정합니다.
@@ -672,6 +675,15 @@ class ConversationService:
     async def _remember(self, turn: PreparedTurn, result: TurnResult) -> None:
         """끝까지 답한 턴에서 오래 기억할 사실을 뽑아 넣습니다(CH-05)."""
         if result.outcome is not TurnOutcome.COMPLETED:
+            return
+        # 기억 도구로 기억을 넣거나 지운 턴은 사용자가 무엇을 기억할지 직접 정한 것입니다. 여기서 또 뽑으면
+        # "생일은 3월 5일입니다"와 "생일은 3월 5일이다"처럼 같은 사실이 말만 바뀌어 겹쳐 쌓이고, 지워 달라고 한
+        # 사실이 다른 글로 되살아납니다.
+        if any(
+            call.name in _MEMORY_TOOL_NAMES
+            for message in result.new_messages
+            for call in message.tool_calls
+        ):
             return
         has_external_content = any(
             message.trust is Trust.UNTRUSTED for message in result.new_messages
