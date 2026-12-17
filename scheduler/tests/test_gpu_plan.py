@@ -7,7 +7,7 @@
 from pathlib import Path
 
 from scheduler.gpu.adapters import NullGpuProbe, NvidiaSmiProbe, parse_nvidia_smi_output
-from scheduler.gpu.plan import ModelSource, plan_servers
+from scheduler.gpu.plan import ModelSource, plan_servers, without_projector
 from scheduler.gpu.ports import GpuMemory
 from shared.domain.gpu_budget import MEASURED_GPU_MEMORY_KEY, BudgetModel, calculate_budget
 
@@ -86,6 +86,46 @@ def test_slots_over_budget_are_left_out_from_the_back() -> None:
     # 주 대화를 올리면 빠른 대답은 들지 않지만, 뒤의 작은 자리는 남은 예산에 듭니다.
     assert [plan.slot for plan in result.plans] == ["chat_main"]
     assert result.over_budget_slots == ("chat_fast",)
+
+
+def test_a_vision_projector_rides_on_the_main_chat_server() -> None:
+    report = calculate_budget(
+        {"chat_main": _budget_model("main", 3000), "vision": _budget_model("mmproj", 1600)},
+        total_mb=8192,
+        budget_mb=6144,
+    )
+    projector = _source("mmproj")
+
+    result = plan_servers(
+        report,
+        {"chat_main": _source("main"), "vision": projector},
+        _PORTS,
+        {"vision": projector},
+    )
+
+    # 화면 읽기 자리는 서버를 따로 띄우지 않고, 주 대화 서버가 프로젝터와 함께 뜹니다.
+    assert [plan.slot for plan in result.plans] == ["chat_main"]
+    assert result.plans[0].source.projector_storage_key == "models/mmproj/model.gguf"
+    assert without_projector(result.plans[0]).source.projector_storage_key is None
+
+
+def test_a_projector_over_budget_is_not_attached() -> None:
+    report = calculate_budget(
+        {"chat_main": _budget_model("main", 3000), "vision": _budget_model("mmproj", 1600)},
+        total_mb=8192,
+        budget_mb=4096,
+    )
+    projector = _source("mmproj")
+
+    result = plan_servers(
+        report,
+        {"chat_main": _source("main"), "vision": projector},
+        _PORTS,
+        {"vision": projector},
+    )
+
+    assert result.plans[0].source.projector_storage_key is None
+    assert result.over_budget_slots == ("vision",)
 
 
 def test_model_without_file_gets_no_server() -> None:

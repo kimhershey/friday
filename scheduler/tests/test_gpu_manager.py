@@ -96,18 +96,21 @@ class _Rig:
         status: ModelStatus = ModelStatus.AVAILABLE,
         with_file: bool = True,
         profile_id: str | None = None,
+        kind: ModelKind = ModelKind.CHAT,
+        family: str | None = None,
     ) -> str:
-        """등록부에 대화 모델 하나를 넣습니다."""
+        """등록부에 대화 모델(또는 비전 프로젝터) 하나를 넣습니다. family는 GGUF에 적힌 모델의 이름입니다."""
         async with session_scope(self.session_factory) as session:
             models = ModelsRepository(session)
             model = await models.add(
                 ModelRow(
                     name=f"model-{uuid.uuid4().hex[:8]}",
                     version="1",
-                    kind=ModelKind.CHAT.value,
+                    kind=kind.value,
                     model_format=ModelFormat.GGUF.value,
                     origin_kind=OriginKind.LOCAL_FILE.value,
                     origin_ref="model.gguf",
+                    capabilities={} if family is None else {"gguf": {"basename": family}},
                     measurements={MEASURED_GPU_MEMORY_KEY: memory_mb},
                     status=status.value,
                 )
@@ -275,6 +278,53 @@ async def test_an_adapter_whose_base_cannot_be_used_is_not_loaded(rig: _Rig) -> 
     await rig.manager.reconcile()
 
     assert rig.launcher.alive() == []
+
+
+async def test_a_vision_projector_is_loaded_with_the_main_chat_model(rig: _Rig) -> None:
+    model_id = await rig.add_model(family="Gemma-4-E2B-It")
+    projector_id = await rig.add_model(
+        kind=ModelKind.VISION, memory_mb=1600, family="Gemma-4-E2B-It"
+    )
+    await rig.assign("chat_main", model_id)
+    await rig.assign("vision", projector_id)
+
+    await rig.manager.reconcile()
+
+    # 화면 읽기 자리는 서버를 따로 띄우지 않고, 주 대화 서버가 프로젝터를 함께 올려 그림을 받습니다.
+    assert [spec.name for spec, _process in rig.launcher.started] == ["llama-chat_main"]
+    command = rig.launcher.specs_of("llama-chat_main")[0].command
+    assert Path(_argument(command, "--mmproj")).parts[-3:] == ("models", projector_id, "model.gguf")
+    assert command[-3:] == ("--n-gpu-layers", "999", "--jinja")
+
+
+async def test_a_projector_made_for_another_model_is_not_loaded(rig: _Rig) -> None:
+    model_id = await rig.add_model(family="Gemma-4-E2B-It")
+    projector_id = await rig.add_model(kind=ModelKind.VISION, memory_mb=1600, family="Qwen3-VL")
+    await rig.assign("chat_main", model_id)
+    await rig.assign("vision", projector_id)
+
+    await rig.manager.reconcile()
+
+    assert "--mmproj" not in rig.launcher.specs_of("llama-chat_main")[0].command
+
+
+async def test_a_server_that_dies_with_its_projector_comes_back_without_it(rig: _Rig) -> None:
+    model_id = await rig.add_model()
+    projector_id = await rig.add_model(kind=ModelKind.VISION, memory_mb=1600)
+    await rig.assign("chat_main", model_id)
+    await rig.assign("vision", projector_id)
+    await rig.manager.reconcile()
+    rig.launcher.processes_of("llama-chat_main")[0].exit(1)
+
+    await rig.manager.reconcile()
+    await rig.manager.reconcile()
+
+    # 프로젝터를 빼고 곧바로 다시 띄웁니다. 대화는 되고 화면 읽기만 못 합니다.
+    commands = [spec.command for spec in rig.launcher.specs_of("llama-chat_main")]
+    assert len(commands) == 2
+    assert "--mmproj" in commands[0]
+    assert "--mmproj" not in commands[1]
+    assert rig.manager.loaded_model_id("chat_main") == model_id
 
 
 async def test_dead_server_is_restarted_after_a_delay(rig: _Rig) -> None:

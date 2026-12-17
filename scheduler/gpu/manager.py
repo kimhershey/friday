@@ -19,7 +19,7 @@ from enum import StrEnum
 
 from harness.engines.profile_loader import load_profile_or_default
 from scheduler.gpu.mode import ModeReader, read_operating_mode
-from scheduler.gpu.plan import ModelSource, ServerPlan, plan_servers
+from scheduler.gpu.plan import ModelSource, ServerPlan, plan_servers, without_projector
 from scheduler.gpu.ports import GpuProbe
 from scheduler.watch.ports import (
     HealthChecker,
@@ -36,7 +36,7 @@ from shared.db.engine import SessionFactory, session_scope
 from shared.db.repositories.models_repository import ModelsRepository
 from shared.db.tables.models import ModelRow
 from shared.domain.gpu_budget import BudgetModel, calculate_budget
-from shared.domain.models import ModelKind, ModelStatus
+from shared.domain.models import ModelKind, ModelStatus, get_slot_definition
 from shared.domain.operating_mode import OperatingMode
 from shared.ports.data_storage import LocalPathStorage
 from shared.storage.keys import InvalidStorageKeyError, StorageKey
@@ -48,6 +48,52 @@ _UNIT_ID = "EU-08"
 _UNIT_NAME_PREFIX = "llama-"
 _TRIAL_SLOT = "trial"
 _UNHEALTHY_THRESHOLD = 3
+
+
+def _gguf_family(model: ModelRow) -> str | None:
+    """GGUF 파일에 적힌 모델의 이름(basename, 없으면 name)을 견주기 좋게 줄입니다. 모르면 None."""
+    capabilities = model.capabilities if isinstance(model.capabilities, dict) else {}
+    gguf = capabilities.get("gguf")
+    if not isinstance(gguf, dict):
+        return None
+    name = gguf.get("basename") or gguf.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    return name.strip().casefold()
+
+
+def _projectors_of(
+    usable: Mapping[str, tuple[ModelRow, str | None]],
+    sources: Mapping[str, ModelSource],
+    bases: Mapping[uuid.UUID, ModelRow],
+) -> tuple[dict[str, ModelSource], tuple[str, ...]]:
+    """
+    비전 프로젝터(mmproj)가 꽂힌 자리와 그 파일을 고릅니다. 함께 쓰는 자리의 모델과 맞는 것만 고릅니다.
+
+    프로젝터는 만든 바탕 모델에만 맞습니다. 맞지 않는 프로젝터를 얹으면 서버가 뜨지 않으므로, 두 파일에
+    적힌 모델의 이름이 다르면 얹지 않습니다. 이름을 모르면 얹어 보고, 뜨지 않으면 빼고 띄웁니다.
+
+    @returns 얹을 프로젝터(자리 이름마다), 맞지 않아 얹지 않는 것의 설명
+    """
+    projectors: dict[str, ModelSource] = {}
+    mismatched: list[str] = []
+    for slot, (model, _profile_id) in usable.items():
+        source = sources.get(slot)
+        if model.kind != ModelKind.VISION.value or source is None:
+            continue
+        host_slot = get_slot_definition(slot).shares_with
+        host = usable.get(host_slot) if host_slot is not None else None
+        if host is None:
+            continue
+        host_model = host[0]
+        if host_model.base_model_id is not None:
+            host_model = bases.get(host_model.base_model_id, host_model)
+        family, host_family = _gguf_family(model), _gguf_family(host_model)
+        if family is not None and host_family is not None and family != host_family:
+            mismatched.append(f"{model.name} → {host_slot}({host_model.name})")
+            continue
+        projectors[slot] = source
+    return projectors, tuple(mismatched)
 
 
 def _unit_name(slot: str) -> str:
@@ -175,6 +221,9 @@ class InferenceServerManager:
         self._reconcile_lock = asyncio.Lock()
         self._suspended = False
         self._warned_not_configured = False
+        # 비전 프로젝터를 얹지 않고 띄운다고 이미 알린 자리.
+        self._warned_projector: set[str] = set()
+        self._warned_mismatched: tuple[str, ...] = ()
         self._warned_over_budget: tuple[str, ...] = ()
 
     # ── 바깥에서 쓰는 것 ──────────────────────────────────────
@@ -225,7 +274,7 @@ class InferenceServerManager:
 
     async def _reconcile_locked(self) -> None:
         """자리 테이블과 띄워 둔 서버를 견주어 맞춥니다. 잠금을 쥔 채로 부릅니다."""
-        desired = {plan.slot: plan for plan in await self._read_plans()}
+        desired = {plan.slot: self._fallback_plan(plan) for plan in await self._read_plans()}
 
         # 1) 필요 없어졌거나 모델이 바뀐 서버를 먼저 내려 메모리를 비웁니다.
         for slot in list(self._running):
@@ -330,13 +379,21 @@ class InferenceServerManager:
                 for slot, (model, profile_id) in usable.items()
                 if (source := self._source_of(model, profile_id, bases)) is not None
             }
+            projectors, mismatched = _projectors_of(usable, sources, bases)
+        if mismatched != self._warned_mismatched:
+            self._warned_mismatched = mismatched
+            if mismatched:
+                logger.warning(
+                    "비전 프로젝터가 함께 쓰는 자리의 모델과 맞지 않아 얹지 않습니다: %s",
+                    ", ".join(mismatched),
+                )
 
         report = calculate_budget(
             budget_models,
             total_mb=self._gpu.total_memory_mb,
             budget_mb=self._gpu.budget_for(mode, reserved_mb=self._speech_reserved_mb),
         )
-        result = plan_servers(report, sources, self._link.slot_ports)
+        result = plan_servers(report, sources, self._link.slot_ports, projectors)
         if result.over_budget_slots != self._warned_over_budget:
             self._warned_over_budget = result.over_budget_slots
             if result.over_budget_slots:
@@ -408,6 +465,7 @@ class InferenceServerManager:
             "--ctx-size",
             str(plan.source.context_size),
             *self._adapter_args(plan.source),
+            *self._projector_args(plan.source),
             *self._server.llama_server_args,
         )
         return ExecutionUnitSpec(
@@ -425,6 +483,33 @@ class InferenceServerManager:
             return ()
         adapter_path = self._storage.local_path(StorageKey.parse(source.adapter_storage_key))
         return ("--lora", str(adapter_path))
+
+    def _projector_args(self, source: ModelSource) -> tuple[str, ...]:
+        """그림을 받게 할 비전 프로젝터가 있으면 그 파일을 가리키는 인자를 만듭니다."""
+        if source.projector_storage_key is None:
+            return ()
+        projector_path = self._storage.local_path(StorageKey.parse(source.projector_storage_key))
+        return ("--mmproj", str(projector_path))
+
+    def _fallback_plan(self, plan: ServerPlan) -> ServerPlan:
+        """
+        비전 프로젝터를 얹고 띄우다 실패한 서버는 프로젝터를 빼고 띄웁니다. 대화는 되고 화면 읽기만 못 합니다.
+
+        자리 배정이 바뀌어 계획이 달라지거나, 뺀 서버마저 실패하면 다시 얹어 봅니다.
+        """
+        if plan.source.projector_storage_key is None:
+            return plan
+        history = self._history.get(plan.slot)
+        if history is None or history.failed_plan != plan:
+            return plan
+        if plan.slot not in self._warned_projector:
+            self._warned_projector.add(plan.slot)
+            logger.warning(
+                "화면 읽기 모델(비전 프로젝터)을 얹고 %s 자리의 서버를 띄우지 못해 빼고 띄웁니다. "
+                "화면 보기와 화면 조작은 쓸 수 없습니다.",
+                plan.slot,
+            )
+        return without_projector(plan)
 
     async def _start_if_due(self, plan: ServerPlan) -> None:
         """자리의 서버를 띄웁니다. 방금 실패한 같은 모델은 정해진 시간이 지난 뒤에만 띄웁니다."""
