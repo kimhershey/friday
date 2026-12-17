@@ -63,6 +63,9 @@ if sys.platform == "win32":
     from shared.protocol.host_control import ScreenRect
 
     _GW_OWNER = 4
+    _GWL_EXSTYLE = -20
+    # 클릭을 아래 창으로 넘기는 창의 확장 성질.
+    _WS_EX_TRANSPARENT = 0x00000020
     _DWMWA_CLOAKED = 14
     _DWMWA_EXTENDED_FRAME_BOUNDS = 9
     _MONITORINFOF_PRIMARY = 1
@@ -119,6 +122,8 @@ if sys.platform == "win32":
     _user32.IsIconic.restype = wintypes.BOOL
     _user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
     _user32.GetWindow.restype = wintypes.HWND
+    _user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     _user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
     _user32.GetWindowTextLengthW.restype = ctypes.c_int
     _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -267,6 +272,7 @@ if sys.platform == "win32":
                 pid = wintypes.DWORD(0)
                 _user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
                 owner = _user32.GetWindow(handle, _GW_OWNER)
+                ex_style = _user32.GetWindowLongPtrW(handle, _GWL_EXSTYLE)
                 found.append(
                     Surface(
                         handle=int(handle),
@@ -274,6 +280,7 @@ if sys.platform == "win32":
                         rect=rect,
                         title=_title(handle),
                         owner=int(owner) if owner else None,
+                        passes_clicks=bool(ex_style & _WS_EX_TRANSPARENT),
                     )
                 )
                 return True

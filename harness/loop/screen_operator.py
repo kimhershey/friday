@@ -13,7 +13,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from harness.engines.ports import ChatEngine, ChatRequest, TextDelta, ToolCallDelta, ToolDefinition
+from harness.engines.ports import (
+    ChatEngine,
+    ChatRequest,
+    Finished,
+    TextDelta,
+    ToolCallDelta,
+    ToolDefinition,
+)
 from harness.engines.profile import GenerationDefaults
 from harness.messages import ImagePart, system_message, user_message
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
@@ -41,6 +48,8 @@ _STEPS_LEFT_LINE = "[남은 동작 수] {count}"
 _RETRY_NOTICE = "[알림] 앞의 답은 쓸 수 없었습니다({reason}). 도구를 정확히 하나만 불러 주세요."
 
 _NO_CALL = "도구를 부르지 않았습니다"
+# 도구를 부르지 않은 답의 모양(글의 길이와 끝난 까닭). 화면의 내용은 넣지 않습니다.
+_NO_CALL_SHAPE = "글 {length}자, 끝남 {finish}"
 _MANY_CALLS = "도구를 한 번에 여러 개 불렀습니다"
 _UNKNOWN_ACTION = "없는 도구입니다: {name}"
 _NO_TARGET = "누를 요소의 번호(element)나 자리(x, y)가 있어야 합니다"
@@ -139,12 +148,14 @@ _DEFAULT_SCROLL_AMOUNT = 3
 class ScreenStepError(Exception):
     """모델이 다음 동작을 쓸 수 있는 모양으로 고르지 못했을 때의 오류."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, *, shape: str = "") -> None:
         """
-        @param reason: 쓸 수 없는 까닭
+        @param reason: 쓸 수 없는 까닭(모델에 다시 물을 때와 사용자에게 보일 때 씀)
+        @param shape: 로그에만 남길 답의 모양(글의 길이와 끝난 까닭). 화면의 내용은 넣지 않습니다.
         """
         super().__init__(reason)
         self.reason = reason
+        self.shape = shape
 
 
 @dataclass(frozen=True)
@@ -387,13 +398,14 @@ class ScreenOperator:
 
         # 2) 묻습니다. 답을 쓸 수 없으면 까닭을 붙여 한 번 더 묻습니다.
         reason = ""
+        shape = ""
         for _attempt in range(_FORMAT_RETRIES + 1):
             asked = text if not reason else f"{text}\n{_RETRY_NOTICE.format(reason=reason)}"
             try:
                 return await self._ask(asked, view)
             except ScreenStepError as error:
-                reason = error.reason
-        raise ScreenStepError(reason)
+                reason, shape = error.reason, error.shape
+        raise ScreenStepError(reason, shape=shape)
 
     async def _ask(self, text: str, view: ScreenView) -> ScreenStep:
         """모델을 한 번 불러 도구 호출 하나를 동작으로 옮깁니다."""
@@ -406,22 +418,31 @@ class ScreenOperator:
             tools=SCREEN_ACTION_TOOLS,
             generation=generation,
             image_urls={view.storage_key: view.image_url},
+            # 답은 늘 동작 하나(끝냄과 못 함도 도구)라, 엔진이 출력을 도구 호출로 묶게 합니다. 작은 모델은
+            # 그러지 않으면 "type_text 12"처럼 도구 이름을 글로 적고 끝내곤 합니다.
+            require_tool=self._engine.profile.can_require_tool,
         )
 
-        # 도구 호출의 조각만 모읍니다. 글과 추론 내용은 쓰지 않습니다.
+        # 도구 호출의 조각만 모읍니다. 글과 추론 내용은 쓰지 않고, 길이와 끝난 까닭만 봅니다.
         accumulator = ToolCallAccumulator()
+        text_length = 0
+        finish = "?"
         async with aclosing(self._engine.stream_chat(request)) as stream:
             async for event in stream:
                 if isinstance(event, ToolCallDelta):
                     accumulator.add(event)
                 elif isinstance(event, TextDelta):
-                    continue
+                    text_length += len(event.text)
+                elif isinstance(event, Finished):
+                    finish = str(event.reason)
         try:
             calls = accumulator.build()
         except ToolCallFormatError as error:
             raise ScreenStepError(str(error)) from error
         if not calls:
-            raise ScreenStepError(_NO_CALL)
+            raise ScreenStepError(
+                _NO_CALL, shape=_NO_CALL_SHAPE.format(length=text_length, finish=finish)
+            )
         if len(calls) > 1:
             raise ScreenStepError(_MANY_CALLS)
         return parse_step(calls[0].name, calls[0].arguments)

@@ -28,9 +28,11 @@ _UNKNOWN_WINDOW = "지금 쓰는 창"
 _SUMMARY = "{window} 창을 봄"
 
 GOAL_MAX_CHARACTERS = 500
+APP_MAX_CHARACTERS = 100
 _OPERATE_TITLE = "화면 조작"
 _OPERATE_IMPACT = "지금 쓰는 창을 마우스와 키보드로 직접 다룹니다. 동작은 {count}번까지 하고, 하나라도 안 되면 멈춥니다."
 _NO_GOAL = "무엇을 할지(goal)를 적어야 합니다."
+_APP_DETAIL = "{app}: {goal}"
 _DONE_HEADING = "[화면 조작: 목표를 이뤘다고 봄] 창: {window}"
 _STOPPED_HEADING = "[화면 조작: 멈춤] 창: {window}"
 _RESULT_LINE = "결과: {summary}"
@@ -119,10 +121,12 @@ class OperateScreenTool(Tool):
             name="operate_screen",
             title=_OPERATE_TITLE,
             description=(
-                "전용 도구가 없는 일을, 지금 쓰는 창의 화면을 보며 마우스와 키보드로 직접 수행합니다. "
+                "전용 도구가 없는 일을, 프로그램 창의 화면을 보며 마우스와 키보드로 직접 수행합니다. "
                 "파일, 프로그램 실행, 창 배치, 설정, 웹 검색, 받아 적기처럼 전용 도구가 있는 일에는 쓰지 않습니다"
                 "(정해진 글을 적는 일은 type_text). "
-                "다룰 프로그램이 맨 앞에 있어야 하므로, 아니면 먼저 프로그램을 열거나 앞으로 가져옵니다. "
+                "app에 다룰 프로그램의 이름을 적으면 그 창을 맨 앞으로 가져와서 시작합니다"
+                "(사용자와 말하는 동안에는 다른 창이 맨 앞에 있기 쉬우니 거의 늘 적습니다). "
+                "실행 중이 아닌 프로그램은 먼저 open_program으로 엽니다. "
                 "브라우저 창은 다루지 않습니다(웹 페이지는 웹 도구로). "
                 "goal에는 그 창에서 이룰 일을 한 가지만, 무엇이 되면 끝인지 알 수 있게 적습니다"
                 "(예: '글꼴 크기를 14로 바꾼다'). 다섯 걸음 안에 끝나는 짧은 일에 씁니다. "
@@ -133,9 +137,18 @@ class OperateScreenTool(Tool):
                 "properties": {
                     "goal": {
                         "type": "string",
-                        "description": "지금 쓰는 창에서 이룰 일과, 무엇이 되면 끝인지",
+                        "description": "그 창에서 이룰 일과, 무엇이 되면 끝인지",
                         "minLength": 1,
                         "maxLength": GOAL_MAX_CHARACTERS,
+                    },
+                    "app": {
+                        "type": "string",
+                        "description": (
+                            "다룰 프로그램의 이름(예: 메모장, 계산기, 카카오톡). "
+                            "비우면 지금 맨 앞에 있는 창을 다룹니다."
+                        ),
+                        "minLength": 1,
+                        "maxLength": APP_MAX_CHARACTERS,
                     },
                 },
                 "required": ["goal"],
@@ -157,17 +170,19 @@ class OperateScreenTool(Tool):
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """승인을 물을 때 보일 요약: 무엇을 하려는지와, 화면을 직접 다룬다는 것."""
         goal = _goal(arguments)
+        app = _app(arguments)
         return ActionSummary(
             title=_OPERATE_TITLE,
+            target=app,
             impact=_OPERATE_IMPACT.format(count=self._max_actions),
-            detail=goal,
+            detail=goal if app is None else _APP_DETAIL.format(app=app, goal=goal),
         )
 
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
         """화면을 보며 한 동작씩 수행하고, 이룬 결과나 멈춘 까닭과 한 동작을 돌려줍니다."""
         goal = _goal(arguments)
         try:
-            operation = await self._operation.operate(goal)
+            operation = await self._operation.operate(goal, _app(arguments))
         except ScreenError as error:
             raise ToolError(error.detail) from error
         return _operation_output(operation)
@@ -178,6 +193,12 @@ def _goal(arguments: dict[str, Any]) -> str:
     if not goal:
         raise ToolError(_NO_GOAL)
     return goal
+
+
+def _app(arguments: dict[str, Any]) -> str | None:
+    """다룰 프로그램의 이름. 적지 않았거나 비었으면 None(지금 맨 앞의 창)."""
+    app = str(arguments.get("app") or "").strip()
+    return app or None
 
 
 def _operation_output(operation: ScreenOperation) -> ToolOutput:

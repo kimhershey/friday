@@ -143,7 +143,9 @@ class VisionSettings(_SpecPart):
     reading_prompt: str = "v1"
     answer_max_tokens: int = Field(default=800, gt=0)
     control_prompt: str = "v1"
-    control_max_tokens: int = Field(default=400, gt=0)
+    # 생각을 켜 둔 모델(Gemma 4)은 동작 하나를 고르기 전에 수백 토큰을 생각에 씁니다. 한도가 작으면 생각만 하다
+    # 잘려 도구를 부르지 못하므로(400에서 3번 중 1번), 생각까지 담을 수 있게 넉넉히 둡니다.
+    control_max_tokens: int = Field(default=1600, gt=0)
     control_recent_steps: int = Field(default=5, ge=0)
     document_prompt: str = "v1"
     document_max_tokens: int = Field(default=2000, gt=0)

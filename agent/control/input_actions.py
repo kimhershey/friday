@@ -148,7 +148,15 @@ class InputActions:
         return _Target(window=window, rect=surface.rect)
 
     def _surface_at(self, point: ScreenPoint) -> Surface | None:
+        """
+        그 자리를 누르면 클릭을 받을 맨 위의 창을 찾습니다.
+
+        클릭을 아래 창으로 넘기는 창(프라이데이가 일하는 동안 모니터를 덮는 막)은 건너뜁니다. 덮고 있어도 클릭은
+        그 아래 창이 받습니다.
+        """
         for surface in self._grabber.surfaces():
+            if surface.passes_clicks:
+                continue
             if contains(surface.rect, (point.x, point.y)):
                 return surface
         return None

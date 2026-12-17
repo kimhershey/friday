@@ -152,6 +152,24 @@ async def test_point_on_fridays_own_window_is_refused() -> None:
     assert kit.device.events == []
 
 
+async def test_fridays_click_through_veil_does_not_block_the_window_under_it() -> None:
+    """프라이데이가 일하는 동안 모니터를 덮는 막은 클릭을 넘기므로, 그 아래의 창을 누릅니다."""
+    kit = _Kit()
+    veil = Surface(
+        handle=92,
+        pid=900,
+        rect=ScreenRect(left=0, top=0, width=1920, height=1080),
+        title="FRIDAY",
+        passes_clicks=True,
+    )
+    kit.screen.shown.insert(0, veil)
+
+    data = await kit.pointer(InputActionKind.CLICK)
+
+    assert kit.device.events[0] == ("move", 200, 200)
+    assert data.window_title == "제목 없음 - 메모장"
+
+
 async def test_point_beside_fridays_window_is_allowed() -> None:
     kit = _Kit()
     kit.put_friday_in_front()

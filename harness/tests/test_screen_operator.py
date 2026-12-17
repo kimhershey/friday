@@ -11,7 +11,7 @@ import pytest
 from harness.engines.errors import EngineUnavailableError
 from harness.engines.input_conversion import convert_messages
 from harness.engines.ports import EngineEvent, Finished, FinishReason, ToolCallDelta
-from harness.engines.profile import ImageInput, InputKind, ModelProfile
+from harness.engines.profile import ImageInput, InputKind, ModelProfile, ToolDelivery
 from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.loop.screen_operator import (
     SCREEN_ACTION_TOOLS,
@@ -189,6 +189,8 @@ async def test_the_picture_goes_first_and_only_screen_actions_are_offered() -> N
     assert request.image_urls == {_KEY: _URL}
     assert request.generation.temperature == 0.1
     assert request.generation.max_tokens == 400
+    # 답은 늘 동작 하나라 엔진이 출력을 도구 호출로 묶게 합니다(글로 도구 이름만 적고 끝내지 않게).
+    assert request.require_tool is True
     wire = convert_messages(request.messages, engine.profile, request.image_urls)[-1]
     assert [part["type"] for part in wire["content"]] == ["image_url", "text"]
 
@@ -225,6 +227,18 @@ async def test_two_unusable_answers_in_a_row_give_up() -> None:
     with pytest.raises(ScreenStepError, match="없는 도구"):
         await operator.decide(goal="저장한다", view=_VIEW, past=[], steps_left=3)
 
+    assert len(engine.requests) == 2
+
+
+async def test_giving_up_without_a_tool_call_records_only_the_shape_of_the_answer() -> None:
+    operator, engine = _operator(text_script("type_text\n12"), text_script("12"))
+
+    with pytest.raises(ScreenStepError) as raised:
+        await operator.decide(goal="12를 적는다", view=_VIEW, past=[], steps_left=3)
+
+    # 모델에 다시 묻고 사용자에게 보이는 까닭은 그대로 두고, 로그에 남길 모양에는 글의 내용을 넣지 않습니다.
+    assert raised.value.reason == "도구를 부르지 않았습니다"
+    assert raised.value.shape == "글 2자, 끝남 stop"
     assert len(engine.requests) == 2
 
 
@@ -269,3 +283,20 @@ def test_operator_tells_whether_the_model_can_see() -> None:
     assert seeing.can_see
     assert seeing.long_side == 896
     assert not blind.can_see
+
+
+async def test_a_model_without_engine_tools_is_not_forced_to_call_one() -> None:
+    engine = ScriptedEngine(
+        make_profile(
+            inputs=(InputKind.TEXT, InputKind.IMAGE),
+            image=ImageInput(tokens_per_image=256, recommended_long_side=896, max_images=2),
+            tool_delivery=ToolDelivery.TEXT,
+        ),
+        [_call("click", element=1)],
+    )
+    operator = ScreenOperator(engine=engine, prompt=_PROMPT, max_tokens=400, recent_steps=5)
+
+    await operator.decide(goal="파일 메뉴를 연다", view=_VIEW, past=[], steps_left=10)
+
+    # 도구를 지시문에 적어 주는 모델에는 엔진이 묶을 도구 목록이 없습니다.
+    assert engine.requests[0].require_tool is False

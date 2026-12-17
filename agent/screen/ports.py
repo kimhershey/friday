@@ -47,6 +47,8 @@ class Surface:
     @param rect: 눈에 보이는 자리
     @param title: 창의 제목. 없으면 빈 글
     @param owner: 이 창을 띄운 창의 식별 값. 없으면 None
+    @param passes_clicks: 클릭을 아래 창으로 넘기는 창인지(WS_EX_TRANSPARENT). 프라이데이의 막처럼 화면을 덮어도
+        클릭은 받지 않는 창입니다.
     """
 
     handle: int
@@ -54,6 +56,7 @@ class Surface:
     rect: ScreenRect
     title: str = ""
     owner: int | None = None
+    passes_clicks: bool = False
 
 
 class ScreenGrabber(Protocol):

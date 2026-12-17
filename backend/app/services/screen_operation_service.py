@@ -7,6 +7,8 @@
 - 동작 수에 한도가 있습니다. 넘으면 멈추고 보고합니다.
 - 동작 하나라도 하지 못하면 거기서 멈추고 보고합니다. 다른 길을 찾아 이어 가지 않습니다.
 - 시작할 때 맨 앞에 있던 프로그램만 다룹니다. 다른 프로그램의 창이 앞에 나오면 멈춥니다.
+  다룰 프로그램을 정해 주면 그 창을 먼저 맨 앞으로 가져온 뒤 시작합니다. 사용자가 프라이데이에게 말을
+  거는 동안에는 다른 창(대화하던 창)이 맨 앞에 있기 쉬워, 그 창을 잘못 다루지 않게 합니다.
 - 브라우저처럼 설정에 막아 둔 프로그램은 다루지 않습니다(웹 도구의 등급을 비켜 가지 않게).
 """
 
@@ -29,7 +31,13 @@ from harness.loop.screen_operator import (
     StepKind,
 )
 from shared.config.settings import ScreenSettings
-from shared.protocol.host_control import ScreenRect
+from shared.protocol.host_control import (
+    COMMAND_APPS_FOCUS,
+    AppActionData,
+    AppActionStatus,
+    AppNameArguments,
+    ScreenRect,
+)
 from shared.protocol.host_input import (
     COMMAND_INPUT_ACT,
     InputActArguments,
@@ -96,6 +104,13 @@ _DONE_WITHOUT_NOTE = "목표를 이뤘다고 봤습니다."
 _FAIL_WITHOUT_NOTE = "할 수 없다고 봤습니다."
 _UNKNOWN_APP = "알 수 없는 프로그램"
 _BLOCKED_APP = "{name}의 창은 화면 조작으로 다루지 않습니다. 웹 페이지는 웹 도구로 다뤄야 합니다."
+_APP_NOT_RUNNING = (
+    "{app}의 창을 찾지 못해 시작하지 않았습니다. 실행 중이 아니면 open_program으로 먼저 실행합니다."
+)
+_APP_AMBIGUOUS = (
+    "{app}에 맞는 프로그램이 여럿이라 시작하지 않았습니다: {candidates}. 하나를 골라 다시 부릅니다."
+)
+_FOCUS_FAILED = "{app}의 창을 맨 앞으로 가져오지 못해 시작하지 않았습니다. {detail}"
 _EXECUTABLE_SUFFIX = ".exe"
 
 
@@ -284,21 +299,27 @@ class ScreenOperationService:
         self._sleep = sleep
         self._blocked = frozenset(app_key(name) for name in settings.blocked_apps)
 
-    async def operate(self, goal: str) -> ScreenOperation:
+    async def operate(self, goal: str, app: str | None = None) -> ScreenOperation:
         """
         목표를 이룰 때까지 화면을 보며 한 동작씩 수행합니다.
 
         @param goal: 이룰 목표
+        @param app: 다룰 프로그램의 이름. 주면 그 창을 먼저 맨 앞으로 가져옵니다. 없으면 지금 맨 앞의 창
         @returns: 이룬 결과나 멈춘 까닭, 한 동작의 목록
-        @raises ScreenError: 화면을 볼 모델이 없거나, 첫 화면을 찍지 못했거나, 다루지 않는 프로그램일 때
+        @raises ScreenError: 화면을 볼 모델이 없거나, 다룰 프로그램을 앞으로 가져오지 못했거나, 첫 화면을
+            찍지 못했거나, 다루지 않는 프로그램일 때
         """
         # 1) 볼 수 있는 모델인지 먼저 봅니다(볼 수 없으면 아무것도 건드리지 않습니다).
         operator = await self._screen.operator()
+        if app is not None:
+            await self._bring_to_front(app)
         steps: list[PastStep] = []
         first: ScreenShot | None = None
         last: ScreenShot | None = None
 
-        def stopped(summary: str, *, succeeded: bool = False) -> ScreenOperation:
+        def stopped(summary: str, *, cause: str, succeeded: bool = False) -> ScreenOperation:
+            # 화면의 내용은 적지 않고, 멈춘 까닭의 종류와 한 동작의 수만 남깁니다(나중에 까닭을 찾게).
+            logger.info("화면 조작을 마침: %s, 동작 %d번", cause, len(steps))
             shown = last or first
             return ScreenOperation(
                 succeeded=succeeded,
@@ -316,7 +337,7 @@ class ScreenOperationService:
             except ScreenError as error:
                 if first is None:
                     raise
-                return stopped(error.detail)
+                return stopped(error.detail, cause="화면을 찍지 못함")
             if first is None:
                 if app_key(shot.data.app_name) in self._blocked:
                     name = shot.data.app_name or _UNKNOWN_APP
@@ -325,7 +346,8 @@ class ScreenOperationService:
             elif not _same_app(first, shot):
                 name = shot.data.app_name or _UNKNOWN_APP
                 return stopped(
-                    _OTHER_APP.format(name=name, first=first.data.app_name or _UNKNOWN_APP)
+                    _OTHER_APP.format(name=name, first=first.data.app_name or _UNKNOWN_APP),
+                    cause="다른 프로그램의 창이 앞에 옴",
                 )
             last = shot
 
@@ -338,20 +360,23 @@ class ScreenOperationService:
                     steps_left=self._settings.max_actions - done,
                 )
             except ScreenStepError as error:
-                return stopped(_MODEL_UNCLEAR.format(reason=error.reason))
+                return stopped(
+                    _MODEL_UNCLEAR.format(reason=error.reason),
+                    cause=f"모델의 답을 쓸 수 없음({error.reason}; {error.shape})",
+                )
             except EngineError as error:
                 logger.warning("화면 조작의 모델이 답하지 못했습니다: %s", type(error).__name__)
-                return stopped(_MODEL_FAILED)
+                return stopped(_MODEL_FAILED, cause="모델이 답하지 못함")
             if step.kind is StepKind.DONE:
-                return stopped(step.note or _DONE_WITHOUT_NOTE, succeeded=True)
+                return stopped(step.note or _DONE_WITHOUT_NOTE, cause="모델이 끝냄", succeeded=True)
             if step.kind is StepKind.FAIL:
-                return stopped(step.note or _FAIL_WITHOUT_NOTE)
+                return stopped(step.note or _FAIL_WITHOUT_NOTE, cause="모델이 할 수 없다고 함")
 
             # 4) 수행합니다. 하지 못하면 거기서 멈춥니다.
             try:
                 planned = plan_step(step, shot)
             except _StepRefusedError as error:
-                return stopped(error.detail)
+                return stopped(error.detail, cause=f"동작을 거름({step.kind}: {error.detail})")
             if planned.arguments is None:
                 steps.append(PastStep(action=planned.action, result=_WAITED))
             else:
@@ -363,13 +388,40 @@ class ScreenOperationService:
                         timeout_seconds=self._settings.action_timeout_seconds,
                     )
                 except HostControlError as error:
-                    return stopped(_STEP_FAILED.format(action=planned.action, detail=error.detail))
+                    return stopped(
+                        _STEP_FAILED.format(action=planned.action, detail=error.detail),
+                        cause=f"호스트가 동작을 하지 못함({step.kind}: {error.detail})",
+                    )
                 steps.append(PastStep(action=planned.action, result=_PERFORMED))
 
             # 5) 화면이 바뀌기를 기다립니다.
             await self._sleep(self._settings.settle_seconds)
 
-        return stopped(_LIMIT_REACHED.format(count=self._settings.max_actions))
+        return stopped(
+            _LIMIT_REACHED.format(count=self._settings.max_actions), cause="동작 수의 한도"
+        )
+
+    async def _bring_to_front(self, app: str) -> None:
+        """
+        다룰 프로그램의 창을 맨 앞으로 가져오고, 화면이 바뀌기를 기다립니다.
+
+        @raises ScreenError: 그 프로그램을 찾지 못했거나, 여럿이 맞거나, 가져오지 못했을 때
+        """
+        try:
+            result = await self._host.run(
+                COMMAND_APPS_FOCUS,
+                AppNameArguments(name=app),
+                AppActionData,
+                timeout_seconds=self._settings.action_timeout_seconds,
+            )
+        except HostControlError as error:
+            raise ScreenError(_FOCUS_FAILED.format(app=app, detail=error.detail)) from error
+        if result.status is AppActionStatus.NOT_FOUND:
+            raise ScreenError(_APP_NOT_RUNNING.format(app=app))
+        if result.status is AppActionStatus.AMBIGUOUS:
+            candidates = ", ".join(result.candidates)
+            raise ScreenError(_APP_AMBIGUOUS.format(app=app, candidates=candidates))
+        await self._sleep(self._settings.settle_seconds)
 
 
 def app_key(name: str | None) -> str:

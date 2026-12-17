@@ -37,7 +37,10 @@ from shared.config.settings import ScreenSettings
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
+    COMMAND_APPS_FOCUS,
     KIND_CONTROL_RESULT,
+    AppActionData,
+    AppActionStatus,
     ControlErrorCode,
     ControlResult,
     ScreenRect,
@@ -137,6 +140,11 @@ class _Host:
         self.shots: list[ScreenCaptureData] = [_shot()]
         self.captures: list[dict[str, Any]] = []
         self.inputs: list[dict[str, Any]] = []
+        # 앞으로 가져오라는 명령과, 그 명령에 돌려줄 결과.
+        self.focuses: list[str] = []
+        self.focus_status = AppActionStatus.DONE
+        # 명령을 받은 차례(찍기, 앞으로 가져오기, 입력).
+        self.order: list[str] = []
         # 입력 명령을 하지 못했다고 답하게 합니다.
         self.refusal: str | None = None
         self._task: asyncio.Task[None] | None = None
@@ -154,7 +162,19 @@ class _Host:
         while True:
             request = await self.link.receive()
             payload = request.payload
-            if payload["command"] == COMMAND_SCREEN_CAPTURE:
+            self.order.append(payload["command"])
+            if payload["command"] == COMMAND_APPS_FOCUS:
+                name = payload["arguments"]["name"]
+                self.focuses.append(name)
+                focused = AppActionData(
+                    status=self.focus_status,
+                    name=name if self.focus_status is AppActionStatus.DONE else None,
+                    candidates=["메모장", "메모장 (관리자)"]
+                    if self.focus_status is AppActionStatus.AMBIGUOUS
+                    else [],
+                )
+                result = ControlResult(ok=True, data=focused.model_dump(mode="json"))
+            elif payload["command"] == COMMAND_SCREEN_CAPTURE:
                 index = min(len(self.captures), len(self.shots) - 1)
                 self.captures.append(payload["arguments"])
                 result = ControlResult(ok=True, data=self.shots[index].model_dump(mode="json"))
@@ -566,6 +586,57 @@ async def test_the_tool_reports_a_stop_as_a_failure(
     assert output.summary == "제목 없음 - 메모장 창에서 동작 0번을 하고 멈춤"
     # 아무것도 건드리지 않았으면 조작 중이라는 표시를 그리지 않습니다.
     assert output.operated is None
+
+
+async def test_the_program_to_operate_is_brought_to_the_front_first(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(control, tmp_path, _act("done", summary="저장됐습니다."))
+
+    output = await asyncio.wait_for(
+        kit.tool.run({"goal": "저장한다", "app": "메모장"}, _CONTEXT), timeout=5
+    )
+
+    assert not output.is_error
+    # 앞으로 가져온 뒤 화면이 바뀌기를 기다렸다가 찍습니다. 대화하던 창을 잘못 다루지 않습니다.
+    assert host.focuses == ["메모장"]
+    assert host.order[:2] == [COMMAND_APPS_FOCUS, COMMAND_SCREEN_CAPTURE]
+    assert kit.waits[0] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (AppActionStatus.NOT_FOUND, "open_program으로 먼저 실행"),
+        (AppActionStatus.AMBIGUOUS, "메모장, 메모장 \\(관리자\\)"),
+    ],
+)
+async def test_a_program_that_cannot_be_brought_forward_is_not_operated(
+    control: HostControlService,
+    host: _Host,
+    tmp_path: Path,
+    status: AppActionStatus,
+    message: str,
+) -> None:
+    host.focus_status = status
+    kit = _Kit(control, tmp_path, _act("click", element=1))
+
+    with pytest.raises(ToolError, match=message):
+        await asyncio.wait_for(kit.tool.run({"goal": "저장한다", "app": "메모장"}, _CONTEXT), 5)
+
+    assert host.captures == []
+    assert host.inputs == []
+
+
+async def test_the_approval_names_the_program_to_operate(
+    control: HostControlService, tmp_path: Path
+) -> None:
+    kit = _Kit(control, tmp_path)
+
+    summary = await kit.tool.summarize({"goal": "글꼴 크기를 14로 바꾼다", "app": "메모장"})
+
+    assert summary.detail == "메모장: 글꼴 크기를 14로 바꾼다"
+    assert summary.target == "메모장"
 
 
 async def test_the_tool_fails_plainly_when_no_model_can_see(
