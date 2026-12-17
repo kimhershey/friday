@@ -1,5 +1,40 @@
 /* 활동 기록 창의 내용: 안내 글, 더 보기 줄(시안 WActivity의 .ln). */
 
+/* 창의 높이를 채우고, 찾기 칸과 머리 줄(.top) 아래만 굴린다. 창의 틀이 세로로 쌓는 판이면 그 안에서 줄어든다. */
+.layout {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.top {
+  flex: none;
+}
+
+/* 머리 줄: 아래 목록과 같은 자리(막대의 자리와 안쪽 띄움)를 비워, 칸이 목록의 칸과 줄이 맞게 한다. */
+.headRow {
+  padding-right: 6px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+/* 굴리는 자리. 막대가 글에 붙지 않게 안쪽에 조금 띄운다(밖으로 내밀면 여백이 좁은 판에서 가로로 넘친다).
+   끝까지 굴려도 창 뒤가 따라 굴러가지 않는다. */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-right: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--frd-muted-rgb), 0.45) transparent;
+}
+
 .muted {
   margin: 12px 0 0;
   color: var(--frd-muted);

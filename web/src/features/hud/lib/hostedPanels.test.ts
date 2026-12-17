@@ -14,6 +14,7 @@ import {
   parseOpenWindow,
   parseStackHeight,
   resizeRoom,
+  sideMonitorPanelMaxHeight,
 } from "@/features/hud/lib/hostedPanels";
 
 const SCREEN = { width: 2560, height: 1392 };
@@ -91,6 +92,21 @@ describe("resizeRoom", () => {
   it("keeps a window at its first place inside the margins and below the panels above", () => {
     expect(resizeRoom(screen, true, 0)).toEqual({ width: 1872, height: 932 });
     expect(resizeRoom(screen, true, 300)).toEqual({ width: 1872, height: 632 });
+  });
+});
+
+describe("sideMonitorPanelMaxHeight", () => {
+  it("세로로 긴 보조 모니터에서도 처음 판은 기능 창의 높이 한도를 넘지 않는다", () => {
+    // 1080×1920 세로 모니터: 쓸 수 있는 높이는 1920 - 84 - 24 = 1812
+    expect(sideMonitorPanelMaxHeight(1812, false)).toBe(752);
+  });
+
+  it("낮은 모니터에서는 쓸 수 있는 높이까지만 둔다", () => {
+    expect(sideMonitorPanelMaxHeight(600, false)).toBe(600);
+  });
+
+  it("모서리를 끌어 크기를 정한 판은 그 크기를 줄이지 않는다", () => {
+    expect(sideMonitorPanelMaxHeight(1812, true)).toBe(1812);
   });
 });
 

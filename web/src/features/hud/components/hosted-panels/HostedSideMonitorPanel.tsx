@@ -26,6 +26,7 @@ import {
   SIDE_MONITOR_PANEL_WIDTHS,
   SIDE_PANEL_MIN_SIZE,
   resizeRoom,
+  sideMonitorPanelMaxHeight,
 } from "@/features/hud/lib/hostedPanels";
 import { JobsWindowBody } from "@/features/jobs/components/jobs-window/JobsWindowBody";
 import { useLocale } from "@/i18n/useLocale";
@@ -92,7 +93,7 @@ export function HostedSideMonitorPanel({ panelId }: HostedSideMonitorPanelProps)
       }}
       width={shape.size?.width ?? SIDE_MONITOR_PANEL_WIDTHS[panelId]}
       height={isSized ? shape.size?.height : undefined}
-      maxHeight={room.height}
+      maxHeight={sideMonitorPanelMaxHeight(room.height, isSized)}
       isSized={isSized}
       resize={shape.isFolded ? undefined : resize}
     >

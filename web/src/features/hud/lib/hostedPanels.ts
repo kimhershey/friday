@@ -33,6 +33,11 @@ export const SIDE_MONITOR_PANEL_WIDTHS: Readonly<Record<SideMonitorPanelId, numb
   side_activity: 576,
 };
 
+/**
+ * 보조 모니터의 판이 처음(크기를 바꾸기 전) 차지하는 높이의 한도. 주 모니터에 띄우는 기능 창의 높이 한도
+ * (FloatingWindow의 752px)와 같습니다. 세로로 긴 모니터에서도 판의 끝이 화면 가운데쯤에서 보이게 합니다.
+ */
+export const SIDE_MONITOR_PANEL_MAX_HEIGHT = 752;
 /** 넓혀 본 대화 판의 너비 한도와, 가운데 마크를 가리지 않게 화면의 반에서 빼는 폭. */
 const CHAT_EXPANDED_MAX_WIDTH = 640;
 const MARK_CLEARANCE = 200;
@@ -115,6 +120,18 @@ export function resizeRoom(screen: ScreenArea, isAtHome: boolean, heightAbove: n
   };
 }
 
+/**
+ * 보조 모니터의 판이 차지할 높이의 한도를 정합니다.
+ *
+ * 크기를 바꾸지 않은 판은 내용만큼 자라되 SIDE_MONITOR_PANEL_MAX_HEIGHT를 넘지 않습니다(그 안에서 굴림).
+ * 모서리를 끌어 크기를 정한 판은 그 크기를 지키도록 모니터에서 쓸 수 있는 자리까지 둡니다.
+ * @param {number} roomHeight - 모니터에서 판이 쓸 수 있는 높이(resizeRoom의 높이)
+ * @param {boolean} isSized - 모서리를 끌어 크기를 정했는지
+ * @returns {number} 높이의 한도
+ */
+export function sideMonitorPanelMaxHeight(roomHeight: number, isSized: boolean): number {
+  return isSized ? roomHeight : Math.min(roomHeight, SIDE_MONITOR_PANEL_MAX_HEIGHT);
+}
 /**
  * 값이 메뉴나 기능 창의 이름인지 확인합니다.
  * @param {unknown} value - 확인할 값
