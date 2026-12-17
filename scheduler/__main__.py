@@ -3,8 +3,9 @@
 @description 작업 실행기 본체(EU-04)의 실행 진입점입니다. 저장소 루트에서 `python -m scheduler`로 띄웁니다.
 @module scheduler.__main__
 
-뜰 때 내장 DB(함께 설치된 PostgreSQL)가 있으면 띄우고 DB의 변경 이력을 최신으로 올린 뒤,
-프로세스 감시, GPU 관리자, 작업 큐, 예약 시계 등을 함께 돌립니다. 끝날 때 내장 DB를 내립니다.
+뜰 때 GPU를 재어 메모리 예산의 한도를 이 PC에 맞추고(scheduler/gpu/auto_budget.py), 내장 DB(함께 설치된
+PostgreSQL)가 있으면 띄우고 DB의 변경 이력을 최신으로 올린 뒤, 프로세스 감시, GPU 관리자, 작업 큐, 예약 시계
+등을 함께 돌립니다. 끝날 때 내장 DB를 내립니다.
 """
 
 import asyncio
@@ -13,8 +14,11 @@ import signal
 from types import FrameType
 
 from scheduler.assembly import build_scheduler_parts
+from scheduler.gpu.adapters import NvidiaSmiProbe
+from scheduler.gpu.auto_budget import fit_gpu_to_pc
 from scheduler.settings import SchedulerSettings, load_scheduler_settings
 from scheduler.startup import prepare_database, start_database_server, stop_database_server
+from shared.config.paths import DATA_ROOT
 from shared.db.migrate import upgrade_all
 from shared.logging.setup import configure_logging
 from shared.system.commands import SubprocessRunner
@@ -48,6 +52,12 @@ async def run(settings: SchedulerSettings) -> None:
 
     @param settings: 검증된 작업 실행기 설정
     """
+    # 실행 단위를 띄우기 전에(프라이데이가 GPU에 아무것도 올리지 않은 때) GPU의 여유를 재어 예산을 맞춥니다.
+    settings = await fit_gpu_to_pc(
+        settings,
+        NvidiaSmiProbe(settings.inference_server.nvidia_smi_path),
+        env_file=DATA_ROOT / ".env",
+    )
     parts = build_scheduler_parts(settings)
     stop_event = asyncio.Event()
     _install_stop_signals(stop_event)

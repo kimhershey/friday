@@ -941,6 +941,8 @@ class GpuSettings(FridaySettings):
     GPU 메모리의 전체 크기와 운영 모드별 예산(MB).
 
     어느 GPU를 쓸지는 여기서 정하지 않습니다(규칙 5). 자리 배정이 예산 안에 드는지 셈할 때만 씁니다.
+    작업 실행기는 뜰 때 GPU를 재어 전체 크기와 일반 모드의 예산을 PC에 맞게 고쳐 적습니다
+    (scheduler/gpu/auto_budget.py). `auto_budget`을 끄면 적어 둔 값을 그대로 씁니다.
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_GPU_")
@@ -948,6 +950,10 @@ class GpuSettings(FridaySettings):
     total_memory_mb: Annotated[int, Field(ge=0)] = 32 * 1024
     budget_normal_mb: Annotated[int, Field(ge=0)] = 28 * 1024
     budget_yield_mb: Annotated[int, Field(ge=0)] = 9 * 1024
+    # 뜰 때 GPU를 재어 전체 크기와 일반 모드의 예산을 맞출지. 일반 모드의 예산은 그때 비어 있는 메모리에서
+    # `auto_headroom_mb`를 뺀 값입니다(다른 프로그램과 프라이데이의 화면이 쓸 몫을 남김).
+    auto_budget: bool = True
+    auto_headroom_mb: Annotated[int, Field(ge=0)] = 1024
     # 음성 인식 서버(EU-06)와 음성 합성 서버(EU-07)가 GPU에서 쓰는 메모리(MB). 재지 않은 어림이므로 PC에서 재 보고 고칩니다.
     # GPU로 띄우는 서버의 몫만 자리의 예산에서 뗍니다(`speech_gpu_reserve_mb`).
     stt_reserved_mb: Annotated[int, Field(ge=0)] = 3 * 1024
@@ -964,6 +970,7 @@ class GpuSettings(FridaySettings):
         운영 모드에서 자리의 모델이 쓸 수 있는 예산을 내줍니다.
 
         모드의 예산에서 음성 서버의 몫을 뺀 값입니다. 최소 모드는 GPU에 아무것도 올리지 않으므로 0입니다.
+        양보 모드의 예산은 일반 모드의 예산을 넘지 않습니다(GPU를 양보하는 때라 더 쓸 수 없습니다).
 
         @param mode: GPU 운영 모드
         @param reserved_mb: 음성 서버의 몫으로 떼어 둘 메모리(`speech_gpu_reserve_mb`의 값)
@@ -973,7 +980,7 @@ class GpuSettings(FridaySettings):
             return 0
         budgets = {
             OperatingMode.NORMAL: self.budget_normal_mb,
-            OperatingMode.YIELD: self.budget_yield_mb,
+            OperatingMode.YIELD: min(self.budget_yield_mb, self.budget_normal_mb),
         }
         mode_budget = min(budgets[mode], self.total_memory_mb)
         return max(mode_budget - reserved_mb, 0)

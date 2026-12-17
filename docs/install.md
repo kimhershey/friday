@@ -87,7 +87,7 @@ uv run python -m deploy check
 ## 3. 설치한 뒤에 손으로 할 것
 
 1. `.env`를 열어 `FRIDAY_ENGINE_LLAMA_SERVER_PATH`에 `llama-server`의 위치를 적습니다.
-2. GPU 메모리가 32GB가 아니면 `FRIDAY_GPU_TOTAL_MEMORY_MB`와 `FRIDAY_GPU_BUDGET_NORMAL_MB`를 PC에 맞게 고칩니다. 모델은 이 예산에 드는 것만 자리에 넣을 수 있습니다.
+2. GPU 메모리의 예산은 고치지 않아도 됩니다. 작업 실행기가 뜰 때 nvidia-smi로 재어 `FRIDAY_GPU_TOTAL_MEMORY_MB`를 GPU의 크기로, `FRIDAY_GPU_BUDGET_NORMAL_MB`를 그때 비어 있는 메모리에서 `FRIDAY_GPU_AUTO_HEADROOM_MB`(1024)를 뺀 값으로 `.env`에 고쳐 적습니다. 손으로 정한 값을 쓰려면 `FRIDAY_GPU_AUTO_BUDGET=false`로 둡니다. 모델은 이 예산에 드는 것만 자리에 넣을 수 있습니다.
 3. 다른 사람의 PC에 설치해 주는 경우, 대화를 학습 데이터로 모으지 않게 하려면 `FRIDAY_FEEDBACK_COLLECTION_DEFAULT=false`로 둡니다.
 4. 프라이데이를 시작합니다.
 

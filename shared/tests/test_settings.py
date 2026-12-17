@@ -127,6 +127,15 @@ def test_gpu_budget_does_not_go_below_zero_or_above_the_whole() -> None:
     assert small.budget_for(OperatingMode.YIELD, reserved_mb=3072) == 0
 
 
+def test_the_yield_budget_never_exceeds_the_normal_budget() -> None:
+    fitted = GpuSettings(
+        total_memory_mb=8192, budget_normal_mb=5000, budget_yield_mb=9216, _env_file=None
+    )
+
+    # GPU를 양보하는 때라 일반 모드보다 더 쓸 수는 없습니다(뜰 때 일반 모드의 예산을 줄였을 때).
+    assert fitted.budget_for(OperatingMode.YIELD) == 5000
+
+
 def _cosyvoice_settings() -> TtsEngineSettings:
     return TtsEngineSettings(
         cosyvoice_python=Path("/opt/cosyvoice/bin/python"),
