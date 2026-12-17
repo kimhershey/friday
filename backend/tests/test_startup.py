@@ -32,6 +32,7 @@ from shared.protocol.host_control import (
     ControlErrorCode,
     ControlResult,
 )
+from shared.protocol.host_listening import COMMAND_LISTENING_SET
 from shared.protocol.host_startup import (
     COMMAND_STARTUP_SET,
     COMMAND_STARTUP_STATUS,
@@ -95,8 +96,19 @@ async def agent(app: FastAPI) -> AsyncIterator[FakeAgentLink]:
 async def _answer(
     agent: FakeAgentLink, result: BaseModel | None = None, *, error: ControlErrorCode | None = None
 ) -> dict[str, Any]:
-    """호스트 에이전트가 받은 다음 명령에 답하고, 받은 요청을 돌려줍니다."""
+    """
+    호스트 에이전트가 받은 다음 명령에 답하고, 받은 요청을 돌려줍니다.
+
+    붙자마자 백엔드가 적어 둔 듣기 설정(listening.set)을 알리기도 합니다. 그 명령은 이 시험이 보는 것이
+    아니므로 받지 않는다고 답하고 건너뜁니다. 건너뛰지 않으면 어느 쪽이 먼저 오느냐에 따라 시험이 가끔 깨졌습니다.
+    """
     request = await agent.receive()
+    while request.payload["command"] == COMMAND_LISTENING_SET:
+        refused = ControlResult(
+            ok=False, error_code=ControlErrorCode.UNSUPPORTED, error_detail="시험에서 받지 않음"
+        )
+        await agent.send(KIND_CONTROL_RESULT, refused, reply_to=request.id)
+        request = await agent.receive()
     if error is not None:
         reply = ControlResult(ok=False, error_code=error, error_detail="시험용 까닭")
     else:
