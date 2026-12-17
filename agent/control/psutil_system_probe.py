@@ -8,6 +8,7 @@
 
 import asyncio
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import psutil
@@ -61,12 +62,22 @@ def _usage(group: _Group) -> ProcessUsage:
     )
 
 
+def counted(processes: Iterable[psutil.Process]) -> list[psutil.Process]:
+    """
+    사용량을 셀 프로세스만 고릅니다.
+
+    Windows의 System Idle Process(번호 0)는 쉬는 시간을 나타낼 뿐 일하는 프로그램이 아닙니다. 넣으면 CPU를
+    가장 많이 쓰는 프로그램으로 보여, 모델이 "System Idle Process가 CPU를 많이 쓴다"고 답했습니다.
+    """
+    return [process for process in processes if process.pid != 0]
+
+
 def _read(process_limit: int, sample_seconds: float) -> SystemStatusData:
     """PC의 상태를 읽습니다. 잠깐 기다리므로 스레드에서 부릅니다."""
     # 1) 사용률과 속도의 기준점을 잡습니다.
     psutil.cpu_percent(interval=None)
     network_before = psutil.net_io_counters()
-    processes = list(psutil.process_iter())
+    processes = counted(psutil.process_iter())
     for process in processes:
         try:
             process.cpu_percent(interval=None)
