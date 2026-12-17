@@ -137,8 +137,22 @@ if sys.platform == "win32":
         )
 
     _WM_CLOSE = 0x0010
-    _VK_MENU = 0x12
-    _KEYEVENTF_KEYUP = 0x0002
+    _INPUT_MOUSE = 0
+    _MOUSEEVENTF_MOVE = 0x0001
+
+    class _MouseInput(ctypes.Structure):
+        _fields_ = (
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.c_size_t),
+        )
+
+    class _Input(ctypes.Structure):
+        # INPUT 가운데 마우스 입력만 씁니다. 크기는 운영체제의 INPUT과 같습니다.
+        _fields_ = (("type", wintypes.DWORD), ("mi", _MouseInput))
 
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
@@ -181,13 +195,8 @@ if sys.platform == "win32":
         wintypes.LPARAM,
     ]
     _user32.PostMessageW.restype = wintypes.BOOL
-    _user32.keybd_event.argtypes = [
-        wintypes.BYTE,
-        wintypes.BYTE,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-    ]
-    _user32.keybd_event.restype = None
+    _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int]
+    _user32.SendInput.restype = wintypes.UINT
     _dwmapi.DwmGetWindowAttribute.argtypes = [
         wintypes.HWND,
         wintypes.DWORD,
@@ -362,12 +371,12 @@ if sys.platform == "win32":
             """창을 맨 앞으로 가져옵니다. 최소화돼 있으면 되돌립니다."""
             if _user32.IsIconic(window.handle):
                 _user32.ShowWindow(window.handle, _SW_RESTORE)
-            # 뒤에서 도는 프로세스는 창을 앞으로 가져올 수 없어, Alt 키를 잠깐 눌러 허락을 얻습니다.
-            _user32.keybd_event(_VK_MENU, 0, 0, None)
-            try:
-                return bool(_user32.SetForegroundWindow(window.handle))
-            finally:
-                _user32.keybd_event(_VK_MENU, 0, _KEYEVENTF_KEYUP, None)
+            # 뒤에서 도는 프로세스는 창을 앞으로 가져올 수 없어, 제자리 마우스 이동을 넣어 마지막 입력을 이
+            # 프로세스가 넣은 것으로 만듭니다. 전에는 Alt를 눌렀다 뗐는데, 앞으로 온 창이 그 Alt를 받아 단축키
+            # 표시(계산기의 H, I, M)를 띄우고 다음에 누르는 키를 가로챘습니다.
+            nudge = _Input(type=_INPUT_MOUSE, mi=_MouseInput(0, 0, 0, _MOUSEEVENTF_MOVE, 0, 0))
+            _user32.SendInput(1, ctypes.byref(nudge), ctypes.sizeof(_Input))
+            return bool(_user32.SetForegroundWindow(window.handle))
 
         def request_close(self, window: AppWindow) -> None:
             """창에 닫으라고 알립니다(닫기 단추를 누른 것과 같음)."""
