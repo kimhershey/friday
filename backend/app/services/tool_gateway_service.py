@@ -543,6 +543,7 @@ class ToolGatewayService:
             sensitive=spec.sensitive,
             is_repeatable=_is_repeatable(spec),
             operates_page=spec.group in _STATE_DEPENDENT_GROUPS,
+            final_answer=output.final_answer,
         )
 
     async def _record(self, attempt: _Attempt) -> None:

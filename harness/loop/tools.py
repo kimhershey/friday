@@ -36,6 +36,9 @@ class ToolResult:
     @param arguments: 도구 쪽이 인자를 바로잡아 실행했으면 실제로 실행한 인자. 턴 실행기는 모델의 호출 기록을
         이 인자로 바꿔, 모델이 자기가 부른 인자와 결과가 어긋난다고 보고 같은 일을 되풀이하지 않게 합니다.
         바꾼 것이 없으면 None
+    @param final_answer: 이 결과로 턴을 끝내고 사용자에게 그대로 할 답. 주면 턴 실행기는 남은 도구와 모델
+        호출을 하지 않고 이 글을 답으로 내보냅니다. 화면 조작이 멈췄을 때처럼, 모델에 결과를 전하게 하면
+        하지 못한 일의 결과를 지어내는 경우에 씁니다. 없으면 None
     """
 
     text: str
@@ -47,6 +50,7 @@ class ToolResult:
     operates_page: bool = False
     ends_turn: bool = False
     arguments: dict[str, Any] | None = None
+    final_answer: str | None = None
 
 
 class ToolProvider(Protocol):

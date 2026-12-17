@@ -124,6 +124,8 @@ _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
 )
+# 앞선 도구가 답을 정해 턴을 끝내서 실행하지 않은 호출의 결과. 호출마다 결과가 있어야 다음 턴에 모델이 읽습니다.
+_SKIPPED_AFTER_ANSWER = "[알림] 앞선 도구의 결과로 이번 요청을 마쳐 실행하지 않았습니다."
 
 
 @dataclass(frozen=True)
@@ -271,6 +273,8 @@ class _TurnState:
     said: list[str] = field(default_factory=list)
     # 이번 턴에 쓴, 지금 화면이나 웹 페이지를 다루는 도구의 이름(browser_click 따위).
     page_tools: set[str] = field(default_factory=set)
+    # 도구가 정해 준 답(멈춘 화면 조작). 있으면 모델을 다시 부르지 않고 이 글로 턴을 끝냅니다.
+    final_answer: str | None = None
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -843,7 +847,7 @@ class TurnRunner:
         typed_text = request.input_message.plain_text
         state.only_repeats = bool(calls)
 
-        for listed in calls:
+        for position, listed in enumerate(calls):
             # 사용자가 적은 경로를 모델이 바꿔 썼으면(`\_`의 `\`가 빠짐) 적은 대로 되돌립니다.
             call = restore_typed_paths(listed, typed_text)
 
@@ -909,6 +913,20 @@ class TurnRunner:
             # 허락하지 않은 동작이 거부돼 턴을 멈춰야 하면, 남은 도구와 모델 호출을 하지 않습니다.
             if result.ends_turn:
                 stop.append(StopReason.TOOL_REFUSED)
+                return
+
+            # 도구가 답을 정해 주었으면(멈춘 화면 조작) 남은 도구는 실행하지 않습니다. 작은 모델은 멈춘 결과를
+            # 받고도 일을 끝낸 듯 답을 지어냈습니다(계산기 조작이 멈췄는데 "12 더하기 34의 결과는 46입니다").
+            if result.final_answer is not None:
+                state.final_answer = result.final_answer
+                for skipped in calls[position + 1 :]:
+                    state.turn_messages.append(
+                        tool_message(
+                            skipped.id,
+                            _SKIPPED_AFTER_ANSWER,
+                            meta=MessageMeta(created_at=self._now(), turn_index=turn_index),
+                        )
+                    )
                 return
 
     def _tool_step_available(self, tools: Sequence[ToolDefinition]) -> bool:
@@ -1002,6 +1020,26 @@ class TurnRunner:
             yield _answer_delta(state, cleaned)
         outcome.held = []
         state.break_before_next = True
+
+    def _answer_from_tool(self, state: _TurnState, turn_index: int | None) -> AnswerDelta | None:
+        """
+        도구가 정해 준 답이 있으면 이번 턴의 답으로 기록하고, 내보낼 조각을 만듭니다.
+
+        모델이 지은 글이 아니므로 한국어 점검이나 되풀이 점검을 거치지 않습니다.
+
+        @returns: 내보낼 답의 조각. 도구가 답을 정해 주지 않았으면 None
+        """
+        answer = state.final_answer
+        if answer is None:
+            return None
+        state.turn_messages.append(
+            assistant_message(
+                answer, meta=MessageMeta(created_at=self._now(), turn_index=turn_index)
+            )
+        )
+        state.answer = answer
+        state.said.append(answer)
+        return _answer_delta(state, answer)
 
     def _leaks_special_token(self, sentence: str) -> bool:
         """답의 문장에 모델의 특수 토큰이 글로 들어 있는지 봅니다. 사용자에게 보이거나 읽히면 안 되는 글입니다."""
@@ -1240,11 +1278,21 @@ class TurnRunner:
             if stop:
                 return
 
+            # 도구가 정해 준 답이 있으면 모델을 다시 부르지 않고 그 답으로 턴을 끝냅니다.
+            tool_answer = self._answer_from_tool(state, turn_index)
+            if tool_answer is not None:
+                yield tool_answer
+                return
+
             # 이미 성공한 호출만 되풀이했으면, 생각에서 쓰기로 한 다음 도구로 넘어가게 합니다.
             if state.only_repeats:
                 async for event in self._step_after_repeat(request, state, tools, tracker, stop):
                     yield event
                 if stop:
+                    return
+                tool_answer = self._answer_from_tool(state, turn_index)
+                if tool_answer is not None:
+                    yield tool_answer
                     return
                 # 생각에서 쓰기로 한 다음 도구도 없으면 할 일은 끝났습니다. 같은 호출을 한도까지 되풀이하다
                 # "하겠습니다"만 남기고 멈추지 않게, 도구 없이 한 일을 답하게 합니다. 따로 알림을 붙이지

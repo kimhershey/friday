@@ -135,6 +135,8 @@ class ToolOutput:
     @param sources: 결과가 나온 웹 자료. 답 아래에 출처로 보입니다(WB-01).
     @param operated: 도구가 다룬 창. 화면에 조작 중이라는 표시를 그립니다. 없으면 None
     @param shows_page: 실패했어도 외부에서 읽은 내용(다시 읽은 페이지)을 담았는지
+    @param final_answer: 모델에 맡기지 않고 사용자에게 그대로 할 답. 주면 이 결과로 턴을 끝냅니다(멈춘 화면
+        조작처럼 모델이 결과를 지어내기 쉬운 때). 없으면 None
     """
 
     text: str
@@ -143,6 +145,7 @@ class ToolOutput:
     sources: tuple[SourceRef, ...] = ()
     operated: OperatedWindow | None = None
     shows_page: bool = False
+    final_answer: str | None = None
 
 
 class ToolError(Exception):

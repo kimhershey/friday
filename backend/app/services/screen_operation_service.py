@@ -17,6 +17,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from pydantic import ValidationError
 
@@ -136,6 +137,25 @@ _FOCUS_FAILED = "{app}의 창을 맨 앞으로 가져오지 못해 시작하지 
 _EXECUTABLE_SUFFIX = ".exe"
 
 
+class StopKind(StrEnum):
+    """화면 조작이 목표를 이루지 못하고 멈춘 까닭의 종류. 사용자에게 알릴 말을 고르는 데 씁니다."""
+
+    # 도중에 화면을 찍지 못했습니다.
+    SCREEN = "screen"
+    # 다른 프로그램의 창이 앞에 나왔습니다.
+    OTHER_APP = "other_app"
+    # 모델이 다음 동작을 정하지 못했습니다(답하지 못했거나 쓸 수 없는 답).
+    MODEL = "model"
+    # 모델이 할 수 없는 일로 봤습니다.
+    GAVE_UP = "gave_up"
+    # 모델이 고른 동작을 이어서 할 수 없었습니다(없는 번호, 그림의 밖).
+    REFUSED = "refused"
+    # 호스트 에이전트가 동작을 하지 못했습니다.
+    ACTION_FAILED = "action_failed"
+    # 동작 수의 한도에 닿았지만 목표를 이뤘는지 확인하지 못했습니다.
+    LIMIT = "limit"
+
+
 class _StepRefusedError(Exception):
     """모델이 고른 동작을 수행할 수 없을 때의 오류(없는 번호, 그림의 밖, 누를 수 없는 키)."""
 
@@ -156,6 +176,7 @@ class ScreenOperation:
     @param window_title: 다룬 창의 제목. 모르면 None
     @param rect: 마지막으로 찍은 자리. 찍지 못했으면 None
     @param performed: 실제로 한 동작의 수. 거르거나 하지 않은 동작은 넣지 않습니다.
+    @param stop: 멈춘 까닭의 종류. 목표를 이뤘으면 None
     """
 
     succeeded: bool
@@ -165,6 +186,7 @@ class ScreenOperation:
     window_title: str | None = None
     rect: ScreenRect | None = None
     performed: int = 0
+    stop: StopKind | None = None
 
 
 @dataclass(frozen=True)
@@ -400,18 +422,20 @@ class ScreenOperationService:
         first: ScreenShot | None = None
         last: ScreenShot | None = None
 
-        def stopped(summary: str, *, cause: str, succeeded: bool = False) -> ScreenOperation:
+        def stopped(summary: str, *, cause: str, stop: StopKind | None) -> ScreenOperation:
             # 화면의 내용은 적지 않고, 멈춘 까닭의 종류와 한 동작의 수만 남깁니다(나중에 까닭을 찾게).
+            # stop이 None이면 목표를 이뤘다고 본 것입니다.
             logger.info("화면 조작을 마침: %s, 동작 %d번", cause, len(steps))
             shown = last or first
             return ScreenOperation(
-                succeeded=succeeded,
+                succeeded=stop is None,
                 summary=summary,
                 steps=tuple(steps),
                 app_name=first.data.app_name if first else None,
                 window_title=shown.data.window_title if shown else None,
                 rect=shown.data.rect if shown else None,
                 performed=sum(1 for step in steps if step.result in _DONE_RESULTS),
+                stop=stop,
             )
 
         for done in range(self._settings.max_actions):
@@ -421,7 +445,7 @@ class ScreenOperationService:
             except ScreenError as error:
                 if first is None:
                     raise
-                return stopped(error.detail, cause="화면을 찍지 못함")
+                return stopped(error.detail, cause="화면을 찍지 못함", stop=StopKind.SCREEN)
             if first is None:
                 if app_key(shot.data.app_name) in self._blocked:
                     name = shot.data.app_name or _UNKNOWN_APP
@@ -432,6 +456,7 @@ class ScreenOperationService:
                 return stopped(
                     _OTHER_APP.format(name=name, first=first.data.app_name or _UNKNOWN_APP),
                     cause="다른 프로그램의 창이 앞에 옴",
+                    stop=StopKind.OTHER_APP,
                 )
             last = shot
             self._mark(shot)
@@ -448,14 +473,19 @@ class ScreenOperationService:
                 return stopped(
                     _MODEL_UNCLEAR.format(reason=error.reason),
                     cause=f"모델의 답을 쓸 수 없음({error.reason}; {error.shape})",
+                    stop=StopKind.MODEL,
                 )
             except EngineError as error:
                 logger.warning("화면 조작의 모델이 답하지 못했습니다: %s", type(error).__name__)
-                return stopped(_MODEL_FAILED, cause="모델이 답하지 못함")
+                return stopped(_MODEL_FAILED, cause="모델이 답하지 못함", stop=StopKind.MODEL)
             if step.kind is StepKind.DONE:
-                return stopped(step.note or _DONE_WITHOUT_NOTE, cause="모델이 끝냄", succeeded=True)
+                return stopped(step.note or _DONE_WITHOUT_NOTE, cause="모델이 끝냄", stop=None)
             if step.kind is StepKind.FAIL:
-                return stopped(step.note or _FAIL_WITHOUT_NOTE, cause="모델이 할 수 없다고 함")
+                return stopped(
+                    step.note or _FAIL_WITHOUT_NOTE,
+                    cause="모델이 할 수 없다고 함",
+                    stop=StopKind.GAVE_UP,
+                )
 
             # 4) 수행합니다. 거른 동작은 까닭을 알려 다시 고르게 하고, 이어서 거르면 멈춥니다.
             try:
@@ -463,7 +493,11 @@ class ScreenOperationService:
             except _StepRefusedError as error:
                 refusals += 1
                 if refusals >= _MAX_REFUSALS_IN_A_ROW:
-                    return stopped(error.detail, cause=f"동작을 거름({step.kind}: {error.detail})")
+                    return stopped(
+                        error.detail,
+                        cause=f"동작을 거름({step.kind}: {error.detail})",
+                        stop=StopKind.REFUSED,
+                    )
                 result = _REFUSED_RESULT.format(detail=error.detail)
                 steps.append(PastStep(action=_refused_action(step), result=result))
                 continue
@@ -495,6 +529,7 @@ class ScreenOperationService:
                     return stopped(
                         _STEP_FAILED.format(action=planned.action, detail=error.detail),
                         cause=f"호스트가 동작을 하지 못함({step.kind}: {error.detail})",
+                        stop=StopKind.ACTION_FAILED,
                     )
                 steps.append(PastStep(action=planned.action, result=_PERFORMED))
 
@@ -505,9 +540,11 @@ class ScreenOperationService:
         #    이것이 없으면 열 번째 동작으로 목표를 이뤄도 확인할 차례가 없어 멈춘 것으로 알렸습니다.
         note = await self._check_after_limit(operator, goal, steps, first)
         if note is not None:
-            return stopped(note, cause="모델이 끝냄(한도에서 확인)", succeeded=True)
+            return stopped(note, cause="모델이 끝냄(한도에서 확인)", stop=None)
         return stopped(
-            _LIMIT_REACHED.format(count=self._settings.max_actions), cause="동작 수의 한도"
+            _LIMIT_REACHED.format(count=self._settings.max_actions),
+            cause="동작 수의 한도",
+            stop=StopKind.LIMIT,
         )
 
     async def _check_after_limit(

@@ -28,7 +28,14 @@ from backend.app.services.tool_gateway_service import ToolGatewayService
 from backend.app.services.tool_grading import EXTERNAL_CONTENT_REASON
 from backend.app.services.tool_registry import ToolRegistry
 from backend.app.services.turn_progress import StepState, TurnProgress
-from backend.app.tools.base import GradeRaise, OperatedWindow, Tool, ToolError
+from backend.app.tools.base import (
+    GradeRaise,
+    OperatedWindow,
+    Tool,
+    ToolContext,
+    ToolError,
+    ToolOutput,
+)
 from backend.tests.tool_fakes import FakeTool
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
@@ -813,6 +820,27 @@ async def test_results_of_page_operations_say_so(db_engine: AsyncEngine) -> None
     # 웹 페이지나 화면을 다룬 결과만 표시해, 턴 실행기가 다음 단계도 같은 도구로 잇게 합니다.
     assert clicked.operates_page is True
     assert plain.operates_page is False
+
+
+class _AnsweringTool(FakeTool):
+    """멈춘 화면 조작처럼 사용자에게 할 답을 정해 주는 시험용 도구."""
+
+    async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
+        return ToolOutput(text="멈춤", is_error=True, final_answer="화면 조작을 멈췄습니다.")
+
+
+async def test_an_answer_set_by_the_tool_reaches_the_turn_runner(db_engine: AsyncEngine) -> None:
+    kit = _build(
+        db_engine,
+        [_AnsweringTool("operate", PermissionGrade.READ), FakeTool("clock", PermissionGrade.READ)],
+    )
+
+    with _in_turn(kit):
+        stopped = await kit.call("operate")
+        plain = await kit.call("clock")
+
+    assert (stopped.text, stopped.final_answer) == ("멈춤", "화면 조작을 멈췄습니다.")
+    assert plain.final_answer is None
 
 
 # ── 사용자가 한 말과 맞지 않는 호출 ─────────────────────────────

@@ -6,7 +6,11 @@
 
 from typing import Any
 
-from backend.app.services.screen_operation_service import ScreenOperation, ScreenOperationService
+from backend.app.services.screen_operation_service import (
+    ScreenOperation,
+    ScreenOperationService,
+    StopKind,
+)
 from backend.app.services.screen_service import ScreenError, ScreenService
 from backend.app.tools.base import (
     ActionSummary,
@@ -43,6 +47,24 @@ _UNVERIFIED_NOTE = "화면에서 읽은 내용입니다. 결과는 모델이 그
 _STOP_NOTE = "여기서 멈췄습니다. 다른 방법으로 이어서 하지 말고, 어디까지 했고 왜 멈췄는지 사용자에게 알립니다."
 _DONE_SUMMARY = "{window} 창에서 동작 {count}번"
 _STOPPED_SUMMARY = "{window} 창에서 동작 {count}번을 하고 멈춤"
+
+# 화면 조작이 멈췄을 때 모델에 맡기지 않고 사용자에게 그대로 하는 답. 작은 모델은 멈춘 결과를 받고도 일을
+# 끝낸 듯 답을 지어냈습니다(계산기 조작이 멈췄는데 "12 더하기 34의 결과는 46입니다"). 창 이름 뒤에 조사가
+# 바뀌지 않게 "{window}에서"로만 잇습니다.
+_STOPPED_ANSWERS: dict[StopKind, str] = {
+    StopKind.SCREEN: "{window}에서 화면을 찍지 못해 화면 조작을 멈췄습니다.",
+    StopKind.OTHER_APP: "{window}에서 하던 중에 다른 창이 앞에 나와 화면 조작을 멈췄습니다.",
+    StopKind.MODEL: "{window}에서 다음에 할 동작을 정하지 못해 화면 조작을 멈췄습니다.",
+    StopKind.GAVE_UP: "{window}에서는 할 수 없는 일로 보여 화면 조작을 멈췄습니다.",
+    StopKind.REFUSED: "{window}에서 고른 동작을 할 수 없어 화면 조작을 멈췄습니다.",
+    StopKind.ACTION_FAILED: "{window}에서 동작 하나를 하지 못해 화면 조작을 멈췄습니다.",
+    StopKind.LIMIT: (
+        "{window}에서 목표를 이뤘는지 확인하지 못한 채 동작 한도에 닿아 화면 조작을 멈췄습니다."
+    ),
+}
+_STOPPED_ANSWER = "{window}에서 화면 조작을 끝내지 못하고 멈췄습니다."
+_PERFORMED_ANSWER = "멈추기 전에 동작 {count}번을 했으니, 결과는 화면에서 직접 확인해 주세요."
+_NOTHING_PERFORMED_ANSWER = "아무 동작도 하지 않았습니다."
 
 
 class LookAtScreenTool(Tool):
@@ -233,4 +255,20 @@ def _operation_output(operation: ScreenOperation) -> ToolOutput:
         text="\n".join(lines),
         is_error=not operation.succeeded,
         summary=summary_form.format(window=window, count=operation.performed),
+        final_answer=None if operation.succeeded else stopped_answer(operation, window),
     )
+
+
+def stopped_answer(operation: ScreenOperation, window: str) -> str:
+    """
+    멈춘 화면 조작을 사용자에게 알리는 답을 만듭니다: 왜 멈췄는지와 어디까지 했는지.
+
+    멈춘 까닭의 자세한 글(요소 번호, 모델의 말)은 사용자에게 읽어 줄 말이 아니라서 까닭의 종류만 알립니다.
+    동작을 하나라도 했으면 화면이 바뀌었을 수 있으니 결과를 직접 확인해 달라고 합니다.
+    """
+    form = _STOPPED_ANSWERS[operation.stop] if operation.stop is not None else _STOPPED_ANSWER
+    if operation.performed > 0:
+        progress = _PERFORMED_ANSWER.format(count=operation.performed)
+    else:
+        progress = _NOTHING_PERFORMED_ANSWER
+    return f"{form.format(window=window)} {progress}"

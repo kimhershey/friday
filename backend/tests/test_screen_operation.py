@@ -21,11 +21,12 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.screen_operation_service import (
     ScreenOperation,
     ScreenOperationService,
+    StopKind,
     is_ad,
 )
 from backend.app.services.screen_service import ScreenError, ScreenService
 from backend.app.tools.base import ToolContext, ToolError
-from backend.app.tools.screen_tools import OperateScreenTool
+from backend.app.tools.screen_tools import OperateScreenTool, stopped_answer
 from backend.tests.conftest import build_test_settings
 from backend.tests.tool_fakes import tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink
@@ -285,6 +286,7 @@ async def test_each_step_shoots_asks_and_acts_until_the_model_says_done(
     operation = await _operate(kit)
 
     assert operation.succeeded
+    assert operation.stop is None
     assert operation.summary == "저장됐습니다."
     assert [(step.action, step.result) for step in operation.steps] == [
         ('1번 단추 "저장": 누름', "했습니다")
@@ -375,6 +377,7 @@ async def test_the_model_can_give_up(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.GAVE_UP
     assert operation.summary == "저장 단추가 보이지 않습니다."
     assert operation.steps == ()
     assert host.inputs == []
@@ -401,6 +404,7 @@ async def test_a_step_that_cannot_be_done_twice_in_a_row_stops_before_any_input(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.REFUSED
     assert operation.summary == expected
     assert host.inputs == []
     assert len(kit.engine.requests) == 2
@@ -435,6 +439,7 @@ async def test_a_refused_input_stops_and_reports_how_far_it_got(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.ACTION_FAILED
     assert operation.summary == (
         '1번 단추 "저장": 누름: 하지 못했습니다. 프라이데이의 창은 화면 조작으로 다루지 않습니다.'
     )
@@ -451,6 +456,7 @@ async def test_another_program_coming_to_the_front_stops_the_work(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.OTHER_APP
     assert operation.summary == (
         "다른 프로그램(mspaint.exe)의 창이 앞에 나와 멈췄습니다. 다루기로 한 것은 Notepad.exe입니다."
     )
@@ -483,6 +489,7 @@ async def test_the_work_stops_at_the_action_limit(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.LIMIT
     assert operation.summary == "동작을 3번 했지만 목표를 이뤘는지 확인하지 못해 멈췄습니다."
     assert len(operation.steps) == 3
     assert len(host.inputs) == 3
@@ -497,6 +504,7 @@ async def test_a_model_that_keeps_talking_instead_of_acting_stops_the_work(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.MODEL
     assert (
         operation.summary == "모델이 다음 동작을 고르지 못해 멈췄습니다(도구를 부르지 않았습니다)."
     )
@@ -511,6 +519,7 @@ async def test_an_engine_failure_midway_stops_the_work(
     operation = await _operate(kit)
 
     assert not operation.succeeded
+    assert operation.stop is StopKind.MODEL
     assert operation.summary == "모델이 다음 동작을 정하지 못해 멈췄습니다."
     assert len(operation.steps) == 1
 
@@ -608,6 +617,8 @@ async def test_the_tool_reports_what_was_done(
         "화면에서 읽은 내용입니다. 결과는 모델이 그림으로 본 것이니, 중요한 일이면 사용자에게 화면을 확인해 달라고 합니다.",
     ]
     assert output.summary == "제목 없음 - 메모장 창에서 동작 1번"
+    # 목표를 이뤘으면 답은 모델이 결과를 보고 합니다.
+    assert output.final_answer is None
     # "조작 중" 표시는 조작하는 동안 서비스가 그리고 끝나면 지웁니다. 끝난 뒤에 다시 그리지 않습니다.
     assert output.operated is None
     assert kit.marks.events[-1] == "지움"
@@ -630,6 +641,46 @@ async def test_the_tool_reports_a_stop_as_a_failure(
     assert "다른 방법으로 이어서 하지 말고" in lines[4]
     assert output.summary == "제목 없음 - 메모장 창에서 동작 0번을 하고 멈춤"
     assert output.operated is None
+    # 멈췄으면 모델에 답을 맡기지 않고, 왜 멈췄는지와 어디까지 했는지를 그대로 답합니다.
+    assert output.final_answer == (
+        "제목 없음 - 메모장에서 고른 동작을 할 수 없어 화면 조작을 멈췄습니다. "
+        "아무 동작도 하지 않았습니다."
+    )
+
+
+async def test_a_stop_after_some_actions_asks_the_user_to_check_the_screen(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(control, tmp_path, _act("click", element=1), _act("click", element=1))
+    host.shots = [_shot(), _shot(app_name="mspaint.exe", title="그림판")]
+
+    output = await asyncio.wait_for(kit.tool.run({"goal": "저장한다"}, _CONTEXT), timeout=5)
+
+    # 동작을 했으면 화면이 바뀌었을 수 있으니, 결과를 짐작해 말하지 않고 확인해 달라고 합니다.
+    assert output.final_answer == (
+        "제목 없음 - 메모장에서 하던 중에 다른 창이 앞에 나와 화면 조작을 멈췄습니다. "
+        "멈추기 전에 동작 1번을 했으니, 결과는 화면에서 직접 확인해 주세요."
+    )
+
+
+@pytest.mark.parametrize(
+    ("stop", "expected"),
+    [
+        (StopKind.LIMIT, "계산기에서 목표를 이뤘는지 확인하지 못한 채 동작 한도에 닿아"),
+        (StopKind.MODEL, "계산기에서 다음에 할 동작을 정하지 못해"),
+        (StopKind.GAVE_UP, "계산기에서는 할 수 없는 일로 보여"),
+        (StopKind.ACTION_FAILED, "계산기에서 동작 하나를 하지 못해"),
+        (StopKind.SCREEN, "계산기에서 화면을 찍지 못해"),
+        (None, "계산기에서 화면 조작을 끝내지 못하고 멈췄습니다."),
+    ],
+)
+def test_the_stopped_answer_names_why_it_stopped(stop: StopKind | None, expected: str) -> None:
+    operation = ScreenOperation(succeeded=False, summary="멈춤", steps=(), performed=10, stop=stop)
+
+    answer = stopped_answer(operation, "계산기")
+
+    assert answer.startswith(expected)
+    assert answer.endswith("멈추기 전에 동작 10번을 했으니, 결과는 화면에서 직접 확인해 주세요.")
 
 
 async def test_the_program_to_operate_is_brought_to_the_front_first(

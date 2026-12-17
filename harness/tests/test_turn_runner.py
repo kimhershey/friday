@@ -351,6 +351,83 @@ async def test_a_refusal_that_ends_the_turn_stops_the_rest() -> None:
     assert result.answer == ""
 
 
+async def test_an_answer_set_by_a_tool_ends_the_turn_without_asking_the_model() -> None:
+    stopped = ToolResult(
+        text="[화면 조작: 멈춤] 창: 계산기",
+        is_error=True,
+        final_answer="계산기에서 화면 조작을 멈췄습니다. 아무 동작도 하지 않았습니다.",
+    )
+    said_first: list[EngineEvent] = [
+        TextDelta(text="계산하겠습니다."),
+        ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+        Finished(reason=FinishReason.TOOL_CALLS),
+    ]
+    kit = RunnerKit(
+        [said_first, text_script("12 더하기 34의 결과는 46입니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(stopped),
+    )
+
+    events, result = await _run(kit, "계산기에서 12 더하기 34 계산해줘")
+
+    # 멈춘 결과를 모델에 넘기면 하지 못한 일의 결과를 지어내므로, 모델을 다시 부르지 않습니다.
+    assert len(kit.engine.requests) == 1
+    shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
+    assert shown == (
+        "계산하겠습니다.\n\n계산기에서 화면 조작을 멈췄습니다. 아무 동작도 하지 않았습니다."
+    )
+    assert "46" not in shown
+    assert result.outcome is TurnOutcome.COMPLETED
+    assert result.stop_reason is None
+    assert result.answer == "계산기에서 화면 조작을 멈췄습니다. 아무 동작도 하지 않았습니다."
+    # 다음 턴이 무슨 일이 있었는지 알도록 도구 결과와 정해 준 답을 기록에 남깁니다.
+    assert [message.role for message in result.new_messages] == [
+        Role.USER,
+        Role.ASSISTANT,
+        Role.TOOL,
+        Role.ASSISTANT,
+    ]
+    assert result.new_messages[-1].plain_text == result.answer
+
+
+class _StopFirst:
+    """첫 도구는 답을 정해 주고, 다른 도구는 부르면 적어 둡니다."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
+        return (
+            ToolDefinition(name="operate", description="화면을 다룹니다."),
+            ToolDefinition(name="open", description="프로그램을 엽니다."),
+        )
+
+    async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
+        self.calls.append(call.name)
+        if call.name == "operate":
+            return ToolResult(text="멈춤", is_error=True, final_answer="멈췄습니다.")
+        return ToolResult(text="열었습니다.")
+
+
+async def test_calls_after_a_tool_that_set_the_answer_are_not_run() -> None:
+    both: list[EngineEvent] = [
+        ToolCallDelta(index=0, id="call_1", name="operate", arguments="{}"),
+        ToolCallDelta(index=1, id="call_2", name="open", arguments="{}"),
+        Finished(reason=FinishReason.TOOL_CALLS),
+    ]
+    tools = _StopFirst()
+    kit = RunnerKit([both], spec=make_spec(tools_bundle="core"), tools=tools)
+
+    _, result = await _run(kit, "계산하고 메모장 열어줘")
+
+    assert tools.calls == ["operate"]
+    # 실행하지 않은 호출에도 결과를 남겨, 다음 턴의 기록에서 호출과 결과의 짝이 맞게 합니다.
+    results = [message for message in result.new_messages if message.role is Role.TOOL]
+    assert [message.tool_call_id for message in results] == ["call_1", "call_2"]
+    assert "실행하지 않았습니다" in results[1].plain_text
+    assert result.answer == "멈췄습니다."
+
+
 async def test_a_call_that_failed_is_run_again() -> None:
     tools = _EchoTools(ToolResult(text="시계를 읽지 못했습니다.", is_error=True))
     kit = RunnerKit(
