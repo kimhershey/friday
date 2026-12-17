@@ -18,6 +18,7 @@ from backend.app.adapters.http_speech_server_probe import HttpSpeechServerProbe
 from backend.app.adapters.installed_chrome_locator import InstalledChromeLocator
 from backend.app.adapters.llama_cpp_engines import LlamaCppEngineProvider
 from backend.app.adapters.mcp_sdk_connector import SdkMcpConnector
+from backend.app.adapters.open_meteo_weather import OpenMeteoWeather
 from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
 from backend.app.adapters.playwright_web_browser import PlaywrightWebBrowser
 from backend.app.adapters.tcp_internet_probe import TcpInternetProbe
@@ -26,8 +27,9 @@ from backend.app.core.settings import BackendSettings
 from backend.app.ports.chat_engines import ChatEngineProvider
 from backend.app.ports.internet_probe import InternetProbe
 from backend.app.ports.mcp import McpConnector
-from backend.app.ports.setup_probes import ChromeLocator, SpeechServerProbe
+from backend.app.ports.setup_probes import ChromeLocator, SpeechServerKind, SpeechServerProbe
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
+from backend.app.ports.weather import WeatherSource
 from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
@@ -73,6 +75,11 @@ from backend.app.services.alarm_service import AlarmService
 from backend.app.services.approval_service import ApprovalService
 from backend.app.services.audio_device_service import AudioDeviceService
 from backend.app.services.backup_service import BackupService
+from backend.app.services.briefing_service import (
+    BriefingService,
+    ScheduleTodayReader,
+    SettingsBriefingStore,
+)
 from backend.app.services.browser_window_service import BrowserWindowService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
@@ -133,6 +140,7 @@ from backend.app.services.web_operation_service import WebOperationService
 from backend.app.services.web_service import WebService
 from backend.app.services.window_position_service import WindowPositionService
 from backend.app.services.yield_settings_service import YieldSettingsService
+from backend.app.tools.briefing_tools import create_briefing_tools
 from backend.app.tools.builtin import (
     create_builtin_tools,
     create_document_tools,
@@ -143,6 +151,7 @@ from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
 from shared.domain.jobs import JobKind
 from shared.ports.data_storage import DataStorage
+from shared.protocol.speech_link import SpeechEngineState
 from shared.storage.local_file_storage import LocalFileStorage
 
 
@@ -159,6 +168,7 @@ def create_app(
     internet_probe: InternetProbe | None = None,
     mcp_connector: McpConnector | None = None,
     speech_probe: SpeechServerProbe | None = None,
+    weather: WeatherSource | None = None,
     chrome_locator: ChromeLocator | None = None,
 ) -> FastAPI:
     """
@@ -235,6 +245,7 @@ def create_app(
         await schedule_command_service.close_stale()
         # 울리는 알람과 알림, 놓친 예약, 시각이 된 명령 예약을 살피기 시작합니다.
         schedule_notice_service.start()
+        briefing_service.start()
         schedule_command_service.start()
         # 보관 기한이 지난 입력 기록을 간격마다 치웁니다.
         input_record_service.start()
@@ -251,6 +262,8 @@ def create_app(
         await display_options_service.aclose()
         await host_status_service.aclose()
         await schedule_command_service.aclose()
+        await briefing_service.aclose()
+        await weather_source.aclose()
         await schedule_notice_service.aclose()
         # 하던 음성 턴을 그만두게 하고, 거기까지의 기록이 끝나기를 기다립니다.
         await voice_turn_service.aclose()
@@ -375,6 +388,34 @@ def create_app(
         connection=host_connection_service,
     )
     # 같은 서비스로 말을 들은 프라이데이 화면도 다른 모니터로 옮깁니다(move_friday_screen).
+    # 켤 때의 브리핑: 인사, 정한 지역의 날씨, 오늘 남은 할 일을 말합니다(PRO-03). 말할 틈은 예약 알림이 고르고,
+    # 음성 합성 서버의 상태는 첫 설정의 탐침으로 묻습니다. 둘 다 아래에서 만들므로 부를 때 찾습니다.
+    weather_source: WeatherSource = (
+        weather
+        if weather is not None
+        else OpenMeteoWeather(timeout_seconds=settings.briefing.weather_timeout_seconds)
+    )
+
+    async def can_brief() -> bool:
+        """호스트 에이전트가 붙고 음성 합성이 준비돼 지금 말할 수 있는지 봅니다."""
+        if not host_connection_service.is_connected:
+            return False
+        state = await speech_server_probe.read_state(SpeechServerKind.TTS)
+        return state is SpeechEngineState.READY
+
+    def announce_briefing(text: str) -> None:
+        """브리핑을 예약 알림의 안내 길로 맡깁니다. 그때만 뜻이 있어 듣지 못했어도 다시 알리지 않습니다."""
+        schedule_notice_service.announce(text, is_kept=False)
+
+    briefing_service = BriefingService(
+        settings=settings.briefing,
+        timezone=settings.app.timezone,
+        weather=weather_source,
+        store=SettingsBriefingStore(session_factory=session_factory),
+        today=ScheduleTodayReader(session_factory=session_factory, timezone=settings.app.timezone),
+        announce=announce_briefing,
+        is_ready=can_brief,
+    )
     procedure_service = ProcedureService(session_factory=session_factory)
     tool_registry = ToolRegistry(
         create_builtin_tools(
@@ -392,6 +433,7 @@ def create_app(
             display_options=display_options_service,
             timezone=settings.app.timezone,
         )
+        + create_briefing_tools(briefing=briefing_service)
     )
     # 올바른 도구 호출(TR-09)로 적은 이름이 등록된 도구인지 확인하게 잇습니다.
     feedback_service.use_tool_lookup(lambda name: tool_registry.get(name) is not None)

@@ -1069,6 +1069,34 @@ class WakeSettings(FridaySettings):
     hold_seconds: Annotated[float, Field(gt=0, le=86400)] = 3600.0
 
 
+class BriefingSettings(FridaySettings):
+    """
+    프라이데이를 켤 때 하는 인사 브리핑(PRO-03의 첫 단계).
+
+    시간대에 맞는 인사, 정한 지역의 지금 기온과 날씨, 오늘 남은 예약(있을 때)을 말합니다.
+    날씨는 Open-Meteo(키가 필요 없는 공개 날씨 API)에 지역의 좌표만 보내 묻습니다.
+
+    @param enabled: 켤 때 브리핑할지
+    @param place: 날씨를 알아볼 지역의 이름(예: 서울, 수원시, Busan). 비우면 날씨를 말하지 않습니다.
+        말로 정한 지역("브리핑 지역을 부산으로 바꿔 줘")이 있으면 그것을 씁니다.
+    @param latitude: 지역의 위도. 경도와 함께 적으면 이름으로 찾지 않고 이 좌표를 씁니다.
+    @param longitude: 지역의 경도
+    @param min_gap_minutes: 이 시간 안에 이미 브리핑했으면 다시 켜져도 하지 않습니다(백엔드만 다시 뜬 경우)
+    @param wait_seconds: 켠 뒤 호스트 에이전트와 음성 합성이 준비되기를 기다리는 가장 긴 시간
+    @param weather_timeout_seconds: 날씨를 묻는 요청 하나의 시간 한도
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FRIDAY_BRIEFING_")
+
+    enabled: bool = True
+    place: Annotated[str, Field(max_length=60)] = "서울"
+    latitude: Annotated[float | None, Field(ge=-90, le=90)] = None
+    longitude: Annotated[float | None, Field(ge=-180, le=180)] = None
+    min_gap_minutes: Annotated[int, Field(ge=0, le=1440)] = 60
+    wait_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
+    weather_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 6.0
+
+
 class AlarmSettings(FridaySettings):
     """
     알람이 울리는 방식(SC-02).
