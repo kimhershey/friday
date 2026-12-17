@@ -19,7 +19,15 @@ from agent.control.ports import AppController, AppWindow, ControlError, WindowSh
 from agent.control.window_layout import area_index
 from agent.screen.image_codec import blank, encode_png, paste, shrink, to_image
 from agent.screen.own_windows import OwnWindows
-from agent.screen.ports import ElementReader, RawElement, RawImage, ScreenGrabber, Surface
+from agent.screen.ports import (
+    ElementReader,
+    RawElement,
+    RawImage,
+    ScreenGrabber,
+    Surface,
+    TextLine,
+    TextReader,
+)
 from agent.screen.rects import center, contains, intersects, union
 from shared.protocol.host_control import ControlErrorCode, ScreenRect
 from shared.protocol.host_screen import (
@@ -44,6 +52,9 @@ _MIN_LONG_SIDE = 256
 _READ_FACTOR = 3
 # 이름이 없어도 쓸모가 있는 종류(어디에 적을지 가리킬 수 있어야 함).
 _NAMELESS_KINDS = frozenset({ElementKind.INPUT, ElementKind.COMBO_BOX})
+# 운영체제에서 읽은 화면 요소가 이보다 적으면 그림에서 글자를 읽어 요소로 덧붙입니다.
+# 카카오톡처럼 스스로 그린 창은 요소를 서너 개(그것도 광고)만 내놓아, 모델이 누를 곳을 고를 수 없었습니다.
+_FEW_ELEMENTS = 12
 
 _FAILED = "화면을 찍지 못했습니다: {reason}"
 _NO_WINDOW = "찍을 창이 없습니다. 창이 하나도 떠 있지 않거나 모두 내려져 있습니다."
@@ -127,6 +138,48 @@ def number_elements(
     return chosen, False
 
 
+def add_text_elements(
+    elements: Sequence[ScreenElement], lines: Sequence[TextLine], area: ScreenRect, limit: int
+) -> tuple[list[ScreenElement], bool]:
+    """
+    그림에서 읽은 글자 줄을 '글자' 요소로 덧붙입니다.
+
+    이미 읽은 요소와 같은 자리에 같은 글자가 있으면 넣지 않습니다.
+
+    @param elements: 운영체제에서 읽어 번호를 붙인 요소
+    @param lines: 그림에서 읽은 글자 줄(그림 안의 자리)
+    @param area: 그림이 담은 화면의 자리
+    @param limit: 번호를 붙일 최대 수
+    @returns: (덧붙인 요소, 더 있는데 잘랐는지)
+    """
+    chosen = list(elements)
+    for line in lines:
+        name = clean_name(line.text)
+        rect = ScreenRect(
+            left=area.left + line.rect.left,
+            top=area.top + line.rect.top,
+            width=line.rect.width,
+            height=line.rect.height,
+        )
+        middle = center(rect)
+        if not name or not contains(area, middle):
+            continue
+        if any(_same_words(e.name, name) and contains(e.rect, middle) for e in chosen):
+            continue
+        if len(chosen) >= limit:
+            return chosen, True
+        chosen.append(
+            ScreenElement(number=len(chosen) + 1, kind=ElementKind.TEXT, name=name, rect=rect)
+        )
+    return chosen, False
+
+
+def _same_words(first: str, second: str) -> bool:
+    """빈칸을 빼고 보아 한쪽이 다른 쪽에 들어 있는지 봅니다."""
+    first, second = "".join(first.split()), "".join(second.split())
+    return bool(first) and bool(second) and (first in second or second in first)
+
+
 class ScreenCapture:
     """화면을 찍으라는 명령을 받아 그림과 화면 요소를 돌려줍니다."""
 
@@ -137,6 +190,7 @@ class ScreenCapture:
         *,
         own: OwnWindows,
         elements: ElementReader | None = None,
+        texts: TextReader | None = None,
         image_max_bytes: int = SCREEN_IMAGE_MAX_BYTES,
     ) -> None:
         """
@@ -144,12 +198,14 @@ class ScreenCapture:
         @param apps: 창을 알아보는 구현
         @param own: 프라이데이가 띄운 창을 가려 주는 규칙
         @param elements: 화면 요소를 읽는 구현. 없으면 요소를 달라고 해도 빈 목록을 돌려줍니다.
+        @param texts: 그림에서 글자를 읽는 구현. 화면 요소가 적은 창에서 읽은 글자 줄을 요소로 덧붙입니다.
         @param image_max_bytes: 그림 한 장의 최대 크기(바이트)
         """
         self._grabber = grabber
         self._apps = apps
         self._own = own
         self._elements = elements
+        self._texts = texts
         self._image_max_bytes = image_max_bytes
 
     async def capture(self, arguments: ScreenCaptureArguments) -> ScreenCaptureData:
@@ -271,6 +327,19 @@ class ScreenCapture:
             groups.append((surface, found))
         return number_elements(groups, plan.area, limit)
 
+    def _read_texts(
+        self, image: RawImage, area: ScreenRect, elements: list[ScreenElement], limit: int
+    ) -> tuple[list[ScreenElement], bool]:
+        """그림에서 글자를 읽어 요소로 덧붙입니다. 읽지 못해도 읽은 요소는 그대로 돌려줍니다."""
+        if self._texts is None:
+            return elements, False
+        try:
+            lines = self._texts.read(image)
+        except OSError as error:
+            logger.warning("그림에서 글자를 읽지 못했습니다: %s", type(error).__name__)
+            return elements, False
+        return add_text_elements(elements, lines, area, limit)
+
     def _capture(self, arguments: ScreenCaptureArguments) -> ScreenCaptureData:
         """찍고, 줄이고, 화면 요소를 읽습니다. 다른 스레드에서 돕니다."""
         # 1) 무엇을 찍을지 정합니다.
@@ -288,6 +357,10 @@ class ScreenCapture:
         is_cut = False
         if arguments.with_elements:
             elements, is_cut = self._read_elements(plan, arguments.max_elements)
+            if len(elements) < _FEW_ELEMENTS and not is_cut:
+                elements, is_cut = self._read_texts(
+                    image, plan.area, elements, arguments.max_elements
+                )
 
         target = plan.target
         return ScreenCaptureData(

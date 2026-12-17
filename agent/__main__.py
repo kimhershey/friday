@@ -55,10 +55,11 @@ from agent.link.quit_control import QuitControl
 from agent.link.scheduler_link import SchedulerLink
 from agent.link.websocket_connector import WebSocketConnector
 from agent.screen.own_windows import OwnWindows
-from agent.screen.ports import ElementReader, ScreenGrabber
+from agent.screen.ports import ElementReader, ScreenGrabber, TextReader
 from agent.screen.screen_capture import ScreenCapture
 from agent.screen.windows_element_reader import build_element_reader
 from agent.screen.windows_screen_grabber import build_screen_grabber
+from agent.screen.windows_text_reader import build_text_reader
 from agent.settings import AgentSettings, load_agent_settings
 from agent.status.assembly import (
     StatusDevices,
@@ -189,6 +190,7 @@ def build_command_executor(
     pointer: InputDevice | None = None,
     grabber: ScreenGrabber | None = None,
     elements: ElementReader | None = None,
+    texts: TextReader | None = None,
     own_window_titles: Sequence[str] = (),
     input_exit: InputExit | None = None,
 ) -> CommandExecutor:
@@ -210,6 +212,7 @@ def build_command_executor(
     @param pointer: 마우스와 키 입력을 넣는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면 조작의 입력 명령을 받지 않습니다.
     @param grabber: 화면을 찍는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 화면을 찍으라는 명령을 받지 않습니다.
     @param elements: 화면 요소를 읽는 구현. 비우면 이 운영체제의 것을 쓰고, 없으면 그림만 돌려줍니다.
+    @param texts: 그림에서 글자를 읽는 구현. 비우면 이 운영체제의 것을 씁니다(화면 요소가 적은 창에서만 읽음).
     @param own_window_titles: 프라이데이가 띄운 창의 제목. 화면을 찍을 때 이 창은 뺍니다.
     @param input_exit: 마우스와 키보드 입력의 출구. 긴급 정지와 함께 쓰려면 넘기고, 비우면 여기서 만듭니다.
     @returns: 명령 실행기
@@ -294,6 +297,7 @@ def build_command_executor(
             app_controller,
             own=own_windows,
             elements=elements or build_element_reader(),
+            texts=texts or build_text_reader(),
         )
         executor.register(COMMAND_SCREEN_CAPTURE, ScreenCaptureArguments, screen_capture.capture)
     # 화면 조작의 입력은 누를 자리의 창을 알아볼 수 있을 때만 받습니다.

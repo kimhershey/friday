@@ -106,6 +106,32 @@ class RawElement:
     is_offscreen: bool = False
 
 
+@dataclass(frozen=True)
+class TextLine:
+    """
+    그림에서 읽은 글자 한 줄.
+
+    @param text: 읽은 글자
+    @param rect: 그림 안의 자리(그림의 왼쪽 위가 0, 0)
+    """
+
+    text: str
+    rect: ScreenRect
+
+
+class TextReader(Protocol):
+    """그림에서 글자 줄을 읽는 쪽의 약속. 화면 요소를 거의 내놓지 않는 창을 돕습니다."""
+
+    def read(self, image: RawImage) -> list[TextLine]:
+        """
+        그림에서 글자 줄과 그 자리를 읽습니다.
+
+        @param image: 읽을 그림(줄이기 전)
+        @raises OSError: 읽지 못했을 때
+        """
+        ...
+
+
 class ElementReader(Protocol):
     """창 안의 화면 요소를 읽는 쪽의 약속(HST-SCR-02)."""
 

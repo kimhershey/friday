@@ -64,6 +64,8 @@ class ElementKind(StrEnum):
     LIST_ITEM = "list_item"
     TREE_ITEM = "tree_item"
     SLIDER = "slider"
+    # 운영체제가 요소로 내놓지 않아 그림에서 읽은 글자 줄입니다(스스로 그린 창: 카카오톡 같은 것).
+    TEXT = "text"
 
 
 class ScreenCaptureArguments(_Message):

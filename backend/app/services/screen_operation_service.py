@@ -62,6 +62,7 @@ _KIND_LABELS: dict[ElementKind, str] = {
     ElementKind.LIST_ITEM: "목록의 항목",
     ElementKind.TREE_ITEM: "폴더 목록의 항목",
     ElementKind.SLIDER: "조절 막대",
+    ElementKind.TEXT: "글자",
 }
 _INPUT_KINDS: dict[StepKind, InputActionKind] = {
     StepKind.CLICK: InputActionKind.CLICK,

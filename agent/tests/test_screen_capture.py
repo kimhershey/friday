@@ -10,7 +10,7 @@ import pytest
 
 from agent.control.ports import AppWindow, ControlError, WindowShowState
 from agent.screen.own_windows import OwnWindows
-from agent.screen.ports import RawElement, Surface
+from agent.screen.ports import RawElement, RawImage, Surface, TextLine, TextReader
 from agent.screen.screen_capture import ScreenCapture, clean_name, number_elements
 from agent.screen.windows_element_reader import build_element_reader, control_types, kind_of
 from agent.screen.windows_screen_grabber import build_screen_grabber
@@ -43,7 +43,13 @@ def _gray(value: int) -> tuple[int, int, int]:
 class _Kit:
     """가짜 바탕 화면과 가짜 화면, 그 둘을 쓰는 캡처."""
 
-    def __init__(self, *, with_reader: bool = True, image_max_bytes: int | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        with_reader: bool = True,
+        image_max_bytes: int | None = None,
+        texts: TextReader | None = None,
+    ) -> None:
         self.desktop = FakeDesktop()
         self.screen = FakeScreen()
         self.desktop.frames[_WORD] = ScreenRect(left=500, top=300, width=600, height=400)
@@ -55,6 +61,7 @@ class _Kit:
             self.desktop,
             own=OwnWindows(titles=["FRIDAY"]),
             elements=self.screen if with_reader else None,
+            texts=texts,
             **limits,
         )
 
@@ -84,6 +91,25 @@ class _Kit:
         values = {"max_long_side": _NO_SHRINK, **arguments}
         data = await self.capture.capture(ScreenCaptureArguments.model_validate(values))
         return data, DecodedPng(data.image)
+
+
+class _Texts:
+    """가짜 글자 인식. 읽을 줄을 정해 두고, 받은 그림의 크기를 적어 둡니다."""
+
+    def __init__(self, *lines: TextLine, fails: bool = False) -> None:
+        self.lines = list(lines)
+        self.fails = fails
+        self.sizes: list[tuple[int, int]] = []
+
+    def read(self, image: RawImage) -> list[TextLine]:
+        self.sizes.append((image.width, image.height))
+        if self.fails:
+            raise OSError("읽지 못함")
+        return list(self.lines)
+
+
+def _line(text: str, left: int, top: int) -> TextLine:
+    return TextLine(text=text, rect=ScreenRect(left=left, top=top, width=60, height=20))
 
 
 def _button(name: str, left: int, top: int, **extra: object) -> RawElement:
@@ -450,3 +476,64 @@ def test_control_types_are_read_as_element_kinds() -> None:
 def test_other_systems_do_not_take_the_command() -> None:
     assert build_screen_grabber() is None
     assert build_element_reader() is None
+
+
+# ── 그림에서 읽은 글자 ────────────────────────────────────
+
+
+async def test_a_window_with_few_elements_gets_the_text_read_from_the_picture() -> None:
+    # 창의 자리는 (100, 100)부터입니다. 글자 줄의 자리는 그림 안의 자리이므로 화면의 자리로 옮깁니다.
+    texts = _Texts(_line("뒤로", 10, 5), _line("친구", 30, 70), _line("", 30, 120))
+    kit = _Kit(texts=texts)
+    kit.screen.elements[_CHROME] = [_button("뒤로", 110, 105)]
+
+    data, _picture = await kit.shoot(with_elements=True)
+
+    listed = [(item.number, item.kind, item.name) for item in data.elements]
+    # 같은 자리에 같은 이름의 단추가 있는 "뒤로"와 빈 줄은 넣지 않습니다.
+    assert listed == [(1, ElementKind.BUTTON, "뒤로"), (2, ElementKind.TEXT, "친구")]
+    assert data.elements[1].rect == ScreenRect(left=130, top=170, width=60, height=20)
+    # 줄이기 전의 그림을 읽습니다.
+    assert texts.sizes == [(800, 600)]
+
+
+async def test_a_window_with_enough_elements_is_not_read_for_text() -> None:
+    texts = _Texts(_line("친구", 30, 70))
+    kit = _Kit(texts=texts)
+    kit.screen.elements[_CHROME] = [_button(f"단추 {n}", 110, 105 + n * 35) for n in range(12)]
+
+    data, _picture = await kit.shoot(with_elements=True)
+
+    assert len(data.elements) == 12
+    assert texts.sizes == []
+
+
+async def test_text_is_not_read_unless_elements_are_asked() -> None:
+    texts = _Texts(_line("친구", 30, 70))
+    kit = _Kit(texts=texts)
+
+    data, _picture = await kit.shoot()
+
+    assert data.elements == []
+    assert texts.sizes == []
+
+
+async def test_the_elements_still_come_when_text_cannot_be_read() -> None:
+    kit = _Kit(texts=_Texts(_line("친구", 30, 70), fails=True))
+    kit.screen.elements[_CHROME] = [_button("뒤로", 110, 105)]
+
+    data, _picture = await kit.shoot(with_elements=True)
+
+    assert [item.name for item in data.elements] == ["뒤로"]
+    assert data.elements_cut is False
+
+
+async def test_text_beyond_the_asked_number_is_cut() -> None:
+    texts = _Texts(_line("친구", 30, 70), _line("채팅", 30, 120), _line("더보기", 30, 170))
+    kit = _Kit(texts=texts)
+    kit.screen.elements[_CHROME] = [_button("뒤로", 110, 105)]
+
+    data, _picture = await kit.shoot(with_elements=True, max_elements=2)
+
+    assert [item.name for item in data.elements] == ["뒤로", "친구"]
+    assert data.elements_cut is True
