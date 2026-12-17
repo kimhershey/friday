@@ -60,8 +60,9 @@ export function HostedSidePanel({ panelId }: HostedSidePanelProps): ReactNode {
   const place = places.placeOf(panelId);
   const isAtHome = place === null;
   const isShown = !(isChatExpanded && isAtHome);
-  // 쌓음에서 빠졌으면(감췄거나 옮겼으면) 아래의 판은 이 판의 높이를 셈하지 않습니다.
-  const stackHeight = isAtHome && height > 0 ? height + STACK_GAP : 0;
+  // 옮긴 판도 쌓음의 제 칸은 지킵니다(창을 띄운 쪽의 place_panels와 같음). 한 판을 옮겨도 아래의 판이
+  // 빈 칸으로 올라가지 않게, 아래의 판은 이 판의 높이를 그대로 셈합니다. 감췄으면(높이 0) 셈하지 않습니다.
+  const stackHeight = height > 0 ? height + STACK_GAP : 0;
   usePublishedState(stackHeightTopic(panelId), { height: stackHeight });
 
   // 최근 수행 판은 처음 자리에서 시스템 판 아래에 놓이므로, 키울 수 있는 높이에서 그만큼을 뺍니다.

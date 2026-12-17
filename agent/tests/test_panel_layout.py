@@ -4,6 +4,8 @@
 @module agent.tests.test_panel_layout
 """
 
+from dataclasses import replace
+
 import pytest
 
 from agent.status.panel_layout import (
@@ -214,7 +216,7 @@ def test_an_empty_window_is_not_shown_and_leaves_no_gap_in_its_stack() -> None:
     assert rects["panel-recent"].top == 42
 
 
-def test_a_moved_window_leaves_its_stack_and_uses_the_scale_of_its_monitor() -> None:
+def test_a_moved_window_uses_the_scale_of_its_monitor_and_keeps_its_slot() -> None:
     frames = {
         "panel-system": _frame(
             "system",
@@ -230,8 +232,44 @@ def test_a_moved_window_leaves_its_stack_and_uses_the_scale_of_its_monitor() -> 
 
     # 왼쪽 모니터는 배율이 100퍼센트라 CSS 화소 그대로입니다.
     assert rects["panel-system"] == ScreenRect(left=-900, top=100, width=300, height=200)
-    # 남은 창은 쌓음의 맨 위로 올라옵니다.
-    assert rects["panel-recent"].top == 42
+    # 남은 창은 제자리에 남습니다. 옮긴 창이 비운 칸으로 올라가지 않습니다.
+    assert rects["panel-recent"].top == 42 + 300 + round(STACK_GAP * 1.5)
+
+
+def test_moving_one_window_of_a_stack_leaves_the_others_where_they_were() -> None:
+    def stack(order: int) -> PanelHome:
+        return PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="left", order=order)
+
+    unmoved = {
+        "panel-system": _frame("system", width=250, height=354, home=stack(0)),
+        "panel-recent": _frame("recent", width=250, height=160, home=stack(1)),
+        "panel-chat": _frame("chat", width=380, height=490, home=stack(2)),
+    }
+    before = layout_panels(unmoved, _MAIN, _area_at)
+    # 시스템 판을 오른쪽 아래로 옮깁니다.
+    moved = {**unmoved, "panel-system": replace(unmoved["panel-system"], place=(1200, 900))}
+
+    after = layout_panels(moved, _MAIN, _area_at)
+
+    assert after["panel-system"].left == 1200
+    assert after["panel-system"].top == 900
+    assert after["panel-recent"] == before["panel-recent"]
+    assert after["panel-chat"] == before["panel-chat"]
+
+
+def test_a_moved_window_still_takes_its_slot_when_it_grows() -> None:
+    def stack(order: int) -> PanelHome:
+        return PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="left", order=order)
+
+    frames = {
+        "panel-system": _frame("system", height=400, home=stack(0), place=(1200, 900)),
+        "panel-recent": _frame("recent", height=160, home=stack(1)),
+    }
+
+    rects = layout_panels(frames, _MAIN, _area_at)
+
+    # 칸은 옮긴 창의 지금 높이만큼입니다(쌓음의 위 끝 126 + 600 + 틈 21).
+    assert rects["panel-recent"].top == 126 + 600 + round(STACK_GAP * 1.5)
 
 
 def test_each_unmoved_window_sits_at_the_home_of_its_own_monitor() -> None:

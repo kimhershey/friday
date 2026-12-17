@@ -9,6 +9,8 @@
 - 옮긴 적이 없는 창은 처음 자리에 둡니다. 같은 쌓음에 든 창은 위에서 아래로 차례로 놓아 서로 가리지 않습니다.
   처음 자리는 창마다 정한 모니터(보조 모니터의 판은 보조 모니터)에서 잽니다.
 - 옮긴 창은 기억해 둔 자리에 둡니다. 그 자리의 모니터가 없어졌으면 처음 자리로 돌아옵니다.
+  옮긴 창도 쌓음의 제 칸은 그대로 차지합니다. 한 창을 옮겨도 나머지 창이 빈 칸으로 올라가 옮긴 창 밑으로
+  들어가거나 자리가 튀지 않습니다.
 - 화면의 길이는 CSS 화소로 오고, 창이 놓일 모니터의 배율을 곱해 실제 화소로 바꿉니다.
 """
 
@@ -386,9 +388,14 @@ def place_panels(
         )
 
     # 2) 옮기지 않은 창: 창마다 정한 모니터의 처음 자리에 놓습니다. 같은 모니터, 같은 쌓음의 창은 차례대로
-    #    아래로 이어 놓습니다.
+    #    아래로 이어 놓습니다. 옮긴 창도 쌓음의 제 칸은 차지해, 남은 창이 그 칸으로 올라가지 않습니다.
     next_top: dict[tuple[ScreenRect, str], int] = {}
-    ordered = sorted(homeless.items(), key=lambda item: (item[1].home.order, item[0]))
+    stacked = {
+        key: frame
+        for key, frame in frames.items()
+        if key in homeless or (key in spots and frame.home.stack is not None)
+    }
+    ordered = sorted(stacked.items(), key=lambda item: (item[1].home.order, item[0]))
     for key, frame in ordered:
         home = _home_of(key, home_default, homes)
         width = _scaled(frame.width, home.scale)
@@ -404,6 +411,9 @@ def place_panels(
         left, top = _fit_home(left, top, width, height, home)
         if stack is not None:
             next_top[stack] = top + height + round(STACK_GAP * home.scale)
+        if key not in homeless:
+            # 옮긴 창: 제 칸만 차지하고, 자리는 1)에서 정한 대로 둡니다.
+            continue
         spots[key] = PanelSpot(
             rect=ScreenRect(left=left, top=top, width=width, height=height), scale=home.scale
         )
