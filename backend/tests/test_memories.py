@@ -278,11 +278,11 @@ async def test_a_turn_that_used_tools_gives_only_the_users_words_for_facts(
         [tool_call_script("get_current_time"), text_script("done.txt 파일을 만들었습니다.")]
     )
 
-    await _say(client, app, "지금 몇 시인지 알려 줘")
+    await _say(client, app, "앞으로 시각은 24시간제로 알려 줘")
 
     # 도구로 일을 한 턴의 답은 그 일의 결과라 기억할 사실을 뽑는 데 쓰지 않습니다.
     fact_request = engines.engines[-1].fact_requests[0]
-    assert fact_request.messages[1].plain_text == "사용자: 지금 몇 시인지 알려 줘"
+    assert fact_request.messages[1].plain_text == "사용자: 앞으로 시각은 24시간제로 알려 줘"
 
 
 async def test_facts_from_a_turn_are_saved_and_used_in_the_next_conversation(
@@ -366,6 +366,26 @@ async def test_turning_off_save_skips_extraction(
     assert await _texts(client) == []
 
 
+async def test_orders_and_unclear_words_are_not_remembered(
+    client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend([text_script("네."), text_script("무슨 뜻인지 다시 말씀해 주십시오.")])
+    engines.fact_scripts.extend(
+        [
+            text_script('["사용자는 리그 오브 레전드를 플레이하고 싶어 한다"]'),
+            text_script('["사용자의 이름은 태소아이다"]'),
+        ]
+    )
+
+    await _say(client, app, "롤 켜줘")
+    await _say(client, app, "태소아")
+
+    # 시킨 일과 잘못 알아들은 낱말은 사용자에 대한 사실이 아니라서 뽑지 않습니다.
+    assert engines.engines[-1].fact_requests == []
+    assert await _texts(client) == []
+
+
 async def test_failed_extraction_does_not_break_the_conversation(
     client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
 ) -> None:
@@ -375,8 +395,8 @@ async def test_failed_extraction_does_not_break_the_conversation(
         [EngineUnavailableError("연결 실패"), text_script("기억할 것 없음")]
     )
 
-    await _say(client, app, "안녕")
-    await _say(client, app, "듣고 있어?")
+    await _say(client, app, "나는 고양이를 키워")
+    await _say(client, app, "평일엔 7시에 일어나")
 
     assert len(engines.engines[-1].fact_requests) == 2
     # 엔진이 실패해도, 목록이 아닌 설명으로 답해도 기억은 들어가지 않습니다.

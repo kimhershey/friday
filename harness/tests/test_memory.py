@@ -115,7 +115,53 @@ async def test_extractor_returns_nothing_without_user_words_or_on_engine_failure
 
     assert await _extractor(silent).extract("   ", "답") == []
     assert silent.requests == []
-    assert await _extractor(failing).extract("안녕") == []
+    assert await _extractor(failing).extract("나는 고양이를 키워") == []
+    assert len(failing.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "롤 켜줘",
+        "카톡에서 생일인 친구 목록 접어줘",
+        "내 메일 확인해 주세요",
+        "지금 PC 상태 어때?",
+        "내 생일이 언제였지?",
+        "최소아",
+        "프라이데이 최소화",
+        "메모장 창 최소화해",
+    ],
+)
+async def test_orders_questions_and_lone_words_are_not_sent_to_the_extractor(text: str) -> None:
+    engine = ScriptedEngine(make_profile(), [text_script('["사용자는 롤을 하고 싶어 한다"]')])
+
+    # 시킨 일, 물음, 잘못 알아들은 낱말에서 뽑은 글은 사용자에 대한 사실이 아닙니다.
+    assert await _extractor(engine).extract(text, "알겠습니다.") == []
+    assert engine.requests == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "평일엔 7시에 일어나",
+        "나 고양이 키워",
+        "커피 좋아해",
+        "제 이름은 홍길동입니다",
+        "앞으로 대답은 짧게 해줘",
+        "내가 제일 좋아하는 음식은 김치찌개야. 기억해줘",
+    ],
+)
+async def test_what_the_user_tells_about_themselves_is_sent_to_the_extractor(text: str) -> None:
+    engine = ScriptedEngine(make_profile(), [text_script('["사실"]')])
+
+    assert await _extractor(engine).extract(text) == ["사실"]
+    assert len(engine.requests) == 1
+
+
+def test_a_fact_that_differs_only_by_a_full_stop_is_one_fact() -> None:
+    content = '["롤을 즐겨 한다.", "롤을 즐겨 한다"]'
+
+    assert parse_facts(content, max_facts=10, max_characters=200) == ["롤을 즐겨 한다"]
 
 
 def test_facts_are_formatted_newest_first_within_budget() -> None:

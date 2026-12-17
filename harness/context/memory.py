@@ -39,6 +39,50 @@ _META_PATTERN = re.compile(r"기억할|대화 내용|이전 대화|사실이 없
 _TRANSIENT_PATTERN = re.compile(
     r"(?<![가-힣])(?:오늘|내일|모레|어제|그저께|방금|아까)(?:[은는에도의]|\s|$)"
 )
+# ── 추출 모델을 부를 말인지 가르는 규칙 ─────────────────────────────
+# 지시문이 시킨 일은 뽑지 말라고 해도 작은 모델은 "롤 켜줘"에서 "사용자는 리그 오브 레전드를 플레이하고 싶어
+# 한다"를, 잘못 알아들은 음성 "태소아"에서 "사용자의 이름은 태소아이다"를 뽑았습니다. 그 기억이 다음 대화마다
+# 붙어, 알아듣지 못한 말("최소아")까지 롤과 엮어 답했습니다. 그래서 사용자가 자기에 대해 알려 줄 수 있는
+# 말일 때만 추출 모델을 부릅니다.
+# 오래 기억해 달라는 말. 시키는 꼴이어도 뽑습니다("앞으로 대답은 짧게 해줘", "기억해 둬").
+_DURABLE_CUE_PATTERN = re.compile(r"기억|잊지|앞으로|언제나|항상|매번|(?<![가-힣])늘(?![가-힣])")
+# 무엇을 해 달라거나 묻는 말. 이번 한 번의 일이라 뽑지 않습니다.
+_REQUEST_ENDING_PATTERN = re.compile(
+    r"(?:줘|줘요|주세요|주십시오|주시겠어요|줄래|줄래요|주라|해라|하자|켜|꺼)[.!~\s]*$"
+    r"|\?\s*$"
+    r"|(?:뭐야|뭐지|뭐였지|어때|어때요|언제야|어디야|누구야|할까|할까요|나요)[.~\s]*$"
+)
+# 사용자가 자기에 대해 말하는 표시: 자기를 가리키는 말, 좋고 싫음, 늘 하는 일.
+_SELF_CUE_PATTERN = re.compile(
+    r"(?<![가-힣])(?:나|난|나는|내|내가|나의|저|전|저는|제|제가|저의|우리|저희)(?![가-힣])"
+    r"|좋아|싫어|선호|즐겨|취미|습관|평소|보통|매일|평일|주말|자주"
+)
+# 끝이 "해"인 짧은 시킴("메모장 창 최소화해"). 자기에 대한 말("커피 좋아해")은 앞에서 이미 걸렀습니다.
+_PLAIN_ORDER_PATTERN = re.compile(r"해[.!~\s]*$")
+# 이보다 낱말이 적은 말은 자기에 대한 표시가 없으면 뽑지 않습니다("최소아", "프라이데이 최소화").
+_MIN_STATEMENT_WORDS = 3
+
+
+def worth_extracting(user_text: str) -> bool:
+    """
+    사용자의 말이 오래 기억할 사실을 담을 수 있는 말인지 봅니다. 아니면 추출 모델을 부르지 않습니다.
+
+    시킴과 물음, 짧은 낱말은 걸러 냅니다. 오래 기억해 달라는 말이나 자기에 대한 말은 남깁니다.
+
+    @param user_text: 사용자의 말(블록을 뺀 글)
+    """
+    text = user_text.strip()
+    if _DURABLE_CUE_PATTERN.search(text) is not None:
+        return True
+    if _REQUEST_ENDING_PATTERN.search(text) is not None:
+        return False
+    if _SELF_CUE_PATTERN.search(text) is not None:
+        return True
+    if _PLAIN_ORDER_PATTERN.search(text) is not None:
+        return False
+    return len(text.split()) >= _MIN_STATEMENT_WORDS
+
+
 _JSON_ARRAY_PATTERN = re.compile(r"\[.*\]", re.DOTALL)
 _LIST_MARKER_PATTERN = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 _QUOTES = "\"'"
@@ -88,7 +132,8 @@ def parse_facts(content: str, *, max_facts: int, max_characters: int) -> list[st
             continue
         if _META_PATTERN.search(fact) is not None:
             continue
-        fact = fact[:max_characters].rstrip()
+        # 끝의 마침표만 다른 같은 사실("…한다."와 "…한다")이 따로 쌓이지 않게 마침표를 뗍니다.
+        fact = fact[:max_characters].rstrip().rstrip(".").rstrip()
         key = fact.lower()
         if key in seen:
             continue
@@ -133,7 +178,7 @@ class FactExtractor:
         @param assistant_text: 그 답
         """
         user_text = user_text.strip()
-        if not user_text:
+        if not user_text or not worth_extracting(user_text):
             return []
 
         exchange = f"{_USER_LABEL}: {user_text}"
