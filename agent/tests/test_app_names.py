@@ -6,7 +6,7 @@
 
 import pytest
 
-from agent.control.app_names import best_matches, fold_name, search_keys
+from agent.control.app_names import abbreviates, best_matches, fold_name, search_keys
 
 _INSTALLED = [
     "Google Chrome",
@@ -126,6 +126,9 @@ _GAMES = [
     "이터널 리턴",
     "베리드 스타즈",
     "Discord",
+    "Overwatch 2",
+    "VALORANT",
+    "Minecraft Launcher",
 ]
 
 
@@ -143,7 +146,56 @@ _GAMES = [
         ("스토브", "STOVE"),
         ("라이엇", "Riot Client"),
         ("디코", "Discord"),
+        ("옵치", "Overwatch 2"),
+        ("발로", "VALORANT"),
+        ("마크", "Minecraft Launcher"),
     ],
 )
 def test_games_are_found_by_the_short_names_people_use(spoken: str, expected: str) -> None:
     assert _found(spoken, _GAMES) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("short", "full"),
+    [
+        ("배그", "배틀그라운드"),
+        ("카톡", "카카오톡"),
+        ("이리", "이터널리턴"),
+        ("롤체", "롤토체스"),
+        ("던파", "던전앤파이터"),
+        ("블소", "블레이드앤소울"),
+        # 뒤 음절의 첫소리를 받침으로 붙여 줄이기도 합니다(오+버 → 옵).
+        ("옵치", "오버워치"),
+    ],
+)
+def test_korean_abbreviations_are_recognized_without_a_table(short: str, full: str) -> None:
+    assert abbreviates(short, full) is True
+
+
+@pytest.mark.parametrize(
+    ("short", "full"),
+    [
+        ("그배", "배틀그라운드"),  # 첫 음절이 다름
+        ("배", "배틀그라운드"),  # 한 음절은 줄임말로 보지 않음
+        ("카카오톡", "카카오톡"),  # 같은 말은 줄임말이 아님
+        ("pubg", "pubgbattlegrounds"),  # 한글이 아님(영어는 이름이 들어 있는지로 찾음)
+    ],
+)
+def test_other_names_are_not_abbreviations(short: str, full: str) -> None:
+    assert abbreviates(short, full) is False
+
+
+def test_installed_korean_programs_are_found_by_their_abbreviations() -> None:
+    # 별칭 표에 없는 프로그램도 설치된 이름에서 줄임말로 찾습니다.
+    installed = ["던전앤파이터", "블레이드앤소울", "서든어택", "카카오톡", "한컴 사전", "한글 2024"]
+
+    assert _found("던파", installed) == ["던전앤파이터"]
+    assert _found("블소", installed) == ["블레이드앤소울"]
+    assert _found("서든", installed) == ["서든어택"]
+    # 말한 이름 그대로 맞는 것이 있으면 그것을 고릅니다("한컴"을 한컴 한글의 줄임말로 보지 않음).
+    assert _found("한컴", installed) == ["한컴 사전"]
+
+
+def test_an_abbreviation_that_fits_several_programs_is_asked_about() -> None:
+    # 둘 다 "던파"로 줄일 수 있으면 고르지 않고 모두 내주어 사용자에게 묻게 합니다.
+    assert _found("던파", ["던전앤파이터", "던전 파티"]) == ["던전앤파이터", "던전 파티"]
