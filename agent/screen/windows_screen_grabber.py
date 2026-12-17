@@ -70,6 +70,9 @@ if sys.platform == "win32":
     _DWMWA_EXTENDED_FRAME_BOUNDS = 9
     _MONITORINFOF_PRIMARY = 1
     _DPI_AWARENESS_PER_MONITOR_V2 = -4
+    # 창이 걸친 모니터가 없으면 가장 가까운 모니터를 고르고, 그 모니터의 실제 배율(DPI)을 읽습니다.
+    _MONITOR_DEFAULT_TO_NEAREST = 2
+    _MDT_EFFECTIVE_DPI = 0
     # 창에게 스스로 그리게 할 때, 그래픽 카드로 그리는 내용(브라우저 등)까지 담게 하는 값.
     _PW_RENDERFULLCONTENT = 0x00000002
     _SRCCOPY = 0x00CC0020
@@ -104,6 +107,7 @@ if sys.platform == "win32":
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
     _dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+    _shcore = ctypes.WinDLL("shcore", use_last_error=True)
     _EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     _EnumMonitorsProc = ctypes.WINFUNCTYPE(
         wintypes.BOOL,
@@ -151,6 +155,17 @@ if sys.platform == "win32":
     _user32.GetMonitorInfoW.restype = wintypes.BOOL
     _user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
     _user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+    _user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    _user32.GetDpiForWindow.restype = wintypes.UINT
+    _user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    _user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    _shcore.GetDpiForMonitor.argtypes = [
+        wintypes.HMONITOR,
+        ctypes.c_int,
+        ctypes.POINTER(wintypes.UINT),
+        ctypes.POINTER(wintypes.UINT),
+    ]
+    _shcore.GetDpiForMonitor.restype = ctypes.c_long
     _dwmapi.DwmGetWindowAttribute.argtypes = [
         wintypes.HWND,
         wintypes.DWORD,
@@ -205,6 +220,24 @@ if sys.platform == "win32":
         if not _user32.GetWindowRect(handle, ctypes.byref(rect)):
             return None
         return rect
+
+    def _draws_at_another_scale(handle: int) -> bool:
+        """
+        창이 놓인 모니터와 다른 배율로 그리는지 봅니다.
+
+        시스템 배율만 아는 프로그램(카카오톡 같은 것)은 배율이 다른 모니터에서 Windows가 그림을 늘리거나 줄여
+        보여 줍니다. 그런 창에 스스로 그리게 하면 자기 배율로 그려, 화면 위 크기의 비트맵에는 일부만 담깁니다
+        (150%로 그린 창을 100% 모니터에서 찍으면 왼쪽 위 3분의 2만 담김). 알 수 없으면 같다고 봅니다.
+        """
+        window_dpi = _user32.GetDpiForWindow(handle)
+        monitor = _user32.MonitorFromWindow(handle, _MONITOR_DEFAULT_TO_NEAREST)
+        if not window_dpi or not monitor:
+            return False
+        x_dpi, y_dpi = wintypes.UINT(), wintypes.UINT()
+        result = _shcore.GetDpiForMonitor(
+            monitor, _MDT_EFFECTIVE_DPI, ctypes.byref(x_dpi), ctypes.byref(y_dpi)
+        )
+        return result == 0 and int(window_dpi) != x_dpi.value
 
     def _visible_rect(handle: int) -> wintypes.RECT | None:
         """눈에 보이는 테두리의 자리를 읽습니다. 알 수 없으면 창의 자리 그대로입니다."""
@@ -308,6 +341,9 @@ if sys.platform == "win32":
 
         def grab_window(self, surface: Surface) -> RawImage | None:
             """창에게 스스로 그리게 해서 찍고, 눈에 보이는 테두리만 잘라 냅니다."""
+            # 모니터와 다른 배율로 그리는 창은 따로 찍지 않습니다. 모니터에 보이는 그대로 찍게 합니다.
+            if _draws_at_another_scale(surface.handle):
+                return None
             outer = _outer_rect(surface.handle)
             if outer is None:
                 return None
