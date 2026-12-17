@@ -14,17 +14,21 @@
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from pydantic import ValidationError
 
 from backend.app.services.host_control_service import HostControlError, HostControlService
+from backend.app.services.operating_mark_service import OperatingMarkService
 from backend.app.services.screen_service import ScreenError, ScreenService, ScreenShot
 from harness.engines.errors import EngineError
 from harness.loop.screen_operator import (
+    CLICK_TIMES_MAX,
     ElementLine,
     PastStep,
+    ScreenOperator,
     ScreenStep,
     ScreenStepError,
     ScreenView,
@@ -84,14 +88,31 @@ _TEXT_PREVIEW_CHARACTERS = 40
 _ELEMENT_TARGET = '{number}번 {kind} "{name}"'
 _POINT_TARGET = "그림의 자리 ({x}, {y})"
 _POINTER_ACTION = "{target}: {verb}"
+_REPEATED_ACTION = "{target}: {times}번 {verb}"
+# 연달아 누를 때 누르기 사이의 쉼(초). 두 번 누르기로 읽히지 않을 만큼만 띄웁니다.
+_REPEAT_PAUSE_SECONDS = 0.12
 _SCROLL_ACTION = "{direction}로 {amount}칸 굴림"
 _KEYS_ACTION = "{keys} 키를 누름"
 _TYPE_ACTION = '글을 적음: "{text}"'
 _WAIT_ACTION = "화면이 바뀌기를 기다림"
 _PERFORMED = "했습니다"
+_REFUSED_RESULT = "하지 않았습니다: {detail} 다른 요소나 자리를 고르세요."
+# 거른 동작이 이만큼 이어지면 멈춥니다. 한 번은 까닭을 알려 다시 고르게 합니다.
+_MAX_REFUSALS_IN_A_ROW = 2
+_REPEAT_SKIPPED = "하지 않았습니다: 바로 앞에서 같은 곳을 이미 {times}번 연달아 눌렀습니다. 목표의 횟수만큼 눌렀으면 done을 부르세요."
 _WAITED = "기다렸습니다"
+# 실제로 한 동작의 결과. 거르거나 하지 않은 동작은 "하지 않았습니다"로 적습니다.
+_DONE_RESULTS = frozenset({_PERFORMED, _WAITED})
 
 _NO_ELEMENT = "화면 요소에 {number}번이 없습니다."
+_AD_ELEMENT = "{number}번은 광고라 누르지 않습니다. 목표에 맞는 다른 요소나 자리를 고르세요."
+# 광고로 보는 요소의 이름. 다른 낱말에 붙어 있지 않은 "광고", "스폰서", "Sponsored", "Advertisement",
+# 그리고 이름 전체가 "AD"인 것. 카카오톡처럼 목록이 UI 자동화로 드러나지 않는 프로그램에서는 광고만
+# 이름이 있는 요소로 보여, 작은 모델이 그것을 눌러 브라우저를 열곤 했습니다.
+_AD_NAME = re.compile(
+    r"(?<![가-힣A-Za-z])(광고|스폰서|sponsored|advertisement)(?![가-힣A-Za-z])|^\s*ad\s*$",
+    re.IGNORECASE,
+)
 _ELEMENT_DISABLED = "{number}번 요소는 지금 쓸 수 없습니다."
 _POINT_OUTSIDE = "그림의 밖({x}, {y})을 가리켰습니다."
 _BAD_KEYS = "누를 수 없는 키입니다: {keys}"
@@ -134,6 +155,7 @@ class ScreenOperation:
     @param app_name: 다룬 프로그램의 이름. 모르면 None
     @param window_title: 다룬 창의 제목. 모르면 None
     @param rect: 마지막으로 찍은 자리. 찍지 못했으면 None
+    @param performed: 실제로 한 동작의 수. 거르거나 하지 않은 동작은 넣지 않습니다.
     """
 
     succeeded: bool
@@ -142,6 +164,7 @@ class ScreenOperation:
     app_name: str | None = None
     window_title: str | None = None
     rect: ScreenRect | None = None
+    performed: int = 0
 
 
 @dataclass(frozen=True)
@@ -151,15 +174,22 @@ class _Planned:
 
     @param action: 무엇을 하는지 사람이 읽는 말
     @param arguments: 호스트 에이전트에 보낼 인자. 기다리기만 하면 None
+    @param times: 같은 동작을 연달아 할 횟수
     """
 
     action: str
     arguments: InputActArguments | None
+    times: int = 1
+
+
+def is_ad(element: ScreenElement) -> bool:
+    """이름으로 보아 광고인 요소인지 봅니다. 화면 조작은 광고를 보이지도 누르지도 않습니다."""
+    return bool(_AD_NAME.search(element.name))
 
 
 def to_view(shot: ScreenShot) -> ScreenView:
     """
-    찍은 화면을 모델에 보일 모양으로 옮깁니다.
+    찍은 화면을 모델에 보일 모양으로 옮깁니다. 광고인 요소는 빼고 보입니다.
 
     @param shot: 찍은 화면
     """
@@ -172,6 +202,7 @@ def to_view(shot: ScreenShot) -> ScreenView:
             is_enabled=element.is_enabled,
         )
         for element in data.elements
+        if not is_ad(element)
     )
     return ScreenView(
         storage_key=shot.storage_key,
@@ -218,6 +249,8 @@ def _aim(step: ScreenStep, shot: ScreenShot) -> tuple[ScreenPoint | None, str | 
     """모델이 가리킨 곳을 화면 위의 자리와, 사람이 읽는 말로 옮깁니다. 가리키지 않았으면 둘 다 None."""
     if step.element is not None:
         element = _find_element(step.element, shot)
+        if is_ad(element):
+            raise _StepRefusedError(_AD_ELEMENT.format(number=element.number))
         if not element.is_enabled:
             raise _StepRefusedError(_ELEMENT_DISABLED.format(number=element.number))
         target = _ELEMENT_TARGET.format(
@@ -228,6 +261,29 @@ def _aim(step: ScreenStep, shot: ScreenShot) -> tuple[ScreenPoint | None, str | 
         point = to_screen_point(step.x, step.y, shot)
         return point, _POINT_TARGET.format(x=step.x, y=step.y)
     return None, None
+
+
+def _refused_action(step: ScreenStep) -> str:
+    """거른 동작을 모델에 돌려줄 말로 적습니다(예: "7번 요소에 click")."""
+    if step.element is not None:
+        return f"{step.element}번 요소에 {step.kind.value}"
+    if step.x is not None:
+        return f"그림의 ({step.x}, {step.y})에 {step.kind.value}"
+    return step.kind.value
+
+
+def _presses_again(step: ScreenStep, repeated: tuple[ScreenStep, int]) -> bool:
+    """
+    바로 앞에서 연달아 누른 곳을 또 누르려는 것인지 봅니다.
+
+    한 번에 누를 수 있는 최대 횟수를 채운 뒤에 이어 누르는 것(예: 50번 = 30번 + 20번)은 막지 않습니다.
+    """
+    before, times = repeated
+    if step.kind is not StepKind.CLICK or times >= CLICK_TIMES_MAX:
+        return False
+    if step.element is not None:
+        return step.element == before.element
+    return step.x is not None and (step.x, step.y) == (before.x, before.y)
 
 
 def plan_step(step: ScreenStep, shot: ScreenShot) -> _Planned:
@@ -268,9 +324,13 @@ def plan_step(step: ScreenStep, shot: ScreenShot) -> _Planned:
             return _Planned(action=action, arguments=arguments)
         if point is None or target is None:
             raise _StepRefusedError(_BAD_ACTION)
-        action = _POINTER_ACTION.format(target=target, verb=_POINTER_VERBS[kind])
+        verb = _POINTER_VERBS[kind]
+        if step.times > 1:
+            action = _REPEATED_ACTION.format(target=target, times=step.times, verb=verb)
+        else:
+            action = _POINTER_ACTION.format(target=target, verb=verb)
         arguments = InputActArguments(kind=input_kind, point=point, bounds=bounds)
-        return _Planned(action=action, arguments=arguments)
+        return _Planned(action=action, arguments=arguments, times=step.times)
     except ValidationError as error:
         if kind is StepKind.PRESS_KEYS:
             raise _StepRefusedError(_BAD_KEYS.format(keys="+".join(step.keys))) from error
@@ -286,23 +346,26 @@ class ScreenOperationService:
         screen: ScreenService,
         host: HostControlService,
         settings: ScreenSettings,
+        marks: OperatingMarkService | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """
         @param screen: 화면을 찍고 모델을 내주는 서비스
         @param host: 호스트 에이전트에 명령을 보내는 서비스
         @param settings: 화면 보기와 화면 조작의 한도
+        @param marks: 조작 중인 창의 표시. 주면 조작하는 동안 그 창에 "조작 중" 표시를 그리고 끝나면 지웁니다.
         @param sleep: 화면이 바뀌기를 기다리는 함수(테스트에서 바꿔 끼움)
         """
         self._screen = screen
         self._host = host
         self._settings = settings
+        self._marks = marks
         self._sleep = sleep
         self._blocked = frozenset(app_key(name) for name in settings.blocked_apps)
 
     async def operate(self, goal: str, app: str | None = None) -> ScreenOperation:
         """
-        목표를 이룰 때까지 화면을 보며 한 동작씩 수행합니다.
+        목표를 이룰 때까지 화면을 보며 한 동작씩 수행합니다. 하는 동안 그 창에 "조작 중" 표시를 그립니다.
 
         @param goal: 이룰 목표
         @param app: 다룰 프로그램의 이름. 주면 그 창을 먼저 맨 앞으로 가져옵니다. 없으면 지금 맨 앞의 창
@@ -310,11 +373,30 @@ class ScreenOperationService:
         @raises ScreenError: 화면을 볼 모델이 없거나, 다룰 프로그램을 앞으로 가져오지 못했거나, 첫 화면을
             찍지 못했거나, 다루지 않는 프로그램일 때
         """
+        try:
+            return await self._operate(goal, app)
+        finally:
+            # 끝났거나 멈췄으면 표시를 바로 지웁니다. 끝난 뒤에 남아 있으면 아직 조작하는 줄로 보입니다.
+            if self._marks is not None:
+                self._marks.clear()
+
+    def _mark(self, shot: ScreenShot) -> None:
+        """찍은 창에 "조작 중" 표시를 그립니다. 창이 움직였으면 새 자리로 옮깁니다."""
+        if self._marks is not None:
+            name = shot.data.app_name or shot.data.window_title or _UNKNOWN_APP
+            self._marks.hold(name, shot.data.rect)
+
+    async def _operate(self, goal: str, app: str | None) -> ScreenOperation:
+        """`operate`의 본문. 표시를 지우는 일은 부르는 쪽이 맡습니다."""
         # 1) 볼 수 있는 모델인지 먼저 봅니다(볼 수 없으면 아무것도 건드리지 않습니다).
         operator = await self._screen.operator()
         if app is not None:
             await self._bring_to_front(app)
         steps: list[PastStep] = []
+        # 바로 앞에서 연달아 누른 곳과 횟수. 작은 모델이 늘어선 글자를 세지 못해 같은 곳을 또 누르곤 합니다.
+        repeated: tuple[ScreenStep, int] | None = None
+        # 이어서 거른 동작의 수. 작은 모델은 쓸 수 없는 요소를 가끔 고르므로 한 번은 다시 고르게 합니다.
+        refusals = 0
         first: ScreenShot | None = None
         last: ScreenShot | None = None
 
@@ -329,6 +411,7 @@ class ScreenOperationService:
                 app_name=first.data.app_name if first else None,
                 window_title=shown.data.window_title if shown else None,
                 rect=shown.data.rect if shown else None,
+                performed=sum(1 for step in steps if step.result in _DONE_RESULTS),
             )
 
         for done in range(self._settings.max_actions):
@@ -351,6 +434,7 @@ class ScreenOperationService:
                     cause="다른 프로그램의 창이 앞에 옴",
                 )
             last = shot
+            self._mark(shot)
 
             # 3) 모델이 다음 동작 하나를 고릅니다.
             try:
@@ -373,21 +457,40 @@ class ScreenOperationService:
             if step.kind is StepKind.FAIL:
                 return stopped(step.note or _FAIL_WITHOUT_NOTE, cause="모델이 할 수 없다고 함")
 
-            # 4) 수행합니다. 하지 못하면 거기서 멈춥니다.
+            # 4) 수행합니다. 거른 동작은 까닭을 알려 다시 고르게 하고, 이어서 거르면 멈춥니다.
             try:
                 planned = plan_step(step, shot)
             except _StepRefusedError as error:
-                return stopped(error.detail, cause=f"동작을 거름({step.kind}: {error.detail})")
+                refusals += 1
+                if refusals >= _MAX_REFUSALS_IN_A_ROW:
+                    return stopped(error.detail, cause=f"동작을 거름({step.kind}: {error.detail})")
+                result = _REFUSED_RESULT.format(detail=error.detail)
+                steps.append(PastStep(action=_refused_action(step), result=result))
+                continue
+            refusals = 0
+            if repeated is not None and _presses_again(step, repeated):
+                steps.append(
+                    PastStep(
+                        action=planned.action, result=_REPEAT_SKIPPED.format(times=repeated[1])
+                    )
+                )
+                repeated = None
+                await self._sleep(self._settings.settle_seconds)
+                continue
+            repeated = (step, planned.times) if planned.times > 1 else None
             if planned.arguments is None:
                 steps.append(PastStep(action=planned.action, result=_WAITED))
             else:
                 try:
-                    await self._host.run(
-                        COMMAND_INPUT_ACT,
-                        planned.arguments,
-                        InputActData,
-                        timeout_seconds=self._settings.action_timeout_seconds,
-                    )
+                    for order in range(planned.times):
+                        if order > 0:
+                            await self._sleep(_REPEAT_PAUSE_SECONDS)
+                        await self._host.run(
+                            COMMAND_INPUT_ACT,
+                            planned.arguments,
+                            InputActData,
+                            timeout_seconds=self._settings.action_timeout_seconds,
+                        )
                 except HostControlError as error:
                     return stopped(
                         _STEP_FAILED.format(action=planned.action, detail=error.detail),
@@ -398,9 +501,33 @@ class ScreenOperationService:
             # 5) 화면이 바뀌기를 기다립니다.
             await self._sleep(self._settings.settle_seconds)
 
+        # 6) 한도에 닿았습니다. 마지막 동작으로 목표를 이뤘는지 한 번만 더 봅니다(동작은 더 하지 않습니다).
+        #    이것이 없으면 열 번째 동작으로 목표를 이뤄도 확인할 차례가 없어 멈춘 것으로 알렸습니다.
+        note = await self._check_after_limit(operator, goal, steps, first)
+        if note is not None:
+            return stopped(note, cause="모델이 끝냄(한도에서 확인)", succeeded=True)
         return stopped(
             _LIMIT_REACHED.format(count=self._settings.max_actions), cause="동작 수의 한도"
         )
+
+    async def _check_after_limit(
+        self, operator: ScreenOperator, goal: str, steps: list[PastStep], first: ScreenShot | None
+    ) -> str | None:
+        """
+        동작 수의 한도에 닿은 뒤 화면을 한 번 더 찍어 모델에 목표를 이뤘는지 묻습니다.
+
+        @returns: 이뤘다고 하면 그림에서 확인한 결과, 아니거나 묻지 못했으면 None
+        """
+        try:
+            shot = await self._screen.shoot(long_side=operator.long_side, with_elements=True)
+            if first is not None and not _same_app(first, shot):
+                return None
+            step = await operator.decide(goal=goal, view=to_view(shot), past=steps, steps_left=0)
+        except (ScreenError, ScreenStepError, EngineError):
+            return None
+        if step.kind is StepKind.DONE:
+            return step.note or _DONE_WITHOUT_NOTE
+        return None
 
     async def _bring_to_front(self, app: str) -> None:
         """

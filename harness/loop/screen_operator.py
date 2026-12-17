@@ -30,6 +30,8 @@ _CONTROL_TEMPERATURE = 0.1
 # 모델이 도구를 부르지 않았거나 인자가 틀렸을 때 다시 물어보는 횟수.
 _FORMAT_RETRIES = 1
 SCROLL_AMOUNT_MAX = 10
+# 같은 자리를 한 번에 연달아 누를 수 있는 최대 횟수("1을 스무 번 눌러 줘").
+CLICK_TIMES_MAX = 30
 _KEY_SEPARATOR = "+"
 
 _GOAL_LINE = "[목표] {goal}"
@@ -45,6 +47,7 @@ _NO_PAST = "(아직 없습니다)"
 _PAST_LINE = "{order}) {action} → {result}"
 _PAST_SKIPPED = "(앞의 {count}개는 줄였습니다)"
 _STEPS_LEFT_LINE = "[남은 동작 수] {count}"
+_NO_STEPS_LEFT_LINE = "[남은 동작 수] 0 — 더 동작할 수 없습니다. 그림에서 목표를 이뤘는지 확인해 done이나 fail만 부릅니다."
 _RETRY_NOTICE = "[알림] 앞의 답은 쓸 수 없었습니다({reason}). 도구를 정확히 하나만 불러 주세요."
 
 _NO_CALL = "도구를 부르지 않았습니다"
@@ -92,7 +95,20 @@ def _tool(name: StepKind, description: str, properties: dict[str, Any]) -> ToolD
 
 # 화면 조작 모드에서 모델에 주는 도구. 순서를 바꾸지 않습니다(앞부분 재사용).
 SCREEN_ACTION_TOOLS: tuple[ToolDefinition, ...] = (
-    _tool(StepKind.CLICK, "요소나 자리를 마우스 왼쪽 버튼으로 한 번 누릅니다.", _TARGET_PROPERTIES),
+    _tool(
+        StepKind.CLICK,
+        "요소나 자리를 마우스 왼쪽 버튼으로 누릅니다. 같은 것을 여러 번 눌러야 하면 times에 횟수를 넣어 "
+        "한 번에 누릅니다.",
+        {
+            **_TARGET_PROPERTIES,
+            "times": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": CLICK_TIMES_MAX,
+                "description": "연달아 누를 횟수. 비우면 1",
+            },
+        },
+    ),
     _tool(StepKind.DOUBLE_CLICK, "요소나 자리를 두 번 눌러 엽니다.", _TARGET_PROPERTIES),
     _tool(
         StepKind.RIGHT_CLICK,
@@ -224,6 +240,7 @@ class ScreenStep:
     @param keys: 누를 키. 마지막 하나만 보통 키입니다.
     @param text: 적을 글
     @param note: done의 결과나 fail의 까닭
+    @param times: 누르기를 연달아 할 횟수(누르기에만 씀)
     """
 
     kind: StepKind
@@ -234,6 +251,7 @@ class ScreenStep:
     keys: tuple[str, ...] = ()
     text: str = ""
     note: str = ""
+    times: int = 1
 
 
 def _integer(arguments: Mapping[str, Any], field: str) -> int | None:
@@ -280,7 +298,10 @@ def parse_step(name: str, arguments: Mapping[str, Any]) -> ScreenStep:
 
     if kind in _POINTING_KINDS:
         element, x, y = _target(arguments, required=True)
-        return ScreenStep(kind=kind, element=element, x=x, y=y)
+        times = 1
+        if kind is StepKind.CLICK:
+            times = max(1, min(CLICK_TIMES_MAX, _integer(arguments, "times") or 1))
+        return ScreenStep(kind=kind, element=element, x=x, y=y, times=times)
     if kind is StepKind.SCROLL:
         element, x, y = _target(arguments, required=False)
         direction = str(arguments.get("direction") or "down").strip().lower()
@@ -344,7 +365,10 @@ def describe_view(
     for offset, step in enumerate(past):
         order = skipped + offset + 1
         lines.append(_PAST_LINE.format(order=order, action=step.action, result=step.result))
-    lines.append(_STEPS_LEFT_LINE.format(count=steps_left))
+    if steps_left > 0:
+        lines.append(_STEPS_LEFT_LINE.format(count=steps_left))
+    else:
+        lines.append(_NO_STEPS_LEFT_LINE)
     return "\n".join(lines)
 
 

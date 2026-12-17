@@ -4,6 +4,7 @@
 @module backend.app.services.operating_mark_service
 
 도구가 창을 다루면 그 창의 이름과 자리를 상태 스트림으로 보내고, 정해 둔 시간이 지나면 지웁니다.
+화면 조작처럼 오래 걸리는 동작은 하는 동안 표시를 붙잡아 두고(`hold`), 끝나면 바로 지웁니다(`clear`).
 화면은 그 자리에 테두리와 "프라이데이 조작 중" 꼬리표를 그립니다. 자리는 모든 모니터를 잇는 하나의
 좌표계의 실제 화소이고, 화면의 좌표로 옮기는 일은 웹이 합니다.
 """
@@ -45,6 +46,21 @@ class OperatingMarkService:
         self._stop_clearing()
         self._stream.publish(EVENT_OPERATING, OperatingStatus(window=window), keep=True)
         self._clearing = asyncio.create_task(self._clear_later())
+
+    def hold(self, name: str, rect: ScreenRect) -> None:
+        """
+        지금 조작하고 있는 창을 화면에 알리고, 지울 때까지 둡니다. 창이 움직이면 다시 부릅니다.
+
+        @param name: 창을 가진 프로그램의 이름
+        @param rect: 창의 자리(실제 화소)
+        """
+        if self._hold_seconds <= 0:
+            return
+        window = OperatingWindow(
+            name=name, left=rect.left, top=rect.top, width=rect.width, height=rect.height
+        )
+        self._stop_clearing()
+        self._stream.publish(EVENT_OPERATING, OperatingStatus(window=window), keep=True)
 
     def clear(self) -> None:
         """표시를 바로 지웁니다."""

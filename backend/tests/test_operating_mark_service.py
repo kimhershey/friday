@@ -125,3 +125,35 @@ async def test_closing_stops_the_pending_clear() -> None:
     # 기다리던 일이 남아 있지 않아야 백엔드가 바로 내려갑니다.
     pending = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
     assert pending == []
+
+
+async def test_a_held_window_stays_until_it_is_cleared() -> None:
+    stream = StatusStreamService()
+    mark = OperatingMarkService(stream=stream, hold_seconds=0.05)
+    watcher = _Watcher(stream)
+    await watcher.next()
+
+    mark.hold("CalculatorApp.exe", _RECT)
+    held = await watcher.next()
+    # 정해 둔 시간이 지나도 지우지 않습니다(화면 조작은 그보다 오래 걸립니다).
+    await asyncio.sleep(0.15)
+    mark.clear()
+    cleared = await watcher.next()
+    await watcher.aclose()
+
+    assert held.window is not None and held.window.name == "CalculatorApp.exe"
+    assert cleared.window is None
+
+
+async def test_holding_does_nothing_when_marks_are_turned_off() -> None:
+    stream = StatusStreamService()
+    mark = OperatingMarkService(stream=stream, hold_seconds=0)
+    watcher = _Watcher(stream)
+    await watcher.next()
+
+    mark.hold("CalculatorApp.exe", _RECT)
+    mark.clear()
+    after = await watcher.next()
+    await watcher.aclose()
+
+    assert after.window is None

@@ -14,6 +14,7 @@ from harness.engines.ports import EngineEvent, Finished, FinishReason, ToolCallD
 from harness.engines.profile import ImageInput, InputKind, ModelProfile, ToolDelivery
 from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.loop.screen_operator import (
+    CLICK_TIMES_MAX,
     SCREEN_ACTION_TOOLS,
     ElementLine,
     PastStep,
@@ -94,6 +95,27 @@ def test_number_that_is_not_a_number_is_refused() -> None:
         parse_step("click", {"element": "저장"})
     with pytest.raises(ScreenStepError, match="element"):
         parse_step("click", {"element": True})
+
+
+def test_a_click_can_be_repeated_up_to_the_limit() -> None:
+    assert parse_step("click", {"element": 1, "times": 20}).times == 20
+    assert parse_step("click", {"element": 1, "times": 500}).times == CLICK_TIMES_MAX
+    assert parse_step("click", {"element": 1, "times": 0}).times == 1
+    assert parse_step("click", {"element": 1}).times == 1
+    # 연달아 하는 것은 누르기뿐입니다.
+    assert parse_step("double_click", {"element": 1, "times": 5}).times == 1
+
+
+def test_the_click_tool_offers_a_count() -> None:
+    click = next(tool for tool in SCREEN_ACTION_TOOLS if tool.name == "click")
+
+    assert click.parameters["properties"]["times"]["maximum"] == CLICK_TIMES_MAX
+
+
+def test_view_says_no_more_actions_are_left_when_none_are() -> None:
+    text = describe_view(goal="저장한다", view=_VIEW, past=[], skipped=0, steps_left=0)
+
+    assert text.split("\n")[-1].startswith("[남은 동작 수] 0 — 더 동작할 수 없습니다.")
 
 
 def test_scroll_defaults_to_three_notches_down_without_a_target() -> None:

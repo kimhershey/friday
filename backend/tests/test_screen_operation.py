@@ -21,6 +21,7 @@ from backend.app.services.host_control_service import HostControlService
 from backend.app.services.screen_operation_service import (
     ScreenOperation,
     ScreenOperationService,
+    is_ad,
 )
 from backend.app.services.screen_service import ScreenError, ScreenService
 from backend.app.tools.base import ToolContext, ToolError
@@ -191,6 +192,19 @@ class _Host:
             await self.link.send(KIND_CONTROL_RESULT, result, reply_to=request.id)
 
 
+class _Marks:
+    """조작 중인 창의 표시를 그리고 지운 차례를 적는 가짜."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    def hold(self, name: str, rect: ScreenRect) -> None:
+        self.events.append(f"표시:{name}")
+
+    def clear(self) -> None:
+        self.events.append("지움")
+
+
 class _Kit:
     """화면 조작 서비스와 도구, 그리고 그것이 기대는 가짜들."""
 
@@ -201,8 +215,10 @@ class _Kit:
         *scripts: Script,
         can_see: bool = True,
         max_actions: int = 10,
+        events: list[str] | None = None,
     ) -> None:
         self.engine = ScriptedEngine(_profile(can_see=can_see), list(scripts))
+        self.marks = _Marks(events if events is not None else [])
         self.settings = ScreenSettings(_env_file=None, max_actions=max_actions, settle_seconds=0.5)
         self.waits: list[float] = []
         screen = ScreenService(
@@ -212,7 +228,11 @@ class _Kit:
             settings=self.settings,
         )
         self.service = ScreenOperationService(
-            screen=screen, host=control, settings=self.settings, sleep=self._sleep
+            screen=screen,
+            host=control,
+            settings=self.settings,
+            marks=self.marks,  # type: ignore[arg-type]
+            sleep=self._sleep,
         )
         self.tool = OperateScreenTool(
             operation=self.service, max_actions=max_actions, timeout_seconds=300.0
@@ -373,17 +393,37 @@ async def test_the_model_can_give_up(
         (_act("press_keys", keys="s+ctrl"), "누를 수 없는 키입니다: s+ctrl"),
     ],
 )
-async def test_a_step_that_cannot_be_done_stops_before_any_input(
+async def test_a_step_that_cannot_be_done_twice_in_a_row_stops_before_any_input(
     control: HostControlService, host: _Host, tmp_path: Path, script: Script, expected: str
 ) -> None:
-    kit = _Kit(control, tmp_path, script, _act("done"))
+    kit = _Kit(control, tmp_path, script, script, _act("done"))
 
     operation = await _operate(kit)
 
     assert not operation.succeeded
     assert operation.summary == expected
     assert host.inputs == []
-    assert len(kit.engine.requests) == 1
+    assert len(kit.engine.requests) == 2
+    # 처음 거른 동작은 까닭과 함께 모델에 돌려주어 다시 고르게 합니다.
+    assert f"하지 않았습니다: {expected}" in kit.asked(1)
+
+
+async def test_after_one_refused_step_the_model_can_choose_again(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(
+        control,
+        tmp_path,
+        _act("click", element=2),
+        _act("click", element=1),
+        _act("done", summary="저장됐습니다."),
+    )
+
+    operation = await _operate(kit)
+
+    assert operation.succeeded
+    assert len(host.inputs) == 1
+    assert operation.steps[0].result.startswith("하지 않았습니다: 2번 요소는")
 
 
 async def test_a_refused_input_stops_and_reports_how_far_it_got(
@@ -525,6 +565,8 @@ def test_both_screen_tools_are_registered_last() -> None:
     names = [tool.spec.name for tool in registry.all()]
 
     assert names[-2:] == ["look_at_screen", "operate_screen"]
+    # 브리핑 도구는 다른 내장 도구와 함께 있습니다.
+    assert {"get_briefing", "set_briefing_place"} <= set(names)
 
 
 async def test_the_approval_shows_the_goal_and_what_will_be_touched(
@@ -550,7 +592,7 @@ async def test_the_tool_needs_a_goal(control: HostControlService, tmp_path: Path
         await kit.tool.summarize({})
 
 
-async def test_the_tool_reports_what_was_done_and_marks_the_window(
+async def test_the_tool_reports_what_was_done(
     control: HostControlService, host: _Host, tmp_path: Path
 ) -> None:
     kit = _Kit(control, tmp_path, _act("click", element=1), _act("done", summary="저장됐습니다."))
@@ -566,14 +608,15 @@ async def test_the_tool_reports_what_was_done_and_marks_the_window(
         "화면에서 읽은 내용입니다. 결과는 모델이 그림으로 본 것이니, 중요한 일이면 사용자에게 화면을 확인해 달라고 합니다.",
     ]
     assert output.summary == "제목 없음 - 메모장 창에서 동작 1번"
-    assert output.operated is not None
-    assert (output.operated.name, output.operated.rect) == ("Notepad.exe", _WINDOW)
+    # "조작 중" 표시는 조작하는 동안 서비스가 그리고 끝나면 지웁니다. 끝난 뒤에 다시 그리지 않습니다.
+    assert output.operated is None
+    assert kit.marks.events[-1] == "지움"
 
 
 async def test_the_tool_reports_a_stop_as_a_failure(
     control: HostControlService, host: _Host, tmp_path: Path
 ) -> None:
-    kit = _Kit(control, tmp_path, _act("click", element=9))
+    kit = _Kit(control, tmp_path, _act("click", element=9), _act("click", element=9))
 
     output = await asyncio.wait_for(kit.tool.run({"goal": "저장한다"}, _CONTEXT), timeout=5)
 
@@ -581,10 +624,11 @@ async def test_the_tool_reports_a_stop_as_a_failure(
     lines = output.text.split("\n")
     assert lines[0] == "[화면 조작: 멈춤] 창: 제목 없음 - 메모장"
     assert lines[1] == "멈춘 까닭: 화면 요소에 9번이 없습니다."
-    assert lines[2] == "한 동작이 없습니다."
-    assert "다른 방법으로 이어서 하지 말고" in lines[3]
+    # 처음 거른 동작은 까닭과 함께 적지만, 실제로 한 동작으로 세지는 않습니다.
+    assert lines[2] == "한 동작(1번):"
+    assert lines[3].startswith("1) 9번 요소에 click → 하지 않았습니다: 화면 요소에 9번이 없습니다.")
+    assert "다른 방법으로 이어서 하지 말고" in lines[4]
     assert output.summary == "제목 없음 - 메모장 창에서 동작 0번을 하고 멈춤"
-    # 아무것도 건드리지 않았으면 조작 중이라는 표시를 그리지 않습니다.
     assert output.operated is None
 
 
@@ -646,3 +690,171 @@ async def test_the_tool_fails_plainly_when_no_model_can_see(
 
     with pytest.raises(ToolError, match="그림을 받지 못해"):
         await kit.tool.run({"goal": "저장한다"}, _CONTEXT)
+
+
+# ── 조작 중 표시 ──────────────────────────────────────────
+
+
+async def test_the_window_is_marked_while_it_is_operated_and_cleared_at_the_end(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    events = host.order
+    kit = _Kit(
+        control,
+        tmp_path,
+        _act("click", element=1),
+        _act("done", summary="저장됐습니다."),
+        events=events,
+    )
+
+    await _operate(kit)
+
+    marks = [index for index, event in enumerate(events) if event.startswith("표시:")]
+    first_input = events.index(COMMAND_INPUT_ACT)
+    # 첫 화면을 찍자마자, 누르기 전에 표시를 그리고, 동작마다 새 자리로 옮기고, 끝나면 바로 지웁니다.
+    assert marks[0] < first_input
+    assert len(marks) == 2
+    assert events[marks[0]] == "표시:Notepad.exe"
+    assert events[-1] == "지움"
+
+
+async def test_the_mark_is_cleared_even_when_the_work_cannot_start(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    host.shots = [_shot(app_name="chrome.exe", title="Chrome")]
+    kit = _Kit(control, tmp_path, _act("click", element=1))
+
+    with pytest.raises(ScreenError):
+        await _operate(kit)
+
+    assert kit.marks.events == ["지움"]
+
+
+# ── 연달아 누르기, 한도에서의 확인, 광고 ─────────────────────────
+
+
+async def test_one_step_can_press_the_same_button_many_times(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(
+        control,
+        tmp_path,
+        _act("click", element=1, times=3),
+        _act("done", summary="세 번 눌렀습니다."),
+    )
+
+    operation = await _operate(kit)
+
+    assert operation.succeeded
+    assert [step.action for step in operation.steps] == ['1번 단추 "저장": 3번 누름']
+    assert len(host.inputs) == 3
+    # 누르기 사이를 조금 띄워 두 번 누르기로 읽히지 않게 합니다.
+    assert kit.waits.count(0.12) == 2
+
+
+async def test_reaching_the_limit_still_asks_once_whether_the_goal_was_met(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    scripts = [
+        _act("click", element=1),
+        _act("click", element=1),
+        _act("done", summary="됐습니다."),
+    ]
+    kit = _Kit(control, tmp_path, *scripts, max_actions=2)
+
+    operation = await _operate(kit)
+
+    assert operation.succeeded
+    assert operation.summary == "됐습니다."
+    assert len(host.inputs) == 2
+    assert "더 동작할 수 없습니다" in kit.asked(2)
+
+
+async def test_after_the_limit_no_more_actions_are_taken(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    scripts = [_act("click", element=1) for _ in range(3)]
+    kit = _Kit(control, tmp_path, *scripts, max_actions=2)
+
+    operation = await _operate(kit)
+
+    assert not operation.succeeded
+    assert len(host.inputs) == 2
+
+
+_AD = ScreenElement(
+    number=4,
+    kind=ElementKind.LINK,
+    name="광고 클릭 한번으로 간편하게 일정을 잡아보세요",
+    rect=ScreenRect(left=300, top=700, width=300, height=40),
+)
+
+
+async def test_ads_are_not_shown_to_the_model_and_cannot_be_pressed(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    shot = _shot()
+    host.shots = [shot.model_copy(update={"elements": [*shot.elements, _AD]})]
+    kit = _Kit(control, tmp_path, _act("click", element=4), _act("click", element=4))
+
+    operation = await _operate(kit)
+
+    assert "광고" not in kit.asked(0)
+    assert not operation.succeeded
+    assert operation.summary.startswith("4번은 광고라 누르지 않습니다.")
+    assert host.inputs == []
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("MOMENT 광고", True),
+        ("광고 클릭 한번으로 간편하게", True),
+        ("Sponsored", True),
+        ("AD", True),
+        ("광고차단 설정", False),
+        ("ADD", False),
+        ("저장", False),
+    ],
+)
+def test_what_counts_as_an_ad(name: str, expected: bool) -> None:
+    element = _AD.model_copy(update={"name": name})
+
+    assert is_ad(element) is expected
+
+
+async def test_the_same_button_is_not_pressed_again_right_after_a_repeated_press(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(
+        control,
+        tmp_path,
+        _act("click", element=1, times=20),
+        _act("click", element=1, times=8),
+        _act("done", summary="스무 번 눌렀습니다."),
+    )
+
+    operation = await _operate(kit)
+
+    assert operation.succeeded
+    # 두 번째 누르기는 하지 않고, 왜 하지 않았는지 모델에 알립니다.
+    assert len(host.inputs) == 20
+    assert operation.steps[1].result.startswith("하지 않았습니다: 바로 앞에서 같은 곳을 이미 20번")
+    assert "하지 않았습니다" in kit.asked(2)
+
+
+async def test_pressing_more_than_the_most_at_once_goes_on_in_a_second_step(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    kit = _Kit(
+        control,
+        tmp_path,
+        _act("click", element=1, times=30),
+        _act("click", element=1, times=20),
+        _act("done", summary="쉰 번 눌렀습니다."),
+    )
+
+    operation = await _operate(kit)
+
+    assert operation.succeeded
+    assert len(host.inputs) == 50

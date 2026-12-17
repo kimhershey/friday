@@ -511,7 +511,10 @@ def create_app(
         settings=settings.screen,
     )
     screen_operation_service = ScreenOperationService(
-        screen=screen_service, host=host_control_service, settings=settings.screen
+        screen=screen_service,
+        host=host_control_service,
+        settings=settings.screen,
+        marks=operating_mark_service,
     )
     screen_tools = create_screen_tools(
         screen=screen_service, operation=screen_operation_service, settings=settings.screen

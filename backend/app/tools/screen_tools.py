@@ -10,7 +10,6 @@ from backend.app.services.screen_operation_service import ScreenOperation, Scree
 from backend.app.services.screen_service import ScreenError, ScreenService
 from backend.app.tools.base import (
     ActionSummary,
-    OperatedWindow,
     Tool,
     ToolContext,
     ToolError,
@@ -204,6 +203,7 @@ def _app(arguments: dict[str, Any]) -> str | None:
 def _operation_output(operation: ScreenOperation) -> ToolOutput:
     """화면 조작의 결과를 모델에 돌려줄 글과 활동 기록의 요약으로 옮깁니다."""
     window = operation.window_title or operation.app_name or _UNKNOWN_WINDOW
+    # 목록에는 거른 동작도 까닭과 함께 적고, 요약에는 실제로 한 동작만 셉니다.
     count = len(operation.steps)
 
     # 1) 머리말과 결과.
@@ -227,14 +227,10 @@ def _operation_output(operation: ScreenOperation) -> ToolOutput:
         lines.append(_STEP_LINE.format(order=order, action=step.action, result=step.result))
     lines.append(_UNVERIFIED_NOTE if operation.succeeded else _STOP_NOTE)
 
-    # 3) 다룬 창에 조작 중이라는 표시를 그리게 합니다.
-    operated = None
-    if operation.rect is not None and count > 0:
-        operated = OperatedWindow(name=operation.app_name or window, rect=operation.rect)
+    # "조작 중" 표시는 화면 조작 서비스가 조작하는 동안 그리고 끝나면 지웁니다. 끝난 뒤에 다시 그리지 않습니다.
     summary_form = _DONE_SUMMARY if operation.succeeded else _STOPPED_SUMMARY
     return ToolOutput(
         text="\n".join(lines),
         is_error=not operation.succeeded,
-        summary=summary_form.format(window=window, count=count),
-        operated=operated,
+        summary=summary_form.format(window=window, count=operation.performed),
     )
