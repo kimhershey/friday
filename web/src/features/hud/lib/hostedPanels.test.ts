@@ -14,6 +14,7 @@ import {
   parseOpenWindow,
   parseStackHeight,
   resizeRoom,
+  secondaryFrameSize,
 } from "@/features/hud/lib/hostedPanels";
 
 const SCREEN = { width: 2560, height: 1392 };
@@ -91,6 +92,42 @@ describe("resizeRoom", () => {
   it("keeps a window at its first place inside the margins and below the panels above", () => {
     expect(resizeRoom(screen, true, 0)).toEqual({ width: 1872, height: 932 });
     expect(resizeRoom(screen, true, 300)).toEqual({ width: 1872, height: 632 });
+  });
+});
+
+describe("secondaryFrameSize", () => {
+  it("보조 모니터의 판은 한 화면에 그리던 때의 너비로 뜨고, 높이는 위아래 여백을 뺀 데까지다", () => {
+    const screen = { width: 1920, height: 1040 };
+
+    expect(secondaryFrameSize("side_jobs", screen)).toEqual({ width: 480, maxHeight: 932 });
+    expect(secondaryFrameSize("side_activity", screen)).toEqual({ width: 576, maxHeight: 932 });
+  });
+
+  it("좁은 모니터에서는 두 판이 겹치지 않게 화면의 반까지만 차지한다", () => {
+    const narrow = { width: 1000, height: 700 };
+
+    expect(secondaryFrameSize("side_jobs", narrow).width).toBe(464);
+    expect(secondaryFrameSize("side_activity", narrow).width).toBe(464);
+  });
+
+  it("아주 작은 모니터에서도 가장 작은 크기 아래로 줄지 않는다", () => {
+    expect(secondaryFrameSize("side_jobs", { width: 300, height: 150 })).toEqual({
+      width: 200,
+      maxHeight: 120,
+    });
+  });
+});
+
+describe("PANEL_HOMES의 보조 모니터 판", () => {
+  it("작업 판은 왼쪽 위에, 활동 기록 판은 오른쪽 위에 놓이고 주 모니터의 쌓음과 섞이지 않는다", () => {
+    expect(PANEL_HOMES.side_jobs).toEqual({ align: "left", x: 24, y: 84, stack: "side_left", order: 0 });
+    expect(PANEL_HOMES.side_activity).toEqual({
+      align: "right",
+      x: 24,
+      y: 84,
+      stack: "side_right",
+      order: 0,
+    });
   });
 });
 

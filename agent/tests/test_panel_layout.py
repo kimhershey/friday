@@ -198,6 +198,43 @@ def test_windows_in_one_stack_follow_each_other_downward() -> None:
     assert rects["panel-recent"].top == 42 + 300 + round(STACK_GAP * 1.5)
 
 
+def test_a_window_with_a_home_of_its_own_is_measured_on_that_monitor() -> None:
+    # 보조 모니터의 판은 보조 모니터에서, 그 모니터의 배율로 처음 자리를 잽니다.
+    frames = {
+        "panel-system": _frame(
+            "system", home=PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="left")
+        ),
+        "panel-side_jobs": _frame(
+            "side_jobs", home=PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="side_left")
+        ),
+        "panel-side_activity": _frame(
+            "side_activity", home=PanelHome(align=HomeAlign.RIGHT, x=24, y=84, stack="side_right")
+        ),
+    }
+    homes = {"panel-side_jobs": _LEFT, "panel-side_activity": _LEFT}
+
+    spots = place_panels(frames, _MAIN, _area_at, homes=homes)
+
+    assert spots["panel-system"].rect == ScreenRect(left=36, top=126, width=450, height=300)
+    assert spots["panel-side_jobs"].rect == ScreenRect(left=-1056, top=84, width=300, height=200)
+    assert spots["panel-side_jobs"].scale == 1.0
+    assert spots["panel-side_activity"].rect == ScreenRect(left=-324, top=84, width=300, height=200)
+
+
+def test_stacks_of_the_same_name_on_two_monitors_do_not_push_each_other() -> None:
+    home = PanelHome(align=HomeAlign.LEFT, x=24, y=84, stack="left")
+    frames = {
+        "panel-system": _frame("system", home=home),
+        "panel-other": _frame("other", home=home),
+    }
+
+    rects = layout_panels(frames, _MAIN, _area_at, homes={"panel-other": _LEFT})
+
+    # 다른 모니터의 같은 이름의 쌓음에 밀려 내려가지 않습니다.
+    assert rects["panel-system"].top == 126
+    assert rects["panel-other"].top == 84
+
+
 def test_an_empty_window_is_not_shown_and_leaves_no_gap_in_its_stack() -> None:
     frames = {
         "panel-system": _frame(

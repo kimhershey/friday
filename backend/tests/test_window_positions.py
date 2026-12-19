@@ -25,6 +25,7 @@ from shared.domain.display import (
     PANEL_WINDOW_IDS,
     PLACED_WINDOW_NAMES,
     SHAPED_WINDOW_NAMES,
+    SIDE_PANEL_WINDOW_IDS,
     FeatureWindow,
 )
 from shared.protocol.service_token import build_authorization_value
@@ -182,7 +183,9 @@ async def test_window_positions_need_the_web_token(app: FastAPI) -> None:
 
 def test_every_panel_but_the_shared_one_can_be_placed() -> None:
     # float 창은 그 안에 보이는 메뉴나 기능 창의 이름으로 기억합니다.
-    assert FLOATING_WINDOW_NAMES | (set(PANEL_WINDOW_IDS) - {"float"}) == PLACED_WINDOW_NAMES
+    # 보조 모니터의 판(작업, 활동 기록)도 저마다 창이라 자리를 기억합니다.
+    panels = (set(PANEL_WINDOW_IDS) - {"float"}) | set(SIDE_PANEL_WINDOW_IDS)
+    assert FLOATING_WINDOW_NAMES | panels == PLACED_WINDOW_NAMES
 
 
 async def test_a_window_on_a_monitor_to_the_left_keeps_its_negative_place(
@@ -257,6 +260,7 @@ async def test_broken_stored_separate_places_are_ignored(
 
 def test_panels_with_a_title_bar_and_floating_windows_can_be_shaped() -> None:
     assert {"system", "recent", "chat", "menu", "settings"} <= SHAPED_WINDOW_NAMES
+    assert set(SIDE_PANEL_WINDOW_IDS) <= SHAPED_WINDOW_NAMES
     # 단추 줄, 알림 판, 첫 설정 화면은 내용만큼만 차지합니다.
     assert SHAPED_WINDOW_NAMES.isdisjoint({"dock", "notices", "setup", "float"})
 

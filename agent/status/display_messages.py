@@ -25,6 +25,7 @@ _SCREEN_OF_KIND: dict[WindowKind, str] = {
     WindowKind.VEIL: "overlay",
     # 보조 모니터의 화면은 프라이데이 화면과 같은 것을 읽고 다루므로 같은 화면 토큰을 씁니다.
     WindowKind.SIDE: "main",
+    WindowKind.SIDE_MARK: "main",
     # 판의 창도 프라이데이 화면을 나눠 그린 것이라 같은 화면 토큰을 씁니다.
     WindowKind.PANEL: "main",
 }
@@ -36,6 +37,8 @@ _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     WindowKind.VEIL: "veil",
     # 고른 판과 조작 중인 창의 표시만 그립니다.
     WindowKind.SIDE: "side",
+    # 조작 중인 창의 표시만 그립니다. 보조 모니터의 판은 판의 창이 따로 그립니다.
+    WindowKind.SIDE_MARK: "sidemark",
     # 판 하나만 그립니다. 어느 판인지는 주소의 `id`로 알립니다.
     WindowKind.PANEL: "panel",
 }
@@ -47,7 +50,7 @@ def panel_key(panel_id: str) -> str:
     """
     판의 이름으로 창의 이름을 만듭니다.
 
-    @param panel_id: 판의 이름(shared.domain.display.PANEL_WINDOW_IDS)
+    @param panel_id: 판의 이름(shared.domain.display의 PANEL_WINDOW_IDS, SIDE_PANEL_WINDOW_IDS)
     @returns: 창의 이름
     """
     return f"{PANEL_KEY_PREFIX}{panel_id}"

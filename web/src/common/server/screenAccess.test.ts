@@ -163,6 +163,7 @@ describe("screenPathOf", () => {
   it("그 화면에 있는 보기만 주소에 싣습니다", () => {
     expect(screenPathOf("main", "window")).toBe("/?view=window");
     expect(screenPathOf("main", "side")).toBe("/?view=side");
+    expect(screenPathOf("main", "sidemark")).toBe("/?view=sidemark");
     expect(screenPathOf("overlay", "veil")).toBe("/overlay?view=veil");
   });
 
@@ -171,6 +172,7 @@ describe("screenPathOf", () => {
     expect(screenPathOf("main", "veil")).toBe("/");
     expect(screenPathOf("overlay", "window")).toBe("/overlay");
     expect(screenPathOf("overlay", "side")).toBe("/overlay");
+    expect(screenPathOf("overlay", "sidemark")).toBe("/overlay");
     expect(screenPathOf("overlay", "//example.com")).toBe("/overlay");
   });
 

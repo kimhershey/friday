@@ -6,12 +6,13 @@
  * 처음 자리는 한 화면에 그리던 때의 자리(시안 Shell)와 같습니다. 왼쪽에는 시스템 판, 최근 수행 판, 대화 판이
  * 위에서 아래로, 오른쪽에는 단추 줄, 알림과 승인, 메뉴와 기능 창이 위에서 아래로 쌓입니다.
  * 쌓음에 든 창은 창을 띄운 쪽(호스트 에이전트)이 서로 가리지 않게 차례로 놓습니다.
+ * 보조 모니터의 작업 판과 활동 기록 판은 보조 모니터의 왼쪽 위와 오른쪽 위에 놓입니다(UI-11).
  */
 
 import type { ScreenArea } from "@/common/hooks/useAvailableScreen";
 import type { FrameSize } from "@/common/lib/frameResize";
 import type { HostHome } from "@/common/lib/hostWindow";
-import type { PanelId } from "@/common/lib/screenView";
+import type { PanelId, SidePanelId } from "@/common/lib/screenView";
 import { FEATURE_WINDOWS, type OpenWindow } from "@/features/hud/types/windows";
 
 /** 화면의 가장자리에서 띄우는 거리(시안 Shell: 옆 24px, 위 84px, 아래 24px). */
@@ -25,6 +26,15 @@ export const STACK_GAP = 14;
 export const SIDE_PANEL_WIDTH = 250;
 export const CHAT_WIDTH = 380;
 export const NOTICES_WIDTH = 536;
+
+/** 보조 모니터의 작업 판과 활동 기록 판의 너비(한 화면에 그리던 때와 같음). */
+const SECONDARY_PANEL_WIDTHS: Readonly<Record<SidePanelId, number>> = {
+  side_jobs: 480,
+  side_activity: 576,
+};
+
+/** 보조 모니터의 두 판이 처음 자리에서 서로 겹치지 않게, 화면의 반에서 빼는 폭(옆 여백 24px과 가운데 틈의 반). */
+const SECONDARY_HALF_CLEARANCE = 36;
 
 /** 넓혀 본 대화 판의 너비 한도와, 가운데 마크를 가리지 않게 화면의 반에서 빼는 폭. */
 const CHAT_EXPANDED_MAX_WIDTH = 640;
@@ -47,6 +57,9 @@ export const PANEL_HOMES: Readonly<Record<PanelId, HostHome>> = {
   notices: { align: "right", x: EDGE, y: TOP, stack: "right", order: 1 },
   float: { align: "right", x: EDGE, y: TOP, stack: "right", order: 2 },
   setup: { align: "left", x: 0, y: 0, stack: null, order: 0 },
+  // 보조 모니터의 판: 처음 자리는 창을 띄운 쪽이 보조 모니터에서 잽니다.
+  side_jobs: { align: "left", x: EDGE, y: TOP, stack: "side_left", order: 0 },
+  side_activity: { align: "right", x: EDGE, y: TOP, stack: "side_right", order: 0 },
 };
 
 export type ChatFrameInputs = {
@@ -84,6 +97,27 @@ export function chatFrameSize(inputs: ChatFrameInputs): ChatFrameSize {
   // 넓혀 보기: 가운데 마크를 가리지 않는 폭까지 넓히고, 남는 높이를 다 씁니다.
   const widest = Math.max(CHAT_WIDTH, Math.floor(screen.width / 2) - MARK_CLEARANCE);
   return { width: Math.min(CHAT_EXPANDED_MAX_WIDTH, widest), height: maxHeight, maxHeight };
+}
+
+export type SecondaryFrameSize = {
+  /** 처음 너비 */
+  width: number;
+  /** 높이의 한도. 넘치면 판의 내용을 안에서 굴립니다. */
+  maxHeight: number;
+};
+
+/**
+ * 보조 모니터의 판의 창이 처음에 차지할 크기를 정합니다. 한 화면에 그리던 때와 같은 크기입니다.
+ * @param {SidePanelId} panelId - 작업 판이나 활동 기록 판
+ * @param {ScreenArea} screen - 창이 놓인 모니터에서 쓸 수 있는 자리
+ * @returns {SecondaryFrameSize} 너비와 높이의 한도
+ */
+export function secondaryFrameSize(panelId: SidePanelId, screen: ScreenArea): SecondaryFrameSize {
+  // 좁은 모니터에서는 두 판이 겹치지 않게 화면의 반까지만 차지합니다.
+  const half = Math.floor(screen.width / 2) - SECONDARY_HALF_CLEARANCE;
+  const width = Math.max(SIDE_PANEL_MIN_SIZE.width, Math.min(SECONDARY_PANEL_WIDTHS[panelId], half));
+  const maxHeight = Math.max(SIDE_PANEL_MIN_SIZE.height, screen.height - TOP - EDGE);
+  return { width, maxHeight };
 }
 
 /**

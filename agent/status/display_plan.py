@@ -11,6 +11,8 @@
 - 화면을 독점하는 프로그램이 앞에 있으면, 최소화·음성 모드에서는 막과 마크를 띄우지 않습니다.
 - 판마다 창을 따로 띄울 때(UX-01~03)는 프라이데이 화면 대신 판의 창들을 둡니다. 판의 창은 최대화 모드에서만
   보이고, 주 모니터의 상태 표시 화면이 최대화 모드 내내 마크를 그립니다(막은 호출된 동안에만 화면이 그림).
+- 판마다 창을 따로 띄울 때는 보조 모니터의 판(작업, 활동 기록)도 저마다 판의 창으로 띄웁니다. 그래야 주 모니터의
+  판처럼 끌어 옮길 수 있습니다. 보조 모니터를 덮는 창에는 조작 중인 창의 표시만 남기고 입력을 받지 않게 합니다.
 - 판을 비켜 둔 동안(UX-01)에는 판의 창과 보조 모니터의 화면을 감추고 마크만 남깁니다. 프라이데이 화면 하나로
   그릴 때는 마크도 그 창이 그리므로 비켜 두지 않습니다.
 창은 감췄을 때도 목록에 둡니다. 미리 만들어 두어야 호출됐을 때 바로 보입니다.
@@ -23,6 +25,7 @@ from agent.status.display_messages import panel_key
 from agent.status.ports import DisplayWindow, WindowKind
 from shared.domain.display import (
     PANEL_WINDOW_IDS,
+    SIDE_PANEL_WINDOW_IDS,
     MarkMonitor,
     ScreenMode,
     SecondaryView,
@@ -131,14 +134,7 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
     # 2) 보조 모니터의 화면: 띄울 것을 골랐고 모니터가 더 있으면, 주 모니터 다음의 모니터에 둡니다.
     has_side_monitor = len(inputs.monitors) > _SIDE_MONITOR_INDEX
     if inputs.secondary is not SecondaryView.NONE and has_side_monitor:
-        windows.append(
-            DisplayWindow(
-                key=SIDE_WINDOW_KEY,
-                kind=WindowKind.SIDE,
-                rect=inputs.monitors[_SIDE_MONITOR_INDEX],
-                is_visible=shows_panels,
-            )
-        )
+        windows.extend(_side_windows(inputs, is_visible=shows_panels))
 
     # 3) 상태 표시 화면: 모니터마다 하나. 최대화 모드의 주 모니터는 프라이데이 화면이 대신 그립니다.
     #    판마다 창을 따로 띄울 때는 프라이데이 화면이 없으므로, 주 모니터의 상태 표시 화면을 최대화 모드
@@ -156,6 +152,43 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
             )
         )
     return tuple(windows)
+
+
+def _side_windows(inputs: DisplayInputs, *, is_visible: bool) -> list[DisplayWindow]:
+    """
+    보조 모니터에 둘 창을 정합니다. 보조 모니터가 있고 띄울 것을 골랐을 때만 부릅니다.
+
+    @param inputs: 모니터의 구성, 보조 모니터에 띄울 것, 판마다 창을 따로 띄울지
+    @param is_visible: 지금 보여야 하는지(최대화 모드이고 판을 비켜 두지 않았는지)
+    @returns: 보조 모니터를 덮는 창 하나와, 판마다 창을 따로 띄울 때의 판의 창들
+    """
+    side_monitor = inputs.monitors[_SIDE_MONITOR_INDEX]
+    # 한 화면에 그릴 때는 보조 모니터를 덮는 창이 판과 조작 중인 창의 표시를 함께 그립니다.
+    if not inputs.uses_panel_windows:
+        return [
+            DisplayWindow(
+                key=SIDE_WINDOW_KEY, kind=WindowKind.SIDE, rect=side_monitor, is_visible=is_visible
+            )
+        ]
+
+    # 판마다 창을 따로 띄울 때: 덮는 창에는 조작 중인 창의 표시만 남기고, 판은 저마다 창으로 띄웁니다.
+    # 판의 창의 자리는 내용을 듣고 정하므로, 여기서는 처음 자리를 재는 모니터(보조 모니터)만 알립니다.
+    windows = [
+        DisplayWindow(
+            key=SIDE_WINDOW_KEY, kind=WindowKind.SIDE_MARK, rect=side_monitor, is_visible=is_visible
+        )
+    ]
+    if inputs.secondary is SecondaryView.PANELS:
+        windows.extend(
+            DisplayWindow(
+                key=panel_key(panel_id),
+                kind=WindowKind.PANEL,
+                rect=side_monitor,
+                is_visible=is_visible,
+            )
+            for panel_id in SIDE_PANEL_WINDOW_IDS
+        )
+    return windows
 
 
 def arrange_monitors(

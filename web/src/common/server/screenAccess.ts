@@ -15,6 +15,7 @@ import {
   PANEL_ID_PARAM,
   PANEL_VIEW,
   SCREEN_VIEW_PARAM,
+  SIDE_MARK_VIEW,
   SIDE_VIEW,
   VEIL_VIEW,
   WINDOW_VIEW,
@@ -40,7 +41,7 @@ export const SCREEN_PATHS: Readonly<Record<ScreenKind, string>> = {
 
 /** 화면마다 창이 고를 수 있는 보기. 그 밖의 값은 화면의 주소에 싣지 않습니다. */
 export const SCREEN_VIEWS: Readonly<Record<ScreenKind, readonly string[]>> = {
-  main: [WINDOW_VIEW, SIDE_VIEW, PANEL_VIEW],
+  main: [WINDOW_VIEW, SIDE_VIEW, SIDE_MARK_VIEW, PANEL_VIEW],
   overlay: [VEIL_VIEW],
 };
 

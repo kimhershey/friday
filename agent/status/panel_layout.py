@@ -7,6 +7,7 @@
 알리면, 여기서 창의 자리와 크기(실제 화소)를 정합니다. 창을 만들고 옮기는 일은 창을 그리는 도구가 합니다.
 - 내용이 없다고 알린 창(너비나 높이가 0)은 띄우지 않습니다.
 - 옮긴 적이 없는 창은 처음 자리에 둡니다. 같은 쌓음에 든 창은 위에서 아래로 차례로 놓아 서로 가리지 않습니다.
+  처음 자리를 재는 모니터는 창마다 다를 수 있습니다(보조 모니터의 판은 보조 모니터에서 잼).
 - 옮긴 창은 기억해 둔 자리에 둡니다. 그 자리의 모니터가 없어졌으면 처음 자리로 돌아옵니다.
 - 화면의 길이는 CSS 화소로 오고, 창이 놓일 모니터의 배율을 곱해 실제 화소로 바꿉니다.
 """
@@ -351,6 +352,8 @@ def place_panels(
     home: MonitorArea,
     area_at: Callable[[int, int], MonitorArea | None],
     near_at: Callable[[int, int], MonitorArea | None] | None = None,
+    *,
+    homes: Mapping[str, MonitorArea] | None = None,
 ) -> dict[str, PanelSpot]:
     """
     창마다 놓을 자리와 크기를 정합니다.
@@ -360,8 +363,11 @@ def place_panels(
     @param area_at: 기억해 둔 자리가 놓인 모니터를 찾는 함수. 그 자리에 모니터가 없으면 None
     @param near_at: 그 자리에서 가장 가까운 모니터를 찾는 함수. 창의 왼쪽 위 귀퉁이만 화면 밖으로 나간
         창(왼쪽이나 위로 조금 넘긴 창)을 그 모니터의 창으로 보는 데 씁니다. 없으면 그런 창은 처음 자리로 갑니다.
+    @param homes: 창의 이름(key)마다 처음 자리를 재는 모니터. 여기에 없는 창은 `home`에서 잽니다
+        (보조 모니터의 판은 보조 모니터에서 잼).
     @returns: 띄울 창의 자리와 크기(실제 화소), 그 크기를 정한 배율. 내용이 없는 창은 들어 있지 않습니다.
     """
+    own_homes = {} if homes is None else homes
     spots: dict[str, PanelSpot] = {}
     homeless: dict[str, PanelFrame] = {}
 
@@ -381,24 +387,27 @@ def place_panels(
         )
 
     # 2) 옮기지 않은 창: 처음 자리에 놓습니다. 같은 쌓음의 창은 차례대로 아래로 이어 놓습니다.
-    next_top: dict[str, int] = {}
+    #    쌓음은 모니터마다 따로 셉니다(다른 모니터의 같은 이름의 쌓음과 섞이지 않게).
+    next_top: dict[tuple[int, int, str], int] = {}
     ordered = sorted(homeless.items(), key=lambda item: (item[1].home.order, item[0]))
     for key, frame in ordered:
-        width = _scaled(frame.width, home.scale)
-        height = _scaled(frame.height, home.scale)
-        left = _home_left(frame, home, width)
+        own_home = own_homes.get(key, home)
+        width = _scaled(frame.width, own_home.scale)
+        height = _scaled(frame.height, own_home.scale)
+        left = _home_left(frame, own_home, width)
         if frame.home.align is HomeAlign.CENTER:
-            top = home.rect.top + (home.rect.height - height) // 2
+            top = own_home.rect.top + (own_home.rect.height - height) // 2
         else:
-            top = home.rect.top + round(frame.home.y * home.scale)
+            top = own_home.rect.top + round(frame.home.y * own_home.scale)
         stack = frame.home.stack
+        stack_key = (own_home.rect.left, own_home.rect.top, stack or "")
         if stack is not None:
-            top = max(top, next_top.get(stack, top))
-        left, top = _fit_home(left, top, width, height, home)
+            top = max(top, next_top.get(stack_key, top))
+        left, top = _fit_home(left, top, width, height, own_home)
         if stack is not None:
-            next_top[stack] = top + height + round(STACK_GAP * home.scale)
+            next_top[stack_key] = top + height + round(STACK_GAP * own_home.scale)
         spots[key] = PanelSpot(
-            rect=ScreenRect(left=left, top=top, width=width, height=height), scale=home.scale
+            rect=ScreenRect(left=left, top=top, width=width, height=height), scale=own_home.scale
         )
     return spots
 
@@ -408,11 +417,13 @@ def layout_panels(
     home: MonitorArea,
     area_at: Callable[[int, int], MonitorArea | None],
     near_at: Callable[[int, int], MonitorArea | None] | None = None,
+    *,
+    homes: Mapping[str, MonitorArea] | None = None,
 ) -> dict[str, ScreenRect]:
     """
     창마다 놓을 자리와 크기만 정합니다. 받는 값은 `place_panels`와 같습니다.
 
     @returns: 띄울 창의 자리와 크기(실제 화소). 내용이 없는 창은 들어 있지 않습니다.
     """
-    spots = place_panels(frames, home, area_at, near_at)
+    spots = place_panels(frames, home, area_at, near_at, homes=homes)
     return {key: spot.rect for key, spot in spots.items()}

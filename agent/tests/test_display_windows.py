@@ -28,7 +28,13 @@ from agent.status.windows_fullscreen import (
     is_fullscreen_window,
 )
 from agent.tests.display_fakes import FakeClock, FakeFullscreen, FakeMonitors, FakeWindows
-from shared.domain.display import PANEL_WINDOW_IDS, MarkMonitor, ScreenMode, SecondaryView
+from shared.domain.display import (
+    PANEL_WINDOW_IDS,
+    SIDE_PANEL_WINDOW_IDS,
+    MarkMonitor,
+    ScreenMode,
+    SecondaryView,
+)
 from shared.domain.voice import ListeningState, VoiceState
 from shared.protocol.host_control import ScreenRect
 
@@ -178,6 +184,70 @@ def test_the_side_screen_covers_the_second_monitor_in_maximized_mode(
         "overlay-1",
         "overlay-2",
     ]
+
+
+def test_with_panel_windows_the_side_panels_are_windows_of_their_own() -> None:
+    windows = _plan(ScreenMode.MAXIMIZED, called=False, secondary=SecondaryView.PANELS, panels=True)
+
+    # 보조 모니터의 판도 저마다 창이라 끌어 옮길 수 있고, 처음 자리는 보조 모니터에서 잽니다(UX-02).
+    side_panels = [
+        window for window in windows if window.rect == _SECOND and window.kind is WindowKind.PANEL
+    ]
+    assert [window.key for window in side_panels] == [
+        panel_key(panel_id) for panel_id in SIDE_PANEL_WINDOW_IDS
+    ]
+    assert all(window.is_visible for window in side_panels)
+    # 보조 모니터를 덮는 창에는 조작 중인 창의 표시만 남아 입력을 받지 않습니다.
+    side = next(window for window in windows if window.key == "side")
+    assert (side.kind, side.rect, side.is_visible) == (WindowKind.SIDE_MARK, _SECOND, True)
+    # 주 모니터의 판은 그대로 주 모니터에서 잽니다.
+    main_panels = [
+        window for window in windows if window.rect == _PRIMARY and window.kind is WindowKind.PANEL
+    ]
+    assert [window.key for window in main_panels] == [
+        panel_key(panel_id) for panel_id in PANEL_WINDOW_IDS
+    ]
+
+
+def test_with_panel_windows_the_side_panels_follow_the_mode_and_setting_aside() -> None:
+    minimized = _plan(
+        ScreenMode.MINIMIZED, called=True, secondary=SecondaryView.PANELS, panels=True
+    )
+    set_aside = _plan(
+        ScreenMode.MAXIMIZED,
+        called=False,
+        secondary=SecondaryView.PANELS,
+        panels=True,
+        set_aside=True,
+    )
+
+    for windows in (minimized, set_aside):
+        visible = _visible(windows)
+        assert visible["side"] is False
+        assert all(not visible[panel_key(panel_id)] for panel_id in SIDE_PANEL_WINDOW_IDS)
+
+
+def test_with_panel_windows_only_the_mark_is_left_when_panels_are_not_chosen() -> None:
+    mark_only = _plan(
+        ScreenMode.MAXIMIZED, called=False, secondary=SecondaryView.MARK_ONLY, panels=True
+    )
+    chosen_none = _plan(
+        ScreenMode.MAXIMIZED, called=False, secondary=SecondaryView.NONE, panels=True
+    )
+    one_monitor = _plan(
+        ScreenMode.MAXIMIZED,
+        called=False,
+        monitors=(_PRIMARY,),
+        secondary=SecondaryView.PANELS,
+        panels=True,
+    )
+
+    side_keys = {panel_key(panel_id) for panel_id in SIDE_PANEL_WINDOW_IDS}
+    assert _visible(mark_only)["side"] is True
+    assert side_keys.isdisjoint(_visible(mark_only))
+    for windows in (chosen_none, one_monitor):
+        assert "side" not in _visible(windows)
+        assert side_keys.isdisjoint(_visible(windows))
 
 
 def test_there_is_no_side_screen_when_none_is_chosen_or_there_is_one_monitor() -> None:
@@ -522,6 +592,11 @@ def test_each_kind_of_window_opens_its_own_screen_with_its_own_token() -> None:
     )
     # 보조 모니터의 화면은 프라이데이 화면의 토큰으로 엽니다.
     assert addresses.url_of(WindowKind.SIDE) == f"{base}?screen=main&view=side&token={_MAIN_TOKEN}"
+    # 조작 중인 창의 표시만 그리는 창도 같은 토큰으로, 판을 그리지 않는 보기로 엽니다.
+    assert (
+        addresses.url_of(WindowKind.SIDE_MARK)
+        == f"{base}?screen=main&view=sidemark&token={_MAIN_TOKEN}"
+    )
 
 
 def test_a_panel_window_opens_the_page_of_its_own_panel() -> None:
@@ -535,6 +610,16 @@ def test_a_panel_window_opens_the_page_of_its_own_panel() -> None:
         "http://127.0.0.1:3000/api/screen-session?screen=main&view=panel&id=chat"
         f"&token={_MAIN_TOKEN}"
     )
+
+
+def test_a_side_panel_window_opens_the_page_of_its_own_panel() -> None:
+    addresses = DisplayAddresses(
+        web_base_url="http://127.0.0.1:3000", main_token=None, overlay_token=None
+    )
+
+    url = addresses.url_of(WindowKind.PANEL, panel_key("side_jobs"))
+
+    assert url == "http://127.0.0.1:3000/api/screen-session?screen=main&view=panel&id=side_jobs"
 
 
 def test_the_ready_address_carries_no_token() -> None:

@@ -8,7 +8,13 @@ import { isWindowName } from "@/features/hud/lib/windowPositions";
 import type { WindowShape, WindowShapesMap } from "@/features/hud/types/windowShapes";
 
 /** 접고 크기를 바꿀 수 있는 판의 이름. 백엔드(shared/domain/display.py의 SHAPED_WINDOW_NAMES)와 같습니다. */
-const SHAPED_PANEL_IDS: readonly string[] = ["system", "recent", "chat"];
+const SHAPED_PANEL_IDS: readonly string[] = [
+  "system",
+  "recent",
+  "chat",
+  "side_jobs",
+  "side_activity",
+];
 
 /** 창의 크기로 받는 값의 한도(CSS 화소). 백엔드와 같습니다. */
 export const WINDOW_SIZE_MIN = 120;

@@ -23,6 +23,9 @@ describe("isShapedWindowName", () => {
     expect(isShapedWindowName("recent")).toBe(true);
     expect(isShapedWindowName("chat")).toBe(true);
     expect(isShapedWindowName("settings")).toBe(true);
+    // 보조 모니터의 작업 판과 활동 기록 판도 접고 크기를 바꿉니다.
+    expect(isShapedWindowName("side_jobs")).toBe(true);
+    expect(isShapedWindowName("side_activity")).toBe(true);
   });
 
   it("rejects the windows without a shape", () => {

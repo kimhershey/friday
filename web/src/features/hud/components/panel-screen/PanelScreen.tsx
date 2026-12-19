@@ -16,6 +16,7 @@ import { HostedChatPanel } from "@/features/hud/components/hosted-panels/HostedC
 import { HostedDock } from "@/features/hud/components/hosted-panels/HostedDock";
 import { HostedFloat } from "@/features/hud/components/hosted-panels/HostedFloat";
 import { HostedNotices } from "@/features/hud/components/hosted-panels/HostedNotices";
+import { HostedSecondaryPanel } from "@/features/hud/components/hosted-panels/HostedSecondaryPanel";
 import { HostedSidePanel } from "@/features/hud/components/hosted-panels/HostedSidePanel";
 
 type PanelScreenProps = {
@@ -40,6 +41,9 @@ export function PanelScreen({ panelId }: PanelScreenProps): ReactNode {
   }
   if (panelId === "notices") {
     return <HostedNotices />;
+  }
+  if (panelId === "side_jobs" || panelId === "side_activity") {
+    return <HostedSecondaryPanel panelId={panelId} />;
   }
   return <HostedFloat />;
 }

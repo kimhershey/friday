@@ -14,6 +14,8 @@ DirectComposition의 층으로 그 창에 직접 붙입니다. 그러면 웹이 
   아래 창을 눌러도 판이 가려지지 않게 늘 위에 둡니다. 이 기능을 끄면 창 전체가 입력을 받고 늘 위에 두지 않습니다.
 - 상태 표시 화면(EU-15): 늘 위에 있고, 클릭과 키 입력을 아래 창으로 넘기고, 포커스를 가져가지 않고,
   작업 표시줄에 나오지 않고, 화면 캡처에 찍히지 않습니다(UI-10).
+- 보조 모니터의 조작 표시: 판마다 창을 따로 띄울 때 보조 모니터를 덮는 창. 조작 중인 창의 표시만 그리고,
+  상태 표시 화면처럼 클릭과 키 입력을 늘 아래 창으로 넘깁니다. 보조 모니터의 판은 판의 창으로 따로 띄웁니다.
 - 판의 창(UX-01~03): 판이나 기능 창 하나를 그리는 작은 창. 화면(웹)이 알린 내용의 크기를 따르고, 제목 줄을
   끌면 다른 모니터까지 옮겨집니다. 내용이 없으면 감춥니다. 자리와 크기의 계산은 `panel_layout`에 있습니다.
 - 창의 자리는 실제 화소로 직접 정합니다. 배율이 다른 모니터가 섞여도 호스트 에이전트가 읽은 자리와 맞습니다.
@@ -48,7 +50,7 @@ WS_EX_NOACTIVATE = 0x08000000
 
 
 def takes_input(kind: WindowKind) -> bool:
-    """입력을 받는 창인지. 프라이데이 화면, 보조 모니터의 화면, 판의 창이 받습니다."""
+    """입력을 받는 창인지. 프라이데이 화면, 보조 모니터의 화면, 판의 창이 받습니다. 보조 모니터의 조작 표시는 받지 않습니다."""
     return kind in (WindowKind.SCREEN, WindowKind.SIDE, WindowKind.PANEL)
 
 
@@ -1283,15 +1285,18 @@ if sys.platform == "win32":
                     window, (left + round(distance[0] * scale), top + round(distance[1] * scale))
                 )
 
-        def _home_area(self) -> MonitorArea | None:
-            """처음 자리를 재는 모니터(판의 창의 주문에 적힌 모니터)의 자리와 배율을 읽습니다."""
-            for key, window in self._windows.items():
-                order = self._places.get(key)
-                if window.kind is WindowKind.PANEL and order is not None:
-                    return _monitor_area(
-                        order.left + order.width // 2, order.top + order.height // 2, nearest=True
-                    )
-            return None
+        def _home_area_of(self, key: str) -> MonitorArea | None:
+            """
+            판의 창 하나의 처음 자리를 재는 모니터(그 창의 주문에 적힌 모니터)의 자리와 배율을 읽습니다.
+
+            주 모니터의 판과 보조 모니터의 판은 주문에 적힌 모니터가 다릅니다.
+            """
+            order = self._places.get(key)
+            if order is None:
+                return None
+            return _monitor_area(
+                order.left + order.width // 2, order.top + order.height // 2, nearest=True
+            )
 
         def _layout_panels_now(self) -> None:
             """판의 창마다 자리와 크기를 다시 정해 옮기고, 내용이 있는 창만 띄웁니다."""
@@ -1300,19 +1305,25 @@ if sys.platform == "win32":
                 for key, window in self._windows.items()
                 if window.kind is WindowKind.PANEL
             }
-            home = self._home_area()
+            # 창마다 처음 자리를 재는 모니터를 읽습니다. 읽지 못한 창은 띄우지 않습니다.
+            homes: dict[str, MonitorArea] = {}
+            for key in panels:
+                area = self._home_area_of(key)
+                if area is not None:
+                    homes[key] = area
             spots: dict[str, PanelSpot] = {}
-            if home is not None:
+            if homes:
                 frames = {
                     key: window.frame
                     for key, window in panels.items()
-                    if window.is_wanted and window.frame is not None
+                    if window.is_wanted and window.frame is not None and key in homes
                 }
                 spots = place_panels(
                     frames,
-                    home,
+                    next(iter(homes.values())),
                     lambda x, y: _monitor_area(x, y, nearest=False),
                     lambda x, y: _monitor_area(x, y, nearest=True),
+                    homes=homes,
                 )
             for key, window in panels.items():
                 spot = spots.get(key)
