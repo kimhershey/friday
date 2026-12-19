@@ -1,6 +1,6 @@
 """
 @file listening_settings_control.py
-@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 알리고 바꿉니다(UI-06, VR-17).
+@description 음성 대화(HST-WAKE) — 백엔드가 시킨 대로 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간, 말하는 동안 다른 소리 낮추기)을 알리고 바꿉니다(UI-06, VR-17). 호출어를 알아들을 준비가 됐는지도 함께 알립니다.
 @module agent.voice.listening_settings_control
 
 설정 창에서 바꾼 값을 호스트 에이전트를 다시 띄우지 않고 입힙니다. 감도는 말소리 감지기의 문턱을,
@@ -13,6 +13,7 @@ from typing import Protocol
 
 from shared.domain.listening import (
     WakeMatch,
+    WakeReadiness,
     match_similarity,
     preset_of,
     speech_threshold,
@@ -36,6 +37,15 @@ class MatchThreshold(Protocol):
 
     def set_min_similarity(self, value: float) -> None:
         """받아 적은 글이 호출어와 이만큼 비슷해야 받아들입니다(0~1)."""
+        ...
+
+
+class WakeReadinessSource(Protocol):
+    """호출어를 알아들을 준비가 됐는지 알려 주는 것. 호출어 감지기가 이 모양입니다."""
+
+    @property
+    def readiness(self) -> WakeReadiness:
+        """호출어를 알아들을 준비가 됐는지."""
         ...
 
 
@@ -77,6 +87,7 @@ class ListeningSettingsControl:
         phrase: MatchThreshold,
         wake_match: WakeMatch = WakeMatch.STRICT,
         other_sounds: OtherSoundsSwitch | None = None,
+        wake_word: WakeReadinessSource | None = None,
     ) -> None:
         """
         @param session: 이어서 듣는 시간을 쥔 음성 대화
@@ -85,6 +96,7 @@ class ListeningSettingsControl:
         @param phrase: 일치 문턱을 입힐 호출어
         @param wake_match: 처음의 호출어 일치(환경변수의 값). 호출어에도 이 값을 입혀 둡니다.
         @param other_sounds: 말하는 동안 다른 소리를 낮추는 처리기(VR-17). 이 PC에서 다룰 수 없으면 None
+        @param wake_word: 호출어를 알아들을 준비가 됐는지 알려 주는 감지기. 주지 않으면 준비된 것으로 알립니다.
         """
         self._session = session
         self._detectors = tuple(detectors)
@@ -94,6 +106,7 @@ class ListeningSettingsControl:
         self._match = wake_match
         phrase.set_min_similarity(match_similarity(wake_match))
         self._other_sounds = other_sounds
+        self._wake_word = wake_word
 
     async def status(self, _arguments: NoArguments) -> ListeningStatusData:
         """지금의 듣기 설정을 알립니다."""
@@ -136,10 +149,13 @@ class ListeningSettingsControl:
 
     def _read(self) -> ListeningStatusData:
         other_sounds = self._other_sounds
+        wake_word = self._wake_word
+        readiness = WakeReadiness.READY if wake_word is None else wake_word.readiness
         return ListeningStatusData(
             wake_sensitivity=preset_of(self._base_threshold, self._threshold),
             follow_up_seconds=self._session.follow_up_seconds,
             lowers_other_sounds=None if other_sounds is None else other_sounds.is_enabled,
             speech_threshold=self._threshold,
             wake_match=self._match,
+            wake_readiness=readiness,
         )

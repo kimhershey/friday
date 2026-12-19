@@ -17,7 +17,7 @@
 
 - **데이터의 자리**: 설정(`.env`), 로그, DB, 가져온 모델은 `%LOCALAPPDATA%\Friday`에 놓입니다. 프로그램 폴더와 따로라서 새 판을 덮어 설치해도 남습니다. 다른 곳에 두려면 Windows의 환경변수 `FRIDAY_DATA_DIR`에 폴더를 적습니다.
 - **내장 DB**: 설치 파일의 PostgreSQL을 프라이데이가 켜고 끕니다. 자료는 `var\pgdata`에 있고, 이 PC 안에서만(127.0.0.1) 접속을 받습니다. 포트는 처음 실행할 때 55432부터 비어 있는 것을 골라 `.env`의 `FRIDAY_DB_PORT`에 적습니다. 이미 쓰는 PostgreSQL을 쓰려면 `.env`의 `FRIDAY_DB_SERVER_ENABLED=false`로 두고 `FRIDAY_DB_*`를 그 서버에 맞춥니다.
-- **음성**: 음성 인식은 장치가 `auto`일 때 CUDA 12용 cuBLAS와 cuDNN 9를 찾지 못하면 CPU로 돕니다. 음성 합성(CosyVoice 2)은 들어 있지 않아 [install.md](install.md)의 안내대로 따로 준비합니다.
+- **음성**: 호출어를 가리는 모델(500MB쯤)과 음성 인식 모델(1.6GB쯤)은 설치 파일에 들어 있지 않아 처음 실행할 때 내려받습니다(인터넷 필요). 호출어 모델을 받는 몇 분 동안에는 불러도 알아듣지 못하고, 첫 설정 화면과 설정 창의 음성 탭에 준비하는 중이라고 보입니다. 음성 인식은 장치가 `auto`일 때 CUDA 12용 cuBLAS와 cuDNN 9를 찾지 못하면 CPU로 돕니다. 음성 합성(CosyVoice 2)은 들어 있지 않아 [install.md](install.md)의 안내대로 따로 준비합니다.
 - **명령줄 도구**: 설치 폴더의 `friday-cli.exe`는 설치된 Python으로 프라이데이의 명령을 돌립니다. 예: `friday-cli.exe shared.backup.restore <백업 파일>`(백업으로 되살리기), `friday-cli.exe deploy prepare`(설정 파일과 내장 DB 준비, `Friday.exe`가 띄울 때마다 스스로 합니다). 소스 설치의 `uv run python -m ...`에 해당합니다.
 - **제거**: Windows의 "설치된 앱"에서 FRIDAY를 제거합니다. 프라이데이가 떠 있으면 트레이의 "종료"로 먼저 끕니다. 제거는 프로그램 폴더를 비우고, 이 설치를 가리키는 로그온 작업(`FRIDAY`)을 지우며, 데이터 폴더를 지울지는 묻습니다(기본은 남김).
 - **라이선스**: 함께 담은 구성 요소의 라이선스와 목록은 설치 폴더의 `licenses`에 있습니다.

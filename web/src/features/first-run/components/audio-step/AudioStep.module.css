@@ -118,6 +118,20 @@
   color: var(--frd-muted);
 }
 
+/* 호출어 문턱의 두 줄: 불러 보는 칸 안에서 진행 글과 가는 줄로 가른다. */
+.tuning {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--frd-line-soft);
+}
+
+.tuningHint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--frd-muted);
+}
+
 /* 좁은 화면에서는 고르는 칸을 다음 줄로 내려 이름이 잘리지 않게 한다. */
 @media (max-width: 640px) {
   .row {

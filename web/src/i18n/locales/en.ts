@@ -777,6 +777,12 @@ export const en: LocaleStrings = {
         lowersOtherSounds: "Lower other sounds while Friday speaks",
         lowersOtherSoundsHint: "When on, other programs that are playing sound, such as music or video, are turned down while Friday speaks and turned back up when it finishes.",
         unknown: "Unknown",
+        readiness: {
+          preparing:
+            "The model that hears the wake word is being prepared. The first start downloads it, which takes a few minutes, and Friday cannot hear a call until then.",
+          failed:
+            "The model that hears the wake word could not be loaded, so Friday cannot hear a call. The first start downloads the model, so check the internet connection. Calling again in a moment retries.",
+        },
         hint: 'A lower threshold hears a quiet call but also reacts to background sound more often (normal 0.50, high 0.35, low 0.65). A lenient match wakes even when the call is heard slightly differently, but may also wake on similar words. While Friday keeps listening you can speak right away without saying "Friday".',
         notices: {
           request_failed: "Could not reach the web server. Please try again shortly.",
@@ -1836,6 +1842,12 @@ export const en: LocaleStrings = {
           "2": "Heard two of three. Call once more.",
           "3": "Heard all three.",
         },
+        preparing:
+          "The model that hears the wake word is being prepared. The first start downloads it, which takes a few minutes. This text changes when it is ready, so call then.",
+        failed:
+          "The model that hears the wake word could not be loaded. The first start downloads the model, so check the internet connection. Calling again in a moment retries.",
+        tuningHint:
+          "If Friday does not hear the call, lower the threshold or make the wake word match more lenient. You can change these later in the Voice tab of Settings.",
       },
     },
     pc: {

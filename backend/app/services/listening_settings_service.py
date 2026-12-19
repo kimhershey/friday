@@ -77,6 +77,7 @@ def _view(data: ListeningStatusData) -> ListeningSettingsView:
         lowers_other_sounds=data.lowers_other_sounds,
         speech_threshold=data.speech_threshold,
         wake_match=data.wake_match,
+        wake_readiness=data.wake_readiness,
     )
 
 

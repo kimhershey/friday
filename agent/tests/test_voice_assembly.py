@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import threading
 import wave
 from pathlib import Path
 
@@ -41,7 +42,9 @@ from shared.config.settings import (
     ScreenAccessSettings,
     WebEndpointSettings,
 )
+from shared.domain.listening import WakeReadiness
 from shared.domain.voice import ListeningState
+from shared.protocol.host_control import NoArguments
 from shared.protocol.host_link import (
     KIND_UTTERANCE_AUDIO,
     KIND_UTTERANCE_END,
@@ -221,6 +224,34 @@ async def test_other_speech_never_leaves_the_pc() -> None:
 
     # 호출어로 시작하지 않은 말은 백엔드로 보내지 않습니다(NF-07).
     assert link.kinds() == [KIND_VOICE_LISTENING]
+
+
+async def test_the_listening_settings_tell_when_the_wake_model_is_ready() -> None:
+    held = threading.Event()
+
+    class _SlowRecognizer(_Recognizer):
+        """모델을 읽는 데 시간이 걸리는 인식기."""
+
+        def transcribe(self, audio: bytes, sample_rate: int) -> str:
+            held.wait(timeout=2)
+            return super().transcribe(audio, sample_rate)
+
+    voice = build_voice(
+        _settings(), FakeLink(), streams=FakeStreams(), recognizer=_SlowRecognizer("프라이데이")
+    )
+    assert voice is not None
+    settings_control = voice.listening_settings
+
+    # 처음 켜서 모델을 읽는 동안에는 설정 창과 첫 설정 화면에 준비 중이라고 알립니다.
+    voice.wake_word.warm_up()
+    preparing = await settings_control.status(NoArguments())
+    held.set()
+    await until(lambda: voice.wake_word.readiness is WakeReadiness.READY)
+    ready = await settings_control.status(NoArguments())
+    voice.close()
+
+    assert preparing.wake_readiness is WakeReadiness.PREPARING
+    assert ready.wake_readiness is WakeReadiness.READY
 
 
 def test_the_ducker_is_built_only_when_other_volumes_can_be_handled(tmp_path: Path) -> None:

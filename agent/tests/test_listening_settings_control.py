@@ -6,7 +6,7 @@
 
 from agent.voice.listening_settings_control import ListeningSettingsControl
 from agent.wake.wake_phrase import WakePhrase
-from shared.domain.listening import WakeMatch, WakeSensitivity
+from shared.domain.listening import WakeMatch, WakeReadiness, WakeSensitivity
 from shared.protocol.host_control import NoArguments
 from shared.protocol.host_listening import ListeningSetArguments, ListeningStatusData
 
@@ -188,3 +188,35 @@ async def test_configured_wake_match_is_applied_at_start() -> None:
     )
 
     assert phrase.min_similarity == 0.8
+
+
+class _WakeWord:
+    """준비가 됐는지만 쥔 호출어 감지기."""
+
+    def __init__(self, readiness: WakeReadiness) -> None:
+        self.readiness = readiness
+
+
+async def test_wake_readiness_is_reported_as_the_detector_says() -> None:
+    wake_word = _WakeWord(WakeReadiness.PREPARING)
+    control = ListeningSettingsControl(
+        session=_Session(8.0),
+        detectors=[],
+        base_threshold=0.5,
+        phrase=WakePhrase(),
+        wake_word=wake_word,
+    )
+
+    # 호출어 모델을 내려받는 동안에는 준비 중이라고 알립니다.
+    assert (await control.status(NoArguments())).wake_readiness is WakeReadiness.PREPARING
+
+    # 다 읽으면 바로 준비됐다고 알립니다. 설정을 바꾼 답에도 같은 값이 실립니다.
+    wake_word.readiness = WakeReadiness.READY
+    changed = await control.change(ListeningSetArguments(follow_up_seconds=5.0))
+    assert changed.wake_readiness is WakeReadiness.READY
+
+
+async def test_wake_readiness_is_ready_without_a_detector() -> None:
+    control = _control(_Session(8.0), [])
+
+    assert (await control.status(NoArguments())).wake_readiness is WakeReadiness.READY
