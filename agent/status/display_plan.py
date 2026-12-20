@@ -136,10 +136,13 @@ def plan_windows(inputs: DisplayInputs, *, over_fullscreen: bool) -> tuple[Displ
     has_side_monitor = len(inputs.monitors) > _SIDE_MONITOR_INDEX
     if inputs.secondary is not SecondaryView.NONE and has_side_monitor:
         side_monitor = inputs.monitors[_SIDE_MONITOR_INDEX]
+        # 판마다 창을 따로 띄우면 덮는 창에는 조작 중인 창의 표시만 남으므로, 입력을 받지 않는 창으로 띄웁니다.
+        # 입력을 받는 창으로 두면 화면의 소식이 끊겼을 때 보조 모니터 전체의 클릭을 가로챕니다.
+        side_kind = WindowKind.SIDE_MARK if inputs.uses_panel_windows else WindowKind.SIDE
         windows.append(
             DisplayWindow(
                 key=SIDE_WINDOW_KEY,
-                kind=WindowKind.SIDE,
+                kind=side_kind,
                 rect=side_monitor,
                 is_visible=shows_panels,
             )

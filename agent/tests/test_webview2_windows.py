@@ -55,7 +55,8 @@ def test_every_window_leaves_its_background_to_the_web(
     assert window_style(kind, passes_clicks=passes_clicks).ex_style & WS_EX_NOREDIRECTIONBITMAP
 
 
-@pytest.mark.parametrize("kind", [WindowKind.OVERLAY, WindowKind.VEIL])
+# 보조 모니터의 조작 표시(SIDE_MARK)도 모니터를 덮지만 그리기만 하므로, 다른 프로그램의 입력을 막지 않아야 합니다.
+@pytest.mark.parametrize("kind", [WindowKind.OVERLAY, WindowKind.VEIL, WindowKind.SIDE_MARK])
 def test_veil_and_mark_never_take_input_or_focus(kind: WindowKind) -> None:
     style = window_style(kind, passes_clicks=True)
 

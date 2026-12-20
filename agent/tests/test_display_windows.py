@@ -149,7 +149,19 @@ def test_side_panels_get_their_own_windows_on_the_secondary_monitor() -> None:
     assert all(by_key[key].is_visible for key in side_keys)
     # 주 모니터의 판은 그대로 주 모니터에 둡니다. 보조 모니터의 화면은 조작 중인 창의 표시를 그리려 남깁니다.
     assert all(by_key[panel_key(panel_id)].rect == _PRIMARY for panel_id in PANEL_WINDOW_IDS)
-    assert by_key["side"].rect == _SECOND
+    # 덮는 창에는 조작 중인 창의 표시만 남으므로, 입력을 받지 않는 창으로 띄웁니다.
+    side = by_key["side"]
+    assert (side.kind, side.rect, side.is_visible) == (WindowKind.SIDE_MARK, _SECOND, True)
+
+
+def test_the_side_window_takes_no_input_whenever_panels_have_their_own_windows() -> None:
+    windows = _plan(
+        ScreenMode.MAXIMIZED, called=False, panels=True, secondary=SecondaryView.MARK_ONLY
+    )
+
+    # 조작 중인 창의 표시만 고른 때에도 덮는 창은 그리기만 합니다.
+    side = next(window for window in windows if window.key == "side")
+    assert side.kind is WindowKind.SIDE_MARK
 
 
 @pytest.mark.parametrize(
@@ -595,13 +607,12 @@ def test_the_side_window_draws_only_the_mark_when_panels_have_their_own_windows(
         web_base_url="http://127.0.0.1:3000",
         main_token=_MAIN_TOKEN,
         overlay_token=_OVERLAY_TOKEN,
-        uses_panel_windows=True,
     )
     base = "http://127.0.0.1:3000/api/screen-session"
 
-    # 보조 모니터의 판은 저마다의 창이 그리므로, 보조 모니터의 화면은 조작 중인 창의 표시만 그립니다.
+    # 보조 모니터의 판은 저마다의 창이 그리므로, 보조 모니터의 조작 표시는 조작 중인 창의 표시만 그립니다.
     assert (
-        addresses.url_of(WindowKind.SIDE)
+        addresses.url_of(WindowKind.SIDE_MARK)
         == f"{base}?screen=main&view=side_mark&token={_MAIN_TOKEN}"
     )
     assert addresses.url_of(WindowKind.PANEL, "panel-side_jobs") == (

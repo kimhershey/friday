@@ -25,6 +25,7 @@ _SCREEN_OF_KIND: dict[WindowKind, str] = {
     WindowKind.VEIL: "overlay",
     # 보조 모니터의 화면은 프라이데이 화면과 같은 것을 읽고 다루므로 같은 화면 토큰을 씁니다.
     WindowKind.SIDE: "main",
+    WindowKind.SIDE_MARK: "main",
     # 판의 창도 프라이데이 화면을 나눠 그린 것이라 같은 화면 토큰을 씁니다.
     WindowKind.PANEL: "main",
 }
@@ -36,11 +37,11 @@ _VIEW_OF_KIND: dict[WindowKind, str | None] = {
     WindowKind.VEIL: "veil",
     # 고른 판과 조작 중인 창의 표시만 그립니다.
     WindowKind.SIDE: "side",
+    # 조작 중인 창의 표시만 그립니다. 보조 모니터의 판은 판의 창이 따로 그립니다.
+    WindowKind.SIDE_MARK: "side_mark",
     # 판 하나만 그립니다. 어느 판인지는 주소의 `id`로 알립니다.
     WindowKind.PANEL: "panel",
 }
-# 판마다 창을 따로 띄울 때 보조 모니터의 화면이 여는 보기. 판은 저마다의 창이 그리므로 조작 중인 창의 표시만 그립니다.
-SIDE_MARK_VIEW = "side_mark"
 # 판의 창의 이름 앞머리. 뒤에 판의 이름이 붙습니다(panel-chat).
 PANEL_KEY_PREFIX = "panel-"
 
@@ -108,18 +109,14 @@ class DisplayAddresses:
         web_base_url: str,
         main_token: str | None,
         overlay_token: str | None,
-        uses_panel_windows: bool = False,
     ) -> None:
         """
         @param web_base_url: 웹 서버의 기준 주소
         @param main_token: 프라이데이 화면의 화면 토큰. 화면 토큰을 쓰지 않으면 None
         @param overlay_token: 상태 표시 화면의 화면 토큰. 화면 토큰을 쓰지 않으면 None
-        @param uses_panel_windows: 판마다 창을 따로 띄우는지(UX-01~03). 그러면 보조 모니터의 판도 저마다의 창이
-            그리므로, 보조 모니터의 화면은 조작 중인 창의 표시만 그립니다.
         """
         self._web_base_url = web_base_url.rstrip("/")
         self._tokens: dict[str, str | None] = {"main": main_token, "overlay": overlay_token}
-        self._uses_panel_windows = uses_panel_windows
 
     @property
     def ready_url(self) -> str:
@@ -137,9 +134,6 @@ class DisplayAddresses:
         screen = _SCREEN_OF_KIND[kind]
         query = {"screen": screen}
         view = _VIEW_OF_KIND[kind]
-        # 판마다 창을 따로 띄우면 보조 모니터의 판은 저마다의 창이 그립니다.
-        if kind is WindowKind.SIDE and self._uses_panel_windows:
-            view = SIDE_MARK_VIEW
         if view is not None:
             query["view"] = view
         if kind is WindowKind.PANEL:
