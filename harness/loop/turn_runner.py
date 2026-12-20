@@ -118,7 +118,9 @@ _WRITTEN_CALL = re.compile(
 # 시스템 프롬프트가 그러지 말라고 해도 작은 모델은 자주 씁니다. 1인칭으로 바꿔 내보냅니다.
 # 답 첫머리의 말머리. 뒤의 쉼표와 빈칸까지 뗍니다.
 _PREFACE = re.compile(r"(\s*)(?:결론적으로|결론부터 말씀드리면|요약하면|요약하자면)\s*,?\s*")
-_OWN_NAME_SUBJECT = re.compile(r"(\s*)프라이데이\s*(께서|가|는|,)\s*")
+# 조사는 이름에 바로 붙고 뒤에 빈칸이 와야 합니다. 그러지 않으면 "프라이데이 가이드 문서"의 "가"까지
+# 조사로 읽어 "제가 이드 문서"로 바꿉니다.
+_OWN_NAME_SUBJECT = re.compile(r"(\s*)프라이데이(?:(께서|가|는)(?=\s)|\s*(,))\s*")
 _FIRST_PERSON = {"께서": "제가 ", "가": "제가 ", "는": "저는 ", ",": ""}
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
@@ -372,7 +374,8 @@ def _first_person(sentence: str) -> str:
     match = _OWN_NAME_SUBJECT.match(sentence)
     if match is None:
         return sentence
-    return match.group(1) + _FIRST_PERSON[match.group(2)] + sentence[match.end() :]
+    particle = match.group(2) or match.group(3)
+    return match.group(1) + _FIRST_PERSON[particle] + sentence[match.end() :]
 
 
 def _turn_reasoning(state: "_TurnState") -> tuple[str, ...]:

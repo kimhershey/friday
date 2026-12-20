@@ -1329,6 +1329,21 @@ async def test_its_own_name_as_the_subject_is_said_in_the_first_person() -> None
     assert result.answer == "제가 곁에 있습니다. 저는 지금 쉬는 중입니다. 저는 프라이데이입니다."
 
 
+async def test_a_word_that_follows_its_own_name_is_not_read_as_a_particle() -> None:
+    kit = RunnerKit(
+        [text_script("프라이데이 가이드 문서가 곁에 있습니다. 프라이데이 는 지금 쉬는 중입니다.")],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "준비됐어?")
+
+    # "가이드"의 "가", 띄어 쓴 "는"은 이름에 붙은 조사가 아니라서 바꾸지 않습니다("제가 이드 문서"가 되지 않게).
+    assert (
+        result.answer == "프라이데이 가이드 문서가 곁에 있습니다. 프라이데이 는 지금 쉬는 중입니다."
+    )
+
+
 async def test_a_preface_like_in_conclusion_is_dropped() -> None:
     kit = RunnerKit(
         [text_script("결론적으로, 현재 화면 밝기는 100%입니다. 요약하면 밝습니다.")],
