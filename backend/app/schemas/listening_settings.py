@@ -13,6 +13,7 @@ from shared.domain.listening import (
     SPEECH_THRESHOLD_MAX,
     SPEECH_THRESHOLD_MIN,
     WakeMatch,
+    WakeReadiness,
     WakeSensitivity,
 )
 
@@ -44,6 +45,8 @@ class ListeningSettingsView(_Schema):
     @param speech_threshold: 말소리로 보는 확률의 문턱. 낮을수록 작은 소리에도 반응합니다.
     @param speech_threshold_range: 고를 수 있는 문턱의 범위(가장 작은 값, 가장 큰 값)
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
+    @param wake_readiness: 호출어를 알아들을 준비가 됐는지. 호출어를 받아 적는 모델을 내려받거나
+        읽는 동안에는 준비 중입니다. 볼 수 없으면 비어 있습니다.
     """
 
     availability: ListeningAvailability
@@ -54,6 +57,7 @@ class ListeningSettingsView(_Schema):
     speech_threshold: float | None = None
     speech_threshold_range: tuple[float, float] = (SPEECH_THRESHOLD_MIN, SPEECH_THRESHOLD_MAX)
     wake_match: WakeMatch | None = None
+    wake_readiness: WakeReadiness | None = None
 
 
 class ListeningSettingsBody(_Schema):

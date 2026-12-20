@@ -22,6 +22,11 @@ export const LISTENING_AVAILABILITIES = ["ready", "host_offline", "unsupported"]
 
 export type ListeningAvailability = (typeof LISTENING_AVAILABILITIES)[number];
 
+/** 호출어를 알아들을 준비가 됐는지: 모델을 내려받거나 읽는 중, 부르면 알아들음, 모델을 읽지 못함. */
+export const WAKE_READINESSES = ["preparing", "ready", "failed"] as const;
+
+export type WakeReadiness = (typeof WAKE_READINESSES)[number];
+
 /** 이어서 듣는 시간의 한도(초). */
 export const FOLLOW_UP_MAX_SECONDS = 600;
 
@@ -35,6 +40,8 @@ export type ListeningSettings = {
   speechThresholdRange: ThresholdRange;
   /** 호출어 일치. 볼 수 없으면 null */
   wakeMatch: WakeMatch | null;
+  /** 호출어를 알아들을 준비가 됐는지. 볼 수 없으면 null */
+  wakeReadiness: WakeReadiness | null;
   /** 대답한 뒤 호출어 없이 이어서 듣는 시간(초). 0이면 이어서 듣지 않음. 볼 수 없으면 null */
   followUpSeconds: number | null;
   /** 고를 수 있는 이어서 듣는 시간(초) */

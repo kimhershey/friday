@@ -9,6 +9,9 @@
 
 받아 적은 글이 호출어와 얼마나 비슷해야 하는지(호출어 일치)도 고릅니다. 엄격은 정해 둔 꼴과 똑같아야
 하고, 보통과 너그러움은 자모가 하나나 둘 다르게 받아 적은 것도 받아들입니다.
+
+호출어를 받아 적는 모델은 처음 켤 때 내려받아 읽습니다. 그동안에는 불러도 알아듣지 못하므로,
+준비가 됐는지(호출어 준비)를 화면에 알립니다.
 """
 
 from enum import StrEnum
@@ -20,6 +23,19 @@ class WakeSensitivity(StrEnum):
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"
+
+
+class WakeReadiness(StrEnum):
+    """
+    호출어를 알아들을 준비가 됐는지.
+
+    PREPARING은 호출어를 받아 적는 모델을 내려받거나 읽는 중, READY는 부르면 알아듣는 상태,
+    FAILED는 모델을 읽지 못해 알아듣지 못하는 상태입니다.
+    """
+
+    PREPARING = "preparing"
+    READY = "ready"
+    FAILED = "failed"
 
 
 # 설정 창에서 고를 수 있는, 대답한 뒤 이어서 듣는 시간(초). 0은 이어서 듣지 않음입니다.

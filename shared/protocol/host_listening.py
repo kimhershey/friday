@@ -11,7 +11,12 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from shared.domain.listening import FOLLOW_UP_MAX_SECONDS, WakeMatch, WakeSensitivity
+from shared.domain.listening import (
+    FOLLOW_UP_MAX_SECONDS,
+    WakeMatch,
+    WakeReadiness,
+    WakeSensitivity,
+)
 
 # 명령 이름.
 COMMAND_LISTENING_STATUS = "listening.status"
@@ -37,6 +42,7 @@ class ListeningStatusData(_Message):
     @param speech_threshold: 말소리로 보는 확률의 문턱. 낮을수록 작은 소리에도 반응합니다.
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
     @param wake_trial: 호출 연습 중인지. 첫 설정을 마치기 전에는 호출어를 들어도 응답음만 냅니다.
+    @param wake_readiness: 호출어를 알아들을 준비가 됐는지. 모델을 내려받거나 읽는 동안에는 준비 중입니다.
     """
 
     wake_sensitivity: WakeSensitivity | None
@@ -45,6 +51,7 @@ class ListeningStatusData(_Message):
     speech_threshold: SpeechThreshold
     wake_match: WakeMatch
     wake_trial: bool = False
+    wake_readiness: WakeReadiness = WakeReadiness.READY
 
 
 class ListeningSetArguments(_Message):

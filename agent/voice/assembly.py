@@ -270,5 +270,6 @@ def build_voice(
             phrase=wake_phrase,
             wake_match=settings.wake.match,
             other_sounds=ducker,
+            wake_word=wake_word,
         ),
     )

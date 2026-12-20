@@ -11,6 +11,7 @@
 - 말 한 번에 한 번만 인식합니다. 호출어가 아니었으면 그 말이 끝날 때까지 다시 보지 않습니다.
 - 처음 켰을 때는 인식 모델을 내려받고 읽느라 몇 분이 걸릴 수 있습니다. 그동안(`is_ready`가 False)은
   말을 인식에 맡기지 않고 넘기며, 화면이 "호출어 준비 중"을 보일 수 있게 준비 여부를 알려 줍니다.
+  모델을 읽지 못했는지까지는 `readiness`(준비 중, 준비됨, 읽지 못함)로 알립니다.
 - 인식을 기다리는 동안 이어진 말이 잘리지 않게, 그 말의 소리를 결과가 나올 때까지만 들고 있습니다.
   호출어였으면 호출어부터 지금까지의 소리를 함께 내주고(VR-03), 아니었으면 바로 버립니다.
   저장하지 않고, 호출어가 아닌 말은 이 프로세스 밖으로 나가지 않습니다(NF-07).
@@ -18,6 +19,7 @@
 
 import enum
 import logging
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
@@ -25,6 +27,7 @@ from typing import Protocol
 from agent.wake.ports import SpeechDetector, WakeHit
 from agent.wake.speech_gate import GateChange, SpeechGate
 from agent.wake.wake_phrase import WakePhrase
+from shared.domain.listening import WakeReadiness
 
 logger = logging.getLogger(__name__)
 
@@ -80,17 +83,6 @@ class _Stage(enum.Enum):
     JUDGED = "judged"
 
 
-def _report_warm_up(warming: Future[str]) -> None:
-    """모델을 미리 읽은 결과를 남깁니다."""
-    if warming.cancelled():
-        return
-    error = warming.exception()
-    if error is None:
-        logger.info("호출어를 가리는 인식 모델을 읽었습니다.")
-        return
-    logger.error("호출어를 들을 수 없습니다. %s", error)
-
-
 class TranscribingWakeWordDetector:
     """
     음성 인식으로 호출어를 가리는 감지기(`WakeWordDetector`의 구현).
@@ -131,18 +123,26 @@ class TranscribingWakeWordDetector:
         # 결과를 기다리는 동안 새 말이 시작됐으면 그 말이 시작되는 토막의 자리.
         self._next_speech_at: int | None = None
         self._has_reported_failure = False
-        # 모델을 미리 읽는 일. 읽는 동안은 호출어를 가리지 못합니다. 미리 읽지 않았으면 None
-        self._warming: Future[str] | None = None
+        # 호출어를 알아들을 준비가 됐는지. 인식하는 스레드가 바꾸고, 듣는 쪽과 설정을 알리는 쪽이 읽습니다.
+        # 미리 읽기를 시키지 않았으면 첫 인식에서 모델을 읽으므로 준비된 것으로 둡니다.
+        self._readiness_lock = threading.Lock()
+        self._readiness = WakeReadiness.READY
         self._has_reported_preparing = False
+
+    @property
+    def readiness(self) -> WakeReadiness:
+        """호출어를 알아들을 준비가 됐는지: 모델을 읽는 중인지, 부르면 알아듣는지, 모델을 읽지 못했는지."""
+        with self._readiness_lock:
+            return self._readiness
 
     @property
     def is_ready(self) -> bool:
         """
         호출어를 가릴 준비가 됐는지. 모델을 미리 읽는 중이면 False입니다.
 
-        읽다가 실패했어도 True입니다. 준비 중이 아니라 쓸 수 없는 것이고, 그 까닭은 로그에 남습니다.
+        읽다가 실패했어도 True입니다. 준비 중이 아니라 쓸 수 없는 것이고, 그것은 `readiness`가 따로 알립니다.
         """
-        return self._warming is None or self._warming.done()
+        return self.readiness is not WakeReadiness.PREPARING
 
     def detect(self, frame: bytes) -> WakeHit | None:
         """
@@ -197,11 +197,12 @@ class TranscribingWakeWordDetector:
         모델을 읽는 데 몇 초가 걸려, 미리 읽어 두지 않으면 켠 뒤 첫 호출을 놓칩니다.
         """
         # 조용한 소리를 한 번 받아 적게 합니다. 인식에 쓰는 그 스레드에서 읽으므로 순서가 지켜집니다.
+        # 다 읽을 때까지는 준비 중으로 두어, 그동안 부른 말을 인식에 맡기지 않습니다.
+        self._has_reported_preparing = False
+        self._set_readiness(WakeReadiness.PREPARING)
         silence = bytes(_PCM_SAMPLE_BYTES * self._sample_rate // 10)
         warming = self._worker.submit(self._recognizer.transcribe, silence, self._sample_rate)
-        warming.add_done_callback(_report_warm_up)
-        self._warming = warming
-        self._has_reported_preparing = False
+        warming.add_done_callback(self._on_warm_up_done)
 
     def reset(self) -> None:
         """지금까지 들은 것을 잊습니다. 맡겨 둔 인식의 결과도 버립니다."""
@@ -237,6 +238,35 @@ class TranscribingWakeWordDetector:
         self._more_speech_seconds = 0.0
         self._next_speech_at = None
         self._pending = self._worker.submit(self._recognizer.transcribe, audio, self._sample_rate)
+        self._pending.add_done_callback(self._note_outcome)
+
+    def _on_warm_up_done(self, warming: Future[str]) -> None:
+        """모델을 미리 읽은 결과를 남기고, 준비가 됐는지를 바꿉니다. 인식하는 스레드에서 불립니다."""
+        if warming.cancelled():
+            return
+        error = warming.exception()
+        if error is None:
+            logger.info("호출어를 가리는 인식 모델을 읽었습니다.")
+            self._set_readiness(WakeReadiness.READY)
+            return
+        logger.error("호출어를 들을 수 없습니다. %s", error)
+        self._set_readiness(WakeReadiness.FAILED)
+
+    def _note_outcome(self, probing: Future[str]) -> None:
+        """
+        맡긴 인식이 끝났을 때 준비가 됐는지를 고칩니다. 인식하는 스레드에서 불립니다.
+
+        모델을 읽지 못했다가 나중에 읽히면(인터넷이 돌아옴) 준비된 것으로, 인식이 실패하면 알아듣지
+        못하는 것으로 바꿉니다. 기다리다 버린 인식도 끝나면 여기에 닿습니다.
+        """
+        if probing.cancelled():
+            return
+        is_ready = probing.exception() is None
+        self._set_readiness(WakeReadiness.READY if is_ready else WakeReadiness.FAILED)
+
+    def _set_readiness(self, readiness: WakeReadiness) -> None:
+        with self._readiness_lock:
+            self._readiness = readiness
 
     def _watch_result(
         self, seconds: float, *, is_speech: bool, change: GateChange | None

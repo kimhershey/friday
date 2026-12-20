@@ -31,9 +31,12 @@ export type ListeningSettingsView = {
 
 /**
  * 듣기 설정과 그것을 바꾸는 동작을 돌려줍니다.
+ * @param {number} refreshIntervalMs - 다시 확인하는 간격(밀리초). 첫 설정 화면은 호출어 준비가 끝난 것을 곧 보이려고 짧게 줍니다.
  * @returns {ListeningSettingsView} 설정, 상태, 동작
  */
-export function useListeningSettings(): ListeningSettingsView {
+export function useListeningSettings(
+  refreshIntervalMs: number = REFRESH_INTERVAL_MS,
+): ListeningSettingsView {
   const [settings, setSettings] = useState<ListeningSettings | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [noticeCode, setNoticeCode] = useState<string | null>(null);
@@ -64,12 +67,12 @@ export function useListeningSettings(): ListeningSettingsView {
       }
     };
     void load();
-    const timer = window.setInterval(() => void load(), REFRESH_INTERVAL_MS);
+    const timer = window.setInterval(() => void load(), refreshIntervalMs);
     return () => {
       isMountedRef.current = false;
       window.clearInterval(timer);
     };
-  }, [accept]);
+  }, [accept, refreshIntervalMs]);
 
   const change = useCallback((patch: ListeningPatch): void => {
     const save = async (): Promise<void> => {

@@ -13,6 +13,7 @@ import {
   stepToThreshold,
   thresholdToStep,
   toListeningBody,
+  wakeReadinessToShow,
 } from "@/features/settings/lib/listening";
 
 const READY = {
@@ -24,6 +25,7 @@ const READY = {
   speech_threshold: 0.5,
   speech_threshold_range: [0.2, 0.8],
   wake_match: "strict",
+  wake_readiness: "ready",
 };
 
 describe("parseListeningSettings", () => {
@@ -34,6 +36,7 @@ describe("parseListeningSettings", () => {
       speechThreshold: 0.5,
       speechThresholdRange: { min: 0.2, max: 0.8 },
       wakeMatch: "strict",
+      wakeReadiness: "ready",
       followUpSeconds: 8,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: true,
@@ -68,6 +71,7 @@ describe("parseListeningSettings", () => {
       lowers_other_sounds: null,
       speech_threshold: null,
       wake_match: null,
+      wake_readiness: null,
     };
 
     expect(parseListeningSettings(offline)).toEqual({
@@ -76,6 +80,7 @@ describe("parseListeningSettings", () => {
       speechThreshold: null,
       speechThresholdRange: { min: 0.2, max: 0.8 },
       wakeMatch: null,
+      wakeReadiness: null,
       followUpSeconds: null,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: null,
@@ -91,10 +96,47 @@ describe("parseListeningSettings", () => {
     ["a text flag", { ...READY, lowers_other_sounds: "yes" }],
     ["a missing flag", { ...READY, lowers_other_sounds: undefined }],
     ["a threshold above one", { ...READY, speech_threshold: 1.5 }],
+    ["an unknown readiness", { ...READY, wake_readiness: "sleeping" }],
     ["an unknown match", { ...READY, wake_match: "loose" }],
     ["a broken range", { ...READY, speech_threshold_range: [0.8, 0.2] }],
   ])("does not accept %s", (_name, raw) => {
     expect(parseListeningSettings(raw)).toBeNull();
+  });
+});
+
+describe("wakeReadinessToShow", () => {
+  it("tells that the wake model is still being prepared", () => {
+    const settings = parseListeningSettings({ ...READY, wake_readiness: "preparing" });
+
+    expect(settings?.wakeReadiness).toBe("preparing");
+    expect(wakeReadinessToShow(settings)).toBe("preparing");
+  });
+
+  it("tells that the wake model could not be loaded", () => {
+    const settings = parseListeningSettings({ ...READY, wake_readiness: "failed" });
+
+    expect(wakeReadinessToShow(settings)).toBe("failed");
+  });
+
+  it("has nothing to tell once a call can be heard", () => {
+    expect(wakeReadinessToShow(parseListeningSettings(READY))).toBeNull();
+  });
+
+  it("has nothing to tell before the settings arrive or when the host agent is away", () => {
+    const offline = parseListeningSettings({
+      ...READY,
+      availability: "host_offline",
+      wake_sensitivity: null,
+      follow_up_seconds: null,
+      lowers_other_sounds: null,
+      speech_threshold: null,
+      wake_match: null,
+      wake_readiness: null,
+    });
+
+    expect(offline).not.toBeNull();
+    expect(wakeReadinessToShow(offline)).toBeNull();
+    expect(wakeReadinessToShow(null)).toBeNull();
   });
 });
 

@@ -778,6 +778,12 @@ export const en: LocaleStrings = {
         lowersOtherSounds: "Lower other sounds while Friday speaks",
         lowersOtherSoundsHint: "When on, other programs that are playing sound, such as music or video, are turned down while Friday speaks and turned back up when it finishes.",
         unknown: "Unknown",
+        readiness: {
+          preparing:
+            "The model that hears the wake word is being prepared. The first start can take a few minutes while the model downloads, and Friday cannot hear a call until then.",
+          failed:
+            "The model that hears the wake word could not be loaded, so Friday cannot hear a call. If the model was still downloading, check the internet connection. Calling again in a moment retries.",
+        },
         hint: 'A lower threshold hears a quiet call but also reacts to background sound more often (normal 0.50, high 0.35, low 0.65). A lenient match wakes even when the call is heard slightly differently, but may also wake on similar words. While Friday keeps listening you can speak right away without saying "Friday".',
         notices: {
           request_failed: "Could not reach the web server. Please try again shortly.",
@@ -1839,9 +1845,11 @@ export const en: LocaleStrings = {
         },
         preparing:
           "Getting ready to hear the wake word. The first start can take a few minutes while the model downloads. Call once this message changes.",
+        failed:
+          "The model that hears the wake word could not be loaded. If the model was still downloading, check the internet connection. Calling again in a moment retries.",
         threshold: "Speech threshold",
         thresholdHint:
-          "If FRIDAY doesn't hear you, try lowering the threshold. Lower reacts to quieter voices; higher ignores more background noise. Changes apply right away and can also be made in the Voice tab of Settings.",
+          "If FRIDAY doesn't hear you, try lowering the threshold or making the wake word match more lenient. A lower threshold reacts to quieter voices; a higher one ignores more background noise. Changes apply right away and can also be made in the Voice tab of Settings.",
       },
     },
     pc: {

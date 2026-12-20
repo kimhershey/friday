@@ -1,6 +1,6 @@
 /**
  * @file ListeningRows.tsx
- * @description 설정 창의 음성 탭 — 말소리 문턱(호출어 감도), 호출어 일치, 대답한 뒤 이어서 듣는 시간을 고르는 줄입니다(UI-06).
+ * @description 설정 창의 음성 탭 — 말소리 문턱(호출어 감도), 호출어 일치, 대답한 뒤 이어서 듣는 시간을 고르는 줄입니다(UI-06). 호출어 모델을 준비하는 중이거나 읽지 못했으면 그렇다고 알립니다.
  * @module features/settings/components/voice-tab/ListeningRows
  */
 
@@ -20,6 +20,7 @@ import {
   isWakeMatch,
   stepToThreshold,
   thresholdToStep,
+  wakeReadinessToShow,
 } from "@/features/settings/lib/listening";
 import { WAKE_MATCHES } from "@/features/settings/types/listening";
 import { useLocale } from "@/i18n/useLocale";
@@ -107,6 +108,10 @@ export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
         });
   };
 
+  // 호출어 모델을 내려받는 중이거나 읽지 못했으면 불러도 알아듣지 못합니다. 그 까닭을 알립니다.
+  const readiness = wakeReadinessToShow(settings);
+  const readinessClass = readiness === "failed" ? styles.problem : styles.hint;
+
   const { speechThresholdRange: range } = settings;
   const thresholdRow =
     threshold === null ? (
@@ -145,6 +150,11 @@ export function ListeningRows({ view }: ListeningRowsProps): ReactNode {
         isDisabled={!isReady}
         onChange={(value) => view.change({ followUpSeconds: Number(value) })}
       />
+      {readiness !== null && (
+        <p className={readinessClass} role="status">
+          {labels.readiness[readiness]}
+        </p>
+      )}
       <p className={styles.hint}>{labels.hint}</p>
       {notice}
     </>

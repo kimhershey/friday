@@ -31,7 +31,12 @@ from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
 from shared.db.engine import create_session_factory, session_scope
 from shared.db.repositories.settings_repository import SettingsRepository
-from shared.domain.listening import WakeMatch, WakeSensitivity, speech_threshold
+from shared.domain.listening import (
+    WakeMatch,
+    WakeReadiness,
+    WakeSensitivity,
+    speech_threshold,
+)
 from shared.protocol.host_control import (
     CAPABILITY_CONTROL,
     KIND_CONTROL_RESULT,
@@ -150,7 +155,19 @@ async def test_settings_come_from_the_host_agent(
         "speech_threshold": 0.35,
         "speech_threshold_range": [0.2, 0.8],
         "wake_match": "strict",
+        "wake_readiness": "ready",
     }
+
+
+async def test_a_wake_model_still_being_prepared_is_reported(
+    client: httpx.AsyncClient, agent: FakeAgentLink
+) -> None:
+    preparing = _status().model_copy(update={"wake_readiness": WakeReadiness.PREPARING})
+    reading = asyncio.create_task(client.get(_PATH))
+    await _answer(agent, preparing)
+
+    # 호출어 모델을 내려받는 동안에는 불러도 알아듣지 못하므로 화면이 알 수 있게 내줍니다.
+    assert (await reading).json()["wake_readiness"] == "preparing"
 
 
 async def test_no_host_agent_is_reported(client: httpx.AsyncClient) -> None:
@@ -160,6 +177,7 @@ async def test_no_host_agent_is_reported(client: httpx.AsyncClient) -> None:
     assert response.json()["availability"] == "host_offline"
     assert response.json()["wake_sensitivity"] is None
     assert response.json()["follow_up_seconds"] is None
+    assert response.json()["wake_readiness"] is None
 
 
 async def test_an_agent_without_sound_devices_is_reported(

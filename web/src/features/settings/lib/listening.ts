@@ -1,6 +1,6 @@
 /**
  * @file listening.ts
- * @description 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간)을 읽고, 바꾸는 요청의 내용을 거르고, 고르는 칸의 값을 만듭니다.
+ * @description 듣기 설정(호출어 감도와 말소리 문턱, 호출어 일치, 이어서 듣는 시간, 호출어 준비 상태)을 읽고, 바꾸는 요청의 내용을 거르고, 고르는 칸의 값을 만듭니다.
  * @module features/settings/lib/listening
  */
 
@@ -8,12 +8,14 @@ import {
   FOLLOW_UP_MAX_SECONDS,
   LISTENING_AVAILABILITIES,
   WAKE_MATCHES,
+  WAKE_READINESSES,
   WAKE_SENSITIVITIES,
   type ListeningAvailability,
   type ListeningPatch,
   type ListeningSettings,
   type ThresholdRange,
   type WakeMatch,
+  type WakeReadiness,
   type WakeSensitivity,
 } from "@/features/settings/types/listening";
 
@@ -47,6 +49,11 @@ export function thresholdToStep(threshold: number): number {
  */
 export function isWakeMatch(value: unknown): value is WakeMatch {
   return WAKE_MATCHES.some((level) => level === value);
+}
+
+/** 값이 호출어 준비 상태의 낱말인지 확인합니다. */
+function isWakeReadiness(value: unknown): value is WakeReadiness {
+  return WAKE_READINESSES.some((word) => word === value);
 }
 
 /** 값이 0과 1 사이의 수인지 확인합니다. */
@@ -122,6 +129,7 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   const lowersOtherSounds = record.lowers_other_sounds;
   const threshold = record.speech_threshold;
   const match = record.wake_match;
+  const readiness = record.wake_readiness;
   const range = parseRange(record.speech_threshold_range);
 
   // 낱말과 고를 수 있는 값의 모양을 확인합니다.
@@ -137,7 +145,11 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   const hasOtherSounds = lowersOtherSounds === null || typeof lowersOtherSounds === "boolean";
   const hasThreshold = threshold === null || isProbability(threshold);
   const hasMatch = match === null || isWakeMatch(match);
+  const hasReadiness = readiness === null || isWakeReadiness(readiness);
   if (!hasSensitivity || !hasFollowUp || !hasOtherSounds || !hasThreshold || !hasMatch) {
+    return null;
+  }
+  if (!hasReadiness) {
     return null;
   }
   return {
@@ -146,10 +158,29 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
     speechThreshold: threshold,
     speechThresholdRange: range,
     wakeMatch: match,
+    wakeReadiness: readiness,
     followUpSeconds: followUp,
     followUpChoices: choices,
     lowersOtherSounds,
   };
+}
+
+/**
+ * 화면에 알릴 호출어 준비 상태를 고릅니다. 부르면 알아듣는 동안에는 알릴 것이 없습니다.
+ * @param {ListeningSettings | null} settings - 듣기 설정. 아직 받지 못했으면 null
+ * @returns {"preparing" | "failed" | null} 준비 중이거나 모델을 읽지 못했으면 그 상태, 아니면 null
+ */
+export function wakeReadinessToShow(
+  settings: ListeningSettings | null,
+): Exclude<WakeReadiness, "ready"> | null {
+  if (settings === null || settings.availability !== "ready") {
+    return null;
+  }
+  const readiness = settings.wakeReadiness;
+  if (readiness === null || readiness === "ready") {
+    return null;
+  }
+  return readiness;
 }
 
 /**

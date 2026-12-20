@@ -21,6 +21,7 @@ from agent.tests.voice_fakes import (
 from agent.wake.ports import WakeHit
 from agent.wake.transcribing_wake_detector import TranscribingWakeWordDetector, WakeProbeRules
 from agent.wake.wake_phrase import WakePhrase
+from shared.domain.listening import WakeReadiness
 
 # 토막 하나가 1/32초이므로 그 배수로 둡니다.
 _RULES = WakeProbeRules(
@@ -318,3 +319,88 @@ def test_speech_while_warming_up_is_not_queued_and_later_calls_wake(rig: _RigMak
     after = bench.hear(*_speech(2))
 
     assert after[0] is not None
+
+
+def _wait_for(detector: TranscribingWakeWordDetector, readiness: WakeReadiness) -> None:
+    """준비 상태가 바뀔 때까지 잠깐 기다립니다(인식하는 스레드가 바꿉니다)."""
+    deadline = time.monotonic() + 2
+    while detector.readiness is not readiness and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert detector.readiness is readiness
+
+
+def test_readiness_is_ready_until_a_warm_up_is_asked(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+
+    assert bench.detector.readiness is WakeReadiness.READY
+
+
+def test_speech_heard_while_the_model_is_being_read_is_dropped(rig: _RigMaker) -> None:
+    # 처음 켜면 모델을 내려받아 읽느라 몇 분이 걸립니다. 그동안 부른 말입니다.
+    bench = rig("", "프라이데이")
+    bench.hold_recognizer()
+    bench.detector.warm_up()
+
+    during = bench.hear(SILENCE_FRAME, *_speech(12), *[SILENCE_FRAME] * 6)
+
+    # 준비 중이라고 알리고, 부른 말은 인식에 맡기지 않습니다(맡기면 줄을 서서 제때 답이 오지 않습니다).
+    assert bench.detector.readiness is WakeReadiness.PREPARING
+    assert not any(during)
+
+    bench.wait_for_recognizer()
+    _wait_for(bench.detector, WakeReadiness.READY)
+    # 미리 읽기의 한 번만 인식기에 닿았습니다.
+    assert len(bench.recognizer.heard) == 1
+
+    # 준비가 끝난 뒤에 부르면 알아듣습니다.
+    bench.hold_recognizer()
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(40))
+    assert hit is not None
+
+
+def test_speech_that_goes_on_past_the_warm_up_is_not_looked_at_midway(rig: _RigMaker) -> None:
+    bench = rig("", "프라이데이")
+    bench.hold_recognizer()
+    bench.detector.warm_up()
+
+    # 준비 중에 시작된 말이 준비가 끝난 뒤까지 이어집니다.
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    _wait_for(bench.detector, WakeReadiness.READY)
+    after = bench.hear(*[speech_frame(mark) for mark in range(13, 30)])
+
+    # 첫머리를 버린 말은 중간부터 가리지 않습니다. 다음 말부터 봅니다.
+    assert not any(after)
+    assert len(bench.recognizer.heard) == 1
+
+
+def test_a_model_that_cannot_be_read_is_reported_and_recovers(rig: _RigMaker) -> None:
+    bench = rig("", "프라이데이")
+    bench.recognizer.error = RuntimeError("모델을 내려받지 못했습니다")
+    bench.detector.warm_up()
+
+    _wait_for(bench.detector, WakeReadiness.FAILED)
+
+    # 다음 인식이 되면(인터넷이 돌아와 모델을 읽음) 준비된 것으로 돌아옵니다.
+    bench.recognizer.error = None
+    bench.recognizer.done.clear()
+    bench.hold_recognizer()
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(40))
+
+    assert hit is not None
+    assert bench.detector.readiness is WakeReadiness.READY
+
+
+def test_a_failing_recognition_turns_readiness_to_failed(rig: _RigMaker) -> None:
+    bench = rig("프라이데이")
+    bench.recognizer.error = RuntimeError("모델이 없습니다")
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+
+    _wait_for(bench.detector, WakeReadiness.FAILED)
