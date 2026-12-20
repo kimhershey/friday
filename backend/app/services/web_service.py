@@ -9,7 +9,7 @@
 
 import logging
 from dataclasses import dataclass
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 from backend.app.ports.web_browser import (
     LoadedPage,
@@ -132,7 +132,11 @@ class WebService:
         # 결과가 없을 때, 검색 엔진이 결과 대신 사람 확인 화면을 보냈는지 가립니다. 그 화면을 "결과 없음"으로
         # 넘기면 모델이 검색어가 틀린 줄 알고 그만두거나 "찾을 수 없다"고 답합니다.
         if not hits and is_search_challenge(page.text):
-            logger.warning("검색 엔진이 자동 검색을 막아 사람 확인 화면을 보냈습니다: %s", page.url)
+            # 주소에는 사용자의 검색어가 들어 있어 남기지 않고, 어느 검색 엔진인지만 남깁니다(규칙 8).
+            logger.warning(
+                "검색 엔진이 자동 검색을 막아 사람 확인 화면을 보냈습니다: %s",
+                urlsplit(page.url).hostname or "",
+            )
             raise WebSearchRefusedError(SEARCH_REFUSED)
         return hits
 
