@@ -161,6 +161,7 @@ export function ModelsStep({ status, wakeTimers, onOpenModels }: ModelsStepProps
         <span className={styles.hint}>{labels.models.importHint}</span>
       </div>
       <p className={styles.note}>{labels.models.speechHint}</p>
+      <p className={styles.note}>{labels.models.visionHint}</p>
     </div>
   );
 }

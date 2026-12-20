@@ -1902,6 +1902,8 @@ export const en: LocaleStrings = {
       importHint: "Imports from a file on this PC.",
       speechHint:
         "Prepare the speech recognition and synthesis models as the install guide says. The speech servers load them when they start.",
+      visionHint:
+        "To let Friday see and operate the screen, also import the screen-reading file (mmproj) that pairs with the chat model as the 'Vision' kind, then put it in the 'Vision' slot in the Models window from the menu.",
     },
     confirm: {
       audio: "Microphone and speaker",
