@@ -17,7 +17,7 @@ from backend.app.services.slot_runtime_service import (
     SlotRuntime,
     SlotRuntimeService,
 )
-from harness.engines.errors import EngineError
+from harness.engines.errors import EngineError, EngineResponseError
 from harness.loop.screen_operator import ScreenOperator
 from harness.loop.screen_reader import ScreenReader
 from shared.config.settings import ScreenSettings
@@ -45,6 +45,25 @@ _MODEL_CANNOT_SEE = (
 _CAPTURE_FAILED = "화면을 찍지 못했습니다. {detail}"
 _MODEL_FAILED = "화면을 찍었지만 모델이 읽어 주지 못했습니다."
 _EMPTY_ANSWER = "화면을 찍었지만 모델이 아무것도 답하지 않았습니다."
+# 추론 서버가 요청을 받고도 오류로 답했을 때 덧붙이는 말. 그림을 읽는 프로젝터(mmproj) 없이 뜬 서버가
+# 그림이 든 요청을 물리치는 것이 가장 흔한 까닭이라, 어디를 보면 되는지 알립니다.
+_PROJECTOR_HINT = (
+    " 추론 서버가 그림이 든 요청을 받지 못했습니다. 모델 창의 '화면 읽기' 자리에 이 모델의 "
+    "프로젝터(mmproj) 파일이 꽂혀 있는지 확인해야 합니다."
+)
+
+
+def explain_model_failure(detail: str, error: EngineError) -> str:
+    """
+    모델이 화면을 읽지 못했다는 말에, 까닭을 짐작할 수 있으면 확인할 곳을 덧붙입니다.
+
+    @param detail: 사용자와 모델에게 전할 말
+    @param error: 추론 엔진의 오류
+    @returns: 추론 서버가 오류로 답했으면 프로젝터를 확인하라는 말을 붙인 글, 아니면 받은 글 그대로
+    """
+    if isinstance(error, EngineResponseError):
+        return detail + _PROJECTOR_HINT
+    return detail
 
 
 class ScreenError(Exception):
@@ -224,7 +243,7 @@ class ScreenService:
             )
         except EngineError as error:
             logger.warning("화면을 읽는 모델이 답하지 못했습니다: %s", type(error).__name__)
-            raise ScreenError(_MODEL_FAILED) from error
+            raise ScreenError(explain_model_failure(_MODEL_FAILED, error)) from error
         if not text:
             raise ScreenError(_EMPTY_ANSWER)
         return ScreenAnswer(

@@ -23,7 +23,12 @@ from pydantic import ValidationError
 
 from backend.app.services.host_control_service import HostControlError, HostControlService
 from backend.app.services.operating_mark_service import OperatingMarkService
-from backend.app.services.screen_service import ScreenError, ScreenService, ScreenShot
+from backend.app.services.screen_service import (
+    ScreenError,
+    ScreenService,
+    ScreenShot,
+    explain_model_failure,
+)
 from harness.engines.errors import EngineError
 from harness.loop.screen_operator import (
     CLICK_TIMES_MAX,
@@ -477,7 +482,11 @@ class ScreenOperationService:
                 )
             except EngineError as error:
                 logger.warning("화면 조작의 모델이 답하지 못했습니다: %s", type(error).__name__)
-                return stopped(_MODEL_FAILED, cause="모델이 답하지 못함", stop=StopKind.MODEL)
+                return stopped(
+                    explain_model_failure(_MODEL_FAILED, error),
+                    cause="모델이 답하지 못함",
+                    stop=StopKind.MODEL,
+                )
             if step.kind is StepKind.DONE:
                 return stopped(step.note or _DONE_WITHOUT_NOTE, cause="모델이 끝냄", stop=None)
             if step.kind is StepKind.FAIL:

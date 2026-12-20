@@ -30,7 +30,7 @@ from backend.app.tools.screen_tools import OperateScreenTool, stopped_answer
 from backend.tests.conftest import build_test_settings
 from backend.tests.tool_fakes import tool_call_script
 from backend.tests.voice_fakes import FakeAgentLink
-from harness.engines.errors import EngineUnavailableError
+from harness.engines.errors import EngineResponseError, EngineUnavailableError
 from harness.engines.profile import ImageInput, InputKind, ModelProfile
 from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.loop.screen_operator import ScreenOperator
@@ -522,6 +522,21 @@ async def test_an_engine_failure_midway_stops_the_work(
     assert operation.stop is StopKind.MODEL
     assert operation.summary == "모델이 다음 동작을 정하지 못해 멈췄습니다."
     assert len(operation.steps) == 1
+
+
+async def test_an_engine_that_rejects_the_picture_points_to_the_projector(
+    control: HostControlService, host: _Host, tmp_path: Path
+) -> None:
+    # 프로젝터(mmproj) 없이 뜬 추론 서버는 그림이 든 요청을 오류로 답합니다. 어디를 볼지 알립니다.
+    kit = _Kit(control, tmp_path, EngineResponseError("그림을 받지 못함", status_code=500))
+
+    operation = await _operate(kit)
+
+    assert operation.stop is StopKind.MODEL
+    assert operation.summary.startswith("모델이 다음 동작을 정하지 못해 멈췄습니다.")
+    assert "'화면 읽기' 자리" in operation.summary
+    assert "mmproj" in operation.summary
+    assert host.inputs == []
 
 
 async def test_a_model_that_cannot_see_touches_nothing(

@@ -24,7 +24,7 @@ from backend.app.tools.base import ToolContext, ToolError, ToolOutput
 from backend.app.tools.screen_tools import LookAtScreenTool
 from backend.tests.conftest import build_test_settings
 from backend.tests.voice_fakes import FakeAgentLink
-from harness.engines.errors import EngineUnavailableError
+from harness.engines.errors import EngineResponseError, EngineUnavailableError
 from harness.engines.profile import ImageInput, InputKind, ModelProfile
 from harness.engines.scripted import Script, ScriptedEngine, text_script
 from harness.loop.screen_reader import ScreenReader
@@ -328,6 +328,15 @@ async def test_a_model_that_does_not_answer_is_told(
     kit = _Kit(control, tmp_path, EngineUnavailableError("추론 서버에 접속하지 못했습니다"))
 
     with pytest.raises(ToolError, match="모델이 읽어 주지 못했습니다"):
+        await _look(kit, agent)
+
+
+async def test_an_engine_that_rejects_the_picture_points_to_the_projector(
+    control: HostControlService, agent: FakeAgentLink, tmp_path: Path
+) -> None:
+    kit = _Kit(control, tmp_path, EngineResponseError("그림을 받지 못함", status_code=500))
+
+    with pytest.raises(ToolError, match="'화면 읽기' 자리에 이 모델의 프로젝터"):
         await _look(kit, agent)
 
 
