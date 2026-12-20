@@ -179,6 +179,10 @@ class AppController(Protocol):
         """화면에 떠 있는 창을 앞에 있는 것부터 내줍니다."""
         ...
 
+    def is_own_foreground(self) -> bool:
+        """맨 앞의 창이 프라이데이가 띄운 것(이 프로세스나 그 자식 프로세스의 창)인지 봅니다."""
+        ...
+
     def focus(self, window: AppWindow) -> bool:
         """창을 맨 앞으로 가져옵니다. 가져왔으면 True."""
         ...

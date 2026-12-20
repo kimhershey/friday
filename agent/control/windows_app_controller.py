@@ -281,6 +281,16 @@ if sys.platform == "win32":
             return False
         return not _is_cloaked(handle)
 
+    def _is_own_process(pid: int) -> bool:
+        """이 프로세스이거나 이 프로세스가 띄운 프로세스(자식, 손자)인지 봅니다. 읽지 못했으면 False."""
+        own = os.getpid()
+        if pid == own:
+            return True
+        try:
+            return any(parent.pid == own for parent in psutil.Process(pid).parents())
+        except psutil.Error:
+            return False
+
     def _process_name(pid: int) -> str | None:
         try:
             return psutil.Process(pid).name()
@@ -366,6 +376,15 @@ if sys.platform == "win32":
 
             _user32.EnumWindows(_EnumWindowsProc(visit), 0)
             return found
+
+        def is_own_foreground(self) -> bool:
+            """맨 앞의 창이 이 프로세스나 그 자식 프로세스(프라이데이의 판을 띄우는 쪽)의 것인지 봅니다."""
+            handle = _user32.GetForegroundWindow()
+            if not handle:
+                return False
+            pid = wintypes.DWORD(0)
+            _user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            return _is_own_process(pid.value)
 
         def focus(self, window: AppWindow) -> bool:
             """창을 맨 앞으로 가져옵니다. 최소화돼 있으면 되돌립니다."""

@@ -7,6 +7,7 @@
 - 글자가 아닌 제어 문자는 뺍니다. 탭은 칸을 옮기는 키로 듣는 곳이 많아 빈칸으로 바꿉니다.
 - 줄바꿈은 줄만 바꾸는 키로 넣습니다. 보내기나 확인으로 듣는 Enter는 누르지 않습니다.
 - 터미널 창에는 줄바꿈이 든 글을 적지 않습니다(줄바꿈이 곧 명령 실행이라 셸 명령의 승인을 비켜 가게 됨).
+- 프라이데이의 대화 판에 글로 시켜 그 판이 맨 앞에 있으면, 바로 전에 쓰던 창을 다시 앞으로 가져와 적습니다.
 """
 
 import asyncio
@@ -14,7 +15,13 @@ from functools import partial
 
 from agent.control.app_names import fold_name
 from agent.control.input_exit import ACTOR_TEXT_ENTRY, InputBusyError, InputExit
-from agent.control.ports import AppController, AppWindow, ControlError, TextController
+from agent.control.ports import (
+    AppController,
+    AppWindow,
+    ControlError,
+    TextController,
+    WindowShowState,
+)
 from shared.protocol.host_control import (
     ClipboardReadArguments,
     ClipboardReadData,
@@ -26,6 +33,8 @@ from shared.protocol.host_control import (
 )
 
 _LINE_BREAK = "\n"
+# 쓰던 창을 앞으로 가져온 뒤, 글을 적기 전에 기다리는 시간(초).
+_FOCUS_SETTLE_SECONDS = 0.2
 # 줄바꿈이 곧 명령 실행인 프로그램(견주기 좋게 줄인 이름).
 _TERMINAL_KEYS = frozenset(
     fold_name(name)
@@ -111,14 +120,45 @@ class TextEntry:
             raise ControlError(ControlErrorCode.FAILED, detail) from error
 
     async def _foreground(self) -> AppWindow | None:
-        """지금 쓰는(맨 앞의) 창을 찾습니다. 창을 알아볼 수 없으면 None."""
+        """
+        지금 쓰는(맨 앞의) 창을 찾습니다. 창을 알아볼 수 없으면 None.
+
+        프라이데이의 대화 판에 글로 시키면 그 판이 맨 앞에 와 있습니다. 그때는 바로 전에 쓰던 창을
+        다시 앞으로 가져와 거기에 적습니다. 바탕 화면처럼 프라이데이의 것이 아닌 곳이 앞에 있으면 적지 않습니다.
+        """
         if self._apps is None:
             return None
         windows = await self._call("창을 알아보지", partial(self._apps.windows))
         for window in windows:
             if window.is_foreground:
                 return window
+        last_used = await self._return_to_last_used(windows)
+        if last_used is not None:
+            return last_used
         raise ControlError(ControlErrorCode.FAILED, _NO_WINDOW)
+
+    async def _return_to_last_used(self, windows: list[AppWindow]) -> AppWindow | None:
+        """
+        프라이데이의 판이 맨 앞에 있을 때, 바로 전에 쓰던 창을 앞으로 가져옵니다.
+
+        @param windows: 떠 있는 창(앞에 있는 것부터)
+        @returns: 앞으로 가져온 창. 프라이데이의 판이 앞에 있지 않거나, 가져올 창이 없거나, 가져오지 못했으면 None
+        """
+        if self._apps is None:
+            return None
+        if not await self._call("창을 알아보지", partial(self._apps.is_own_foreground)):
+            return None
+        for window in windows:
+            state = await self._call("창을 알아보지", partial(self._apps.show_state, window))
+            # 내려 둔 창은 쓰던 창이 아닙니다.
+            if state is WindowShowState.MINIMIZED:
+                continue
+            if not await self._call("창을 앞으로 가져오지", partial(self._apps.focus, window)):
+                return None
+            # 창이 앞으로 와서 커서가 놓일 틈을 둡니다.
+            await asyncio.sleep(_FOCUS_SETTLE_SECONDS)
+            return window
+        return None
 
     async def type(self, arguments: TextTypeArguments) -> TextTypeData:
         """

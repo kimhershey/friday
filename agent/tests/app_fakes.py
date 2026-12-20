@@ -42,6 +42,8 @@ class FakeDesktop:
         # 닫으라고 해도 남는 창(저장할지 묻는 프로그램).
         self.stubborn: set[int] = set()
         self.can_focus = True
+        # 맨 앞의 창이 프라이데이의 판인지(대화 판에 글로 시킬 때).
+        self.own_in_front = False
         self.failure: OSError | None = None
         self.areas = [PRIMARY_AREA, SECOND_AREA]
         self.states: dict[int, WindowShowState] = {}
@@ -71,8 +73,15 @@ class FakeDesktop:
     def windows(self) -> list[AppWindow]:
         return list(self.open)
 
+    def is_own_foreground(self) -> bool:
+        return self.own_in_front
+
     def focus(self, window: AppWindow) -> bool:
         self.focused.append(window.handle)
+        if self.can_focus:
+            self.open = [
+                replace(other, is_foreground=other.handle == window.handle) for other in self.open
+            ]
         return self.can_focus
 
     def request_close(self, window: AppWindow) -> None:

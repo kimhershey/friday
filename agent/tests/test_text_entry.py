@@ -8,7 +8,7 @@
 
 import pytest
 
-from agent.control.ports import AppWindow, ControlError
+from agent.control.ports import AppWindow, ControlError, WindowShowState
 from agent.control.text_entry import TextEntry, clean_text, is_terminal
 from agent.tests.app_fakes import START_FRAME, FakeDesktop
 from agent.tests.text_fakes import FakeTextDevice
@@ -134,6 +134,64 @@ async def test_nothing_is_typed_when_no_window_is_in_front(
 
     with pytest.raises(ControlError, match="글을 받을 창이 없습니다"):
         await entry.type(TextTypeArguments(text="안녕하세요"))
+
+    assert device.typed == []
+
+
+async def test_typing_asked_in_the_chat_panel_goes_to_the_window_used_just_before(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    # 대화 판에 글로 시키면 프라이데이의 판이 맨 앞입니다. 바로 전에 쓰던 창을 앞으로 가져와 적습니다.
+    desktop.open = [
+        AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장"),
+        AppWindow(21, 200, "WINWORD.EXE", "보고서.docx - Word"),
+    ]
+    desktop.own_in_front = True
+
+    result = await entry.type(TextTypeArguments(text="안녕하세요"))
+
+    assert desktop.focused == [31]
+    assert device.typed == ["안녕하세요"]
+    assert (result.app_name, result.window_title) == ("Notepad.exe", "제목 없음 - 메모장")
+
+
+async def test_a_minimized_window_is_not_the_one_used_just_before(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    desktop.open = [
+        AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장"),
+        AppWindow(21, 200, "WINWORD.EXE", "보고서.docx - Word"),
+    ]
+    desktop.states[31] = WindowShowState.MINIMIZED
+    desktop.own_in_front = True
+
+    await entry.type(TextTypeArguments(text="안녕하세요"))
+
+    assert desktop.focused == [21]
+    assert device.typed == ["안녕하세요"]
+
+
+async def test_nothing_is_typed_when_the_window_used_before_cannot_come_to_the_front(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    desktop.open = [AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장")]
+    desktop.own_in_front = True
+    desktop.can_focus = False
+
+    with pytest.raises(ControlError, match="글을 받을 창이 없습니다"):
+        await entry.type(TextTypeArguments(text="안녕하세요"))
+
+    assert device.typed == []
+
+
+async def test_line_breaks_are_not_typed_into_a_terminal_used_just_before(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    desktop.open = [AppWindow(91, 900, "cmd.exe", "명령 프롬프트")]
+    desktop.own_in_front = True
+
+    with pytest.raises(ControlError, match="줄바꿈이 든 글을 적지 않습니다"):
+        await entry.type(TextTypeArguments(text="del /q *.*\n"))
 
     assert device.typed == []
 
