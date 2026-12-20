@@ -26,7 +26,8 @@ class RedactingFormatter(logging.Formatter):
         return redact_text(super().format(record))
 
 
-_NOISY_LOGGER_NAMES = ("httpx", "httpcore")
+# httpx2와 httpcore2는 모델을 내려받는 라이브러리(huggingface_hub)가 쓰는 같은 계열의 패키지입니다.
+_NOISY_LOGGER_NAMES = ("httpx", "httpcore", "httpx2", "httpcore2")
 
 
 def configure_logging(unit_name: str, settings: LoggingSettings) -> None:

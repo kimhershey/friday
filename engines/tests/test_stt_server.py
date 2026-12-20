@@ -9,8 +9,14 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from starlette.types import Message, Scope
 
-from engines.errors import CODE_ENGINE_FAILED, CODE_ENGINE_NOT_READY, CODE_REQUEST_TOO_LARGE
+from engines.errors import (
+    CODE_ENGINE_FAILED,
+    CODE_ENGINE_NOT_READY,
+    CODE_REQUEST_TOO_LARGE,
+    STATUS_CLIENT_CLOSED_REQUEST,
+)
 from engines.health import HEALTH_PATH
 from engines.stt.app import create_app
 from engines.stt.ports import Transcription
@@ -165,3 +171,37 @@ async def test_health_reports_a_failed_load() -> None:
 
     assert (health.status_code, health.json()) == (503, {"state": "failed"})
     assert refused.status_code == 503
+
+
+async def test_a_request_dropped_while_listening_ends_quietly() -> None:
+    engine = FakeTranscriptionEngine()
+    app = create_app(engine, max_audio_seconds=_MAX_AUDIO_SECONDS)
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        # 듣기를 그만둔 호스트 에이전트가 소리를 보내다 말고 요청을 끊습니다.
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": STT_TRANSCRIBE_PATH,
+        "raw_path": STT_TRANSCRIBE_PATH.encode(),
+        "query_string": f"sample_rate={SAMPLE_RATE}".encode(),
+        "headers": [],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8111),
+    }
+
+    async with serving(app):
+        # 오류로 새지 않고(로그에 역추적이 쌓이지 않고) 정해 둔 상태 코드로 끝납니다.
+        await app(scope, receive, send)
+
+    assert sent[0]["status"] == STATUS_CLIENT_CLOSED_REQUEST
+    assert engine.heard == []
