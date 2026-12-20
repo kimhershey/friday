@@ -629,6 +629,24 @@ async def test_panels_set_aside_come_back_when_the_screen_is_opened_again() -> N
     await asyncio.wait_for(task, timeout=2.0)
 
 
+async def test_panels_set_aside_come_back_when_the_tray_icon_opens_the_screen() -> None:
+    windows = FakeWindows()
+    panel = _panel(FakeLink(), voice=_Voice(), display=_display(windows, uses_panel_windows=True))
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(panel.run(stop_event))
+    await until(lambda: len(windows.shown) > 0)
+    await _deliver(panel, KIND_DISPLAY_SET_MODE, DisplayMode(mode=ScreenMode.MAXIMIZED))
+    await panel.handle(HostCommand.TOGGLE_PANELS)
+    assert _panels_shown(windows) == {False}
+
+    # 최대화 모드인 채로 판만 비켜 둔 때에도, 트레이 아이콘을 누르면 판이 돌아옵니다.
+    await panel.handle(HostCommand.OPEN_SCREEN)
+    assert _panels_shown(windows) == {True}
+
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+
 async def test_setting_the_panels_aside_leaves_the_single_screen_window_alone() -> None:
     windows = FakeWindows()
     panel = _panel(FakeLink(), voice=_Voice(), display=_display(windows))

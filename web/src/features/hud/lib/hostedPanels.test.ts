@@ -14,6 +14,7 @@ import {
   parseOpenWindow,
   parseStackHeight,
   resizeRoom,
+  sideMonitorHome,
   sideMonitorPanelMaxHeight,
 } from "@/features/hud/lib/hostedPanels";
 
@@ -31,6 +32,26 @@ describe("PANEL_HOMES", () => {
       expect(seen.has(slot)).toBe(false);
       seen.add(slot);
     }
+  });
+});
+
+describe("sideMonitorHome", () => {
+  it("넓은 보조 모니터에서는 작업 판을 왼쪽 위에, 활동 기록 판을 오른쪽 위에 놓는다", () => {
+    expect(sideMonitorHome("side_jobs", 1920)).toEqual(PANEL_HOMES.side_jobs);
+    expect(sideMonitorHome("side_activity", 1920)).toEqual(PANEL_HOMES.side_activity);
+  });
+
+  it("세로로 세운 모니터처럼 좁으면 두 판을 왼쪽에 위아래로 쌓아 겹치지 않게 한다", () => {
+    const jobs = sideMonitorHome("side_jobs", 1080);
+    const activity = sideMonitorHome("side_activity", 1080);
+
+    expect(jobs.align).toBe("left");
+    expect(activity.align).toBe("left");
+    expect(jobs.stack).not.toBeNull();
+    expect(activity.stack).toBe(jobs.stack);
+    expect(jobs.order).toBeLessThan(activity.order);
+    // 주 모니터의 쌓음과 이름이 달라야, 같은 모니터에 놓여도 서로의 자리를 밀지 않습니다.
+    expect(jobs.stack).not.toBe(PANEL_HOMES.system.stack);
   });
 });
 

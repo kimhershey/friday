@@ -6,8 +6,10 @@
   overflow: hidden;
 }
 
+/* 틀은 창(뷰포트)에 붙박는다. 문서에 놓으면(absolute), 내용이 자라 창이 따라 커지기 전의 짧은 틈에
+   글을 치던 입력란이 창 밖에 걸릴 때 브라우저가 문서를 굴려 버리고, 그 뒤로 제목 줄이 위에서 잘린 채 남는다. */
 .frame {
-  position: absolute;
+  position: fixed;
   left: 0;
   top: 0;
   display: flex;

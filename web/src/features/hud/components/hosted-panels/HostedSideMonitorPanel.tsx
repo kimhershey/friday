@@ -22,10 +22,10 @@ import { useHostedPanelShape } from "@/features/hud/hooks/useHostedPanelShape";
 import { useHostedPlaces } from "@/features/hud/hooks/useHostedPlaces";
 import { useHostedStream } from "@/features/hud/hooks/useHostedStream";
 import {
-  PANEL_HOMES,
   SIDE_MONITOR_PANEL_WIDTHS,
   SIDE_PANEL_MIN_SIZE,
   resizeRoom,
+  sideMonitorHome,
   sideMonitorPanelMaxHeight,
 } from "@/features/hud/lib/hostedPanels";
 import { JobsWindowBody } from "@/features/jobs/components/jobs-window/JobsWindowBody";
@@ -85,7 +85,7 @@ export function HostedSideMonitorPanel({ panelId }: HostedSideMonitorPanelProps)
     <HostedFrame
       frame={{
         name: panelId,
-        home: PANEL_HOMES[panelId],
+        home: sideMonitorHome(panelId, screen.width),
         place,
         isReady: places.isLoaded && shape.isLoaded,
         isShown,

@@ -264,7 +264,7 @@ class StatusPanel:
             case HostCommand.TOGGLE_PANELS:
                 self._toggle_panels()
             case HostCommand.OPEN_SCREEN:
-                await self._change_mode(ScreenMode.MAXIMIZED)
+                await self._open_screen()
             case HostCommand.QUIT:
                 await self._quit()
 
@@ -304,6 +304,16 @@ class StatusPanel:
         """화면 모드가 바뀌면 비켜 둔 판을 다시 봅니다. 화면을 새로 열었는데 판이 없으면 고장으로 보입니다."""
         if self._display is not None:
             self._display.set_panels_hidden(False)
+
+    async def _open_screen(self) -> None:
+        """
+        트레이 아이콘으로 화면을 엽니다.
+
+        이미 최대화 모드에서 판만 비켜 둔 때에도 판을 다시 보입니다. 아이콘을 눌렀는데 아무것도 뜨지 않으면
+        단축키를 모르는 사람은 판을 되찾을 길이 없습니다.
+        """
+        self._show_panels_again()
+        await self._change_mode(ScreenMode.MAXIMIZED)
 
     async def _change_mode(self, mode: ScreenMode) -> None:
         if mode is self._board.mode:

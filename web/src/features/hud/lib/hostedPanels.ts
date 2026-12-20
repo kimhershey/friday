@@ -63,6 +63,28 @@ export const PANEL_HOMES: Readonly<Record<PanelId, HostHome>> = {
   side_activity: { align: "right", x: EDGE, y: TOP, stack: null, order: 0 },
 };
 
+/** 보조 모니터가 좁아 두 판을 나란히 놓지 못할 때 위아래로 쌓는 쌓음의 이름. */
+const SIDE_MONITOR_STACK = "side";
+
+/**
+ * 보조 모니터의 판의 처음 자리를 정합니다.
+ *
+ * 두 판을 나란히 놓을 너비가 되면 작업 판은 왼쪽 위에, 활동 기록 판은 오른쪽 위에 놓습니다. 세로로 세운
+ * 모니터처럼 좁으면 나란히 놓은 판이 서로 겹치므로, 왼쪽에 작업 판, 그 아래에 활동 기록 판을 쌓습니다.
+ * @param {SideMonitorPanelId} panelId - 판의 이름
+ * @param {number} screenWidth - 판이 놓인 모니터에서 쓸 수 있는 너비(CSS 화소)
+ * @returns {HostHome} 처음 자리
+ */
+export function sideMonitorHome(panelId: SideMonitorPanelId, screenWidth: number): HostHome {
+  const sideBySide =
+    EDGE * 2 + SIDE_MONITOR_PANEL_WIDTHS.side_jobs + STACK_GAP + SIDE_MONITOR_PANEL_WIDTHS.side_activity;
+  if (screenWidth >= sideBySide) {
+    return PANEL_HOMES[panelId];
+  }
+  const order = panelId === "side_jobs" ? 0 : 1;
+  return { align: "left", x: EDGE, y: TOP, stack: SIDE_MONITOR_STACK, order };
+}
+
 export type ChatFrameInputs = {
   /** 창이 놓인 모니터에서 쓸 수 있는 자리 */
   screen: ScreenArea;
