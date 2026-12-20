@@ -45,6 +45,7 @@ from shared.config.settings import (
     AppSettings,
     BackendEndpointSettings,
     BackupSettings,
+    BriefingSettings,
     BrowserSettings,
     DatabaseSettings,
     DocumentSettings,
@@ -116,6 +117,8 @@ def _build_settings(port: int) -> BackendSettings:
         speech_link=SpeechLinkSettings(_env_file=None),
         voice=VoiceSettings(_env_file=None),
         alarm=AlarmSettings(_env_file=None),
+        # 테스트에서는 켤 때의 브리핑을 하지 않습니다(날씨를 물으러 밖으로 나가지 않게).
+        briefing=BriefingSettings(enabled=False, _env_file=None),
         schedules=ScheduleClockSettings(_env_file=None),
         tools=ToolGatewaySettings(_env_file=None),
         # 테스트에서는 인터넷에 닿는지 알아보러 밖으로 나가지 않습니다.
