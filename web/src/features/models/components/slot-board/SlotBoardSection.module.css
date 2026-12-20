@@ -118,10 +118,22 @@
   color: var(--frd-ok);
 }
 
+/* 저장과 되돌리기는 자리 줄이 창보다 길어도 늘 보이게 창의 아래쪽에 붙여 둔다(2026-12-20 사용자 결정).
+   창의 안쪽 여백(FloatingWindow가 변수로 내려 줌)까지 채워 창의 아래 띠로 보이게 하고, 뒤로 지나가는 줄과
+   겹쳐 보이지 않게 창 아래쪽과 같은 색의 바탕을 깐다. 창 밖에서 쓰이면 여백은 0이다. */
 .actions {
+  --pad-x: var(--frd-window-body-pad-x, 0px);
+  --pad-bottom: var(--frd-window-body-pad-bottom, 0px);
+
+  position: sticky;
+  bottom: calc(-1 * var(--pad-bottom));
+  z-index: 1;
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin: 12px calc(-1 * var(--pad-x)) calc(-1 * var(--pad-bottom));
+  padding: 12px var(--pad-x) max(12px, var(--pad-bottom));
+  background: rgb(var(--frd-surface-bottom-rgb));
+  border-top: 1px solid var(--frd-line-soft);
 }
 
 .button,

@@ -141,10 +141,14 @@
   outline-offset: -2px;
 }
 
+/* 안쪽 여백은 변수로도 내려 준다. 창 아래에 붙는 단추 줄처럼 여백까지 채워야 하는 내용이 이 값을 쓴다. */
 .body {
+  --frd-window-body-pad-x: 16px;
+  --frd-window-body-pad-bottom: 16px;
+
   flex: 1;
   min-height: 0;
-  padding: 12px 16px 16px;
+  padding: 12px var(--frd-window-body-pad-x) var(--frd-window-body-pad-bottom);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(var(--frd-muted-rgb), 0.45) transparent;
