@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import logging
 
 import pytest
 from pydantic import BaseModel
@@ -124,20 +125,24 @@ async def test_arguments_of_the_wrong_shape_never_reach_the_handler(
 
 
 async def test_reason_given_by_the_handler_is_passed_on(
-    backend: _Backend, executor: CommandExecutor
+    backend: _Backend, executor: CommandExecutor, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def refuse(_arguments: _Arguments) -> _Echo:
         raise ControlError(ControlErrorCode.FAILED, "그런 파일이 없습니다.")
 
     executor.register("test.refuse", _Arguments, refuse)
 
-    await backend.ask("test.refuse", {"text": "a"})
+    with caplog.at_level(logging.INFO):
+        await backend.ask("test.refuse", {"text": "a"})
+        _request_id, result = await backend.result()
 
-    _request_id, result = await backend.result()
     assert (result.error_code, result.error_detail) == (
         ControlErrorCode.FAILED,
         "그런 파일이 없습니다.",
     )
+    # 로그에는 어느 명령이 왜(코드) 실패했는지만 남기고, 까닭의 글은 남기지 않습니다.
+    assert "test.refuse (failed)" in caplog.text
+    assert "그런 파일이 없습니다." not in caplog.text
 
 
 async def test_unexpected_error_is_reported_without_its_inner_details(

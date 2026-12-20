@@ -4,6 +4,7 @@
 @module backend.app.core.app
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -150,6 +151,7 @@ from shared.config.settings import Environment
 from shared.db.engine import create_engine, create_session_factory
 from shared.domain.display import ScreenMode
 from shared.domain.jobs import JobKind
+from shared.logging.event_loop import quiet_closed_connections
 from shared.ports.data_storage import DataStorage
 from shared.protocol.speech_link import SpeechEngineState
 from shared.storage.local_file_storage import LocalFileStorage
@@ -226,6 +228,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # 상대가 먼저 끊은 연결의 정리 오류(Windows)가 역추적으로 로그에 쌓이지 않게 합니다.
+        quiet_closed_connections(asyncio.get_running_loop())
         # 앞선 실행에서 대답을 기다리다 남은 승인 요청은 취소로 닫습니다.
         await approval_service.close_stale()
         # 설정 창에서 바꾼 권한 설정(기다리는 시간, 열어도 되는 내부 주소)을 입힙니다.

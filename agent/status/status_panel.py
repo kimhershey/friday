@@ -244,6 +244,8 @@ class StatusPanel:
 
         @param command: 시킨 일
         """
+        # 무엇을 눌렀는지 남겨 둡니다. 화면에 변화가 없을 때 눌림이 닿았는지를 로그로 가릴 수 있습니다.
+        logger.info("트레이나 단축키로 시킨 일을 받았습니다: %s", command.value)
         try:
             await self._do(command)
         except Exception:

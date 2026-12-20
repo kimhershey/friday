@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import logging
 import threading
 from collections.abc import AsyncIterator
 
@@ -390,6 +391,16 @@ async def test_quit_on_the_tray_asks_the_scheduler_to_stop_everything() -> None:
     await panel.handle(HostCommand.QUIT)
 
     assert asked == ["quit"]
+
+
+async def test_what_was_pressed_is_left_in_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    panel = _panel(FakeLink(), voice=_Voice())
+
+    with caplog.at_level(logging.INFO):
+        await panel.handle(HostCommand.CALL)
+
+    # 화면에 변화가 없을 때 눌림이 닿았는지를 로그로 가립니다.
+    assert "받았습니다: call" in caplog.text
 
 
 async def test_quit_without_the_scheduler_changes_nothing(

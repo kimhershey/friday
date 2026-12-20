@@ -162,8 +162,11 @@ class CommandExecutor:
             async with asyncio.timeout(request.timeout_seconds):
                 data = await registration.handler(arguments)
         except TimeoutError:
+            logger.info("명령이 시간 안에 끝나지 않았습니다: %s", request.command)
             return _failure(ControlErrorCode.TIMED_OUT, _TIMED_OUT)
         except ControlError as error:
+            # 실패의 까닭(창 제목이나 경로가 들 수 있음)은 백엔드에만 보내고, 로그에는 명령과 코드만 남깁니다.
+            logger.info("명령이 실패로 끝났습니다: %s (%s)", request.command, error.code.value)
             return _failure(error.code, error.detail)
         except Exception:
             # 까닭은 이 PC의 로그에 남기고, 백엔드에는 내부 정보를 보내지 않습니다.
