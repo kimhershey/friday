@@ -63,7 +63,7 @@ _STOPPED_ANSWERS: dict[StopKind, str] = {
     ),
 }
 _STOPPED_ANSWER = "{window}에서 화면 조작을 끝내지 못하고 멈췄습니다."
-_PERFORMED_ANSWER = "멈추기 전에 동작 {count}번을 했으니, 결과는 화면에서 직접 확인해 주세요."
+_PERFORMED_ANSWER = "멈추기 전에 동작 {count}번을 했으니, 결과는 화면에서 직접 확인해 주십시오."
 _NOTHING_PERFORMED_ANSWER = "아무 동작도 하지 않았습니다."
 
 

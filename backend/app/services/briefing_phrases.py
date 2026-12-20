@@ -123,7 +123,7 @@ def weather_sentence(place: str, weather: WeatherNow) -> str:
 
 def place_not_found(place: str) -> str:
     """정한 지역을 찾지 못했을 때 말할 글."""
-    return f"날씨는 지역 '{place}'을 찾지 못해 알려 드리지 못했습니다. 지역을 다시 정해 주세요."
+    return f"날씨는 지역 '{place}'을 찾지 못해 알려 드리지 못했습니다. 지역을 다시 정해 주십시오."
 
 
 def spoken_time(at: datetime) -> str:

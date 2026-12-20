@@ -659,7 +659,7 @@ async def test_a_stop_after_some_actions_asks_the_user_to_check_the_screen(
     # 동작을 했으면 화면이 바뀌었을 수 있으니, 결과를 짐작해 말하지 않고 확인해 달라고 합니다.
     assert output.final_answer == (
         "제목 없음 - 메모장에서 하던 중에 다른 창이 앞에 나와 화면 조작을 멈췄습니다. "
-        "멈추기 전에 동작 1번을 했으니, 결과는 화면에서 직접 확인해 주세요."
+        "멈추기 전에 동작 1번을 했으니, 결과는 화면에서 직접 확인해 주십시오."
     )
 
 
@@ -680,7 +680,7 @@ def test_the_stopped_answer_names_why_it_stopped(stop: StopKind | None, expected
     answer = stopped_answer(operation, "계산기")
 
     assert answer.startswith(expected)
-    assert answer.endswith("멈추기 전에 동작 10번을 했으니, 결과는 화면에서 직접 확인해 주세요.")
+    assert answer.endswith("멈추기 전에 동작 10번을 했으니, 결과는 화면에서 직접 확인해 주십시오.")
 
 
 async def test_the_program_to_operate_is_brought_to_the_front_first(
