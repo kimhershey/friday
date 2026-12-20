@@ -31,7 +31,7 @@ _MORNING = datetime(2026, 12, 16, 23, 30, tzinfo=UTC)
 _SEOUL = Place("서울특별시", 37.57, 126.98)
 _WEATHER = WeatherNow(temperature=3.3, code=1, high=5.7, low=-0.6, rain_chance=60)
 _CONTEXT = ToolContext(
-    turn_id=None,
+    turn_id="t1",
     conversation_id=None,
     channel=RequestChannel.VOICE,
     now=_MORNING,
@@ -352,6 +352,17 @@ async def test_the_place_tool_says_plainly_when_the_place_is_unknown() -> None:
 # ── 날씨 어댑터 ─────────────────────────────────────────────
 
 
+def _open_meteo(transport: httpx.MockTransport) -> OpenMeteoWeather:
+    """설정의 기본 주소로 날씨 어댑터를 만듭니다. 요청은 가짜 전송 계층이 받습니다."""
+    settings = BriefingSettings(_env_file=None)
+    return OpenMeteoWeather(
+        geocoding_url=settings.weather_geocoding_url,
+        forecast_url=settings.weather_forecast_url,
+        timeout_seconds=1,
+        transport=transport,
+    )
+
+
 def _transport(answers: dict[str, Any], seen: list[httpx.Request]) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         seen.append(request)
@@ -373,7 +384,7 @@ async def test_a_short_korean_name_is_tried_with_region_endings() -> None:
             {"name": "부산광역시", "latitude": 35.1, "longitude": 129.03, "population": 3_400_000}
         ],
     }
-    weather = OpenMeteoWeather(timeout_seconds=1, transport=_transport(answers, seen))
+    weather = _open_meteo(_transport(answers, seen))
 
     place = await weather.find_place("부산")
     await weather.aclose()
@@ -387,7 +398,7 @@ async def test_an_english_name_is_searched_as_it_is() -> None:
     answers = {
         "Seoul": [{"name": "서울특별시", "latitude": 37.57, "longitude": 126.98, "population": 10}]
     }
-    weather = OpenMeteoWeather(timeout_seconds=1, transport=_transport(answers, seen))
+    weather = _open_meteo(_transport(answers, seen))
 
     place = await weather.find_place("Seoul")
     await weather.aclose()
@@ -406,9 +417,7 @@ async def test_the_forecast_is_read_into_the_weather() -> None:
             "precipitation_probability_max": [100],
         },
     }
-    weather = OpenMeteoWeather(
-        timeout_seconds=1, transport=_transport({"forecast": forecast}, seen)
-    )
+    weather = _open_meteo(_transport({"forecast": forecast}, seen))
 
     now = await weather.now(_SEOUL, timezone="Asia/Seoul")
     await weather.aclose()
@@ -423,7 +432,7 @@ async def test_an_unreachable_service_is_reported_as_unavailable() -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("끊김", request=request)
 
-    weather = OpenMeteoWeather(timeout_seconds=1, transport=httpx.MockTransport(refuse))
+    weather = _open_meteo(httpx.MockTransport(refuse))
 
     with pytest.raises(WeatherUnavailableError):
         await weather.find_place("서울")

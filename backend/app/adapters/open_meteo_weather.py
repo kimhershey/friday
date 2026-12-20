@@ -19,8 +19,6 @@ from backend.app.ports.weather import Place, WeatherNow, WeatherUnavailableError
 
 logger = logging.getLogger(__name__)
 
-_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
-_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 # 이름 그대로 찾지 못했을 때 붙여 보는 행정 구역의 끝말(차례대로).
 _REGION_SUFFIXES = ("특별시", "광역시", "특별자치시", "특별자치도", "시", "군")
 # 이미 행정 구역의 끝말로 끝나는 이름은 그대로만 찾습니다.
@@ -65,13 +63,22 @@ class OpenMeteoWeather:
     """
     Open-Meteo로 날씨를 묻는 어댑터.
 
+    @param geocoding_url: 지역의 이름으로 좌표를 찾는 주소(설정 FRIDAY_BRIEFING_WEATHER_GEOCODING_URL)
+    @param forecast_url: 좌표로 날씨를 묻는 주소(설정 FRIDAY_BRIEFING_WEATHER_FORECAST_URL)
     @param timeout_seconds: 요청 하나의 시간 한도
     @param transport: HTTP 전송 계층. 테스트에서만 넣습니다.
     """
 
     def __init__(
-        self, *, timeout_seconds: float, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        *,
+        geocoding_url: str,
+        forecast_url: str,
+        timeout_seconds: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        self._geocoding_url = geocoding_url
+        self._forecast_url = forecast_url
         self._client = httpx.AsyncClient(timeout=timeout_seconds, transport=transport)
 
     async def find_place(self, name: str) -> Place | None:
@@ -94,7 +101,7 @@ class OpenMeteoWeather:
             "language": "ko",
             "format": "json",
         }
-        body = await self._get_json(_GEOCODING_URL, params)
+        body = await self._get_json(self._geocoding_url, params)
         results = body.get("results") if isinstance(body, dict) else None
         return (
             [item for item in results if isinstance(item, dict)]
@@ -123,7 +130,7 @@ class OpenMeteoWeather:
             "timezone": timezone,
             "forecast_days": 1,
         }
-        body = await self._get_json(_FORECAST_URL, params)
+        body = await self._get_json(self._forecast_url, params)
         current = body.get("current") if isinstance(body, dict) else None
         daily = body.get("daily") if isinstance(body, dict) else None
         if not isinstance(current, dict):

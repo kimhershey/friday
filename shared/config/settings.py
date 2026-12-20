@@ -1084,6 +1084,8 @@ class BriefingSettings(FridaySettings):
     @param min_gap_minutes: 이 시간 안에 이미 브리핑했으면 다시 켜져도 하지 않습니다(백엔드만 다시 뜬 경우)
     @param wait_seconds: 켠 뒤 호스트 에이전트와 음성 합성이 준비되기를 기다리는 가장 긴 시간
     @param weather_timeout_seconds: 날씨를 묻는 요청 하나의 시간 한도
+    @param weather_geocoding_url: 지역의 이름으로 좌표를 찾는 Open-Meteo의 주소
+    @param weather_forecast_url: 좌표로 날씨를 묻는 Open-Meteo의 주소
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_BRIEFING_")
@@ -1095,6 +1097,16 @@ class BriefingSettings(FridaySettings):
     min_gap_minutes: Annotated[int, Field(ge=0, le=1440)] = 60
     wait_seconds: Annotated[float, Field(gt=0, le=1800)] = 300.0
     weather_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 6.0
+    # 날씨 서비스의 주소(규칙 9). 같은 모양으로 답하는 다른 서버(직접 띄운 Open-Meteo)를 쓸 때 바꿉니다.
+    weather_geocoding_url: str = "https://geocoding-api.open-meteo.com/v1/search"
+    weather_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+
+    @field_validator("weather_geocoding_url", "weather_forecast_url")
+    @classmethod
+    def _weather_url_is_http(cls, value: str) -> str:
+        if not value.startswith(("https://", "http://")):
+            raise ValueError("날씨 서비스의 주소는 http나 https로 시작해야 합니다")
+        return value
 
 
 class AlarmSettings(FridaySettings):

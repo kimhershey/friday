@@ -393,7 +393,11 @@ def create_app(
     weather_source: WeatherSource = (
         weather
         if weather is not None
-        else OpenMeteoWeather(timeout_seconds=settings.briefing.weather_timeout_seconds)
+        else OpenMeteoWeather(
+            geocoding_url=settings.briefing.weather_geocoding_url,
+            forecast_url=settings.briefing.weather_forecast_url,
+            timeout_seconds=settings.briefing.weather_timeout_seconds,
+        )
     )
 
     async def can_brief() -> bool:
