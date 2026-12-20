@@ -2,7 +2,7 @@
 # 라이브러리(공용 기반, 하네스)가 함께 쓰는 프로젝트 설정.
 [project]
 name = "friday"
-version = "0.1.2"
+version = "0.1.3"
 description = "오픈소스 LLM·VLM 기반 한국어 음성 AI 비서 프라이데이"
 readme = "README.md"
 license = "GPL-3.0-or-later"
