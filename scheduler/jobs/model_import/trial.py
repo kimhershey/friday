@@ -30,11 +30,7 @@ from scheduler.jobs.trial_engine import EngineFactory, trial_engine_factory
 from shared.config.settings import EngineLinkSettings
 
 _HANGUL = re.compile(r"[가-힣]")
-# 한 번 묻는 데 모델이 낼 수 있는 토큰의 한도. 엔진은 생각(추론)과 답을 합쳐 이 한도를 셉니다.
-# 생각부터 하는 모델(Gemma 4 등)은 짧은 인사에도 생각에 수백 토큰을 쓰므로, 128처럼 작게 두면
-# 답을 꺼내기 전에 한도에 걸려 "답하지 않음"으로 떨어집니다. 질문은 한 문장의 답만 구하므로
-# 생각하지 않는 모델은 이 한도에 닿기 전에 스스로 멈춥니다.
-_TRIAL_MAX_TOKENS = 2048
+_TRIAL_MAX_TOKENS = 128
 _TRIAL_TOOL = ToolDefinition(name="get_current_time", description="지금 시각을 알려 줍니다.")
 
 _SYSTEM_TEXT = "당신은 한국어로만 답하는 비서입니다. 짧게 답합니다."
