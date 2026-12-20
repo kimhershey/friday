@@ -22,7 +22,12 @@ from backend.app.services.web_address_guard import IpAddress, WebAddressGuard
 from backend.app.services.web_service import WebService
 from backend.app.tools.base import ToolContext, ToolError
 from backend.app.tools.web_tools import ReadWebPageTool, WebSearchTool
-from backend.tests.web_fakes import SEARCH_URL_PREFIX, FakeWebBrowser, result_page
+from backend.tests.web_fakes import (
+    SEARCH_URL_PREFIX,
+    FakeSearchWindow,
+    FakeWebBrowser,
+    result_page,
+)
 from harness.messages import SourceRef
 from shared.config.settings import BrowserSettings
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel
@@ -39,18 +44,22 @@ async def _resolve(host: str) -> tuple[IpAddress, ...]:
     return (ipaddress.ip_address(address),)
 
 
-def _service(browser: FakeWebBrowser, **overrides: int) -> WebService:
+def _service(
+    browser: FakeWebBrowser, window: FakeSearchWindow | None = None, **overrides: int
+) -> WebService:
     settings = BrowserSettings(**overrides, _env_file=None)  # type: ignore[arg-type]
     guard = WebAddressGuard(allowed_internal_hosts=(), resolver=_resolve)
-    return WebService(browser=browser, guard=guard, settings=settings)
+    return WebService(browser=browser, guard=guard, settings=settings, search_window=window)
 
 
-def _search_tool(browser: FakeWebBrowser, **overrides: int) -> WebSearchTool:
-    return WebSearchTool(web=_service(browser, **overrides), timezone="Asia/Seoul")
+def _search_tool(
+    browser: FakeWebBrowser, window: FakeSearchWindow | None = None, **overrides: int
+) -> WebSearchTool:
+    return WebSearchTool(web=_service(browser, window, **overrides), timezone="Asia/Seoul")
 
 
 def _read_tool(browser: FakeWebBrowser, **overrides: int) -> ReadWebPageTool:
-    return ReadWebPageTool(web=_service(browser, **overrides))
+    return ReadWebPageTool(web=_service(browser, None, **overrides))
 
 
 def test_web_tools_are_lookups_that_read_external_content() -> None:
@@ -134,6 +143,90 @@ async def test_search_blocked_by_a_human_check_is_not_reported_as_no_results() -
 
     assert "자동 검색을 막아" in str(raised.value)
     assert "browser_open" in str(raised.value)
+
+
+_HUMAN_CHECK = LoadedPage(
+    url=_SEARCH_URL,
+    title="DuckDuckGo",
+    text="Please complete the following challenge to confirm this search was made by a human.",
+    links=(),
+)
+
+
+async def test_search_opens_the_results_in_the_window_the_user_sees() -> None:
+    # 보이는 Chrome 창이 있으면 검색 결과 페이지를 그 창의 검색 탭에서 엽니다(2026-12-20 사용자 결정).
+    browser = FakeWebBrowser()
+    window = FakeSearchWindow()
+    window.pages[_SEARCH_URL] = result_page(
+        _SEARCH_URL, ("서울 날씨 - 기상청 날씨누리", _PAGE_URL, "오늘 맑고 낮 최고 3도")
+    )
+
+    output = await _search_tool(browser, window).run({"query": "서울 날씨"}, _CONTEXT)
+
+    assert "기상청 날씨누리" in output.text
+    assert window.loaded == [_SEARCH_URL]
+    assert browser.loaded == []
+    # 결과를 읽은 뒤에는 조작하던 탭이 검색 탭에 가려지지 않게 다시 앞에 둡니다.
+    assert window.shown_operated == 1
+
+
+async def test_a_human_check_in_the_window_is_left_for_the_user_to_solve() -> None:
+    browser = FakeWebBrowser()
+    window = FakeSearchWindow()
+    window.pages[_SEARCH_URL] = _HUMAN_CHECK
+
+    with pytest.raises(ToolError) as raised:
+        await _search_tool(browser, window).run({"query": "서울 날씨"}, _CONTEXT)
+
+    # 확인 화면은 사용자가 풉니다. 모델에는 대신 풀지 말고 사용자에게 알리라고 합니다.
+    assert "Chrome 창에 띄워 두었습니다" in str(raised.value)
+    assert "대신 누르거나 풀려고 하지 마세요" in str(raised.value)
+    # 확인 화면이 보이도록 검색 탭을 앞에 둔 채로 둡니다.
+    assert window.shown_operated == 0
+    assert browser.loaded == []
+
+
+async def test_search_falls_back_to_the_hidden_browser_when_the_window_cannot_be_used() -> None:
+    # 로그인 창이 열려 있거나 창을 띄우지 못하면 전처럼 창 없이 검색합니다.
+    browser = FakeWebBrowser()
+    browser.pages[_SEARCH_URL] = result_page(
+        _SEARCH_URL, ("서울 날씨 - 기상청 날씨누리", _PAGE_URL, "오늘 맑고 낮 최고 3도")
+    )
+    window = FakeSearchWindow()
+    window.pages[_SEARCH_URL] = WebBrowserUnavailableError("로그인 창이 열려 있음")
+
+    output = await _search_tool(browser, window).run({"query": "서울 날씨"}, _CONTEXT)
+
+    assert "기상청 날씨누리" in output.text
+    assert browser.loaded == [_SEARCH_URL]
+
+
+async def test_search_stays_hidden_when_the_window_search_is_turned_off() -> None:
+    browser = FakeWebBrowser()
+    browser.pages[_SEARCH_URL] = result_page(
+        _SEARCH_URL, ("서울 날씨 - 기상청 날씨누리", _PAGE_URL, "오늘 맑고 낮 최고 3도")
+    )
+    window = FakeSearchWindow()
+
+    await _search_tool(browser, window, search_in_window=False).run(
+        {"query": "서울 날씨"}, _CONTEXT
+    )
+
+    assert window.loaded == []
+    assert browser.loaded == [_SEARCH_URL]
+
+
+@pytest.mark.parametrize("error", [WebOfflineError("끊김"), WebHostNotFoundError("이름 없음")])
+async def test_search_in_the_window_while_offline_tells_the_model_not_to_guess(
+    error: WebBrowserError,
+) -> None:
+    window = FakeSearchWindow()
+    window.pages[_SEARCH_URL] = error
+
+    with pytest.raises(ToolError) as raised:
+        await _search_tool(FakeWebBrowser(), window).run({"query": "서울 날씨"}, _CONTEXT)
+
+    assert "인터넷에 연결되어 있지 않아" in str(raised.value)
 
 
 @pytest.mark.parametrize("error", [WebOfflineError("끊김"), WebHostNotFoundError("이름 없음")])

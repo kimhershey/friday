@@ -25,12 +25,14 @@ from backend.app.adapters.playwright_web_browser import (
     TIMED_OUT,
     launch_options,
     note_navigation,
+    read_loaded_page,
     refusal_of,
     settle,
     translate_error,
 )
 from backend.app.adapters.sign_in_chrome import installed_chrome, sign_in_command
 from backend.app.ports.web_browser import (
+    LoadedPage,
     PageElement,
     PageView,
     WebBrowserError,
@@ -236,6 +238,10 @@ class PlaywrightOperatedBrowser:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self._visited: list[str] = []
+        # 검색 결과를 읽는 탭. 조작하는 탭과 따로 둡니다.
+        self._search_page: Page | None = None
+        self._search_visited: list[str] = []
+        self._opening_search_page = False
         self._tab_opened = asyncio.Event()
         # 창 하나를 차례로 쓰도록, 조작은 한 번에 하나만 합니다.
         self._busy = asyncio.Lock()
@@ -278,9 +284,13 @@ class PlaywrightOperatedBrowser:
         """창이 닫혔음을 적어 둡니다. 다음에 쓸 때 다시 띄웁니다."""
         self._context = None
         self._page = None
+        self._search_page = None
 
     def _adopt(self, page: Page) -> None:
         """이 탭을 조작하는 탭으로 삼고, 탭이 옮겨 가는 주소를 적기 시작합니다."""
+        # 검색 결과를 읽으려고 연 탭은 조작하는 탭이 아닙니다.
+        if self._opening_search_page or page is self._search_page:
+            return
         self._page = page
         self._tab_opened.set()
         page.on("request", lambda request: note_navigation(page, request, self._visited))
@@ -292,7 +302,9 @@ class PlaywrightOperatedBrowser:
         if not create:
             raise WebBrowserError(_NO_PAGE)
         context = await self._ensure_context()
-        open_pages = [page for page in context.pages if not page.is_closed()]
+        open_pages = [
+            page for page in context.pages if not page.is_closed() and page is not self._search_page
+        ]
         page = open_pages[-1] if open_pages else await context.new_page()
         if self._page is not page:
             self._adopt(page)
@@ -334,6 +346,61 @@ class PlaywrightOperatedBrowser:
             except PlaywrightError as error:
                 raise refusal_of(self._proxy, self._visited) or translate_error(error) from error
             return await self._view(page)
+
+    async def _search_tab(self) -> Page:
+        """검색 결과를 읽는 탭을 내줍니다. 없거나 사용자가 닫았으면 새로 엽니다."""
+        if self._search_page is not None and not self._search_page.is_closed():
+            return self._search_page
+        context = await self._ensure_context()
+        # 새 탭이 열렸다는 알림(_adopt)이 이 탭을 조작하는 탭으로 삼지 않게 표시해 둡니다.
+        self._opening_search_page = True
+        try:
+            page = await context.new_page()
+        finally:
+            self._opening_search_page = False
+        visited = self._search_visited
+        page.on("request", lambda request: note_navigation(page, request, visited))
+        self._search_page = page
+        return page
+
+    async def load_aside(self, url: str) -> LoadedPage:
+        """
+        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 검색 탭은 연 채로 앞에 둡니다.
+
+        @param url: 열 주소
+        @returns: 읽은 페이지
+        """
+        async with self._busy:
+            timeout_ms = self._settings.navigation_timeout_seconds * MILLISECONDS
+            try:
+                page = await self._search_tab()
+                self._search_visited.clear()
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                except PlaywrightTimeoutError as error:
+                    raise WebBrowserError(TIMED_OUT) from error
+                except PlaywrightError as error:
+                    refusal = refusal_of(self._proxy, self._search_visited)
+                    raise refusal or translate_error(error) from error
+                # 프록시가 끊은 주소에서는 빈 응답을 받습니다. 읽은 것으로 치지 않습니다.
+                refusal = refusal_of(self._proxy, self._search_visited)
+                if refusal is not None:
+                    raise refusal
+                await settle(page)
+                # 사람 확인 화면이 떴을 때 사용자가 바로 볼 수 있게 검색 탭을 앞에 둡니다.
+                await page.bring_to_front()
+                return await read_loaded_page(page)
+            except PlaywrightError as error:
+                raise translate_error(error) from error
+
+    async def show_operated(self) -> None:
+        """조작하던 탭이 있으면 다시 앞에 보입니다. 없으면 검색 탭을 그대로 둡니다."""
+        async with self._busy:
+            page = self._page
+            if page is None or page.is_closed():
+                return
+            with contextlib.suppress(PlaywrightError):
+                await page.bring_to_front()
 
     def _sign_in_is_open(self) -> bool:
         return self._sign_in is not None and self._sign_in.returncode is None

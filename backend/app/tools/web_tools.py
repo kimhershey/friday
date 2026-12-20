@@ -17,6 +17,7 @@ from backend.app.ports.web_browser import (
     WebBrowserUnavailableError,
     WebHostNotFoundError,
     WebOfflineError,
+    WebSearchCheckShownError,
     WebSearchRefusedError,
 )
 from backend.app.services.web_search_results import SearchHit
@@ -54,6 +55,11 @@ _SEARCH_REFUSED = (
     "browser_open으로 그 사이트의 검색 주소를 열어 화면을 보며 하세요. 그렇지 않으면 사이트를 열겠다고 "
     "말하지 말고, 웹 검색이 막혀 확인하지 못했다고만 알리세요."
 )
+_SEARCH_CHECK_SHOWN = (
+    "검색 엔진이 사람인지 확인하는 화면을 보내 결과를 받지 못했습니다. 그 화면은 프라이데이의 Chrome 창에 "
+    "띄워 두었습니다. 사용자에게 그 창에서 확인을 직접 마친 뒤 다시 시켜 달라고 알리세요. 결과가 없는 것이 "
+    "아니니 검색어를 바꿔 되풀이하지 말고, 확인 화면을 대신 누르거나 풀려고 하지 마세요."
+)
 _SEARCH_HEAD = "검색어: {query}\n검색한 시각: {time}\n"
 _SEARCH_TAIL = "자세한 내용이 필요하면 read_web_page로 주소를 열어 읽으세요."
 _TRUNCATED = "\n(페이지가 길어 앞부분만 읽었습니다.)"
@@ -69,6 +75,8 @@ def _failure(error: WebBrowserError) -> ToolError:
         return ToolError(_NOT_FOUND)
     if isinstance(error, WebBlockedError):
         return ToolError(str(error))
+    if isinstance(error, WebSearchCheckShownError):
+        return ToolError(_SEARCH_CHECK_SHOWN)
     if isinstance(error, WebSearchRefusedError):
         return ToolError(_SEARCH_REFUSED)
     return ToolError(_FAILED.format(reason=str(error) or "알 수 없는 오류"))

@@ -71,6 +71,13 @@ _PAY = """<!doctype html>
 </body></html>"""
 
 
+_RESULTS = """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>검색 결과</title></head>
+<body>
+  <div><a href="https://www.weather.example/seoul">서울 날씨</a> 오늘 맑고 낮 최고 3도</div>
+</body></html>"""
+
+
 class _Handler(BaseHTTPRequestHandler):
     """시험용 페이지를 내주고, 받은 요청을 적어 둡니다."""
 
@@ -96,6 +103,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if address.path == "/pay":
             self._send(_PAY)
+            return
+        if address.path == "/results":
+            self._send(_RESULTS)
             return
         self._send(_SHOP)
 
@@ -318,3 +328,48 @@ async def test_login_state_stays_in_fridays_own_profile(
     # 사용자의 Chrome 프로필이 아니라, 정해 준 자리에 프라이데이 전용 프로필을 만듭니다.
     assert (tmp_path / "profile").is_dir()
     assert any((tmp_path / "profile").iterdir())
+
+
+async def test_search_results_are_read_in_a_tab_of_their_own(
+    browser: PlaywrightOperatedBrowser, server: _Server
+) -> None:
+    opened = await browser.open(server.url("/"))
+
+    results = await browser.load_aside(server.url("/results"))
+
+    # 검색 탭에서 본문과 링크를 읽습니다.
+    assert results.title == "검색 결과"
+    assert [(link.url, link.text) for link in results.links] == [
+        ("https://www.weather.example/seoul", "서울 날씨")
+    ]
+    assert "낮 최고 3도" in results.links[0].context
+    # 조작하던 탭은 그대로입니다. 검색 탭이 조작하는 탭이 되지 않습니다.
+    await browser.show_operated()
+    view = await browser.look()
+    assert (view.url, view.title) == (opened.url, "시험 가게")
+
+
+async def test_the_search_tab_is_reused_and_never_becomes_the_operated_tab(
+    browser: PlaywrightOperatedBrowser, server: _Server
+) -> None:
+    # 조작하는 탭이 없을 때 검색부터 해도, 검색 탭은 조작하는 탭이 되지 않습니다.
+    await browser.load_aside(server.url("/results"))
+    with pytest.raises(WebBrowserError):
+        await browser.look()
+
+    # 다음 검색은 같은 탭을 다시 씁니다. 그 뒤에 여는 사이트는 다른 탭에 뜹니다.
+    again = await browser.load_aside(server.url("/notice"))
+    view = await browser.open(server.url("/"))
+
+    assert again.title == "공지 사항"
+    assert view.title == "시험 가게"
+    assert (await browser.load_aside(server.url("/results"))).title == "검색 결과"
+    assert (await browser.look()).title == "시험 가게"
+
+
+async def test_the_search_tab_cannot_reach_internal_addresses(
+    browser: PlaywrightOperatedBrowser, server: _Server
+) -> None:
+    # 검색 탭의 접속도 같은 프록시를 지나, 허용하지 않은 내부 주소(localhost)에는 닿지 못합니다.
+    with pytest.raises(WebBlockedError):
+        await browser.load_aside(f"http://localhost:{server.server_port}/results")

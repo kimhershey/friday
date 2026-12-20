@@ -142,21 +142,7 @@ class PlaywrightWebBrowser:
             if refusal is not None:
                 raise refusal
             await settle(page)
-            title = await page.title()
-            content = await page.evaluate(_READ_PAGE)
-            return LoadedPage(
-                url=page.url,
-                title=title,
-                text=str(content.get("text") or ""),
-                links=tuple(
-                    PageLink(
-                        url=str(link.get("url") or ""),
-                        text=str(link.get("text") or ""),
-                        context=str(link.get("context") or ""),
-                    )
-                    for link in content.get("links") or ()
-                ),
-            )
+            return await read_loaded_page(page)
         except PlaywrightError as error:
             raise translate_error(error) from error
         finally:
@@ -179,6 +165,30 @@ async def _skip_heavy_resources(route: Route) -> None:
         await route.abort()
         return
     await route.continue_()
+
+
+async def read_loaded_page(page: Page) -> LoadedPage:
+    """
+    열어 둔 페이지에서 제목, 본문, 링크를 읽습니다.
+
+    @param page: 읽을 페이지(다 실린 뒤)
+    @returns: 읽은 페이지
+    """
+    title = await page.title()
+    content = await page.evaluate(_READ_PAGE)
+    return LoadedPage(
+        url=page.url,
+        title=title,
+        text=str(content.get("text") or ""),
+        links=tuple(
+            PageLink(
+                url=str(link.get("url") or ""),
+                text=str(link.get("text") or ""),
+                context=str(link.get("context") or ""),
+            )
+            for link in content.get("links") or ()
+        ),
+    )
 
 
 def note_navigation(page: Page, request: Request, visited: list[str]) -> None:

@@ -883,6 +883,9 @@ class BrowserSettings(FridaySettings):
 
     # 검색 결과 페이지의 주소. {query} 자리에 검색어가 들어갑니다.
     search_url_template: str = "https://html.duckduckgo.com/html/?q={query}"
+    # 검색 결과 페이지를 사용자가 보는 Chrome 창(조작하는 창과 같은 프라이데이 전용 프로필)에서 열지.
+    # 창 없이 열면 검색 엔진이 사람 확인 화면을 보내는데, 보이는 창이면 사용자가 직접 풀 수 있습니다.
+    search_in_window: bool = True
     # 설치된 브라우저의 이름(Playwright의 channel). chrome_path를 주면 쓰지 않습니다.
     chrome_channel: str = "chrome"
     # 브라우저 실행 파일의 위치. 비우면 chrome_channel로 설치된 Chrome을 찾습니다.

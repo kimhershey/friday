@@ -31,7 +31,7 @@ from backend.app.ports.mcp import McpConnector
 from backend.app.ports.setup_probes import ChromeLocator, SpeechServerKind, SpeechServerProbe
 from backend.app.ports.speech_engines import SpeechRecognizer, SpeechSynthesizer
 from backend.app.ports.weather import WeatherSource
-from backend.app.ports.web_browser import OperatedBrowser, WebBrowser
+from backend.app.ports.web_browser import OperatedBrowser, SearchWindow, WebBrowser
 from backend.app.repositories.health_repository import HealthRepository
 from backend.app.routers import (
     activities,
@@ -212,10 +212,14 @@ def create_app(
         browser if browser is not None else PlaywrightWebBrowser(settings.browser, web_proxy)
     )
     web_operator = operated_browser
+    # 검색 결과 페이지를 여는 보이는 창. 조작하는 창과 같은 Chrome이고, 테스트에서 넣은 가짜에는 없습니다.
+    search_window: SearchWindow | None = None
     if web_operator is None:
-        web_operator = PlaywrightOperatedBrowser(
+        playwright_operator = PlaywrightOperatedBrowser(
             settings.browser, web_proxy, settings.browser.resolved_profile_dir
         )
+        web_operator = playwright_operator
+        search_window = playwright_operator
 
     if internet_probe is None:
         internet_probe = TcpInternetProbe(
@@ -361,6 +365,7 @@ def create_app(
         guard=web_guard,
         settings=settings.browser,
         connectivity=connectivity_service,
+        search_window=search_window,
     )
     # 작업 실행기가 잰 GPU 메모리와 운영 모드, 대화 모델을 읽습니다(시스템 판, PC 상태 조회).
     system_overview_service = SystemOverviewService(

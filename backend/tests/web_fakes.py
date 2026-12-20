@@ -60,6 +60,35 @@ class FakeWebBrowser:
 
 
 @dataclass
+class FakeSearchWindow:
+    """
+    정해 둔 검색 결과 페이지를 돌려주는, 사용자가 보는 시험용 Chrome 창.
+
+    @param pages: 주소마다 돌려줄 페이지나 낼 오류
+    @param loaded: 검색 탭에서 실제로 연 주소
+    @param shown_operated: 조작하던 탭을 다시 앞에 보인 횟수
+    """
+
+    pages: dict[str, LoadedPage | WebBrowserError] = field(default_factory=dict)
+    loaded: list[str] = field(default_factory=list)
+    shown_operated: int = 0
+
+    async def load_aside(self, url: str) -> LoadedPage:
+        """정해 둔 페이지를 돌려줍니다."""
+        self.loaded.append(url)
+        page = self.pages.get(url)
+        if page is None:
+            raise WebBrowserError("시험용 창에 없는 주소입니다.")
+        if isinstance(page, WebBrowserError):
+            raise page
+        return page
+
+    async def show_operated(self) -> None:
+        """조작하던 탭을 앞에 보였음을 적어 둡니다."""
+        self.shown_operated += 1
+
+
+@dataclass
 class FakeOperatedBrowser:
     """
     정해 둔 페이지를 오가는 시험용 조작 브라우저.

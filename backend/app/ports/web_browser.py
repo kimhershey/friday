@@ -30,6 +30,10 @@ class WebSearchRefusedError(WebBrowserError):
     """검색 엔진이 결과 대신 사람인지 확인하는 화면(CAPTCHA)을 보냈습니다. 결과가 없는 것과 다릅니다."""
 
 
+class WebSearchCheckShownError(WebBrowserError):
+    """검색 엔진이 보낸 사람 확인 화면을 사용자가 보는 창에 띄워 두었습니다. 사용자가 직접 풀어야 합니다."""
+
+
 class WebBrowserUnavailableError(WebBrowserError):
     """브라우저를 띄우지 못했습니다(Chrome이 설치되어 있지 않은 경우 등)."""
 
@@ -90,6 +94,30 @@ class WebBrowser(Protocol):
 
     async def aclose(self) -> None:
         """브라우저를 닫습니다."""
+        ...
+
+
+class SearchWindow(Protocol):
+    """
+    사용자가 보는 Chrome 창의 따로 둔 탭에서 검색 결과 페이지를 읽는 쪽의 인터페이스.
+
+    창 없이 여는 `WebBrowser`와 달리 검색하는 모습이 사용자에게 보이고, 검색 엔진이 사람 확인 화면을
+    보내면 사용자가 그 창에서 직접 풀 수 있습니다. 조작하는 탭(`OperatedBrowser`)은 건드리지 않습니다.
+    """
+
+    async def load_aside(self, url: str) -> LoadedPage:
+        """
+        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 검색 탭은 연 채로 앞에 둡니다.
+
+        @param url: 열 주소
+        @returns: 읽은 페이지
+        @raises WebBrowserUnavailableError: 창을 띄우지 못했을 때(로그인 창이 열려 있는 경우 포함)
+        @raises WebBrowserError: 열지 못했을 때(종류는 `WebBrowser.load`와 같습니다)
+        """
+        ...
+
+    async def show_operated(self) -> None:
+        """조작하던 탭이 있으면 다시 앞에 보입니다. 없으면 검색 탭을 그대로 둡니다."""
         ...
 
 

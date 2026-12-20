@@ -5,6 +5,10 @@
 
 검색은 검색 엔진의 결과 페이지를 브라우저로 열어 링크를 골라냅니다(유료 검색 API를 쓰지 않습니다).
 브라우저를 실제로 다루는 일은 어댑터(SVC-BLT-13)가 맡습니다.
+
+검색 결과 페이지는 사용자가 보는 Chrome 창의 검색 탭에서 엽니다(2026-12-20 사용자 결정). 창 없이 열면 검색
+엔진이 사람 확인 화면을 보내는데, 보이는 창이면 사용자가 그 화면을 직접 풀 수 있습니다. 사람 확인을 코드로
+넘기지는 않습니다. 창을 쓰지 못하면(창이 없거나 로그인 창이 열려 있음) 전처럼 창 없이 엽니다.
 """
 
 import logging
@@ -13,9 +17,12 @@ from urllib.parse import quote_plus, urlsplit
 
 from backend.app.ports.web_browser import (
     LoadedPage,
+    SearchWindow,
     WebBrowser,
+    WebBrowserUnavailableError,
     WebHostNotFoundError,
     WebOfflineError,
+    WebSearchCheckShownError,
     WebSearchRefusedError,
 )
 from backend.app.services.connectivity_service import ConnectivityService
@@ -26,6 +33,7 @@ from shared.config.settings import BrowserSettings
 logger = logging.getLogger(__name__)
 
 SEARCH_REFUSED = "검색 엔진이 자동 검색을 막고 사람인지 확인하는 화면을 보냈습니다."
+SEARCH_CHECK_SHOWN = "검색 엔진이 보낸 사람 확인 화면을 프라이데이의 Chrome 창에 띄워 두었습니다."
 
 # 검색 엔진이 결과 대신 보내는 사람 확인 화면에 나오는 말(소문자). 엔진마다 다르므로 흔한 것을 모읍니다.
 _CHALLENGE_MARKERS = (
@@ -83,13 +91,16 @@ class WebService:
         guard: WebAddressGuard,
         settings: BrowserSettings,
         connectivity: ConnectivityService | None = None,
+        search_window: SearchWindow | None = None,
     ) -> None:
         """
         @param browser: 페이지를 여는 브라우저 어댑터
         @param guard: 가도 되는 주소인지 확인하는 문지기
         @param settings: 검색 주소와 한도
         @param connectivity: 인터넷에 닿았는지를 알려 둘 서비스. 비우면 알리지 않습니다.
+        @param search_window: 검색 결과 페이지를 여는, 사용자가 보는 Chrome 창. 비우면 창 없이 엽니다.
         """
+        self._search_window = search_window
         self._browser = browser
         self._guard = guard
         self._settings = settings
@@ -105,6 +116,28 @@ class WebService:
         self._note(is_online=True)
         return page
 
+    async def _load_results(self, engine_url: str) -> tuple[LoadedPage, bool]:
+        """
+        검색 결과 페이지를 엽니다. 보이는 창을 쓸 수 있으면 그 창의 검색 탭에서, 아니면 창 없이 엽니다.
+
+        @param engine_url: 검색어를 넣은 결과 페이지의 주소
+        @returns: (읽은 페이지, 사용자가 보는 창에서 열었는지)
+        """
+        window = self._search_window
+        if window is None or not self._settings.search_in_window:
+            return await self._load(engine_url), False
+        try:
+            page = await window.load_aside(engine_url)
+        except WebBrowserUnavailableError:
+            # 창을 띄우지 못했거나 로그인 창이 열려 있습니다. 전처럼 창 없이 엽니다.
+            logger.info("보이는 Chrome 창을 쓰지 못해 창 없이 검색합니다.")
+            return await self._load(engine_url), False
+        except WebOfflineError:
+            self._note(is_online=False)
+            raise
+        self._note(is_online=True)
+        return page, True
+
     def _note(self, *, is_online: bool) -> None:
         if self._connectivity is not None:
             self._connectivity.note(is_online=is_online)
@@ -116,12 +149,14 @@ class WebService:
         @param query: 검색어
         @returns: 검색 결과(화면에 나온 순서, 정해 둔 수까지)
         @raises WebOfflineError: 인터넷에 닿지 못했을 때
+        @raises WebSearchCheckShownError: 사람 확인 화면이 사용자가 보는 창에 떴을 때
+        @raises WebSearchRefusedError: 창 없이 열었는데 사람 확인 화면을 받았을 때
         @raises WebBrowserError: 결과 페이지를 열지 못했을 때
         """
         engine_url = self._settings.search_url_template.replace("{query}", quote_plus(query))
         await self._guard.check(engine_url)
         try:
-            page = await self._load(engine_url)
+            page, is_in_window = await self._load_results(engine_url)
         except WebHostNotFoundError as error:
             # 검색 엔진의 이름을 찾지 못하면 주소가 틀린 것이 아니라 인터넷이 끊긴 것입니다.
             self._note(is_online=False)
@@ -137,7 +172,13 @@ class WebService:
                 "검색 엔진이 자동 검색을 막아 사람 확인 화면을 보냈습니다: %s",
                 urlsplit(page.url).hostname or "",
             )
+            # 보이는 창에서 열었으면 확인 화면이 그 창에 떠 있습니다. 사용자가 직접 풀도록 알립니다.
+            if is_in_window:
+                raise WebSearchCheckShownError(SEARCH_CHECK_SHOWN)
             raise WebSearchRefusedError(SEARCH_REFUSED)
+        # 결과를 읽었으면, 조작하던 탭이 검색 탭에 가려지지 않게 다시 앞에 둡니다.
+        if is_in_window and self._search_window is not None:
+            await self._search_window.show_operated()
         return hits
 
     async def read(self, url: str) -> PageReading:
