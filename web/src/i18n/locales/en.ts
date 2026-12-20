@@ -1068,7 +1068,8 @@ export const en: LocaleStrings = {
       files: "Backup files",
       filesKept: "Backup files · the newest {keep} are kept",
       restoreHint:
-        "To restore, stop FRIDAY and run the command below in the repository folder. Add the option in brackets only to overwrite the current data.",
+        "To restore, stop FRIDAY and run a command below. If you installed with the setup file, run the first one in the install folder; if you installed from source, run the second one in the repository folder. Add the option in brackets only to overwrite the current data.",
+      restoreCommandInstalled: "friday-cli.exe shared.backup.restore <backup file> [--replace]",
       restoreCommand: "uv run python -m shared.backup.restore <backup file> [--replace]",
       note: "Backup files stay on this PC. A backup missed while the PC was off runs after it is turned on.",
       errors: {
@@ -1924,6 +1925,8 @@ export const en: LocaleStrings = {
       note: "After you start, FRIDAY goes down to the tray and waits. From then on it starts with the PC, without a login. Say “Friday” and the mark appears in the middle of the main monitor.",
       noteWithoutAutostart:
         "After you start, FRIDAY goes down to the tray and waits. Say “Friday” and the mark appears in the middle of the main monitor.",
+      noteAfterLogin:
+        "After you start, FRIDAY goes down to the tray and waits. From next time it starts when you turn the PC on and sign in to Windows. Say “Friday” and the mark appears in the middle of the main monitor.",
       start: "Start",
       starting: "Starting",
     },

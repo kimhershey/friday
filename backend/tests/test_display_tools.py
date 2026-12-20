@@ -9,6 +9,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -39,6 +40,7 @@ from backend.app.tools.display_tools import (
     ShowWindowTool,
 )
 from backend.tests.voice_fakes import FakeAgentLink
+from shared.config.paths import RUNTIME_DIR_VARIABLE
 from shared.domain.display import FeatureWindow, MarkMonitor, ScreenMode
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel, ToolGroup
 from shared.protocol.host_audio import COMMAND_VOICE_SET_MUTED, VoiceMuteData
@@ -305,15 +307,34 @@ async def test_quitting_friday_asks_first_and_says_the_pc_stays_on(
 
 
 async def test_quitting_friday_sends_the_quit_and_tells_how_to_start_again(
-    control: HostControlService, agent: FakeAgentLink
+    control: HostControlService, agent: FakeAgentLink, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv(RUNTIME_DIR_VARIABLE, raising=False)
+
     command, arguments, text = await _answered(
         QuitFridayTool(host=control), {}, agent, FridayQuitData(delay_seconds=8)
     )
 
     assert (command, arguments) == (COMMAND_FRIDAY_QUIT, {})
     assert text.startswith("8초 뒤에 프라이데이를 끕니다. PC는 끄지 않습니다.")
-    assert "FRIDAY" in text
+    assert "작업 스케줄러의 FRIDAY 작업" in text
+
+
+async def test_quitting_an_installed_friday_points_to_the_start_menu(
+    control: HostControlService,
+    agent: FakeAgentLink,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # 설치 파일로 설치한 프라이데이에는 작업 스케줄러의 작업이 없을 수 있어, 시작 메뉴로 다시 켜라고 알립니다.
+    monkeypatch.setenv(RUNTIME_DIR_VARIABLE, str(tmp_path))
+
+    _command, _arguments, text = await _answered(
+        QuitFridayTool(host=control), {}, agent, FridayQuitData(delay_seconds=8)
+    )
+
+    assert "시작 메뉴의 FRIDAY" in text
+    assert "작업 스케줄러" not in text
 
 
 async def test_quitting_friday_fails_without_the_agent(control: HostControlService) -> None:

@@ -29,6 +29,7 @@ from backend.app.tools.base import (
     ToolOutput,
     ToolSpec,
 )
+from shared.config.paths import runtime_root
 from shared.domain.display import FeatureWindow, MarkMonitor, ScreenMode
 from shared.domain.tools import ExecutionLocation, PermissionGrade, ToolGroup
 from shared.protocol.host_audio import COMMAND_VOICE_SET_MUTED, VoiceMuteArguments, VoiceMuteData
@@ -64,8 +65,11 @@ _UNMUTED_DONE = "듣기를 다시 켰습니다."
 _HOST_FAILED = "듣기를 바꾸지 못했습니다: {detail}"
 _QUIT_DONE = (
     "{seconds:.0f}초 뒤에 프라이데이를 끕니다. PC는 끄지 않습니다. 끈 뒤에는 말로 다시 켤 수 없고, "
-    "다시 켜려면 PC에 다시 로그온하거나 작업 스케줄러의 FRIDAY 작업을 실행해야 한다고 짧게 알려 주세요."
+    "{restart} 짧게 알려 주세요."
 )
+# 다시 켜는 방법. 설치 파일로 설치한 프라이데이는 시작 메뉴에 있고, 저장소에서 설치한 것은 작업 스케줄러의 작업으로 뜹니다.
+_RESTART_INSTALLED = "다시 켜려면 시작 메뉴의 FRIDAY를 실행해야 하고, 자동 시작을 켜 두었으면 PC에 다시 로그온해도 켜진다고"
+_RESTART_SOURCE = "다시 켜려면 PC에 다시 로그온하거나 작업 스케줄러의 FRIDAY 작업을 실행해야 한다고"
 _QUIT_FAILED = "프라이데이를 끄지 못했습니다: {detail}"
 # 다시 시작하라는 말. 프라이데이를 다시 시작하는 기능은 없으므로 끄기만 하지 않습니다.
 _ASKS_RESTART = re.compile(r"재시작|다시\s*시작|다시\s*켜|리부트|restart|reboot", re.IGNORECASE)
@@ -405,6 +409,8 @@ class QuitFridayTool(Tool):
             )
         except HostControlError as error:
             raise ToolError(_QUIT_FAILED.format(detail=error.detail)) from error
+        restart = _RESTART_SOURCE if runtime_root() is None else _RESTART_INSTALLED
         return ToolOutput(
-            text=_QUIT_DONE.format(seconds=result.delay_seconds), summary="프라이데이 종료"
+            text=_QUIT_DONE.format(seconds=result.delay_seconds, restart=restart),
+            summary="프라이데이 종료",
         )

@@ -1063,7 +1063,8 @@ export const ko = {
       files: "백업 파일",
       filesKept: "백업 파일 · 새것부터 {keep}개까지 남깁니다",
       restoreHint:
-        "복원은 프라이데이를 멈춘 뒤 저장소 폴더에서 아래 명령으로 합니다. 대괄호 안의 옵션은 지금 자료를 덮어쓸 때만 붙입니다.",
+        "복원은 프라이데이를 멈춘 뒤 아래 명령으로 합니다. 설치 파일로 설치했으면 설치 폴더에서 첫째 명령을, 소스로 설치했으면 저장소 폴더에서 둘째 명령을 씁니다. 대괄호 안의 옵션은 지금 자료를 덮어쓸 때만 붙입니다.",
+      restoreCommandInstalled: "friday-cli.exe shared.backup.restore <백업 파일> [--replace]",
       restoreCommand: "uv run python -m shared.backup.restore <백업 파일> [--replace]",
       note: "백업 파일은 이 PC에 남습니다. PC가 꺼져 있어 놓친 자동 백업은 켜진 뒤에 합니다.",
       errors: {
@@ -1911,6 +1912,8 @@ export const ko = {
       note: "시작하면 트레이로 내려가 기다립니다. 다음부터는 PC를 켜면 로그인 없이 바로 시작합니다. “프라이데이”라고 부르면 주 모니터 가운데에 마크가 뜹니다.",
       noteWithoutAutostart:
         "시작하면 트레이로 내려가 기다립니다. “프라이데이”라고 부르면 주 모니터 가운데에 마크가 뜹니다.",
+      noteAfterLogin:
+        "시작하면 트레이로 내려가 기다립니다. 다음부터는 PC를 켜고 Windows에 로그인하면 함께 시작합니다. “프라이데이”라고 부르면 주 모니터 가운데에 마크가 뜹니다.",
       start: "시작",
       starting: "시작하는 중",
     },

@@ -121,6 +121,7 @@ export function BackupTab(): ReactNode {
       )}
 
       <p className={styles.hint}>{labels.restoreHint}</p>
+      <p className={styles.command}>{labels.restoreCommandInstalled}</p>
       <p className={styles.command}>{labels.restoreCommand}</p>
       <p className={styles.hint}>{labels.note}</p>
     </div>

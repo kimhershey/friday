@@ -11,7 +11,12 @@ import {
   sanitizeStartupBody,
   toStartupBody,
 } from "@/features/first-run/lib/startupParse";
-import { canSwitch, isAutostartOff, switchTone } from "@/features/first-run/lib/startupView";
+import {
+  canSwitch,
+  confirmNoteKind,
+  isAutostartOff,
+  switchTone,
+} from "@/features/first-run/lib/startupView";
 import type { StartupStatus } from "@/features/first-run/types/startup";
 
 const READY_JSON = {
@@ -94,5 +99,21 @@ describe("isAutostartOff", () => {
     // 읽지 못했으면 꺼졌다고 단정하지 않습니다.
     expect(isAutostartOff({ ...READY, autostart: "unknown" })).toBe(false);
     expect(isAutostartOff(null)).toBe(false);
+  });
+});
+
+describe("confirmNoteKind", () => {
+  it("자동 시작이 꺼졌으면 PC를 켜면 시작한다는 말을 뺀다", () => {
+    expect(confirmNoteKind({ ...READY, autostart: "off" })).toBe("noteWithoutAutostart");
+  });
+
+  it("자동 시작은 켜졌지만 자동 로그인이 꺼졌으면 로그인한 뒤에 시작한다고 알린다", () => {
+    expect(confirmNoteKind({ ...READY, autostart: "on", autoLogin: "off" })).toBe("noteAfterLogin");
+  });
+
+  it("자동 로그인이 켜졌거나 읽지 못했으면 전과 같은 안내를 쓴다", () => {
+    expect(confirmNoteKind({ ...READY, autostart: "on", autoLogin: "on" })).toBe("note");
+    expect(confirmNoteKind({ ...READY, autostart: "on", autoLogin: "unknown" })).toBe("note");
+    expect(confirmNoteKind(null)).toBe("note");
   });
 });
