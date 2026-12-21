@@ -56,6 +56,7 @@ FOLLOW_UP_KEY = "listening.follow_up_seconds"
 OTHER_SOUNDS_KEY = "listening.lowers_other_sounds"
 THRESHOLD_KEY = "listening.speech_threshold"
 MATCH_KEY = "listening.wake_match"
+SPEECH_END_KEY = "listening.adapts_speech_end"
 
 # 호스트 에이전트가 명령을 끝내야 하는 시간(초).
 _TIMEOUT_SECONDS = 10.0
@@ -80,6 +81,8 @@ def _view(data: ListeningStatusData) -> ListeningSettingsView:
         speech_threshold=data.speech_threshold,
         wake_match=data.wake_match,
         wake_readiness=data.wake_readiness,
+        adapts_speech_end=data.adapts_speech_end,
+        speech_end_seconds=data.speech_end_seconds,
     )
 
 
@@ -179,6 +182,7 @@ class ListeningSettingsService:
             lowers_other_sounds=body.lowers_other_sounds,
             speech_threshold=body.speech_threshold,
             wake_match=body.wake_match,
+            adapts_speech_end=body.adapts_speech_end,
         )
 
         # 1) 호스트 에이전트가 새 값을 쓰게 합니다.
@@ -208,13 +212,17 @@ class ListeningSettingsService:
             # 다른 프로그램의 음량을 다룰 수 없는 PC는 이 항목을 받아들이지 않으므로 적지 않습니다.
             if body.lowers_other_sounds is not None and data.lowers_other_sounds is not None:
                 await settings.set(OTHER_SOUNDS_KEY, body.lowers_other_sounds)
+            # 이 기능을 모르는 옛 호스트 에이전트는 값을 알려 주지 않으므로 적지 않습니다.
+            if body.adapts_speech_end is not None and data.adapts_speech_end is not None:
+                await settings.set(SPEECH_END_KEY, body.adapts_speech_end)
         logger.info(
             "듣기 설정을 바꿨습니다 (speech_threshold=%.2f, wake_match=%s, follow_up_seconds=%s,"
-            " lowers_other_sounds=%s)",
+            " lowers_other_sounds=%s, adapts_speech_end=%s)",
             data.speech_threshold,
             data.wake_match.value,
             data.follow_up_seconds,
             data.lowers_other_sounds,
+            data.adapts_speech_end,
         )
         return _view(data)
 
@@ -234,10 +242,11 @@ class ListeningSettingsService:
         lowers_other_sounds = _read_flag(stored.get(OTHER_SOUNDS_KEY))
         threshold = _read_threshold(stored.get(THRESHOLD_KEY))
         match = _read_match(stored.get(MATCH_KEY))
+        adapts_speech_end = _read_flag(stored.get(SPEECH_END_KEY))
 
         # 2) 호출 연습은 첫 설정을 마칠 때까지 켭니다. 마친 뒤에는 바꾼 값이 있을 때만 알립니다.
         is_wake_trial = completed_at is None
-        values = (sensitivity, follow_up, lowers_other_sounds, threshold, match)
+        values = (sensitivity, follow_up, lowers_other_sounds, threshold, match, adapts_speech_end)
         if not is_wake_trial and all(value is None for value in values):
             return
         arguments = ListeningSetArguments(
@@ -247,6 +256,7 @@ class ListeningSettingsService:
             speech_threshold=threshold,
             wake_match=match,
             wake_trial=True if is_wake_trial else None,
+            adapts_speech_end=adapts_speech_end,
         )
 
         # 3) 호스트 에이전트에 알립니다.

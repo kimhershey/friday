@@ -75,3 +75,32 @@ def test_reset_makes_ongoing_speech_count_from_the_start() -> None:
     assert not gate.is_open
     assert gate.update(True, _FRAME) is None
     assert gate.update(True, _FRAME) is GateChange.OPENED
+
+
+def test_a_pause_that_did_not_close_it_is_reported_once() -> None:
+    gate = _gate()
+    gate.update(True, _FRAME)
+    gate.update(True, _FRAME)
+
+    gate.update(False, _FRAME)
+    gate.update(False, _FRAME)
+    nothing_yet = gate.take_passed_pause()
+    gate.update(True, _FRAME)
+
+    assert nothing_yet == 0.0
+    assert gate.take_passed_pause() == 0.5
+    assert gate.take_passed_pause() == 0.0
+
+
+def test_the_closing_length_can_be_changed_while_running() -> None:
+    gate = _gate()
+    gate.update(True, _FRAME)
+    gate.update(True, _FRAME)
+
+    gate.set_end_seconds(1.0)
+    changes = [gate.update(False, _FRAME) for _ in range(4)]
+
+    assert gate.end_seconds == 1.0
+    assert changes == [None, None, None, GateChange.CLOSED]
+    # 닫힌 쉼은 지나간 쉼이 아닙니다.
+    assert gate.take_passed_pause() == 0.0

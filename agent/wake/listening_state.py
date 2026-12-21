@@ -12,6 +12,9 @@
 - 후속 대기: 답을 다 들려준 뒤 한동안은 호출어 없이 말소리만으로 듣기 시작합니다(VO-06).
 - 재생 중: 호출어나 말소리가 들리면 재생을 멈추고 듣기 시작합니다(끼어들기, VO-05).
 - 음소거: 마이크의 소리를 처리하지 않습니다(VO-08).
+
+말이 끝났다고 보는 조용함의 길이는 켜 두면 사용자의 말버릇에 맞춰 옮깁니다(`SpeechEndTuner`).
+말을 넘긴 직후에 사용자가 곧 다시 말하면 끊긴 것으로 보고 길이를 늘립니다.
 """
 
 import uuid
@@ -20,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from agent.wake.ports import WakeHit
+from agent.wake.speech_end_tuner import SpeechEndTuner
 from agent.wake.speech_gate import GateChange, SpeechGate
 from shared.domain.voice import ListeningState
 
@@ -38,6 +42,8 @@ class ListeningRules:
     @param barge_in_on_speech: 재생 중에 호출어가 아닌 말소리로도 끼어들 수 있는지
     @param wake_trial_hold_seconds: 호출 연습 중에 호출어를 들었을 때 듣는 모습을 보이는 시간.
         응답음이 끝날 만큼 보인 뒤 대기로 돌아갑니다.
+    @param adapts_speech_end: 말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지. 끄면 늘 speech_end_seconds입니다.
+    @param speech_end_max_seconds: 옮긴 길이의 한도. speech_end_seconds보다 짧으면 옮기지 않습니다.
     """
 
     follow_up_seconds: float
@@ -48,6 +54,8 @@ class ListeningRules:
     pre_roll_seconds: float
     barge_in_on_speech: bool
     wake_trial_hold_seconds: float = 1.0
+    adapts_speech_end: bool = False
+    speech_end_max_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -138,9 +146,17 @@ class ListeningMachine:
         self._rules = rules
         self._new_id = new_id
         self._state = ListeningState.STANDBY
-        self._gate = SpeechGate(
-            start_seconds=rules.speech_start_seconds, end_seconds=rules.speech_end_seconds
+        # 말 끝으로 보는 조용함의 길이. 켜 두면 말버릇에 맞춰 옮깁니다.
+        self._tuner = SpeechEndTuner(
+            base_seconds=rules.speech_end_seconds,
+            max_seconds=rules.speech_end_max_seconds,
+            is_enabled=rules.adapts_speech_end,
         )
+        self._gate = SpeechGate(
+            start_seconds=rules.speech_start_seconds, end_seconds=self._tuner.seconds
+        )
+        # 말을 넘긴 직후, 끊긴 말인지 살피는 중이면 앞말의 끝에서 지금까지의 길이(초). 아니면 None.
+        self._since_speech_end_seconds: float | None = None
         self._utterance: _Utterance | None = None
         self._is_playing = False
         self._follow_up_left_seconds = 0.0
@@ -190,6 +206,26 @@ class ListeningMachine:
         """
         self._rules = replace(self._rules, follow_up_seconds=max(seconds, 0.0))
 
+    @property
+    def adapts_speech_end(self) -> bool:
+        """말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮기는 중인지."""
+        return self._tuner.is_enabled
+
+    @property
+    def speech_end_seconds(self) -> float:
+        """지금 말 끝으로 보는 조용함의 길이(초)."""
+        return self._tuner.seconds
+
+    def set_adapts_speech_end(self, is_on: bool) -> None:
+        """
+        말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지를 바꿉니다. 끄면 정해 둔 길이로 돌아갑니다.
+
+        @param is_on: 켜면 True
+        """
+        self._tuner.set_enabled(is_on)
+        self._since_speech_end_seconds = None
+        self._gate.set_end_seconds(self._tuner.seconds)
+
     def report(self) -> ReportState:
         """
         지금 상태를 알리는 일을 만듭니다. 백엔드에 연결했을 때 한 번 보냅니다.
@@ -215,8 +251,11 @@ class ListeningMachine:
         if self._state is ListeningState.MUTED:
             return []
         change = self._gate.update(is_speech, seconds)
+        passed_pause_seconds = self._gate.take_passed_pause()
         if self._utterance is not None:
+            self._learn_from_pause(passed_pause_seconds)
             return self._hear_utterance(self._utterance, frame, seconds, change)
+        self._watch_for_resumed_speech(seconds, change)
         if self._trial_hold_left_seconds > 0:
             return self._hear_trial_hold(seconds)
 
@@ -360,6 +399,7 @@ class ListeningMachine:
 
         utterance = _Utterance(self._new_id(), elapsed_seconds=0.0, has_speech=has_speech)
         self._utterance = utterance
+        self._since_speech_end_seconds = None
         self._state = ListeningState.LISTENING
         effects.append(ReportState(ListeningState.LISTENING))
         effects.append(BeginUtterance(utterance.utterance_id))
@@ -430,9 +470,12 @@ class ListeningMachine:
         if change is GateChange.OPENED:
             utterance.has_speech = True
 
-        # 1) 말하다가 조용해졌으면 끝입니다.
+        # 1) 말하다가 조용해졌으면 끝입니다. 곧 다시 말하는지(끊긴 말인지) 잠깐 살핍니다.
         if change is GateChange.CLOSED and utterance.has_speech:
-            return [*effects, *self._finish(EndUtterance(utterance.utterance_id))]
+            finished = self._finish(EndUtterance(utterance.utterance_id))
+            if self._tuner.is_enabled:
+                self._since_speech_end_seconds = self._gate.end_seconds
+            return [*effects, *finished]
 
         # 2) 호출만 하고 말이 없으면 버립니다.
         waited_seconds = utterance.elapsed_seconds - utterance.lead_seconds
@@ -457,6 +500,38 @@ class ListeningMachine:
         """말의 시작을 처음부터 다시 살핍니다. 이어지던 소리로 곧바로 시작되지 않게 합니다."""
         self._gate.reset()
         self._drop_pre_roll()
+        # 프라이데이의 소리나 새로 시작한 듣기를 끊긴 말로 세지 않습니다.
+        self._since_speech_end_seconds = None
+
+    def _learn_from_pause(self, pause_seconds: float) -> None:
+        """말하는 중에 끊기지 않고 지나간 쉼을 말 끝의 길이에 반영합니다."""
+        if pause_seconds <= 0:
+            return
+        self._tuner.note_pause(pause_seconds)
+        self._gate.set_end_seconds(self._tuner.seconds)
+
+    def _watch_for_resumed_speech(self, seconds: float, change: GateChange | None) -> None:
+        """
+        말을 넘긴 직후에 사용자가 곧 다시 말하는지 봅니다. 그랬으면 쉬고 있었을 뿐이므로 말 끝의 길이를 늘립니다.
+
+        @param seconds: 이 토막의 길이(초)
+        @param change: 이 토막에서 말이 시작됐거나 끝났으면 그 변화
+        """
+        if self._since_speech_end_seconds is None:
+            return
+        self._since_speech_end_seconds += seconds
+
+        # 1) 다시 말하기 시작했으면, 시작을 알아채는 데 든 말소리를 뺀 길이가 쉼입니다.
+        pause_seconds = self._since_speech_end_seconds - self._rules.speech_start_seconds
+        if change is GateChange.OPENED:
+            self._since_speech_end_seconds = None
+            self._tuner.note_cut(pause_seconds)
+            self._gate.set_end_seconds(self._tuner.seconds)
+            return
+
+        # 2) 한도를 넘도록 조용하면 말이 정말 끝난 것입니다.
+        if pause_seconds > self._tuner.max_seconds:
+            self._since_speech_end_seconds = None
 
     def _keep_pre_roll(self, frame: bytes, seconds: float) -> None:
         self._pre_roll.append((frame, seconds))

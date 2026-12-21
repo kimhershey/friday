@@ -27,12 +27,17 @@ class _Session:
     def __init__(self, follow_up_seconds: float) -> None:
         self.follow_up_seconds = follow_up_seconds
         self.is_wake_trial = False
+        self.adapts_speech_end = False
+        self.speech_end_seconds = 0.8
 
     def set_follow_up_seconds(self, seconds: float) -> None:
         self.follow_up_seconds = seconds
 
     def set_wake_trial(self, is_on: bool) -> None:
         self.is_wake_trial = is_on
+
+    def set_adapts_speech_end(self, is_on: bool) -> None:
+        self.adapts_speech_end = is_on
 
 
 def _control(
@@ -60,6 +65,8 @@ async def test_status_starts_from_the_configured_values() -> None:
         follow_up_seconds=8.0,
         speech_threshold=0.5,
         wake_match=WakeMatch.STRICT,
+        adapts_speech_end=False,
+        speech_end_seconds=0.8,
     )
 
 
@@ -95,6 +102,8 @@ async def test_follow_up_time_is_changed_without_touching_the_sensitivity() -> N
         follow_up_seconds=0.0,
         speech_threshold=0.5,
         wake_match=WakeMatch.STRICT,
+        adapts_speech_end=False,
+        speech_end_seconds=0.8,
     )
     assert session.follow_up_seconds == 0
     assert detector.thresholds == []
@@ -205,6 +214,19 @@ async def test_wake_trial_is_switched_and_reported() -> None:
 
     assert (was_on, turned_on.wake_trial) == (True, True)
     assert (session.is_wake_trial, turned_off.wake_trial) == (False, False)
+
+
+async def test_adapting_the_end_of_speech_is_switched_and_reported() -> None:
+    session = _Session(8.0)
+    control = _control(session, [_Detector()])
+
+    turned_on = await control.change(ListeningSetArguments(adapts_speech_end=True))
+    untouched = await control.change(ListeningSetArguments(follow_up_seconds=4.0))
+    turned_off = await control.change(ListeningSetArguments(adapts_speech_end=False))
+
+    assert turned_on.adapts_speech_end is True
+    assert untouched.adapts_speech_end is True
+    assert (session.adapts_speech_end, turned_off.adapts_speech_end) == (False, False)
 
 
 async def test_other_changes_leave_the_wake_trial_alone() -> None:

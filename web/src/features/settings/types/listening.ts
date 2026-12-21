@@ -48,6 +48,10 @@ export type ListeningSettings = {
   followUpChoices: number[];
   /** 프라이데이가 말하는 동안 다른 프로그램의 소리를 낮추는지. 볼 수 없거나 이 PC에서 할 수 없으면 null */
   lowersOtherSounds: boolean | null;
+  /** 말이 끝났다고 보는 조용함의 길이를 말버릇에 맞춰 옮기는지. 볼 수 없거나 호스트 에이전트가 이 기능을 모르면 null */
+  adaptsSpeechEnd: boolean | null;
+  /** 지금 말이 끝났다고 보는 조용함의 길이(초). 볼 수 없으면 null */
+  speechEndSeconds: number | null;
 };
 
 /** 듣기 설정에서 바꿀 항목. 적은 것만 바뀝니다. */
@@ -57,4 +61,5 @@ export type ListeningPatch = {
   wakeMatch?: WakeMatch;
   followUpSeconds?: number;
   lowersOtherSounds?: boolean;
+  adaptsSpeechEnd?: boolean;
 };

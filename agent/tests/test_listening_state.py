@@ -633,3 +633,112 @@ def test_losing_the_backend_turns_the_wake_trial_off() -> None:
 
     assert machine.is_wake_trial is False
     assert _wake(machine) == [_LISTENING, BeginUtterance("u1"), _CHIME]
+
+
+# ── 말 끝 판단을 말버릇에 맞추기 ─────────────────────────────────
+
+_ADAPTIVE = replace(_RULES, adapts_speech_end=True, speech_end_max_seconds=2.0)
+
+
+def _say_and_stop(machine: ListeningMachine) -> list[Effect]:
+    """호출하고 말한 뒤, 말이 끝났다고 넘길 때까지 조용히 있습니다. 조용했던 토막마다의 일을 돌려줍니다."""
+    _wake(machine)
+    _speech(machine)
+    _speech(machine)
+    effects: list[Effect] = []
+    while machine.state is ListeningState.LISTENING:
+        effects += _quiet(machine)
+    return effects
+
+
+def _quiet_frames_until_end(machine: ListeningMachine) -> int:
+    """말이 끝났다고 넘기기까지 조용했던 토막의 수."""
+    return sum(isinstance(effect, SendAudio) for effect in _say_and_stop(machine))
+
+
+def test_the_end_of_speech_is_fixed_unless_it_is_turned_on() -> None:
+    machine = _machine()
+
+    _say_and_stop(machine)
+    _quiet(machine)
+    _speech(machine)
+    _speech(machine)
+
+    assert not machine.adapts_speech_end
+    assert machine.speech_end_seconds == 0.75
+    assert _quiet_frames_until_end(machine) == 3
+
+
+def test_speaking_again_right_after_being_cut_makes_it_wait_longer() -> None:
+    machine = _machine(_ADAPTIVE)
+    assert _quiet_frames_until_end(machine) == 3
+
+    # 넘긴 뒤 한 토막 쉬고 다시 말합니다. 쉬고 있었을 뿐입니다(쉼 1.0초).
+    _quiet(machine)
+    resumed = [*_speech(machine), *_speech(machine)]
+
+    # 다시 한 말은 넘기지 않지만(호출어가 없음), 다음부터는 더 기다립니다.
+    assert resumed == []
+    assert 0.75 < machine.speech_end_seconds < 1.0
+    assert _quiet_frames_until_end(machine) == 4
+
+
+def test_being_cut_again_and_again_stops_at_the_limit() -> None:
+    machine = _machine(_ADAPTIVE)
+
+    for _ in range(30):
+        _say_and_stop(machine)
+        _speech(machine)
+        _speech(machine)
+
+    assert machine.speech_end_seconds == 2.0
+
+
+def test_friday_starting_to_answer_is_not_taken_for_the_user_speaking_again() -> None:
+    machine = _machine(_ADAPTIVE)
+    _say_and_stop(machine)
+
+    machine.playback_began()
+    _speech(machine)
+    _speech(machine)
+
+    assert machine.speech_end_seconds == 0.75
+
+
+def test_speech_long_after_the_end_is_a_new_utterance_not_a_cut() -> None:
+    machine = _machine(_ADAPTIVE)
+    _say_and_stop(machine)
+
+    # 한도(2.0초)를 넘도록 조용했습니다.
+    _quiet(machine, 6)
+    _speech(machine)
+    _speech(machine)
+
+    assert machine.speech_end_seconds == 0.75
+
+
+def test_turning_it_off_goes_back_to_the_configured_length() -> None:
+    machine = _machine(_ADAPTIVE)
+    _say_and_stop(machine)
+    _speech(machine)
+    _speech(machine)
+    learned = machine.speech_end_seconds
+
+    machine.set_adapts_speech_end(False)
+
+    assert learned > 0.75
+    assert (machine.adapts_speech_end, machine.speech_end_seconds) == (False, 0.75)
+    assert _quiet_frames_until_end(machine) == 3
+
+
+def test_it_can_be_turned_on_while_running() -> None:
+    machine = _machine()
+
+    machine.set_adapts_speech_end(True)
+    _say_and_stop(machine)
+    _speech(machine)
+    _speech(machine)
+
+    # 한도를 정해 두지 않은 설정이면 켜도 길이는 그대로입니다.
+    assert machine.adapts_speech_end
+    assert machine.speech_end_seconds == 0.75

@@ -89,6 +89,8 @@ def build_listening_rules(settings: AgentVoiceSettings) -> ListeningRules:
         max_utterance_seconds=settings.max_utterance_seconds,
         pre_roll_seconds=settings.pre_roll_seconds,
         barge_in_on_speech=settings.barge_in_on_speech,
+        adapts_speech_end=settings.adapts_speech_end,
+        speech_end_max_seconds=settings.speech_end_max_seconds,
     )
 
 
@@ -218,6 +220,24 @@ class VoiceSession:
         @param seconds: 새 시간(초). 0이면 이어서 듣지 않습니다.
         """
         self._machine.set_follow_up_seconds(seconds)
+
+    @property
+    def adapts_speech_end(self) -> bool:
+        """말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮기는 중인지."""
+        return self._machine.adapts_speech_end
+
+    @property
+    def speech_end_seconds(self) -> float:
+        """지금 말 끝으로 보는 조용함의 길이(초)."""
+        return self._machine.speech_end_seconds
+
+    def set_adapts_speech_end(self, is_on: bool) -> None:
+        """
+        말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지를 바꿉니다. 다음 소리부터 따릅니다.
+
+        @param is_on: 켜면 True. 끄면 환경변수의 길이로 돌아갑니다.
+        """
+        self._machine.set_adapts_speech_end(is_on)
 
     @property
     def is_wake_trial(self) -> bool:

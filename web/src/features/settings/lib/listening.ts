@@ -107,6 +107,11 @@ function isFollowUpSeconds(value: unknown): value is number {
   );
 }
 
+/** 값이 말 끝으로 보는 조용함의 길이(초)로 쓸 수 있는 수인지 확인합니다. */
+function isSpeechEndSeconds(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 /** 값이 듣기 설정을 볼 수 있는지의 낱말인지 확인합니다. */
 function isAvailability(value: unknown): value is ListeningAvailability {
   return LISTENING_AVAILABILITIES.some((word) => word === value);
@@ -127,6 +132,9 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   const followUp = record.follow_up_seconds;
   const choices = record.follow_up_choices;
   const lowersOtherSounds = record.lowers_other_sounds;
+  // 이 두 값은 나중에 생겨, 적지 않은 답은 볼 수 없는 것으로 읽습니다.
+  const adaptsSpeechEnd = record.adapts_speech_end ?? null;
+  const speechEndSeconds = record.speech_end_seconds ?? null;
   const threshold = record.speech_threshold;
   const match = record.wake_match;
   const readiness = record.wake_readiness;
@@ -149,7 +157,9 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
   if (!hasSensitivity || !hasFollowUp || !hasOtherSounds || !hasThreshold || !hasMatch) {
     return null;
   }
-  if (!hasReadiness) {
+  const hasSpeechEnd = adaptsSpeechEnd === null || typeof adaptsSpeechEnd === "boolean";
+  const hasSpeechEndSeconds = speechEndSeconds === null || isSpeechEndSeconds(speechEndSeconds);
+  if (!hasReadiness || !hasSpeechEnd || !hasSpeechEndSeconds) {
     return null;
   }
   return {
@@ -162,6 +172,8 @@ export function parseListeningSettings(data: unknown): ListeningSettings | null 
     followUpSeconds: followUp,
     followUpChoices: choices,
     lowersOtherSounds,
+    adaptsSpeechEnd,
+    speechEndSeconds,
   };
 }
 
@@ -205,6 +217,9 @@ export function toListeningBody(patch: ListeningPatch): Record<string, unknown> 
   if (patch.lowersOtherSounds !== undefined) {
     body.lowers_other_sounds = patch.lowersOtherSounds;
   }
+  if (patch.adaptsSpeechEnd !== undefined) {
+    body.adapts_speech_end = patch.adaptsSpeechEnd;
+  }
   return body;
 }
 
@@ -227,7 +242,7 @@ function isPatchItemValid(name: string, value: unknown): boolean {
   if (name === "follow_up_seconds") {
     return isFollowUpSeconds(value) && Number.isInteger(value);
   }
-  if (name === "lowers_other_sounds") {
+  if (name === "lowers_other_sounds" || name === "adapts_speech_end") {
     return typeof value === "boolean";
   }
   return false;

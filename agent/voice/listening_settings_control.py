@@ -70,6 +70,20 @@ class FollowUpListener(Protocol):
         """호출 연습을 켜거나 끕니다."""
         ...
 
+    @property
+    def adapts_speech_end(self) -> bool:
+        """말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮기는 중인지."""
+        ...
+
+    @property
+    def speech_end_seconds(self) -> float:
+        """지금 말 끝으로 보는 조용함의 길이(초)."""
+        ...
+
+    def set_adapts_speech_end(self, is_on: bool) -> None:
+        """말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지를 바꿉니다."""
+        ...
+
 
 class OtherSoundsSwitch(Protocol):
     """말하는 동안 다른 소리를 낮출지를 켜고 끌 수 있는 처리기. `SoundDucker`가 이 모양입니다."""
@@ -155,6 +169,13 @@ class ListeningSettingsControl:
                 "말하는 동안 다른 소리를 낮출지를 바꿨습니다 (%s)", arguments.lowers_other_sounds
             )
 
+        # 3-1) 말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지.
+        if arguments.adapts_speech_end is not None:
+            self._session.set_adapts_speech_end(arguments.adapts_speech_end)
+            logger.info(
+                "말 끝 판단을 말버릇에 맞출지를 바꿨습니다 (%s)", arguments.adapts_speech_end
+            )
+
         # 4) 호출 연습(첫 설정 화면): 호출어를 들으면 응답음만 내고 대기로 돌아갑니다.
         if arguments.wake_trial is not None:
             self._session.set_wake_trial(arguments.wake_trial)
@@ -173,4 +194,6 @@ class ListeningSettingsControl:
             wake_match=self._match,
             wake_trial=self._session.is_wake_trial,
             wake_readiness=readiness,
+            adapts_speech_end=self._session.adapts_speech_end,
+            speech_end_seconds=round(self._session.speech_end_seconds, 2),
         )

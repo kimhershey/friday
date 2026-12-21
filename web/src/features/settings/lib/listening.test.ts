@@ -26,6 +26,8 @@ const READY = {
   speech_threshold_range: [0.2, 0.8],
   wake_match: "strict",
   wake_readiness: "ready",
+  adapts_speech_end: false,
+  speech_end_seconds: 0.8,
 };
 
 describe("parseListeningSettings", () => {
@@ -40,7 +42,20 @@ describe("parseListeningSettings", () => {
       followUpSeconds: 8,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: true,
+      adaptsSpeechEnd: false,
+      speechEndSeconds: 0.8,
     });
+  });
+
+  it("reads an answer written before the end of speech could be fitted", () => {
+    const settings = parseListeningSettings({
+      ...READY,
+      adapts_speech_end: undefined,
+      speech_end_seconds: undefined,
+    });
+
+    expect(settings?.adaptsSpeechEnd).toBeNull();
+    expect(settings?.speechEndSeconds).toBeNull();
   });
 
   it("reads a threshold chosen as a number, apart from the three levels", () => {
@@ -72,6 +87,8 @@ describe("parseListeningSettings", () => {
       speech_threshold: null,
       wake_match: null,
       wake_readiness: null,
+      adapts_speech_end: null,
+      speech_end_seconds: null,
     };
 
     expect(parseListeningSettings(offline)).toEqual({
@@ -84,6 +101,8 @@ describe("parseListeningSettings", () => {
       followUpSeconds: null,
       followUpChoices: [0, 5, 8, 12],
       lowersOtherSounds: null,
+      adaptsSpeechEnd: null,
+      speechEndSeconds: null,
     });
   });
 
@@ -95,6 +114,8 @@ describe("parseListeningSettings", () => {
     ["a text choice", { ...READY, follow_up_choices: [0, "5"] }],
     ["a text flag", { ...READY, lowers_other_sounds: "yes" }],
     ["a missing flag", { ...READY, lowers_other_sounds: undefined }],
+    ["a text choice about the end of speech", { ...READY, adapts_speech_end: "yes" }],
+    ["a length of quiet that is not positive", { ...READY, speech_end_seconds: 0 }],
     ["a threshold above one", { ...READY, speech_threshold: 1.5 }],
     ["an unknown readiness", { ...READY, wake_readiness: "sleeping" }],
     ["an unknown match", { ...READY, wake_match: "loose" }],
@@ -145,6 +166,7 @@ describe("toListeningBody", () => {
     expect(toListeningBody({ wakeSensitivity: "high" })).toEqual({ wake_sensitivity: "high" });
     expect(toListeningBody({ followUpSeconds: 0 })).toEqual({ follow_up_seconds: 0 });
     expect(toListeningBody({ lowersOtherSounds: false })).toEqual({ lowers_other_sounds: false });
+    expect(toListeningBody({ adaptsSpeechEnd: true })).toEqual({ adapts_speech_end: true });
     expect(toListeningBody({ speechThreshold: 0.42, wakeMatch: "normal" })).toEqual({
       speech_threshold: 0.42,
       wake_match: "normal",
@@ -160,6 +182,7 @@ describe("sanitizeListeningPatch", () => {
       wake_match: "lenient",
       follow_up_seconds: 12,
       lowers_other_sounds: true,
+      adapts_speech_end: true,
     };
 
     expect(sanitizeListeningPatch(patch)).toEqual(patch);
@@ -173,6 +196,7 @@ describe("sanitizeListeningPatch", () => {
     ["a time over the limit", { follow_up_seconds: 601 }],
     ["a text time", { follow_up_seconds: "8" }],
     ["a text flag", { lowers_other_sounds: "true" }],
+    ["a text choice about the end of speech", { adapts_speech_end: "true" }],
     ["a threshold below the range", { speech_threshold: 0.1 }],
     ["a threshold above the range", { speech_threshold: 0.85 }],
     ["a text threshold", { speech_threshold: "0.5" }],

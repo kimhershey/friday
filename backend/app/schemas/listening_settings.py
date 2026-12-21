@@ -47,6 +47,9 @@ class ListeningSettingsView(_Schema):
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
     @param wake_readiness: 호출어를 알아들을 준비가 됐는지. 호출어를 받아 적는 모델을 내려받거나
         읽는 동안에는 준비 중입니다. 볼 수 없으면 비어 있습니다.
+    @param adapts_speech_end: 말이 끝났다고 보는 조용함의 길이를 말버릇에 맞춰 옮기는지.
+        볼 수 없거나 호스트 에이전트가 이 기능을 모르면 비어 있습니다.
+    @param speech_end_seconds: 지금 말이 끝났다고 보는 조용함의 길이(초). 볼 수 없으면 비어 있습니다.
     """
 
     availability: ListeningAvailability
@@ -58,6 +61,8 @@ class ListeningSettingsView(_Schema):
     speech_threshold_range: tuple[float, float] = (SPEECH_THRESHOLD_MIN, SPEECH_THRESHOLD_MAX)
     wake_match: WakeMatch | None = None
     wake_readiness: WakeReadiness | None = None
+    adapts_speech_end: bool | None = None
+    speech_end_seconds: float | None = None
 
 
 class ListeningSettingsBody(_Schema):
@@ -69,6 +74,7 @@ class ListeningSettingsBody(_Schema):
     lowers_other_sounds: StrictBool | None = None
     speech_threshold: float | None = None
     wake_match: WakeMatch | None = None
+    adapts_speech_end: StrictBool | None = None
 
     @field_validator("speech_threshold")
     @classmethod

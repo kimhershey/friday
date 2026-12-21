@@ -24,6 +24,7 @@ from backend.app.services.listening_settings_service import (
     MATCH_KEY,
     OTHER_SOUNDS_KEY,
     SENSITIVITY_KEY,
+    SPEECH_END_KEY,
     THRESHOLD_KEY,
 )
 from backend.app.services.setup_service import SETUP_COMPLETED_SETTING_KEY
@@ -84,6 +85,7 @@ async def _forget(db_engine: AsyncEngine) -> None:
         await settings.delete(SENSITIVITY_KEY)
         await settings.delete(FOLLOW_UP_KEY)
         await settings.delete(OTHER_SOUNDS_KEY)
+        await settings.delete(SPEECH_END_KEY)
         await settings.delete(THRESHOLD_KEY)
         await settings.delete(MATCH_KEY)
 
@@ -156,6 +158,8 @@ async def test_settings_come_from_the_host_agent(
         "speech_threshold_range": [0.2, 0.8],
         "wake_match": "strict",
         "wake_readiness": "ready",
+        "adapts_speech_end": None,
+        "speech_end_seconds": None,
     }
 
 
@@ -208,6 +212,7 @@ async def test_a_changed_sensitivity_is_applied_and_remembered(
         "speech_threshold": None,
         "wake_match": None,
         "wake_trial": None,
+        "adapts_speech_end": None,
     }
     assert response.status_code == 200
     assert response.json()["wake_sensitivity"] == "high"
@@ -229,6 +234,7 @@ async def test_follow_up_can_be_turned_off(
         "speech_threshold": None,
         "wake_match": None,
         "wake_trial": None,
+        "adapts_speech_end": None,
     }
     assert response.json()["follow_up_seconds"] == 0.0
     assert await _stored(db_engine, FOLLOW_UP_KEY) == 0
@@ -299,6 +305,7 @@ async def test_remembered_settings_are_sent_when_the_agent_connects(
         "speech_threshold": None,
         "wake_match": None,
         "wake_trial": None,
+        "adapts_speech_end": None,
     }
     assert host.is_connected is True
     link.disconnect()
@@ -390,13 +397,65 @@ async def test_the_remembered_choice_about_other_sounds_is_sent_when_the_agent_c
         "speech_threshold": None,
         "wake_match": None,
         "wake_trial": None,
+        "adapts_speech_end": None,
     }
     link.disconnect()
     await serving
     await app.state.listening_settings_service.aclose()
 
 
+async def test_adapting_the_end_of_speech_is_applied_and_remembered(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    adapting = _status().model_copy(update={"adapts_speech_end": True, "speech_end_seconds": 0.8})
+    changing = asyncio.create_task(client.put(_PATH, json={"adapts_speech_end": True}))
+    request = await _answer(agent, adapting)
+    response = await changing
+
+    # 말 끝 판단을 말버릇에 맞출지도 호스트 에이전트가 받아들인 뒤에 적어 둡니다.
+    assert request["arguments"]["adapts_speech_end"] is True
+    assert response.status_code == 200
+    assert response.json()["adapts_speech_end"] is True
+    assert response.json()["speech_end_seconds"] == 0.8
+    assert await _stored(db_engine, SPEECH_END_KEY) is True
+
+
+async def test_an_agent_that_does_not_know_the_choice_does_not_remember_it(
+    client: httpx.AsyncClient, agent: FakeAgentLink, db_engine: AsyncEngine
+) -> None:
+    changing = asyncio.create_task(client.put(_PATH, json={"adapts_speech_end": True}))
+    # 이 기능이 생기기 전의 호스트 에이전트는 그 항목을 비워서 답합니다.
+    await _answer(agent, _status())
+    response = await changing
+
+    assert response.status_code == 200
+    assert response.json()["adapts_speech_end"] is None
+    assert await _stored(db_engine, SPEECH_END_KEY) is None
+
+
+async def test_the_remembered_choice_about_the_end_of_speech_is_sent_when_the_agent_connects(
+    app: FastAPI, db_engine: AsyncEngine
+) -> None:
+    async with session_scope(create_session_factory(db_engine)) as session:
+        await SettingsRepository(session).set(SPEECH_END_KEY, True)
+
+    host: HostConnectionService = app.state.host_connection_service
+    link = FakeAgentLink()
+    serving = asyncio.create_task(host.serve(link))
+    await link.hello(capabilities=(CAPABILITY_CONTROL,))
+    request = await _answer(link, _status())
+    await asyncio.sleep(0)
+
+    assert request["command"] == COMMAND_LISTENING_SET
+    assert request["arguments"]["adapts_speech_end"] is True
+    link.disconnect()
+    await serving
+    await app.state.listening_settings_service.aclose()
+
+
 async def test_a_value_that_is_not_a_flag_is_refused(client: httpx.AsyncClient) -> None:
+    assert (await client.put(_PATH, json={"adapts_speech_end": "yes"})).status_code == 422
+
     response = await client.put(_PATH, json={"lowers_other_sounds": "yes"})
 
     assert response.status_code == 422

@@ -23,6 +23,8 @@ COMMAND_LISTENING_STATUS = "listening.status"
 COMMAND_LISTENING_SET = "listening.set"
 
 FollowUpSeconds = Annotated[float, Field(ge=0, le=FOLLOW_UP_MAX_SECONDS)]
+# 말 끝으로 보는 조용함의 길이(초). 환경변수(FRIDAY_AGENT_VOICE_SPEECH_END_SECONDS)의 한도와 같습니다.
+SpeechEndSeconds = Annotated[float, Field(gt=0, le=10)]
 # 말소리로 보는 확률의 문턱. 감도의 계산과 같은 범위입니다.
 SpeechThreshold = Annotated[float, Field(ge=0.05, le=0.95)]
 
@@ -43,6 +45,9 @@ class ListeningStatusData(_Message):
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들이는지
     @param wake_trial: 호출 연습 중인지. 첫 설정을 마치기 전에는 호출어를 들어도 응답음만 냅니다.
     @param wake_readiness: 호출어를 알아들을 준비가 됐는지. 모델을 내려받거나 읽는 동안에는 준비 중입니다.
+    @param adapts_speech_end: 말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮기는지.
+        이 값을 모르는 옛 호스트 에이전트는 적지 않으므로 None
+    @param speech_end_seconds: 지금 말 끝으로 보는 조용함의 길이(초). 모르면 None
     """
 
     wake_sensitivity: WakeSensitivity | None
@@ -52,6 +57,8 @@ class ListeningStatusData(_Message):
     wake_match: WakeMatch
     wake_trial: bool = False
     wake_readiness: WakeReadiness = WakeReadiness.READY
+    adapts_speech_end: bool | None = None
+    speech_end_seconds: SpeechEndSeconds | None = None
 
 
 class ListeningSetArguments(_Message):
@@ -65,6 +72,7 @@ class ListeningSetArguments(_Message):
     @param speech_threshold: 말소리로 보는 확률의 문턱. 감도와 함께 적으면 이 값을 따릅니다.
     @param wake_match: 받아 적은 글이 호출어와 얼마나 비슷해야 받아들일지
     @param wake_trial: 호출 연습을 켤지. 켜면 호출어를 들어도 응답음만 내고 대기로 돌아갑니다.
+    @param adapts_speech_end: 말 끝으로 보는 조용함의 길이를 말버릇에 맞춰 옮길지
     """
 
     wake_sensitivity: WakeSensitivity | None = None
@@ -73,3 +81,4 @@ class ListeningSetArguments(_Message):
     speech_threshold: SpeechThreshold | None = None
     wake_match: WakeMatch | None = None
     wake_trial: bool | None = None
+    adapts_speech_end: bool | None = None
