@@ -67,6 +67,7 @@ class LoopLimits(_SpecPart):
     @param repeat_window: 같은 순서의 반복을 살피는 최근 호출 수
     @param progress_queries: 진행 조회 도구의 한 턴 호출 수
     @param language_retries: 다른 언어 문자가 섞였을 때 다시 생성하는 횟수(CH-01)
+    @param length_continuations: 답이 출력 한도에서 끊겼을 때 이어 쓰게 하는 횟수
     """
 
     chat_model_calls: int = Field(default=6, gt=0)
@@ -77,6 +78,7 @@ class LoopLimits(_SpecPart):
     repeat_window: int = Field(default=6, ge=2)
     progress_queries: int = Field(default=5, gt=0)
     language_retries: int = Field(default=1, ge=0)
+    length_continuations: int = Field(default=2, ge=0)
 
 
 class MemorySettings(_SpecPart):

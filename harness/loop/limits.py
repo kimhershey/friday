@@ -40,6 +40,7 @@ class LimitTracker:
         self._started = clock()
         self._model_calls = 0
         self._format_errors = 0
+        self._length_continuations = 0
         self._call_counts: Counter[str] = Counter()
         self._recent_calls: list[str] = []
         self._sequence_warned = False
@@ -79,6 +80,15 @@ class LimitTracker:
         """
         self._format_errors += 1
         return self._format_errors <= self._limits.format_retries
+
+    def allow_length_continuation(self) -> bool:
+        """
+        출력 한도에서 끊긴 답을 한 번 더 이어 쓰게 해도 되는지 봅니다.
+
+        @returns 이어 쓰게 해도 되면 True
+        """
+        self._length_continuations += 1
+        return self._length_continuations <= self._limits.length_continuations
 
     def _is_repeating_sequence(self) -> bool:
         """최근 호출에서 같은 순서(2~3개의 호출)가 되풀이되는지 봅니다."""

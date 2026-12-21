@@ -482,6 +482,103 @@ async def test_voice_turn_stops_at_the_time_limit() -> None:
     assert "셋째" not in last.result.answer
 
 
+def _cut_script(*chunks: str) -> list[EngineEvent]:
+    """출력 한도에 닿아 끊긴 응답의 대본을 만듭니다."""
+    events: list[EngineEvent] = [TextDelta(chunk) for chunk in chunks]
+    events.append(Finished(reason=FinishReason.LENGTH, usage=Usage(prompt_tokens=100, completion_tokens=10)))
+    return events
+
+
+async def test_answer_cut_at_the_output_limit_is_continued_as_one_answer() -> None:
+    kit = RunnerKit(
+        [
+            _cut_script("고양이는 낮에 오래 잡니다. ", "밤이 되면 사냥을 나서는 습"),
+            [
+                TextDelta("밤에는 사냥하러 돌아다닙니다. 이상입니다."),
+                Finished(
+                    reason=FinishReason.STOP,
+                    usage=Usage(prompt_tokens=110, completion_tokens=7),
+                ),
+            ],
+        ]
+    )
+
+    events, result = await _run(kit, "길게 설명해 줘")
+
+    # 끝맺지 못한 문장은 내보내지 않고, 이어 쓴 응답을 줄을 바꿔 잇습니다.
+    deltas = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert deltas == [
+        "고양이는 낮에 오래 잡니다. ",
+        "\n\n밤에는 사냥하러 돌아다닙니다. ",
+        "이상입니다.",
+    ]
+    assert result.outcome is TurnOutcome.COMPLETED
+    assert result.stop_reason is None
+    assert result.answer == "고양이는 낮에 오래 잡니다.\n\n밤에는 사냥하러 돌아다닙니다. 이상입니다."
+    # 답은 메시지 하나로 남고, 토큰 수는 두 응답의 것을 더합니다.
+    assert [message.role for message in result.new_messages] == [Role.USER, Role.ASSISTANT]
+    assert result.new_messages[-1].meta.token_count == 17
+    # 이어 쓰라는 요청은 끊긴 데까지의 답과 알림을 함께 받습니다.
+    sent = kit.engine.requests[1].messages
+    assert [message.role for message in sent[-2:]] == [Role.ASSISTANT, Role.USER]
+    assert sent[-2].plain_text == "고양이는 낮에 오래 잡니다. "
+    assert "끊겼습니다" in sent[-1].text
+    assert [call.finish_reason for call in result.trace.model_calls] == ["length", "stop"]
+
+
+async def test_answer_cut_too_many_times_keeps_what_was_written() -> None:
+    limits = LoopLimits(length_continuations=1)
+    kit = RunnerKit(
+        [_cut_script("봄에는 꽃이 핍니다. 여름에는 비"), _cut_script("가을에는 단풍이 듭니다. 겨울에는 눈")],
+        spec=make_spec(limits=limits),
+    )
+
+    events, result = await _run(kit, "길게 설명해 줘")
+
+    # 더 이어 쓰지 못하면 끝맺지 못한 문장까지 그대로 내보내고 여기까지를 답으로 합니다.
+    assert result.outcome is TurnOutcome.COMPLETED
+    assert result.answer == "봄에는 꽃이 핍니다.\n\n가을에는 단풍이 듭니다. 겨울에는 눈"
+    assert len(kit.engine.requests) == 2
+    assert [message.role for message in result.new_messages] == [Role.USER, Role.ASSISTANT]
+
+
+async def test_thinking_that_used_up_the_output_limit_is_asked_to_answer() -> None:
+    kit = RunnerKit(
+        [
+            [ReasoningDelta("길게 생각한다."), Finished(reason=FinishReason.LENGTH)],
+            text_script("네, 맞습니다."),
+        ]
+    )
+
+    _, result = await _run(kit, "맞아?")
+
+    assert result.answer == "네, 맞습니다."
+    assert [message.role for message in result.new_messages] == [Role.USER, Role.ASSISTANT]
+    # 글이 없던 응답은 턴에 넣지 않고, 생각을 줄이라고만 알립니다.
+    sent = kit.engine.requests[1].messages
+    assert [message.role for message in sent[-2:]] == [Role.USER, Role.USER]
+    assert "생각은 짧게" in sent[-1].text
+
+
+async def test_tool_call_cut_at_the_output_limit_is_told_to_be_shorter() -> None:
+    kit = RunnerKit(
+        [
+            [
+                ToolCallDelta(index=0, id="call_a", name="clock", arguments='{"zone": "Asia'),
+                Finished(reason=FinishReason.LENGTH),
+            ],
+            text_script("지금은 세 시입니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    _, result = await _run(kit, "몇 시야?")
+
+    assert result.answer == "지금은 세 시입니다."
+    assert "길이 한도" in kit.engine.requests[1].messages[-1].text
+
+
 async def test_engine_failure_ends_the_turn_with_a_reason() -> None:
     kit = RunnerKit([EngineUnavailableError("접속 실패")])
 

@@ -30,6 +30,7 @@ from harness.engines.ports import (
     ChatEngine,
     ChatRequest,
     Finished,
+    FinishReason,
     ReasoningDelta,
     TextDelta,
     ToolCallDelta,
@@ -89,6 +90,18 @@ _LANGUAGE_NUDGE = (
 _FORMAT_NUDGE = (
     "직전 도구 호출의 형식이 틀려 실행하지 못했습니다. "
     "도구 이름과 인자를 정해진 형식대로 다시 적으세요."
+)
+# 출력 한도(max_tokens)에 닿아 끊긴 응답에 붙이는 알림. 끊긴 것을 끝난 답으로 다루지 않습니다.
+_CUT_ANSWER_NUDGE = (
+    "직전 답이 길이 한도에 닿아 중간에 끊겼습니다. 이미 한 말은 되풀이하지 말고, "
+    "마지막으로 끝맺은 문장의 다음부터 이어서 쓰세요. 남은 내용은 줄여서 마무리하세요."
+)
+_CUT_THINKING_NUDGE = (
+    "생각이 길어져 길이 한도에 닿는 바람에 답을 쓰지 못했습니다. 생각은 짧게 하고 바로 답하세요."
+)
+_CUT_CALL_NUDGE = (
+    "직전 도구 호출이 길이 한도에 닿아 인자가 중간에 끊겨 실행하지 못했습니다. "
+    "인자를 더 짧게 적거나, 긴 내용은 여러 번의 호출로 나누어 다시 부르세요."
 )
 # 도구 실행 단계에서 '할 일 없음'을 고를 수 있게 함께 주는 도구. 고르면 실행하지 않고 답을 그대로 둡니다.
 # 이것이 없으면 엔진이 도구 호출을 강제하므로, 할 일이 없는 요청에도 아무 도구나 부르게 됩니다.
@@ -240,6 +253,10 @@ class _CallOutcome:
     usage: Usage | None = None
     format_error: bool = False
     over_time: bool = False
+    # 출력 한도에 닿아 응답이 끊겼는지.
+    truncated: bool = False
+    # 끊긴 응답의 끝맺지 못한 마지막 문장. 이어 쓰게 하면 버리고, 그러지 못하면 그대로 내보냅니다.
+    cut_tail: list[str] = field(default_factory=list)
     # 답 대신 글로 적어 낸 도구 호출의 도구 이름. 그 글은 내보내지 않습니다.
     written_calls: list[str] = field(default_factory=list)
     # 도구 없이 끝난 응답에서 일을 했다는 문장부터 잡아 둔 문장. 도구 실행 단계가 도구를 받으면 버리고,
@@ -277,6 +294,8 @@ class _TurnState:
     page_tools: set[str] = field(default_factory=set)
     # 도구가 정해 준 답(멈춘 화면 조작). 있으면 모델을 다시 부르지 않고 이 글로 턴을 끝냅니다.
     final_answer: str | None = None
+    # 바로 앞의 메시지가 출력 한도에서 끊긴 답이라, 다음 응답을 그 메시지에 이어 붙여야 하는지.
+    joins_cut_answer: bool = False
 
 
 def _engine_stop_reason(error: EngineError) -> StopReason:
@@ -534,6 +553,31 @@ def _repeats_said(sentence: str, said: Sequence[str]) -> bool:
     )
 
 
+def _joined_answer(cut: Message, rest: Message) -> Message:
+    """
+    출력 한도에서 끊긴 답과 그 뒤에 이어 쓴 응답을 assistant 메시지 하나로 합칩니다.
+
+    화면에 이어 보낸 모양(응답 사이에 줄을 바꿈)과 같게 잇습니다.
+
+    @param cut: 끊긴 데까지의 답
+    @param rest: 이어 쓴 응답(도구 호출이 붙어 있을 수 있음)
+    @returns: 합친 메시지
+    """
+    rest_text = rest.plain_text.lstrip()
+    text = f"{cut.plain_text.rstrip()}{_CALL_BREAK}{rest_text}" if rest_text else cut.plain_text
+    reasoning = "\n".join(part for part in (cut.reasoning, rest.reasoning) if part)
+    # 토큰 수는 두 응답의 값을 모두 알 때만 더합니다. 모르면 조립기가 글로 어림합니다.
+    token_count: int | None = None
+    if cut.meta.token_count is not None and rest.meta.token_count is not None:
+        token_count = cut.meta.token_count + rest.meta.token_count
+    return assistant_message(
+        text,
+        tool_calls=rest.tool_calls,
+        reasoning=reasoning or None,
+        meta=rest.meta.model_copy(update={"token_count": token_count}),
+    )
+
+
 def _nudge_message(text: str) -> Message:
     """모델에 다시 하라고 알리는, 기록에 남기지 않는 알림 메시지를 만듭니다."""
     block = TextPart(text=text, block=BlockKind.EVENT)
@@ -691,6 +735,7 @@ class TurnRunner:
             finish_reason: str | None = None
             first_token_ms: int | None = None
             violated = False
+            cut_tail: list[str] = []
             # 일을 했다는 문장과 그 뒤의 문장은 응답이 끝날 때까지 잡아 둡니다(도구를 부르면 버림).
             held: list[str] = []
             # 하네스의 블록을 베껴 쓰는 중인지.
@@ -723,6 +768,11 @@ class TurnRunner:
                         sentences = splitter.flush()
                         usage = event.usage
                         finish_reason = event.reason.value
+                        # 출력 한도에서 끊겼으면 끝맺지 못한 마지막 문장은 바로 내보내지 않습니다.
+                        # 이어 쓰게 할지는 루프가 정하고, 이어 쓰지 못할 때만 그대로 내보냅니다.
+                        if event.reason is FinishReason.LENGTH:
+                            cut_tail = sentences
+                            sentences = []
 
                     for sentence in sentences:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
@@ -826,6 +876,8 @@ class TurnRunner:
             outcome.held = [] if accumulator.has_calls else held
             if outcome.over_time:
                 return
+            outcome.truncated = finish_reason == FinishReason.LENGTH.value
+            outcome.cut_tail = cut_tail
             try:
                 outcome.tool_calls = accumulator.build()
             except ToolCallFormatError:
@@ -1023,6 +1075,31 @@ class TurnRunner:
             yield _answer_delta(state, cleaned)
         outcome.held = []
         state.break_before_next = True
+
+    async def _release_cut_tail(
+        self, state: _TurnState, outcome: _CallOutcome, allowed: frozenset[Script]
+    ) -> AsyncGenerator[TurnEvent]:
+        """
+        출력 한도에서 끊긴 응답을 이어 쓰지 못할 때, 끝맺지 못한 마지막 문장을 내보내고 답에 더합니다.
+
+        다시 생성할 때가 지났으므로 다른 나라 글자가 섞였으면 그 글자만 지웁니다.
+        """
+        # 같은 응답의 앞 문장에 이어지므로 줄을 바꾸지 않습니다.
+        if outcome.text:
+            state.break_before_next = False
+        for sentence in outcome.cut_tail:
+            if self._leaks_special_token(sentence):
+                continue
+            cleaned = sentence
+            if not is_clean(sentence, allowed):
+                cleaned = strip_foreign(sentence, allowed)
+                state.language_stripped = True
+            outcome.text += cleaned
+            state.said.append(cleaned)
+            yield _answer_delta(state, cleaned)
+        outcome.cut_tail = []
+        if outcome.text:
+            state.break_before_next = True
 
     def _answer_from_tool(self, state: _TurnState, turn_index: int | None) -> AnswerDelta | None:
         """
@@ -1232,7 +1309,9 @@ class TurnRunner:
                 if not tracker.allow_format_retry():
                     stop.append(StopReason.TOOL_FORMAT)
                     return
-                extra_messages = [_nudge_message(_FORMAT_NUDGE)]
+                # 길이 한도에서 끊겨 인자를 읽지 못한 호출은 형식을 다시 적으라고 해도 또 끊깁니다.
+                nudge = _CUT_CALL_NUDGE if outcome.truncated else _FORMAT_NUDGE
+                extra_messages = [_nudge_message(nudge)]
                 continue
 
             # 말로만 답했는데 도구를 쓰려 했으면: 답은 그대로 두고 도구 실행 단계를 따로 불러,
@@ -1255,20 +1334,46 @@ class TurnRunner:
             async for event in self._release_held(state, outcome, allowed):
                 yield event
 
-            completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
-            state.turn_messages.append(
-                assistant_message(
-                    outcome.text,
-                    tool_calls=outcome.tool_calls,
-                    reasoning=outcome.reasoning or None,
-                    meta=MessageMeta(
-                        created_at=self._now(),
-                        turn_index=turn_index,
-                        token_count=completion_tokens,
-                    ),
-                )
+            # 출력 한도에서 끊긴 답: 도구 없이 끊겼고 한도가 남았으면 이어 쓰게 합니다. 그러지 못하면
+            # 끝맺지 못한 마지막 문장까지 내보내고 여기까지를 답으로 합니다.
+            continues = (
+                outcome.truncated
+                and not outcome.tool_calls
+                and not outcome.over_time
+                and not answer_only
+                and tracker.allow_length_continuation()
             )
-            state.answer = outcome.text
+            if outcome.cut_tail and not continues:
+                async for event in self._release_cut_tail(state, outcome, allowed):
+                    yield event
+
+            completion_tokens = outcome.usage.completion_tokens if outcome.usage else None
+            message = assistant_message(
+                outcome.text,
+                tool_calls=outcome.tool_calls,
+                reasoning=outcome.reasoning or None,
+                meta=MessageMeta(
+                    created_at=self._now(),
+                    turn_index=turn_index,
+                    token_count=completion_tokens,
+                ),
+            )
+            # 끊긴 답에 이어 쓴 응답은 앞의 메시지와 하나로 합쳐, 답 하나로 기록합니다.
+            if state.joins_cut_answer:
+                message = _joined_answer(state.turn_messages.pop(), message)
+                state.joins_cut_answer = False
+            state.answer = message.plain_text
+
+            if continues:
+                # 끊긴 데까지를 모델이 다시 읽도록 턴에 넣어 두고(글이 없으면 넣지 않음), 이어 쓰라고 알립니다.
+                has_text = bool(message.plain_text.strip())
+                if has_text:
+                    state.turn_messages.append(message)
+                    state.joins_cut_answer = True
+                nudge = _CUT_ANSWER_NUDGE if has_text else _CUT_THINKING_NUDGE
+                extra_messages = [_nudge_message(nudge)]
+                continue
+            state.turn_messages.append(message)
 
             if outcome.over_time:
                 stop.append(StopReason.TIME_LIMIT)
