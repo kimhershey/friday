@@ -4,6 +4,7 @@
 @module deploy.tests.test_package_build
 """
 
+import ast
 import hashlib
 import io
 import tarfile
@@ -32,7 +33,7 @@ from deploy.package.notices import (
     read_python_license,
     render_notices,
 )
-from deploy.package.stage import find_local_settings, is_app_file
+from deploy.package.stage import APP_DIRECTORIES, find_local_settings, is_app_file
 from deploy.package.vcruntime import choose_runtime_folder, copy_missing_libraries
 from deploy.tts_model import choose_tts_model_file, install_builtin_voice_model
 from shared.config.paths import PROJECT_ROOT
@@ -72,6 +73,39 @@ def test_runtime_code_is_packaged(path: str) -> None:
 )
 def test_tests_build_tools_and_other_folders_are_left_out(path: str) -> None:
     assert not is_app_file(PurePosixPath(path))
+
+
+def _left_out_imports(source: Path) -> list[str]:
+    """파일이 불려 올 때 바로 불러오는 모듈 가운데 런타임 패키지에 담기지 않는 것을 찾습니다."""
+    found: list[str] = []
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        if isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
+            names = [node.module]
+        for name in names:
+            module_path = PurePosixPath(*name.split("."), "__init__.py")
+            is_project_module = module_path.parts[0] in APP_DIRECTORIES
+            if is_project_module and not is_app_file(module_path):
+                found.append(name)
+    return found
+
+
+def test_packaged_code_does_not_import_what_is_left_out() -> None:
+    # 설치된 프라이데이에는 deploy.package와 deploy.windows가 없습니다. 담기는 코드가 불려 올 때
+    # 그것을 불러오면 설치판은 뜨자마자 멈춥니다(설치 시험의 "처음 준비"가 그렇게 실패했습니다).
+    offenders: dict[str, list[str]] = {}
+    for folder in APP_DIRECTORIES:
+        for source in sorted((PROJECT_ROOT / folder).rglob("*.py")):
+            relative = PurePosixPath(source.relative_to(PROJECT_ROOT).as_posix())
+            if not is_app_file(relative):
+                continue
+            left_out = _left_out_imports(source)
+            if left_out:
+                offenders[str(relative)] = left_out
+
+    assert offenders == {}
 
 
 def test_local_settings_are_found_but_the_example_is_not(tmp_path: Path) -> None:
@@ -302,7 +336,7 @@ def _cached_voice_bundle(
     )
     cache.mkdir(parents=True, exist_ok=True)
     (cache / component.file_name).write_bytes(content)
-    monkeypatch.setattr("deploy.tts_model.TTS_MODEL", component)
+    monkeypatch.setattr("deploy.package.components.TTS_MODEL", component)
 
 
 def test_the_voice_model_is_unpacked_flat_into_its_folder(

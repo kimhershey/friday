@@ -4,11 +4,14 @@
 @module deploy.tests.test_voice_model
 """
 
+import sys
 from pathlib import Path
+
+import pytest
 
 from deploy.step import StepStatus, run_steps
 from deploy.steps.voice_model import VoiceModelStep
-from deploy.tts_model import BuiltinVoiceModelError
+from deploy.tts_model import BuiltinVoiceModelError, DownloadedVoiceModelStore
 from shared.config.settings import BUILTIN_TTS_MODEL_FILES, TtsEngineSettings
 
 
@@ -113,3 +116,16 @@ async def test_nothing_is_downloaded_when_the_builtin_voice_is_not_used(tmp_path
 
     assert [report.result.status for report in reports] == [StepStatus.SKIPPED] * 2
     assert store.downloads == []
+
+
+async def test_an_install_without_the_downloader_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 설치 파일로 설치한 프라이데이에는 내려받는 도구(deploy.package)가 없습니다.
+    monkeypatch.setitem(sys.modules, "deploy.package.download", None)
+    store = DownloadedVoiceModelStore(tmp_path / "downloads")
+
+    with pytest.raises(BuiltinVoiceModelError, match="내려받는 도구가 없습니다"):
+        await store.download(tmp_path / "model")
+
+    assert not (tmp_path / "model").exists()
