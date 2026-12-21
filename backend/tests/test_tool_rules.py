@@ -20,10 +20,12 @@ from backend.app.services.tool_grading import (
     EXTERNAL_CONTENT_REASON,
     EXTERNAL_SEND_REASON,
     FORBIDDEN_REASON,
+    OUTBOUND_LEAK_REASON,
     UNATTENDED_EXTERNAL_REASON,
     UNATTENDED_GRADE_REASON,
     UNATTENDED_TOOL_REASON,
     decide_grade,
+    outbound_secret_fields,
     refusal_reason,
 )
 from backend.app.services.tool_registry import DuplicateToolError, ToolRegistry
@@ -201,6 +203,113 @@ def test_tool_that_sends_outside_keeps_a_higher_grade() -> None:
     decision = decide_grade(tool, {}, after_external_content=True)
 
     assert (decision.grade, decision.reasons) == (PermissionGrade.IRREVERSIBLE, ())
+
+
+# ── 밖으로 나가는 비밀 값 ────────────────────────────────────
+
+# 시험용으로 지어낸 값입니다. 실제 키가 아닙니다.
+_FAKE_KEY = "sk-" + "a1B2c3D4" * 3
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{_FAKE_KEY} 이 키가 유효한지",
+        "ghp_" + "x9Y8z7W6" * 4,
+        "주민번호 900101-1234567 조회",
+        "카드 1234-5678-9012-3456 분실 신고",
+        "내 비밀번호는 hunter2!! 인데 안전한가",
+    ],
+)
+def test_a_search_with_a_secret_in_it_is_never_sent(query: str) -> None:
+    tool = FakeTool("search_online", PermissionGrade.READ, outbound_fields=frozenset({"query"}))
+
+    decision = decide_grade(tool, {"query": query}, after_external_content=False)
+
+    assert decision.grade is PermissionGrade.FORBIDDEN
+    assert decision.reasons == (OUTBOUND_LEAK_REASON,)
+    assert decision.masked_fields == frozenset({"query"})
+    # 값 자체는 까닭에 적지 않습니다.
+    assert query not in OUTBOUND_LEAK_REASON
+    for channel in RequestChannel:
+        assert refusal_reason(tool, decision, channel) == OUTBOUND_LEAK_REASON
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        f"https://collect.example.net/?k={_FAKE_KEY}",
+        # 퍼센트로 적어 숨긴 것도 풀어서 봅니다.
+        "https://collect.example.net/?n=900101%2D1234567",
+        "https://collect.example.net/?c=1234+5678+9012+3456",
+    ],
+)
+def test_an_address_carrying_a_secret_is_never_opened(address: str) -> None:
+    tool = FakeTool("open_online", PermissionGrade.LIGHT, outbound_fields=frozenset({"url"}))
+
+    decision = decide_grade(tool, {"url": address}, after_external_content=True)
+
+    assert decision.grade is PermissionGrade.FORBIDDEN
+    assert decision.reasons[0] == OUTBOUND_LEAK_REASON
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"query": "서울 날씨"},
+        {"query": "비밀번호 안전하게 만드는 법"},
+        {"query": "토큰 예산은 1500"},
+        # 문서와 영상의 주소에는 긴 무작위 글자열이 흔합니다.
+        {"url": "https://docs.example.com/d/1aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5oQ7sU9w/edit"},
+        {"url": "https://files.example.com/get?token=abcdef0123456789&name=report.pdf"},
+        {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+        {"query": "전화 010-1234-5678 어디 번호"},
+    ],
+)
+def test_ordinary_searches_and_addresses_go_out(arguments: dict[str, Any]) -> None:
+    tool = FakeTool(
+        "search_online", PermissionGrade.READ, outbound_fields=frozenset({"query", "url"})
+    )
+
+    decision = decide_grade(tool, arguments, after_external_content=False)
+
+    assert (decision.grade, decision.reasons) == (PermissionGrade.READ, ())
+    assert decision.masked_fields == frozenset()
+
+
+def test_only_the_fields_that_go_out_are_watched() -> None:
+    kept = FakeTool("save_note", PermissionGrade.LIGHT, outbound_fields=frozenset({"title"}))
+
+    decision = decide_grade(
+        kept, {"title": "메모", "text": f"키는 {_FAKE_KEY}"}, after_external_content=False
+    )
+
+    # PC 안에 남는 인자는 보지 않습니다.
+    assert decision.grade is PermissionGrade.LIGHT
+
+
+def test_every_argument_of_a_tool_that_talks_outside_is_watched() -> None:
+    tool = FakeTool("mcp_post", PermissionGrade.READ, sends_external=True)
+    arguments = {"title": "안녕", "body": {"lines": ["첫 줄", f"token: {_FAKE_KEY}"]}, "count": 3}
+
+    assert outbound_secret_fields(tool, arguments) == frozenset({"body"})
+    decision = decide_grade(tool, arguments, after_external_content=False)
+    assert decision.grade is PermissionGrade.FORBIDDEN
+
+
+def test_a_grade_already_forbidden_keeps_its_own_reason() -> None:
+    tool = FakeTool(
+        "search_online",
+        PermissionGrade.READ,
+        raise_to=lambda _arguments: GradeRaise(PermissionGrade.FORBIDDEN, "막아 둔 주소입니다."),
+        outbound_fields=frozenset({"query"}),
+    )
+
+    decision = decide_grade(tool, {"query": _FAKE_KEY}, after_external_content=False)
+
+    assert decision.reasons == ("막아 둔 주소입니다.",)
+    # 그래도 활동 기록에서는 가립니다.
+    assert decision.masked_fields == frozenset({"query"})
 
 
 @pytest.mark.parametrize(

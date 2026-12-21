@@ -135,6 +135,7 @@ class WebSearchTool(Tool):
             unattended_allowed=True,
             capabilities=frozenset({ToolCapability.NETWORK}),
             reads_external=True,
+            outbound_fields=frozenset({"query"}),
         )
 
     @property
@@ -207,6 +208,7 @@ class ReadWebPageTool(Tool):
             unattended_allowed=True,
             capabilities=frozenset({ToolCapability.NETWORK}),
             reads_external=True,
+            outbound_fields=frozenset({"url"}),
         )
 
     @property

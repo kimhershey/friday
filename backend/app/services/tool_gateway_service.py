@@ -350,13 +350,20 @@ class ToolGatewayService:
             tool, call.arguments, after_external_content=attempt.state.has_external_content
         )
         attempt.decision = decision
-        try:
-            summary = await tool.summarize(call.arguments)
-        except ToolError as error:
-            # 대상이 없어 무엇을 할지 말할 수 없으면 수행하지 않습니다.
-            attempt.outcome = ExecutionOutcome.FAILED
-            attempt.result_summary = str(error)
-            return _error(str(error))
+        if decision.masked_fields:
+            # 밖으로 나가려던 비밀 값은 활동 기록에도 남기지 않습니다. 대상을 적는 요약도 만들지 않습니다.
+            attempt.arguments = mask_secrets(
+                call.arguments, spec.secret_fields | decision.masked_fields
+            )
+            summary = ActionSummary(title=spec.title)
+        else:
+            try:
+                summary = await tool.summarize(call.arguments)
+            except ToolError as error:
+                # 대상이 없어 무엇을 할지 말할 수 없으면 수행하지 않습니다.
+                attempt.outcome = ExecutionOutcome.FAILED
+                attempt.result_summary = str(error)
+                return _error(str(error))
         attempt.summary = summary
         attempt.title = summary.title
         attempt.step = attempt.state.progress.begin(summary.title)

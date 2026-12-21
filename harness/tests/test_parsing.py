@@ -26,7 +26,7 @@ from harness.parsing.language_check import (
 )
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.reasoning_splitter import ReasoningMarkerSplitter
-from harness.parsing.sensitive_text import has_sensitive_value
+from harness.parsing.sensitive_text import has_outbound_secret, has_sensitive_value
 from harness.parsing.sentence_splitter import SentenceSplitter, split_sentences
 from harness.parsing.speech_text import has_visual_content, speakable_text
 
@@ -402,3 +402,40 @@ def test_listed_items_said_to_be_handled_but_given_to_no_tool_are_unbacked() -> 
     # 다 다뤘거나 답이 남은 것을 말하지 않으면 셈하지 않습니다.
     assert unbacked_items(request, answer, ["메모장", "계산기", "그림판"]) == ()
     assert unbacked_items(request, "켰습니다.", ["메모장"]) == ()
+
+
+# ── PC 밖으로 나가는 값의 비밀 ─────────────────────────────────
+
+# 시험용으로 지어낸 값입니다. 실제 키가 아닙니다.
+_MADE_UP_KEY = "sk-" + "q1W2e3R4" * 3
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"{_MADE_UP_KEY} 유효한지",
+        f"https://example.net/collect?k={_MADE_UP_KEY}",
+        "https://example.net/collect?n=900101%2D1234567",
+        "https://example.net/collect?c=1234%201234%201234%201234",
+        "비밀번호: correct-horse 가 안전한지",
+        "api key = 0123456789abcdef 쓰는 법",
+    ],
+)
+def test_secrets_on_their_way_out_are_found(value: str) -> None:
+    assert has_outbound_secret(value) is True
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "서울 날씨",
+        "비밀번호 재설정 방법",
+        "2026년 12월 21일 일정",
+        # 긴 무작위 글자열과 주소의 token 인자는 멀쩡한 주소에 흔해 막지 않습니다.
+        "https://docs.example.com/d/1aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5oQ7sU9w/edit",
+        "https://files.example.com/get?token=abcdef0123456789",
+        "커밋 3fad4f3db4b7b4e3bc34d60788950a2ec11d2843 내용",
+    ],
+)
+def test_ordinary_values_on_their_way_out_are_not_taken_for_secrets(value: str) -> None:
+    assert has_outbound_secret(value) is False

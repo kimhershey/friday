@@ -43,6 +43,8 @@ class ToolSpec:
         그런 결과는 믿지 않는 자료로 넘기고, 그 뒤의 1등급 동작은 확인을 받습니다.
     @param sends_external: 인자가 PC 밖으로 나갈 수 있는지(PC 밖과 통신하는 MCP 서버의 도구).
         외부에서 읽은 내용이 있는 턴에서는 조회라도 확인을 받습니다.
+    @param outbound_fields: 값이 그대로 PC 밖으로 나가는 인자의 이름(검색어, 여는 주소). 비밀 값으로 보이는
+        글이 들었으면 게이트웨이가 보내지 않습니다. `sends_external`인 도구는 적지 않아도 모든 인자를 봅니다.
     @param secret_fields: 활동 기록에 남길 때 가릴 인자의 이름
     @param sensitive: 결과에 사용자의 사적인 내용이 담길 수 있는지(화면, 클립보드, 파일 이름, 셸의 출력,
         로그인한 웹 페이지, MCP 서버의 답). 그런 결과는 학습 데이터로 모으지 않습니다(TR-13).
@@ -60,6 +62,7 @@ class ToolSpec:
     timeout_seconds: float | None = None
     reads_external: bool = False
     sends_external: bool = False
+    outbound_fields: frozenset[str] = field(default_factory=frozenset)
     secret_fields: frozenset[str] = field(default_factory=frozenset)
     sensitive: bool = False
 

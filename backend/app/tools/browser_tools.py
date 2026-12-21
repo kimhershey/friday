@@ -162,6 +162,8 @@ def _spec(
         reads_external=True,
         # 로그인한 페이지의 글이 담길 수 있어 학습 데이터로 모으지 않습니다(TR-13).
         sensitive=True,
+        # 여는 주소는 그대로 밖으로 나갑니다. 비밀 값이 든 주소는 게이트웨이가 열지 않습니다.
+        outbound_fields=frozenset({"url"}) if "url" in parameters["properties"] else frozenset(),
         secret_fields=frozenset({"text"}) if "text" in parameters["properties"] else frozenset(),
     )
 

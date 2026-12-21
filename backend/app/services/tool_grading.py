@@ -10,12 +10,20 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.app.tools.base import Tool
+from harness.parsing.sensitive_text import has_outbound_secret
 from shared.domain.tools import ExecutionLocation, PermissionGrade, RequestChannel
 
 # 외부에서 읽은 내용 뒤의 가벼운 변경을 확인으로 올릴 때 적는 까닭(WB-05).
 EXTERNAL_CONTENT_REASON = "외부에서 읽은 내용이 있어, 바꾸는 동작은 확인을 받습니다."
 # 외부에서 읽은 내용 뒤에 PC 밖과 통신하는 도구를 부를 때 적는 까닭(EX-03).
 EXTERNAL_SEND_REASON = "외부에서 읽은 내용이 있어, PC 밖과 통신하는 도구는 확인을 받습니다."
+# PC 밖으로 나가는 값에 비밀 값이 들었을 때 적는 까닭. 값 자체는 적지 않습니다.
+OUTBOUND_LEAK_REASON = (
+    "PC 밖으로 나가는 값에 비밀 값(키, 토큰, 비밀번호, 주민등록번호, 카드 번호)으로 보이는 글이 있어 "
+    "보내지 않습니다. 그 값을 빼고 다시 하거나, 사용자에게 보내지 않았다고 알리세요."
+)
+# 그런 호출에 매기는 등급. 금지라서 승인을 묻지 않고 거부합니다.
+OUTBOUND_LEAK_GRADE = PermissionGrade.FORBIDDEN
 # 무인 실행에서 막을 때 적는 까닭.
 UNATTENDED_TOOL_REASON = "사용자가 없는 무인 실행에서는 쓸 수 없는 도구입니다."
 UNATTENDED_GRADE_REASON = (
@@ -36,11 +44,45 @@ class GradeDecision:
     @param base: 도구의 기본 등급
     @param grade: 판정한 등급
     @param reasons: 기본 등급에서 올린 까닭들. 올리지 않았으면 비어 있습니다.
+    @param masked_fields: 비밀 값으로 보여 활동 기록에서 가려야 하는 인자의 이름. 없으면 비어 있습니다.
     """
 
     base: PermissionGrade
     grade: PermissionGrade
     reasons: tuple[str, ...]
+    masked_fields: frozenset[str] = frozenset()
+
+
+def _texts_in(value: Any) -> list[str]:
+    """인자 값 하나에 든 글을 모두 꺼냅니다. 목록과 객체는 안까지 봅니다."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for key, inner in value.items() for text in [str(key), *_texts_in(inner)]]
+    if isinstance(value, list | tuple):
+        return [text for inner in value for text in _texts_in(inner)]
+    return []
+
+
+def outbound_secret_fields(tool: Tool, arguments: dict[str, Any]) -> frozenset[str]:
+    """
+    PC 밖으로 나가는 인자 가운데 비밀 값으로 보이는 글이 든 것의 이름을 내줍니다.
+
+    도구가 밖으로 나간다고 적어 둔 인자(검색어, 여는 주소)를 봅니다. PC 밖과 통신하는 MCP 서버의 도구는
+    어느 인자가 나가는지 알 수 없어 모든 인자를 봅니다.
+
+    @param tool: 부르려는 도구
+    @param arguments: 형식 검증을 마친 인자
+    @returns: 비밀 값이 든 인자의 이름. 없으면 비어 있습니다.
+    """
+    spec = tool.spec
+    watched = arguments.keys() if spec.sends_external else spec.outbound_fields
+    return frozenset(
+        name
+        for name in watched
+        if name in arguments
+        and any(has_outbound_secret(text) for text in _texts_in(arguments[name]))
+    )
 
 
 def decide_grade(
@@ -64,6 +106,13 @@ def decide_grade(
         grade = raised.grade
         reasons.append(raised.reason)
 
+    # 밖으로 나가는 값에 비밀 값이 들었으면 보내지 않습니다. 읽은 글 속의 지시로 키나 비밀번호가
+    # 검색어나 주소에 실려 나가는 일을 막습니다.
+    masked_fields = outbound_secret_fields(tool, arguments)
+    if masked_fields and grade < OUTBOUND_LEAK_GRADE:
+        grade = OUTBOUND_LEAK_GRADE
+        reasons.append(OUTBOUND_LEAK_REASON)
+
     # 외부 내용을 읽은 뒤에 PC 밖과 통신하는 도구를 부르면 조회라도 확인을 받습니다.
     # 읽은 글 속의 지시로 다른 곳에서 얻은 자료가 밖으로 나가는 일을 막습니다.
     is_below_approval = grade < PermissionGrade.REVERSIBLE
@@ -78,7 +127,9 @@ def decide_grade(
         grade = PermissionGrade.REVERSIBLE
         reasons.append(EXTERNAL_CONTENT_REASON)
 
-    return GradeDecision(base=base, grade=grade, reasons=tuple(reasons))
+    return GradeDecision(
+        base=base, grade=grade, reasons=tuple(reasons), masked_fields=masked_fields
+    )
 
 
 def is_offered_unattended(tool: Tool, allowed: PermissionGrade) -> bool:

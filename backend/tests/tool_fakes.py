@@ -41,6 +41,7 @@ class FakeTool(Tool):
     @param raise_to: 인자를 보고 올릴 등급을 정하는 함수
     @param failure: 실행할 때 낼 예외
     @param hold: 넘기면 이 신호가 켜질 때까지 실행을 붙잡아 둡니다.
+    @param outbound_fields: 값이 그대로 PC 밖으로 나가는 인자의 이름
     @param operated: 결과에 실을, 도구가 다룬 창
     @param sensitive: 결과에 사적인 내용이 담길 수 있는 도구인지
     @param group: 도구 묶음
@@ -62,6 +63,7 @@ class FakeTool(Tool):
         unattended_allowed: bool = False,
         timeout_seconds: float | None = None,
         secret_fields: frozenset[str] = frozenset(),
+        outbound_fields: frozenset[str] = frozenset(),
         operated: OperatedWindow | None = None,
         sensitive: bool = False,
         group: ToolGroup = ToolGroup.LOOKUP,
@@ -79,6 +81,7 @@ class FakeTool(Tool):
             unattended_allowed=unattended_allowed,
             timeout_seconds=timeout_seconds,
             secret_fields=secret_fields,
+            outbound_fields=outbound_fields,
             sensitive=sensitive,
         )
         self._result = result

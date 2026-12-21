@@ -7,9 +7,14 @@
 "비밀번호는 ○○"처럼 이름표 뒤에 바로 오는 값과, 이름표가 없어도 모양만으로 알 수 있는 값
 (접근 토큰, 긴 무작위 글자열, 주민등록번호, 카드 번호)입니다. 한글로 풀어 쓴 값("일이삼사")이나
 이름표와 떨어진 문장에 홀로 있는 짧은 값은 가려내지 못합니다.
+
+같은 모양을 PC 밖으로 나가는 값(검색어, 주소)에도 씁니다. 읽은 웹 페이지가 시켜서 키나 비밀번호가
+검색어나 주소에 실려 나가는 일을 막습니다. 이때는 긴 무작위 글자열을 보지 않습니다. 문서 주소나
+영상 주소에 흔해서, 그것까지 막으면 멀쩡한 주소를 열지 못합니다.
 """
 
 import re
+from urllib.parse import unquote, unquote_plus
 
 # 어차피 읽지 않는 것(코드 블록, 인터넷 주소)은 보지 않습니다. 재설정 주소 같은 것이 값으로 잡히지 않게 합니다.
 _NEVER_READ = re.compile(r"```.*?(?:```|\Z)|(?:https?://|www\.)\S+", re.DOTALL | re.IGNORECASE)
@@ -79,3 +84,29 @@ def has_sensitive_value(text: str) -> bool:
     if _KNOWN_SHAPES.search(readable) is not None:
         return True
     return any(_is_random_looking(run) for run in _LONG_RUN.findall(readable))
+
+
+# 주소로 보이는 값의 첫머리.
+_ADDRESS_START = re.compile(r"\s*(?:https?://|www\.)", re.IGNORECASE)
+
+
+def has_outbound_secret(text: str) -> bool:
+    """
+    PC 밖으로 나가는 값(검색어, 주소)에 비밀 값이 들어 있는지 봅니다.
+
+    모양으로 아는 값(접근 토큰, 서비스 키, 주민등록번호, 카드 번호)은 어디에 있든 찾습니다. 주소에 퍼센트로
+    적어 숨긴 것도 풀어서 봅니다. "비밀번호는 ○○"처럼 이름표 뒤에 오는 값은 주소가 아닌 글에서만 찾습니다
+    (주소의 `token=` 같은 인자는 내려받기 주소에 흔합니다).
+
+    @param text: 나가는 값 하나
+    @returns: 비밀 값으로 보이는 글이 들어 있으면 True
+    """
+    # 1) 적힌 그대로와, 주소에 쓰는 표기를 푼 것을 함께 봅니다.
+    forms = {text, unquote(text), unquote_plus(text)}
+    if any(_KNOWN_SHAPES.search(form) is not None for form in forms):
+        return True
+
+    # 2) 주소가 아닌 글이면 이름표 뒤의 값도 봅니다.
+    if _ADDRESS_START.match(text) is not None:
+        return False
+    return _LABELED_SHORT.search(text) is not None or _LABELED_KEY.search(text) is not None
