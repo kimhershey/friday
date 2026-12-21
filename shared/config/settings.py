@@ -313,9 +313,9 @@ class AgentVoiceSettings(FridaySettings):
     speech_start_seconds: Annotated[float, Field(gt=0, le=2)] = 0.15
     # 조용함이 이만큼 이어지면 말이 끝난 것으로 봅니다(VO-03).
     speech_end_seconds: Annotated[float, Field(gt=0, le=10)] = 0.8
-    # 말 끝으로 보는 조용함의 길이를 사용자의 말버릇에 맞춰 옮길지의 처음 값. 설정 창의 음성 탭에서 바꿉니다.
+    # 말 끝으로 보는 조용함의 길이를 사용자의 말버릇에 맞춰 옮길지의 처음 값(처음부터 켬). 설정 창의 음성 탭에서 바꿉니다.
     # 켜면 말이 자주 끊길 때 위의 길이에서 조금씩 늘리고, 쉼이 짧으면 천천히 되돌립니다.
-    adapts_speech_end: bool = False
+    adapts_speech_end: bool = True
     # 옮긴 길이의 한도. speech_end_seconds보다 짧게 두면 옮기지 않습니다.
     speech_end_max_seconds: Annotated[float, Field(gt=0, le=10)] = 1.6
     # 호출된 뒤 이만큼 말이 없으면 듣기를 그만둡니다.

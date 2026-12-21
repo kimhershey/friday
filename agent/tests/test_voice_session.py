@@ -586,6 +586,15 @@ def test_rules_come_from_the_environment_settings() -> None:
     assert rules.max_utterance_seconds == settings.max_utterance_seconds
 
 
+def test_the_end_of_speech_fits_the_speaker_unless_the_environment_turns_it_off() -> None:
+    by_default = build_listening_rules(AgentVoiceSettings(_env_file=None))
+    turned_off = build_listening_rules(AgentVoiceSettings(adapts_speech_end=False, _env_file=None))
+
+    assert by_default.adapts_speech_end
+    assert by_default.speech_end_max_seconds == 1.6
+    assert not turned_off.adapts_speech_end
+
+
 async def _session_with_tone() -> tuple[VoiceSession, FakeMicrophone, FakeSpeaker]:
     microphone = FakeMicrophone()
     speaker = FakeSpeaker()
