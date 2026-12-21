@@ -5,7 +5,7 @@
 
 받은 파일은 여기 적힌 SHA-256과 견주어, 다르면 담지 않습니다. 판을 올릴 때는 주소와 체크섬을 함께 고칩니다.
 체크섬은 배포하는 쪽이 공개한 값입니다(PostgreSQL은 주소 뒤에 `.sha256`, llama.cpp는 릴리스 쪽의 파일 목록,
-Hugging Face의 모델은 커밋에 적힌 LFS의 SHA-256이나 그 커밋의 파일에서 센 값).
+Hugging Face의 모델은 커밋에 적힌 LFS의 SHA-256이나 그 커밋의 파일에서 센 값, 내장 음성의 모델은 받은 묶음에서 센 값).
 """
 
 from dataclasses import dataclass
@@ -71,6 +71,24 @@ CUDA_RUNTIME = Component(
 )
 
 DOWNLOADED_COMPONENTS = (POSTGRES, LLAMA_SERVER, CUDA_RUNTIME)
+
+_TTS_MODEL_DATE = "2026-05-11"
+# 런타임 패키지에서 내장 음성의 모델을 두는 폴더의 이름. 설정(`shared.config.settings`)이 찾는 이름과 같습니다.
+TTS_MODEL_FOLDER = "supertonic-3"
+
+# 프라이데이에 내장하는 음성 합성 모델. Supertone의 Supertonic 3를 sherpa-onnx가 8비트로 줄여 올린 묶음입니다.
+# 모델은 BigScience OpenRAIL-M 라이선스라 쓰임새의 제한이 있습니다. 라이선스 글을 함께 담습니다.
+TTS_MODEL = Component(
+    name="Supertonic 3 (sherpa-onnx int8)",
+    version=_TTS_MODEL_DATE,
+    url=(
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+        f"sherpa-onnx-supertonic-3-tts-int8-{_TTS_MODEL_DATE}.tar.bz2"
+    ),
+    sha256="82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+    license="BigScience OpenRAIL-M (model weights, with use restrictions)",
+    homepage="https://huggingface.co/Supertone/supertonic-3",
+)
 
 
 @dataclass(frozen=True)

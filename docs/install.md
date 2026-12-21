@@ -53,6 +53,7 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
 | `chrome` | 선택 | Chrome이 있는지 확인합니다. |
 | `engine` | 선택 | `.env`에 `llama-server`의 위치가 적혀 있는지 확인합니다. |
 | `speech-models` | 선택 | 호출어를 가리는 모델(`FRIDAY_AGENT_WAKE_MODEL`, 기본 `small`, 500MB쯤)과 음성 인식 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)을 미리 내려받아 `var/wake-model`과 `var/stt-model`에 둡니다. 인터넷이 필요하고 몇 분 걸립니다. 받지 못했거나 건너뛰면 프라이데이가 처음 뜰 때 받습니다. |
+| `voice-model` | 선택 | 프라이데이가 말하는 내장 음성(Supertonic 3)의 모델(130MB쯤)을 내려받아 `var/tts-model/supertonic-3`에 둡니다. 인터넷이 필요합니다. 받지 못했거나 건너뛰면 Windows의 한국어 음성으로 대신 말합니다. CosyVoice를 설정했으면 받지 않습니다. |
 | `autostart` | 선택 | 로그온하면 프라이데이를 시작하는 작업(`FRIDAY`)을 작업 스케줄러에 등록합니다. |
 | `power` | 선택 | 전원 설정의 "절전 모드 해제 타이머 허용"을 "사용"으로 바꿉니다. |
 
@@ -102,12 +103,12 @@ uv run python -m deploy check
 6. 마이크와 스피커는 Windows의 기본 장치를 씁니다. 다른 장치를 쓰려면 `.env`의 `FRIDAY_AGENT_AUDIO_INPUT_DEVICE`, `FRIDAY_AGENT_AUDIO_OUTPUT_DEVICE`에 장치 이름(일부만 적어도 됩니다)을 적습니다. Windows의 설정에서 데스크톱 앱의 마이크 접근이 켜져 있어야 합니다.
 7. 호출어 "프라이데이"를 가리는 작은 음성 인식 모델(`FRIDAY_AGENT_WAKE_MODEL`, 기본 `small`, 500MB쯤)은 설치의 `speech-models` 단계가 `var/wake-model`에 받아 둡니다. 그 단계를 건너뛰었거나 받지 못했으면 호스트 에이전트가 처음 뜰 때 한 번 내려받고, 이때만 인터넷이 필요합니다. 내려받아 읽는 동안에는 불러도 알아듣지 못하며, 첫 설정 화면의 호출어를 불러 보는 칸과 설정 창의 음성 탭에 준비하는 중이라고 보입니다. 내려받지 못하면 로그에 "호출어를 들을 수 없습니다"가 남고 같은 자리에 읽지 못했다고 보이며, PC 제어와 화면의 글 대화는 그대로 됩니다. 불러도 잘 알아듣지 못하면 첫 설정 화면의 그 칸이나 설정 창의 음성 탭에서 말소리 문턱과 호출어 일치를 바꿉니다.
 8. 말을 글로 바꾸는 음성 인식 서버는 작업 실행기가 함께 띄웁니다. 모델(`FRIDAY_STT_MODEL`, 기본 `large-v3-turbo`, 1.6GB쯤)은 설치의 `speech-models` 단계가 `var/stt-model`에 받아 둡니다. 받아 두지 않았으면 서버가 처음 뜰 때 한 번 내려받으며, 이때만 인터넷이 필요합니다. 내려받는 동안에는 말을 알아듣지 못하고, 내려받지 못하면 간격을 늘려 가며 다시 시도합니다. GPU에서 돌리려면 NVIDIA 드라이버와 함께 CUDA 12용 cuBLAS와 cuDNN 9 라이브러리를 Windows가 찾을 수 있는 곳(PATH)에 두어야 합니다(faster-whisper의 설치 안내를 따릅니다). GPU가 없거나, 장치가 `auto`인데 이 라이브러리들을 찾지 못하면 CPU로 돌고 느려집니다(찾지 못한 파일은 `var/logs/stt.log`에 적힙니다). GPU로 띄우는 동안에는 음성 인식의 몫으로 GPU 메모리 예산에서 3GB를 떼어 둡니다(`FRIDAY_GPU_STT_RESERVED_MB`). CPU로 돌리려면 `FRIDAY_STT_DEVICE=cpu`로 둡니다.
-9. 프라이데이가 소리로 답하게 하려면 음성 합성(CosyVoice 2)을 따로 준비합니다. 준비하지 않으면 음성 합성 서버를 띄우지 않고, 답은 화면의 대화 판에 글로 나옵니다. 그동안 말로 물으면 말 대신 짧은 안내음이 나고, 주 화면의 알림 판에 음성으로 들려주지 못했다는 카드가 뜹니다. 안내음을 끄려면 `FRIDAY_AGENT_AUDIO_FAILURE_TONE_VOLUME=0`으로 둡니다. 아래의 "음성 합성 준비"를 따릅니다.
+9. 프라이데이는 내장 음성(Supertonic 3)으로 말합니다. 모델은 설치의 `voice-model` 단계가 `var/tts-model/supertonic-3`에 받아 두고, 작업 실행기가 띄우는 음성 합성 서버가 CPU로 돌립니다(GPU 메모리를 쓰지 않습니다). 목소리는 `FRIDAY_TTS_BUILTIN_SPEAKER`로 고릅니다. F1~F5는 여성, M1~M5는 남성 목소리이고 기본은 F1(차분하고 흔들림 없는 여성 목소리)입니다. 말하는 빠르기는 `FRIDAY_TTS_SPEED`, 쓰는 CPU 스레드의 수는 `FRIDAY_TTS_BUILTIN_CPU_THREADS`입니다. 모델을 받지 못했으면 Windows에서는 Windows의 한국어 음성(Microsoft Heami)으로 대신 말하고, 그것도 없으면 음성 합성 서버를 띄우지 않아 답이 화면의 대화 판에 글로만 나옵니다. 그동안 말로 물으면 말 대신 짧은 안내음이 나고, 주 화면의 알림 판에 음성으로 들려주지 못했다는 카드가 뜹니다. 안내음을 끄려면 `FRIDAY_AGENT_AUDIO_FAILURE_TONE_VOLUME=0`으로 둡니다. 내장 음성의 모델은 BigScience OpenRAIL-M 라이선스라 쓰임새의 제한이 있습니다(`deploy/package/licenses/Supertonic-3.txt`). 엔진이 소리를 만드는지는 `uv run python -m engines.tts --check`로 확인합니다(서버를 띄우지 않고 문장 하나를 만들어 봅니다). 목소리를 따라 하는 CosyVoice 2로 말하게 하려면 아래의 "음성 합성 준비(CosyVoice 2, 선택)"를 따릅니다.
 10. 스피커로 들을 때는 프라이데이가 말하는 중에 "프라이데이"라고 불러 끼어듭니다. 헤드셋을 쓰면 `FRIDAY_AGENT_VOICE_BARGE_IN_ON_SPEECH=true`로 두어 아무 말로나 끼어들 수 있습니다. 스피커로 낸 프라이데이의 소리는 마이크에서 지웁니다(반향 제거, `FRIDAY_AGENT_AUDIO_ECHO_CANCELLATION`). 스피커로 들으면서도 말소리로 끼어들고 싶으면, 프라이데이가 제 목소리에 스스로 끊기지 않는지 먼저 확인한 뒤에 위의 값을 true로 둡니다.
 
-### 음성 합성 준비
+### 음성 합성 준비(CosyVoice 2, 선택)
 
-CosyVoice 2는 자기 Python 환경(3.10)에서만 돌아, 프라이데이와 따로 깝니다. 이 부분은 실제 PC에서 아직 확인하지 못했습니다.
+내장 음성 대신 CosyVoice 2로 말하게 하는 방법입니다. 준비하지 않아도 프라이데이는 내장 음성으로 말합니다. CosyVoice 2는 자기 Python 환경(3.10)에서만 돌아, 프라이데이와 따로 깝니다. 이 부분은 실제 PC에서 아직 확인하지 못했습니다.
 
 1. CosyVoice를 받아 그 안내대로 Python 3.10 환경을 만들고 필요한 꾸러미를 깝니다.
 
@@ -130,7 +131,7 @@ CosyVoice 2는 자기 Python 환경(3.10)에서만 돌아, 프라이데이와 �
    ```
 
    `var/storage/speech/reference`에 `voice.wav`와 `voice.txt`가 생깁니다. 읽힐 문장은 `--text`로, 빠르기는 `--speed`로 바꿉니다. `.env`의 `FRIDAY_STORAGE_ROOT`를 바꿨으면 `--storage-root`에 같은 값을 적습니다. 두 파일은 Git에 올라가지 않습니다. 목소리를 바꾸려면 같은 이름의 두 파일을 다른 녹음과 그 글로 바꿔 넣고 프라이데이를 다시 시작합니다.
-5. 프라이데이를 다시 시작하면 작업 실행기가 음성 합성 서버를 함께 띄웁니다. 띄우는 동안에는 음성 합성의 몫으로 GPU 메모리 예산에서 3GB를 더 떼어 둡니다(`FRIDAY_GPU_TTS_RESERVED_MB`). 3GB는 재지 않은 어림이므로, 시스템 판의 GPU 메모리를 보고 고칩니다.
+5. 프라이데이를 다시 시작하면 작업 실행기가 음성 합성 서버를 CosyVoice 2로 띄웁니다. 띄우는 동안에는 음성 합성의 몫으로 GPU 메모리 예산에서 3GB를 더 떼어 둡니다(`FRIDAY_GPU_TTS_RESERVED_MB`). 3GB는 재지 않은 어림이므로, 시스템 판의 GPU 메모리를 보고 고칩니다.
 
 ## 4. PC가 켜지면 자동으로 시작
 
@@ -218,6 +219,7 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1
 - 전원 케이블을 뽑았다 꽂았을 때(메인보드를 "Power On"으로 둔 뒤) PC가 켜지고 프라이데이가 다시 시작하는지(PW-09)
 - 첫 설정 화면에서 로그온 작업을 등록하고 지우는 일과 깨우기 타이머를 켜고 끄는 일(호스트 에이전트가 보통 권한으로 `schtasks`, `powercfg`를 부릅니다), 레지스트리에서 자동 로그인을 읽는 일, 고른 모드로 실제로 시작하는지
 - Windows에서 `pg_dump`, `pg_restore`로 백업하고 되살리기
+- 내장 음성(Supertonic 3): Linux에서 실제 모델로 음성 합성 서버를 띄워 한국어 문장을 소리로 만들고 음성 인식으로 되받아 적어 확인했습니다. Windows에서 모델을 올려 스피커로 말하는지, 목소리가 들을 만한지, 숫자와 영어 낱말을 어떻게 읽는지는 보지 못했습니다.
 - 음성 합성: CosyVoice 2를 Windows에 까는 일, 실제 모델로 한국어 문장을 소리로 만드는지와 걸리는 시간, MeloTTS로 만든 기준 음성의 목소리가 들을 만한지, GPU 메모리를 실제로 얼마나 쓰는지
 - 설치의 `speech-models` 단계가 실제로 두 모델을 받아 두는지(이곳에서는 내려받는 곳이 막혀 있어 받는 데까지는 돌려 보지 못했습니다), 그렇게 받아 둔 것을 호스트 에이전트와 음성 인식 서버가 다시 받지 않고 쓰는지
 - 음성 인식 서버가 실제 모델을 내려받아 올리는지, GPU에서 도는지(cuBLAS와 cuDNN을 찾는지), 한국어를 받아 적는 정확도와 걸리는 시간, GPU 메모리를 실제로 얼마나 쓰는지(예산에서 떼어 둔 3GB는 재지 않은 어림입니다)

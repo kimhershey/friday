@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from shared.config.settings import (
+    BUILTIN_TTS_MODEL_FILES,
     AgentStatusSettings,
     AgentWakeSettings,
     BackendEndpointSettings,
@@ -159,6 +160,26 @@ def test_only_speech_servers_started_on_the_gpu_take_a_share() -> None:
     # 띄우지 않는 서버의 몫도 떼지 않습니다.
     off = SpeechServerSettings(stt_enabled=False, tts_enabled=False, _env_file=None)
     assert speech_gpu_reserve_mb(gpu, off, stt, _cosyvoice_settings()) == 0
+
+
+def test_the_builtin_voice_takes_no_share_of_the_gpu(tmp_path: Path) -> None:
+    gpu = GpuSettings(stt_reserved_mb=3000, tts_reserved_mb=4000, _env_file=None)
+    servers = SpeechServerSettings(_env_file=None)
+    stt = SttEngineSettings(_env_file=None)
+    for name in BUILTIN_TTS_MODEL_FILES:
+        (tmp_path / name).write_bytes(b"x")
+    builtin = TtsEngineSettings(builtin_voice=True, builtin_model_dir=tmp_path, _env_file=None)
+
+    # 내장 음성은 CPU로 돌아, 음성 합성 서버를 띄워도 GPU 메모리의 몫을 떼지 않습니다.
+    assert builtin.uses_builtin_voice
+    assert speech_gpu_reserve_mb(gpu, servers, stt, builtin) == 3000
+
+
+def test_the_builtin_speaker_must_be_one_of_the_voices_in_the_model() -> None:
+    assert TtsEngineSettings(_env_file=None).builtin_speaker == "F1"
+    assert TtsEngineSettings(builtin_speaker="M2", _env_file=None).builtin_speaker == "M2"
+    with pytest.raises(ValidationError):
+        TtsEngineSettings(builtin_speaker="F9", _env_file=None)
 
 
 def test_tts_is_configured_only_with_both_cosyvoice_locations(

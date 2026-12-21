@@ -24,8 +24,10 @@ from deploy.steps.env_setup import EnvFileStep
 from deploy.steps.speech_models import SpeechModelNeed, SpeechModelsStep
 from deploy.steps.storage import StorageStep
 from deploy.steps.tools import ChromeStep, InferenceServerStep, RequiredToolsStep
+from deploy.steps.voice_model import VoiceModelStep
 from deploy.steps.web_build import WebBuildStep
 from deploy.steps.windows_setup import AutostartStep, WakeTimerStep
+from deploy.tts_model import BuiltinVoiceModelStore, DownloadedVoiceModelStore
 from deploy.whisper_models import FasterWhisperModelStore, SpeechModelStore
 from shared.config.paths import DATA_ROOT
 from shared.config.settings import (
@@ -38,12 +40,16 @@ from shared.config.settings import (
     LoggingSettings,
     StorageSettings,
     SttEngineSettings,
+    TtsEngineSettings,
 )
 from shared.db.migrate import script_heads, upgrade_all
 from shared.system.commands import CommandRunner
 from shared.system.postgres_server import PostgresServer, ServerCommandRunner, build_postgres_server
 from shared.system.power_config import WindowsPowerConfig
 from shared.system.task_scheduler import WindowsTaskScheduler, build_friday_logon_task
+
+# 설치하면서 내려받은 묶음을 두는 폴더(데이터 폴더 기준).
+_DOWNLOAD_CACHE = Path("var/downloads")
 
 
 @dataclass(frozen=True)
@@ -95,6 +101,7 @@ def build_steps(
     runner: CommandRunner,
     admin: DatabaseAdmin,
     speech_models: SpeechModelStore | None = None,
+    voice_model: BuiltinVoiceModelStore | None = None,
 ) -> list[InstallStep]:
     """
     설치 단계를 하는 순서대로 만듭니다.
@@ -105,6 +112,7 @@ def build_steps(
     @param runner: 바깥 프로그램을 부르는 실행기
     @param admin: PostgreSQL에 일을 시키는 어댑터
     @param speech_models: 음성 모델을 찾고 내려받는 어댑터. 주지 않으면 faster-whisper의 것을 씁니다.
+    @param voice_model: 내장 음성의 모델을 받아 두는 어댑터. 주지 않으면 인터넷에서 받습니다.
     @returns: 설치 단계의 목록
     """
     root = options.project_root
@@ -140,6 +148,11 @@ def build_steps(
         SpeechModelsStep(
             store=speech_models or FasterWhisperModelStore(),
             load_needs=load_speech_model_needs,
+            say=options.say,
+        ),
+        VoiceModelStep(
+            store=voice_model or DownloadedVoiceModelStore(DATA_ROOT / _DOWNLOAD_CACHE),
+            load_settings=TtsEngineSettings,
             say=options.say,
         ),
         AutostartStep(

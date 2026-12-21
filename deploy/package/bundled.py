@@ -1,15 +1,23 @@
 """
 @file bundled.py
-@description 설치 파일 만들기 — 내려받은 PostgreSQL과 llama-server에서 필요한 파일만, 호출어 모델은 그대로 런타임 패키지에 옮깁니다.
+@description 설치 파일 만들기 — 내려받은 PostgreSQL과 llama-server에서 필요한 파일만, 호출어 모델과 내장 음성의 모델은 그대로 런타임 패키지에 옮깁니다.
 @module deploy.package.bundled
 """
 
 import shutil
 from pathlib import PurePosixPath
 
-from deploy.package.components import CUDA_RUNTIME, LLAMA_SERVER, POSTGRES, WAKE_MODEL
+from deploy.package.components import (
+    CUDA_RUNTIME,
+    LLAMA_SERVER,
+    POSTGRES,
+    TTS_MODEL,
+    TTS_MODEL_FOLDER,
+    WAKE_MODEL,
+)
 from deploy.package.context import BuildContext
 from deploy.package.download import PackageBuildError, extract, fetch
+from deploy.tts_model import install_builtin_voice_model
 
 _DOWNLOADS_FOLDER = "downloads"
 
@@ -142,3 +150,18 @@ async def stage_wake_model(context: BuildContext) -> None:
     if not (target / _WAKE_MODEL_WEIGHTS).is_file():
         raise PackageBuildError(f"호출어 모델의 {_WAKE_MODEL_WEIGHTS}이 없습니다.")
     context.say(f"호출어 모델 {WAKE_MODEL.name}의 파일 {len(WAKE_MODEL.files)}개를 옮겼습니다.")
+
+
+async def stage_tts_model(context: BuildContext) -> None:
+    """
+    내장 음성(Supertonic 3)의 모델을 받아 런타임 패키지에 둡니다.
+
+    설치만 하면 따로 준비하지 않아도 프라이데이가 말하게 합니다.
+
+    @param context: 빌드의 환경
+    @raises PackageBuildError: 받지 못했거나 체크섬이 다를 때, 모델 파일이 빠졌을 때
+    """
+    downloads = context.work_dir / _DOWNLOADS_FOLDER
+    target = context.layout.tts_model / TTS_MODEL_FOLDER
+    count = install_builtin_voice_model(target, downloads)
+    context.say(f"내장 음성의 모델 {TTS_MODEL.name}의 파일 {count}개를 옮겼습니다.")

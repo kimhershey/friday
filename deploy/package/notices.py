@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from email.parser import HeaderParser
 from pathlib import Path
 
-from deploy.package.components import DOWNLOADED_COMPONENTS, WAKE_MODEL
+from deploy.package.components import DOWNLOADED_COMPONENTS, TTS_MODEL, WAKE_MODEL
 from deploy.package.context import BuildContext
 
 PROJECT_NAME = "FRIDAY"
@@ -22,6 +22,8 @@ PROJECT_LICENSE = "GPL-3.0-or-later"
 PROJECT_SOURCE = "https://github.com/kimhershey/friday"
 NOTICES_NAME = "THIRD-PARTY-NOTICES.txt"
 _PROJECT_LICENSE_NAME = "FRIDAY-LICENSE.txt"
+# 내장 음성의 모델(Supertonic 3)의 라이선스 글을 둔 파일. `licenses` 폴더에 있습니다.
+TTS_MODEL_LICENSE_NAME = "Supertonic-3.txt"
 _LICENSE_TEXTS_FOLDER = Path(__file__).resolve().parent / "licenses"
 _UNKNOWN = "UNKNOWN"
 _LICENSE_CLASSIFIER = "License :: "
@@ -193,6 +195,22 @@ def render_notices(
     # 함께 담은 모델(호출어를 가리는 Whisper 모델).
     lines.append(f"  {WAKE_MODEL.name} {WAKE_MODEL.version} — {WAKE_MODEL.license}")
     lines.append(f"    {WAKE_MODEL.homepage}")
+    # 내장 음성의 모델. 쓰임새의 제한이 있는 라이선스라 받는 사람에게 알려야 합니다.
+    lines.append(f"  {TTS_MODEL.name} {TTS_MODEL.version} — {TTS_MODEL.license}")
+    lines.append(f"    {TTS_MODEL.homepage}")
+    lines += [
+        "",
+        "Notice about the built-in voice model",
+        "-" * 60,
+        f"The built-in voice ({TTS_MODEL.name}, runtime\\tts-model) is licensed by Supertone Inc.",
+        "under the BigScience Open RAIL-M License. Its use is subject to the use restrictions in",
+        f"Attachment A of that license (paragraph 5). The full license text is in {TTS_MODEL_LICENSE_NAME}",
+        "in this folder. Among other things, you may not use the voice to impersonate others without",
+        "their consent, and you may not publish generated speech without disclosing that it is",
+        "machine generated. The model files are the int8-quantized export published by the",
+        "sherpa-onnx project (a modified form of the original Supertonic 3 weights), copied without",
+        "further changes.",
+    ]
     lines += [
         "",
         "Python packages (runtime\\python\\Lib\\site-packages)",

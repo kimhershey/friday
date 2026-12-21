@@ -12,7 +12,7 @@ import ipaddress
 import sys
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -87,6 +87,8 @@ _LLAMA_SERVER_PROGRAM = "llama-server"
 # 함께 설치된 호출어 모델: 런타임 폴더의 wake-model 아래, 모델의 이름으로 된 폴더에 놓입니다.
 _BUNDLED_WAKE_MODEL = "wake-model"
 _WAKE_MODEL_WEIGHTS = "model.bin"
+# 함께 설치된 음성 합성 모델(Supertonic 3): 런타임 폴더의 tts-model 아래에 놓입니다.
+_BUNDLED_TTS_MODEL = "tts-model/supertonic-3"
 _NODE_PROGRAM = "node"
 
 
@@ -634,15 +636,42 @@ class SttEngineSettings(FridaySettings):
 
 # CosyVoice 대신 Windows의 음성으로 말할 때 화면에 보이는 엔진의 이름.
 WINDOWS_VOICE_NAME = "Windows 음성"
+# 내장 음성(Supertonic 3)으로 말할 때 화면에 보이는 엔진의 이름.
+BUILTIN_VOICE_NAME = "Supertonic 3"
+# 내장 음성의 모델 폴더에 꼭 있어야 하는 파일. 설치 파일을 만드는 쪽(deploy)도 이 목록으로 담습니다.
+BUILTIN_TTS_MODEL_FILES: tuple[str, ...] = (
+    "duration_predictor.int8.onnx",
+    "text_encoder.int8.onnx",
+    "vector_estimator.int8.onnx",
+    "vocoder.int8.onnx",
+    "tts.json",
+    "unicode_indexer.bin",
+    "voice.bin",
+)
+# 내장 음성의 목소리. 모델의 목소리 파일(voice.bin)에 이 순서로 들어 있습니다.
+BuiltinSpeaker = Literal["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]
+BUILTIN_SPEAKERS: tuple[BuiltinSpeaker, ...] = get_args(BuiltinSpeaker)
+
+
+def is_builtin_tts_model(directory: Path) -> bool:
+    """
+    폴더에 내장 음성의 모델 파일이 모두 있는지 봅니다.
+
+    @param directory: 모델의 폴더
+    @returns: 파일이 하나도 빠지지 않았으면 True
+    """
+    return all((directory / name).is_file() for name in BUILTIN_TTS_MODEL_FILES)
 
 
 class TtsEngineSettings(FridaySettings):
     """
-    음성 합성 서버(EU-07)가 CosyVoice 2를 돌리는 방법.
+    음성 합성 서버(EU-07)가 말하는 방법.
 
-    CosyVoice는 자기 Python 환경(3.10)에서만 돌아, 그 Python과 받아 둔 저장소의 위치를 받습니다.
-    둘 중 하나라도 비어 있으면 Windows에서는 Windows에 깔린 한국어 음성(SAPI)으로 대신 말하고,
-    그 밖의 운영체제에서는 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
+    엔진은 셋 가운데 하나를 이 순서로 고릅니다.
+    1) CosyVoice 2: 자기 Python 환경(3.10)에서만 돌아, 그 Python과 받아 둔 저장소의 위치를 둘 다 적었을 때.
+    2) 내장 음성(Supertonic 3): 모델이 설치 폴더에 함께 담겨 있거나 받아 둔 폴더에 있을 때. CPU로 돕니다.
+    3) Windows에 깔린 한국어 음성(SAPI): Windows에서 위의 둘을 쓸 수 없을 때.
+    어느 것도 쓸 수 없으면 음성 합성 서버를 띄우지 않습니다. 어느 GPU를 쓸지는 여기서 정하지 않습니다.
 
     @param cosyvoice_python: CosyVoice를 깐 Python의 실행 파일
     @param cosyvoice_repo_dir: 받아 둔 CosyVoice 저장소의 폴더
@@ -653,7 +682,12 @@ class TtsEngineSettings(FridaySettings):
     @param fp16: 반정밀도로 돌릴지. GPU 메모리를 덜 쓰지만 소리가 달라질 수 있습니다.
     @param start_timeout_seconds: 모델을 올릴 때까지 기다리는 시간
     @param request_timeout_seconds: 문장 하나를 기다리는 시간
-    @param windows_voice: CosyVoice가 설정되지 않았을 때 Windows의 한국어 음성으로 대신 말할지
+    @param builtin_voice: CosyVoice가 설정되지 않았을 때 내장 음성으로 말할지
+    @param builtin_model_dir: 내장 음성의 모델을 받아 둔 폴더(저장소 루트 기준). 설치 폴더에 함께 담긴 것이 먼저입니다.
+    @param builtin_speaker: 내장 음성의 목소리(F1~F5는 여성, M1~M5는 남성)
+    @param builtin_steps: 내장 음성이 소리를 다듬는 횟수. 늘리면 느려지고 소리가 고와집니다.
+    @param builtin_cpu_threads: 내장 음성이 쓰는 CPU 스레드의 수
+    @param windows_voice: CosyVoice와 내장 음성을 쓸 수 없을 때 Windows의 한국어 음성으로 대신 말할지
     """
 
     model_config = SettingsConfigDict(env_prefix="FRIDAY_TTS_")
@@ -667,6 +701,11 @@ class TtsEngineSettings(FridaySettings):
     fp16: bool = False
     start_timeout_seconds: Annotated[float, Field(gt=0)] = 600.0
     request_timeout_seconds: Annotated[float, Field(gt=0)] = 30.0
+    builtin_voice: bool = True
+    builtin_model_dir: Path = Path("var/tts-model/supertonic-3")
+    builtin_speaker: BuiltinSpeaker = "F1"
+    builtin_steps: Annotated[int, Field(ge=1, le=32)] = 8
+    builtin_cpu_threads: Annotated[int, Field(ge=1, le=64)] = 4
     windows_voice: bool = True
 
     @field_validator("cosyvoice_python", "cosyvoice_repo_dir", mode="before")
@@ -683,19 +722,49 @@ class TtsEngineSettings(FridaySettings):
         return self.cosyvoice_python is not None and self.cosyvoice_repo_dir is not None
 
     @property
+    def resolved_builtin_model_dir(self) -> Path:
+        """저장소 루트 기준으로 푼, 내장 음성의 모델을 받아 두는 폴더."""
+        return resolve_project_path(self.builtin_model_dir)
+
+    @property
+    def builtin_model_path(self) -> Path | None:
+        """
+        내장 음성의 모델이 실제로 놓인 폴더. 설치 폴더에 함께 담긴 것을 먼저, 없으면 받아 둔 폴더를 봅니다.
+
+        @returns: 모델 파일이 모두 있는 폴더. 어디에도 없으면 None
+        """
+        bundled = bundled_directory(_BUNDLED_TTS_MODEL)
+        if bundled is not None and is_builtin_tts_model(bundled):
+            return bundled
+        downloaded = self.resolved_builtin_model_dir
+        return downloaded if is_builtin_tts_model(downloaded) else None
+
+    @property
+    def uses_builtin_voice(self) -> bool:
+        """내장 음성으로 말하는지. CosyVoice를 설정하지 않았고 모델이 있을 때입니다."""
+        if not self.builtin_voice or self.is_configured:
+            return False
+        return self.builtin_model_path is not None
+
+    @property
     def uses_windows_voice(self) -> bool:
-        """CosyVoice 대신 Windows의 음성(SAPI)으로 말하는지. Windows에서 CosyVoice를 설정하지 않았을 때입니다."""
-        return self.windows_voice and not self.is_configured and sys.platform == "win32"
+        """Windows의 음성(SAPI)으로 말하는지. Windows에서 CosyVoice도 내장 음성도 쓸 수 없을 때입니다."""
+        can_fall_back = self.windows_voice and not self.is_configured
+        return can_fall_back and not self.uses_builtin_voice and sys.platform == "win32"
 
     @property
     def can_speak(self) -> bool:
-        """음성 합성 서버를 띄울 수 있는지(CosyVoice가 설정됐거나 Windows 음성으로 대신함)."""
-        return self.is_configured or self.uses_windows_voice
+        """음성 합성 서버를 띄울 수 있는지(CosyVoice가 설정됐거나 내장 음성이나 Windows 음성으로 말함)."""
+        return self.is_configured or self.uses_builtin_voice or self.uses_windows_voice
 
     @property
     def engine_name(self) -> str:
         """화면에 보일 음성 합성 엔진의 이름."""
-        return WINDOWS_VOICE_NAME if self.uses_windows_voice else self.resolved_model_dir.name
+        if self.uses_builtin_voice:
+            return BUILTIN_VOICE_NAME
+        if self.uses_windows_voice:
+            return WINDOWS_VOICE_NAME
+        return self.resolved_model_dir.name
 
     @property
     def resolved_model_dir(self) -> Path:

@@ -9,12 +9,13 @@
     보는 것:
       1. 조용한 설치가 끝나고 필요한 파일이 놓이는지
       2. 함께 담은 프로그램(PostgreSQL, Node.js, llama-server)이 이 PC에서 뜨는지
-      3. 처음 준비(.env, 내장 DB, 테이블)가 끝나는지
+      3. 처음 준비(.env, 내장 DB, 테이블)가 끝나는지, 함께 담은 내장 음성이 문장을 소리로 만드는지
       4. Friday.exe로 띄우면 백엔드와 웹 화면이 답하는지
       5. 강제로 끈 뒤 내장 DB 말고는 남은 프로세스가 없고, 다시 띄워도 뜨는지
       6. 조용한 제거가 남아 있던 내장 DB를 내리고, 프로그램 폴더를 비우고, 데이터 폴더는 남기는지
 
     마이크, 스피커, 표시 창, 트레이, 음성 서버는 시험 서버에 장치가 없어 환경변수로 끄고 띄웁니다.
+    내장 음성은 스피커 없이도 소리를 만들 수 있어, 서버를 띄우지 않고 말해 보기(engines.tts --check)로 확인합니다.
 
 .PARAMETER Installer
     설치 파일(FridaySetup-<판>.exe)의 위치
@@ -168,7 +169,8 @@ try {
         'runtime\python\python.exe', 'runtime\node\node.exe',
         'runtime\pgsql\bin\postgres.exe', 'runtime\pgsql\bin\pg_ctl.exe', 'runtime\pgsql\bin\initdb.exe',
         'runtime\pgsql\bin\pg_dump.exe', 'runtime\llama\llama-server.exe',
-        'licenses\FRIDAY-LICENSE.txt', 'licenses\THIRD-PARTY-NOTICES.txt'
+        'runtime\tts-model\supertonic-3\voice.bin', 'runtime\tts-model\supertonic-3\vocoder.int8.onnx',
+        'licenses\FRIDAY-LICENSE.txt', 'licenses\THIRD-PARTY-NOTICES.txt', 'licenses\Supertonic-3.txt'
     )
     foreach ($relative in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $relative))) {
@@ -196,6 +198,10 @@ try {
             throw "데이터 폴더에 없습니다: $relative"
         }
     }
+
+    Write-Step '3-1. 내장 음성으로 말해 보기 (friday-cli engines.tts --check)'
+    # 함께 담은 모델을 올려 문장 하나를 소리로 만듭니다. 스피커는 쓰지 않습니다.
+    Assert-Program 'friday-cli.exe' @('engines.tts', '--check')
 
     Write-Step '4. Friday.exe로 띄우기'
     $friday = Start-Friday

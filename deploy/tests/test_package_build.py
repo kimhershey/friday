@@ -5,6 +5,8 @@
 """
 
 import hashlib
+import io
+import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -12,11 +14,19 @@ import pytest
 
 from deploy.package.__main__ import PART_NAMES, choose_parts, read_project_version
 from deploy.package.bundled import choose_llama_file, choose_postgres_file
-from deploy.package.components import DOWNLOADED_COMPONENTS, WAKE_MODEL, Component
-from deploy.package.download import PackageBuildError, extract, fetch, sha256_of
+from deploy.package.components import (
+    DOWNLOADED_COMPONENTS,
+    TTS_MODEL,
+    TTS_MODEL_FOLDER,
+    WAKE_MODEL,
+    Component,
+)
+from deploy.package.download import PackageBuildError, extract, extract_tar, fetch, sha256_of
 from deploy.package.installer import installer_name
 from deploy.package.launcher import file_version
+from deploy.package.layout import PackageLayout
 from deploy.package.notices import (
+    TTS_MODEL_LICENSE_NAME,
     PackageNotice,
     read_npm_license,
     read_python_license,
@@ -24,8 +34,9 @@ from deploy.package.notices import (
 )
 from deploy.package.stage import find_local_settings, is_app_file
 from deploy.package.vcruntime import choose_runtime_folder, copy_missing_libraries
+from deploy.tts_model import choose_tts_model_file, install_builtin_voice_model
 from shared.config.paths import PROJECT_ROOT
-from shared.config.settings import AgentWakeSettings
+from shared.config.settings import BUILTIN_TTS_MODEL_FILES, AgentWakeSettings, TtsEngineSettings
 
 # ── 코드 고르기 ──────────────────────────────────────────────
 
@@ -145,6 +156,37 @@ def test_wake_model_is_pinned_and_named_like_the_default_model() -> None:
         assert len(file.sha256) == 64
 
 
+def test_builtin_voice_model_is_pinned_and_placed_where_settings_look(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert TTS_MODEL.url.startswith("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
+    assert TTS_MODEL.version in TTS_MODEL.url
+    assert len(TTS_MODEL.sha256) == 64
+    assert TTS_MODEL.file_name.endswith(".tar.bz2")
+
+    # 설치 파일을 만드는 쪽이 두는 폴더를, 설정이 함께 설치된 모델로 찾아야 합니다.
+    layout = PackageLayout(root=tmp_path)
+    folder = layout.tts_model / TTS_MODEL_FOLDER
+    folder.mkdir(parents=True)
+    for name in BUILTIN_TTS_MODEL_FILES:
+        (folder / name).write_bytes(b"x")
+    monkeypatch.setenv("FRIDAY_RUNTIME_DIR", str(layout.runtime))
+
+    settings = TtsEngineSettings(builtin_voice=True, _env_file=None)
+
+    assert settings.builtin_model_path == folder
+    assert settings.uses_builtin_voice
+
+
+def test_only_model_files_are_taken_from_the_voice_bundle() -> None:
+    inside = PurePosixPath("sherpa-onnx-supertonic-3-tts-int8-2026-05-11")
+
+    assert choose_tts_model_file(inside / "voice.bin") == PurePosixPath("voice.bin")
+    assert choose_tts_model_file(inside / "vocoder.int8.onnx") == PurePosixPath("vocoder.int8.onnx")
+    assert choose_tts_model_file(inside / "README.md") is None
+    assert choose_tts_model_file(inside / "LICENSE") is None
+
+
 # ── 내려받기와 풀기 ──────────────────────────────────────────
 
 
@@ -193,6 +235,98 @@ def test_extract_refuses_paths_that_leave_the_folder(tmp_path: Path) -> None:
     assert not (tmp_path / "outside.txt").exists()
 
 
+def _tar_bz2(files: dict[str, bytes]) -> bytes:
+    """이름과 내용으로 tar.bz2 묶음을 만듭니다."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:bz2") as bundle:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            bundle.addfile(member, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+def test_extract_tar_takes_only_chosen_regular_files(tmp_path: Path) -> None:
+    archive = tmp_path / "bundle.tar.bz2"
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:bz2") as bundle:
+        for name, content in {"model/voice.bin": b"voice", "model/README.md": b"doc"}.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            bundle.addfile(member, io.BytesIO(content))
+        # 연결(링크)은 고른 이름이어도 꺼내지 않습니다.
+        link = tarfile.TarInfo("model/tts.json")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc/passwd"
+        bundle.addfile(link)
+    archive.write_bytes(buffer.getvalue())
+    target = tmp_path / "out"
+
+    count = extract_tar(archive, target, choose=choose_tts_model_file)
+
+    assert count == 1
+    assert (target / "voice.bin").read_bytes() == b"voice"
+    assert not (target / "README.md").exists()
+    assert not (target / "tts.json").exists()
+
+
+def test_extract_tar_refuses_paths_that_leave_the_folder(tmp_path: Path) -> None:
+    archive = tmp_path / "bundle.tar.bz2"
+    archive.write_bytes(_tar_bz2({"../outside.txt": b"x"}))
+
+    with pytest.raises(PackageBuildError):
+        extract_tar(archive, tmp_path / "out", choose=lambda path: path)
+    assert not (tmp_path / "outside.txt").exists()
+
+
+def test_a_broken_tar_is_reported_as_a_build_error(tmp_path: Path) -> None:
+    archive = tmp_path / "bundle.tar.bz2"
+    archive.write_bytes(b"not a tar")
+
+    with pytest.raises(PackageBuildError):
+        extract_tar(archive, tmp_path / "out", choose=lambda path: path)
+
+
+def _cached_voice_bundle(
+    monkeypatch: pytest.MonkeyPatch, cache: Path, names: tuple[str, ...]
+) -> None:
+    """받아 둔 것처럼 모델의 묶음을 만들어 두고, 그 체크섬을 적어 둔 값으로 바꿉니다."""
+    content = _tar_bz2({f"model/{name}": name.encode() for name in (*names, "README.md")})
+    component = Component(
+        name="voice",
+        version="1",
+        url="https://example.invalid/voice-1.tar.bz2",
+        sha256=hashlib.sha256(content).hexdigest(),
+        license="OpenRAIL-M",
+        homepage="https://example.invalid",
+    )
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / component.file_name).write_bytes(content)
+    monkeypatch.setattr("deploy.tts_model.TTS_MODEL", component)
+
+
+def test_the_voice_model_is_unpacked_flat_into_its_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _cached_voice_bundle(monkeypatch, tmp_path / "cache", BUILTIN_TTS_MODEL_FILES)
+    target = tmp_path / "supertonic-3"
+
+    count = install_builtin_voice_model(target, tmp_path / "cache")
+
+    assert count == len(BUILTIN_TTS_MODEL_FILES)
+    assert sorted(path.name for path in target.iterdir()) == sorted(BUILTIN_TTS_MODEL_FILES)
+    assert (target / "voice.bin").read_bytes() == b"voice.bin"
+
+
+def test_a_voice_bundle_with_a_missing_file_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _cached_voice_bundle(monkeypatch, tmp_path / "cache", BUILTIN_TTS_MODEL_FILES[:-1])
+
+    with pytest.raises(PackageBuildError, match=BUILTIN_TTS_MODEL_FILES[-1]):
+        install_builtin_voice_model(tmp_path / "supertonic-3", tmp_path / "cache")
+
+
 # ── 판 번호와 이름 ───────────────────────────────────────────
 
 
@@ -220,6 +354,8 @@ def test_parts_run_in_build_order() -> None:
     assert choose_parts(skip=[], only=["installer", "launcher"]) == ["launcher", "installer"]
     assert PART_NAMES.index("vcruntime") > PART_NAMES.index("llama")
     assert PART_NAMES.index("wake-model") < PART_NAMES.index("installer")
+    # 내장 음성의 모델은 라이선스 목록과 설치 파일을 만들기 전에 담습니다.
+    assert PART_NAMES.index("tts-model") < PART_NAMES.index("licenses")
     assert PART_NAMES[-1] == "installer"
 
 
@@ -280,6 +416,12 @@ def test_notices_list_every_package_and_bundled_program() -> None:
         assert component.version in text
     assert WAKE_MODEL.name in text
     assert WAKE_MODEL.license in text
+    # 내장 음성의 모델은 쓰임새의 제한이 있어, 라이선스 글의 자리와 함께 알립니다.
+    assert TTS_MODEL.name in text
+    assert "Open RAIL-M" in text
+    assert TTS_MODEL_LICENSE_NAME in text
+    license_text = PROJECT_ROOT / "deploy" / "package" / "licenses" / TTS_MODEL_LICENSE_NAME
+    assert "Attachment A" in license_text.read_text(encoding="utf-8")
 
 
 # ── Visual C++ 런타임 ────────────────────────────────────────
