@@ -492,7 +492,9 @@ async def test_voice_turn_stops_at_the_time_limit() -> None:
 def _cut_script(*chunks: str) -> list[EngineEvent]:
     """출력 한도에 닿아 끊긴 응답의 대본을 만듭니다."""
     events: list[EngineEvent] = [TextDelta(chunk) for chunk in chunks]
-    events.append(Finished(reason=FinishReason.LENGTH, usage=Usage(prompt_tokens=100, completion_tokens=10)))
+    events.append(
+        Finished(reason=FinishReason.LENGTH, usage=Usage(prompt_tokens=100, completion_tokens=10))
+    )
     return events
 
 
@@ -521,7 +523,9 @@ async def test_answer_cut_at_the_output_limit_is_continued_as_one_answer() -> No
     ]
     assert result.outcome is TurnOutcome.COMPLETED
     assert result.stop_reason is None
-    assert result.answer == "고양이는 낮에 오래 잡니다.\n\n밤에는 사냥하러 돌아다닙니다. 이상입니다."
+    assert (
+        result.answer == "고양이는 낮에 오래 잡니다.\n\n밤에는 사냥하러 돌아다닙니다. 이상입니다."
+    )
     # 답은 메시지 하나로 남고, 토큰 수는 두 응답의 것을 더합니다.
     assert [message.role for message in result.new_messages] == [Role.USER, Role.ASSISTANT]
     assert result.new_messages[-1].meta.token_count == 17
@@ -536,11 +540,14 @@ async def test_answer_cut_at_the_output_limit_is_continued_as_one_answer() -> No
 async def test_answer_cut_too_many_times_keeps_what_was_written() -> None:
     limits = LoopLimits(length_continuations=1)
     kit = RunnerKit(
-        [_cut_script("봄에는 꽃이 핍니다. 여름에는 비"), _cut_script("가을에는 단풍이 듭니다. 겨울에는 눈")],
+        [
+            _cut_script("봄에는 꽃이 핍니다. 여름에는 비"),
+            _cut_script("가을에는 단풍이 듭니다. 겨울에는 눈"),
+        ],
         spec=make_spec(limits=limits),
     )
 
-    events, result = await _run(kit, "길게 설명해 줘")
+    _, result = await _run(kit, "길게 설명해 줘")
 
     # 더 이어 쓰지 못하면 끝맺지 못한 문장까지 그대로 내보내고 여기까지를 답으로 합니다.
     assert result.outcome is TurnOutcome.COMPLETED

@@ -43,7 +43,9 @@ _MESSAGE_OVERHEAD_TOKENS = 4
 # 자리가 모자라 줄인 도구 결과에 남기는 앞부분의 글자 수. 대화를 요약할 때 넘기는 길이와 같습니다.
 _SHRUNK_RESULT_CHARACTERS = 600
 # 줄인 도구 결과의 끝에 붙이는 표시. 모델이 뒷부분이 없다는 것과 다시 얻는 길을 알게 합니다.
-_SHRUNK_RESULT_MARK = "\n…(자리가 모자라 뒷부분을 줄였습니다. 전체가 필요하면 그 도구를 다시 부르세요.)"
+_SHRUNK_RESULT_MARK = (
+    "\n…(자리가 모자라 뒷부분을 줄였습니다. 전체가 필요하면 그 도구를 다시 부르세요.)"
+)
 
 
 class ContextOverflowError(Exception):

@@ -293,7 +293,9 @@ async def test_tool_sets_offer_their_mock_tools_to_the_model(rig: _Rig) -> None:
 
 async def test_eval_stops_when_the_inference_server_goes_away(rig: _Rig) -> None:
     _, run_id = await rig.add_run()
-    rig.scripts = [text_script("안녕하세요."), EngineUnavailableError("down")]
+    # 턴 실행기가 한 번 다시 부르므로, 두 번 모두 접속하지 못하게 합니다.
+    failure = EngineUnavailableError("down")
+    rig.scripts = [text_script("안녕하세요."), failure, failure]
 
     await rig.runner.run_once()
 

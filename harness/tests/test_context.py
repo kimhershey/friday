@@ -233,7 +233,9 @@ def test_heuristic_counter_is_conservative_for_korean() -> None:
 
 def _tool_turn(index: int, result: str, *, turn_index: int = 0) -> list[Message]:
     """도구를 한 번 부르고 그 결과를 받은 메시지 둘을 만듭니다."""
-    call = ToolCall(id=f"call_{index}", name="read_web_page", arguments={"url": f"https://a/{index}"})
+    call = ToolCall(
+        id=f"call_{index}", name="read_web_page", arguments={"url": f"https://a/{index}"}
+    )
     meta = MessageMeta(turn_index=turn_index)
     return [
         assistant_message("", tool_calls=(call,), meta=meta),
@@ -282,9 +284,7 @@ def test_latest_result_alone_too_long_still_overflows() -> None:
     message = make_input(assembler, "읽어 줘")
 
     with pytest.raises(ContextOverflowError):
-        assembler.assemble(
-            ConversationState(), message, turn_messages=_tool_turn(0, "가" * 8000)
-        )
+        assembler.assemble(ConversationState(), message, turn_messages=_tool_turn(0, "가" * 8000))
 
 
 def test_heavy_previous_turn_stays_with_its_results_shrunk() -> None:
