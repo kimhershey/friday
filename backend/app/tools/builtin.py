@@ -7,6 +7,7 @@
 나머지 PC 제어 도구와 MCP 도구는 이후 묶음에서 여기에 더합니다.
 """
 
+from backend.app.services.conversation_search_service import ConversationSearchService
 from backend.app.services.display_service import DisplayService
 from backend.app.services.document_service import DocumentService
 from backend.app.services.feedback_service import FeedbackService
@@ -36,6 +37,7 @@ from backend.app.tools.browser_tools import (
     BrowserTypeTool,
 )
 from backend.app.tools.clock_tools import CurrentTimeTool
+from backend.app.tools.conversation_tools import SearchConversationsTool
 from backend.app.tools.display_tools import (
     DisplayOptions,
     MoveFridayScreenTool,
@@ -55,6 +57,7 @@ from backend.app.tools.file_tools import (
     MovePathTool,
     OpenPathTool,
 )
+from backend.app.tools.math_tools import CalculateTool
 from backend.app.tools.memory_tools import DeleteMemoryTool, SaveMemoryTool, SearchMemoriesTool
 from backend.app.tools.power_tools import ControlPowerTool, UnfinishedJobs
 from backend.app.tools.procedure_tools import (
@@ -91,6 +94,7 @@ def create_builtin_tools(
     overview: SystemOverviewService,
     schedules: ScheduleService,
     procedures: ProcedureService,
+    history: ConversationSearchService,
     jobs: UnfinishedJobs | None = None,
     display_options: DisplayOptions | None = None,
     timezone: str,
@@ -108,6 +112,7 @@ def create_builtin_tools(
     @param overview: 운영 모드와 GPU 메모리를 읽는 서비스
     @param schedules: 알람과 예약 서비스
     @param procedures: 저장한 절차의 서비스
+    @param history: 지난 대화 찾기 서비스
     @param jobs: 끝나지 않은 작업을 읽는 서비스. PC를 끄기 전에 하던 작업을 알립니다.
     @param display_options: 표시 창의 설정 서비스. 있으면 프라이데이 화면을 다른 모니터로 옮기는 도구를 더합니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
@@ -159,6 +164,8 @@ def create_builtin_tools(
         SetListeningTool(host=host),
         QuitFridayTool(host=host),
         SetSpeechStyleTool(voice_output=voice_output),
+        SearchConversationsTool(history=history, timezone=timezone),
+        CalculateTool(),
     ]
     if display_options is not None:
         # 프라이데이 화면을 여닫는 도구 바로 뒤에 둡니다.

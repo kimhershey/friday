@@ -12,10 +12,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, tuple_, update
+from sqlalchemy import Integer, cast, delete, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness.messages import Message, Role, Trust
+from harness.messages import Message, Role, Source, Trust
 from shared.db.tables.conversations import ConversationRow, MessageRow
 
 
@@ -34,6 +34,36 @@ class StoredMessage:
     message: Message
     turn_index: int
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class FoundLine:
+    """
+    지난 대화에서 찾은 턴의 말 하나.
+
+    @param conversation_id: 대화 번호
+    @param turn_index: 턴 번호
+    @param title: 대화의 제목. 없으면 None
+    @param role: 말한 쪽(user, assistant)
+    @param plain_text: 말의 글
+    @param created_at: 저장한 시각
+    """
+
+    conversation_id: uuid.UUID
+    turn_index: int
+    title: str | None
+    role: str
+    plain_text: str
+    created_at: datetime
+
+
+# 지난 대화를 찾을 때 보는 사용자의 말: 사용자가 직접 한 말만(이벤트로 들어온 글은 빼고).
+_SPOKEN_SOURCES = (Source.VOICE.value, Source.SCREEN.value)
+
+
+def _escape_like(text: str) -> str:
+    """찾는 글의 특수 문자가 글자 그대로 찾아지게 합니다."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _to_stored(row: MessageRow) -> StoredMessage:
@@ -173,6 +203,104 @@ class ConversationRepository:
         ).all():
             questions[(conversation_id, turn_index)] = plain_text
         return questions
+
+    async def search_turns(
+        self,
+        words: Sequence[str],
+        *,
+        limit: int,
+        skip_recent_of: tuple[uuid.UUID, int] | None = None,
+    ) -> list[list[FoundLine]]:
+        """
+        사용자의 말이나 프라이데이의 답에 낱말이 든 턴을 찾아, 턴마다 그 말들을 내줍니다.
+
+        낱말이 여럿 든 턴부터, 같으면 새 턴부터 내줍니다. 도구 결과와 이벤트로 들어온 글은 보지 않습니다.
+
+        @param words: 찾을 낱말. 하나라도 들어 있으면 찾습니다.
+        @param limit: 내줄 턴의 최대 수
+        @param skip_recent_of: (대화 번호, 턴 번호). 그 대화에서는 이 번호보다 앞의 턴만 찾습니다.
+            지금 대화에서 모델이 이미 보고 있는 턴을 빼는 데 씁니다.
+        @returns: 턴마다, 그 턴의 말을 순서대로 담은 목록
+        """
+        if not words:
+            return []
+
+        # 1) 보는 말: 사용자가 직접 한 말과, 글이 있는 프라이데이의 답.
+        is_spoken = or_(
+            (MessageRow.role == Role.USER.value) & MessageRow.source.in_(_SPOKEN_SOURCES),
+            MessageRow.role == Role.ASSISTANT.value,
+        )
+        readable = [is_spoken, MessageRow.plain_text != ""]
+        if skip_recent_of is not None:
+            current_id, first_recent_turn = skip_recent_of
+            readable.append(
+                or_(
+                    MessageRow.conversation_id != current_id,
+                    MessageRow.turn_index < first_recent_turn,
+                )
+            )
+
+        # 2) 낱말이 든 턴을 고릅니다. 턴 안에 든 낱말의 가짓수가 많은 것부터.
+        contains = [
+            MessageRow.plain_text.ilike(f"%{_escape_like(word)}%", escape="\\") for word in words
+        ]
+        matched_words = sum(
+            (cast(func.bool_or(condition), Integer) for condition in contains[1:]),
+            start=cast(func.bool_or(contains[0]), Integer),
+        )
+        newest = func.max(MessageRow.position)
+        turn_statement = (
+            select(MessageRow.conversation_id, MessageRow.turn_index)
+            .where(*readable, or_(*contains))
+            .group_by(MessageRow.conversation_id, MessageRow.turn_index)
+            .order_by(
+                matched_words.desc(),
+                func.max(MessageRow.created_at).desc(),
+                newest.desc(),
+                MessageRow.conversation_id,
+            )
+            .limit(limit)
+        )
+        turns = [
+            (conversation_id, turn_index)
+            for conversation_id, turn_index in (await self._session.execute(turn_statement)).all()
+        ]
+        if not turns:
+            return []
+
+        # 3) 고른 턴의 말을 한 번에 읽어 턴마다 묶습니다.
+        line_statement = (
+            select(
+                MessageRow.conversation_id,
+                MessageRow.turn_index,
+                ConversationRow.title,
+                MessageRow.role,
+                MessageRow.plain_text,
+                MessageRow.created_at,
+            )
+            .join(ConversationRow, ConversationRow.id == MessageRow.conversation_id)
+            .where(
+                tuple_(MessageRow.conversation_id, MessageRow.turn_index).in_(turns),
+                is_spoken,
+                MessageRow.plain_text != "",
+            )
+            .order_by(MessageRow.position)
+        )
+        by_turn: dict[tuple[uuid.UUID, int], list[FoundLine]] = {turn: [] for turn in turns}
+        for conversation_id, turn_index, title, role, plain_text, created_at in (
+            await self._session.execute(line_statement)
+        ).all():
+            by_turn[(conversation_id, turn_index)].append(
+                FoundLine(
+                    conversation_id=conversation_id,
+                    turn_index=turn_index,
+                    title=title,
+                    role=role,
+                    plain_text=plain_text,
+                    created_at=created_at,
+                )
+            )
+        return [by_turn[turn] for turn in turns]
 
     async def last_answer(self, conversation_id: uuid.UUID) -> MessageRow | None:
         """

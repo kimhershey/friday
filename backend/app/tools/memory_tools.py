@@ -13,6 +13,7 @@ from typing import Any
 from backend.app.core.errors import ApiError
 from backend.app.schemas.memories import MemoryCreateBody, MemoryView
 from backend.app.services.memory_service import MemoryService
+from backend.app.services.search_words import split_search_words
 from backend.app.tools.base import (
     ActionSummary,
     Tool,
@@ -48,26 +49,6 @@ _SELF_WORDS = frozenset(
         "정보",
     }
 )
-# 낱말 끝에서 떼는 조사. 긴 것부터 맞춥니다.
-_PARTICLES = (
-    "에서",
-    "으로",
-    "이랑",
-    "랑",
-    "은",
-    "는",
-    "이",
-    "가",
-    "을",
-    "를",
-    "의",
-    "에",
-    "도",
-    "로",
-    "와",
-    "과",
-)
-
 _NOT_FOUND = "그런 기억이 없습니다. search_memories로 번호를 다시 확인하세요."
 
 
@@ -85,18 +66,7 @@ def _search_words(query: str) -> list[str]:
 
     "내가 좋아하는 계절" → ["좋아하는", "계절"]
     """
-    words: list[str] = []
-    for raw in query.split():
-        word = raw.strip(".,!?\"'")
-        for particle in _PARTICLES:
-            if word.endswith(particle) and len(word) > len(particle) + 1:
-                word = word[: -len(particle)]
-                break
-        if word in _SELF_WORDS or word.rstrip("가는의") in _SELF_WORDS:
-            continue
-        if len(word) >= 2:
-            words.append(word)
-    return words
+    return split_search_words(query, skip=_SELF_WORDS)
 
 
 class SearchMemoriesTool(Tool):

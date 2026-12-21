@@ -84,6 +84,7 @@ from backend.app.services.briefing_service import (
 from backend.app.services.browser_window_service import BrowserWindowService
 from backend.app.services.collected_record_service import CollectedRecordService
 from backend.app.services.connectivity_service import ConnectivityService
+from backend.app.services.conversation_search_service import ConversationSearchService
 from backend.app.services.conversation_service import ConversationService
 from backend.app.services.dataset_export_service import DatasetExportService
 from backend.app.services.display_options_service import DisplayOptionsService
@@ -442,6 +443,7 @@ def create_app(
             overview=system_overview_service,
             schedules=schedule_service,
             procedures=procedure_service,
+            history=ConversationSearchService(session_factory=session_factory),
             jobs=UnfinishedJobReader(session_factory=session_factory),
             display_options=display_options_service,
             timezone=settings.app.timezone,

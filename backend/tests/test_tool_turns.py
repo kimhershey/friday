@@ -169,6 +169,8 @@ async def test_model_is_told_the_builtin_tools_in_a_fixed_order(
         "set_listening",
         "quit_friday",
         "set_speech_style",
+        "search_conversations",
+        "calculate",
         "get_briefing",
         "set_briefing_place",
         "read_document",
