@@ -100,5 +100,8 @@ def _windows_voice_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     테스트가 운영체제와 상관없이 같게 돌도록, CosyVoice 대신 Windows 음성으로 말하기를 꺼 둡니다.
 
     Windows 음성을 다루는 테스트는 설정에 `windows_voice=True`를 직접 넘겨 켭니다.
+    내장 음성도 같은 까닭으로 꺼 둡니다. 개발하는 PC에 모델을 받아 두었는지에 따라 결과가 달라지지 않게
+    하려는 것이고, 내장 음성을 다루는 테스트는 `builtin_voice=True`를 직접 넘겨 켭니다.
     """
     monkeypatch.setenv("FRIDAY_TTS_WINDOWS_VOICE", "false")
+    monkeypatch.setenv("FRIDAY_TTS_BUILTIN_VOICE", "false")

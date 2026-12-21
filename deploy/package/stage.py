@@ -56,7 +56,9 @@ _PYTHON_LEFT_OUT = (
     "libs",
     "Scripts",
 )
-_SMOKE_IMPORT = "import alembic, asyncpg, fastapi, httpx, pydantic_settings, sqlalchemy, uvicorn"
+_SMOKE_IMPORT = (
+    "import alembic, asyncpg, fastapi, httpx, pydantic_settings, sherpa_onnx, sqlalchemy, uvicorn"
+)
 
 
 def is_app_file(path: PurePosixPath) -> bool:

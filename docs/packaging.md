@@ -6,7 +6,7 @@
 
 ## 1. 설치 파일로 설치하기
 
-준비물은 Windows 11, NVIDIA 그래픽 드라이버, 대화 모델 파일(GGUF)입니다. Python, Node.js, PostgreSQL, llama-server는 설치 파일에 들어 있어 따로 깔지 않습니다.
+준비물은 Windows 11, NVIDIA 그래픽 드라이버, 대화 모델 파일(GGUF)입니다. Python, Node.js, PostgreSQL, llama-server, 호출어 모델, 내장 음성의 모델은 설치 파일에 들어 있어 따로 깔지 않습니다.
 
 1. 저장소의 Releases에서 `FridaySetup-<판>.exe`를 받아 실행합니다. 코드 서명이 없어 Windows가 "PC 보호" 창을 띄우면 "추가 정보"를 누른 뒤 "실행"을 누릅니다.
 2. 관리자 권한 없이 지금 사용자의 계정에 설치합니다. 기본 위치는 `%LOCALAPPDATA%\Programs\Friday`입니다.
@@ -17,10 +17,10 @@
 
 - **데이터의 자리**: 설정(`.env`), 로그, DB, 가져온 모델은 `%LOCALAPPDATA%\Friday`에 놓입니다. 프로그램 폴더와 따로라서 새 판을 덮어 설치해도 남습니다. 다른 곳에 두려면 Windows의 환경변수 `FRIDAY_DATA_DIR`에 폴더를 적습니다.
 - **내장 DB**: 설치 파일의 PostgreSQL을 프라이데이가 켜고 끕니다. 자료는 `var\pgdata`에 있고, 이 PC 안에서만(127.0.0.1) 접속을 받습니다. 포트는 처음 실행할 때 55432부터 비어 있는 것을 골라 `.env`의 `FRIDAY_DB_PORT`에 적습니다. 이미 쓰는 PostgreSQL을 쓰려면 `.env`의 `FRIDAY_DB_SERVER_ENABLED=false`로 두고 `FRIDAY_DB_*`를 그 서버에 맞춥니다.
-- **음성**: 음성 인식은 장치가 `auto`일 때 CUDA 12용 cuBLAS와 cuDNN 9를 찾지 못하면 CPU로 돕니다. 음성 합성(CosyVoice 2)은 들어 있지 않아 [install.md](install.md)의 안내대로 따로 준비합니다.
+- **음성**: 음성 인식은 장치가 `auto`일 때 CUDA 12용 cuBLAS와 cuDNN 9를 찾지 못하면 CPU로 돕니다. 음성 합성은 설치 파일에 함께 담은 내장 음성(Supertonic 3)으로 하며, CPU로 돌아 GPU 메모리를 쓰지 않습니다. 목소리는 `.env`의 `FRIDAY_TTS_BUILTIN_SPEAKER`(F1~F5는 여성, M1~M5는 남성, 기본 F1)로 바꿉니다. CosyVoice 2는 들어 있지 않으며, 쓰려면 [install.md](install.md)의 안내대로 따로 준비합니다(준비하면 내장 음성 대신 그것으로 말합니다). 내장 음성이 이 PC에서 소리를 만드는지는 설치 폴더에서 `friday-cli.exe engines.tts --check`로 확인합니다(스피커로 내지는 않습니다).
 - **명령줄 도구**: 설치 폴더의 `friday-cli.exe`는 설치된 Python으로 프라이데이의 명령을 돌립니다. 예: `friday-cli.exe shared.backup.restore <백업 파일>`(백업으로 되살리기), `friday-cli.exe deploy prepare`(설정 파일과 내장 DB 준비, `Friday.exe`가 띄울 때마다 스스로 합니다). 소스 설치의 `uv run python -m ...`에 해당합니다.
 - **제거**: Windows의 "설치된 앱"에서 FRIDAY를 제거합니다. 프라이데이가 떠 있으면 트레이의 "종료"로 먼저 끕니다. 제거는 프로그램 폴더를 비우고, 이 설치를 가리키는 로그온 작업(`FRIDAY`)을 지우며, 데이터 폴더를 지울지는 묻습니다(기본은 남김).
-- **라이선스**: 함께 담은 구성 요소의 라이선스와 목록은 설치 폴더의 `licenses`에 있습니다.
+- **라이선스**: 함께 담은 구성 요소의 라이선스와 목록은 설치 폴더의 `licenses`에 있습니다. 내장 음성의 모델은 BigScience OpenRAIL-M 라이선스라 쓰임새의 제한이 있습니다(동의 없는 사칭 금지, 기계가 만든 소리임을 밝힐 것 등). 전문은 `licenses\Supertonic-3.txt`입니다.
 
 ## 2. 설치된 모양
 
@@ -88,6 +88,7 @@ uv run python -m deploy.package
 - 설치 마법사의 화면(한국어 문구, 바로 가기, 끝난 뒤 실행)과 "PC 보호" 창을 지나 설치되는지
 - `Friday.exe`로 띄웠을 때 콘솔 창 없이 표시 창과 트레이가 뜨는지, 트레이의 "종료"가 내장 DB까지 내리는지
 - 함께 담은 llama-server가 NVIDIA GPU에서 모델을 올리는지
+- 함께 담은 내장 음성(Supertonic 3)이 Windows에서 모델을 올려 스피커로 말하는지, 목소리(F1)가 들을 만한지, 문장 사이가 어색하게 벌어지거나 끊기지 않는지
 - 첫 설정 화면의 자동 시작이 `Friday.exe`를 가리키는 로그온 작업을 등록하고, 제거할 때 지워지는지
 - 사용자 이름에 한글이나 빈칸이 있는 계정에서의 설치와 실행
 - 새 판을 덮어 설치한 뒤 데이터가 이어지는지, DB의 테이블이 올라가는지

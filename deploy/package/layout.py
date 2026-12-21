@@ -10,6 +10,7 @@
     runtime/pgsql/                  PostgreSQL(내장 DB)
     runtime/llama/                  llama-server와 CUDA 런타임
     runtime/wake-model/small/       호출어를 가리는 Whisper 모델
+    runtime/tts-model/supertonic-3/ 내장 음성(Supertonic 3)의 모델
     licenses/                       라이선스와 함께 담은 구성 요소의 목록
 
 런타임 폴더 안의 이름은 설정(`shared.config.settings`)이 함께 설치된 프로그램을 찾는 이름과 같아야 합니다.
@@ -26,6 +27,7 @@ NODE_FOLDER = "node"
 POSTGRES_FOLDER = "pgsql"
 LLAMA_FOLDER = "llama"
 WAKE_MODEL_FOLDER = "wake-model"
+TTS_MODEL_FOLDER = "tts-model"
 GUI_LAUNCHER = "Friday.exe"
 CLI_LAUNCHER = "friday-cli.exe"
 
@@ -79,6 +81,11 @@ class PackageLayout:
     def wake_model(self) -> Path:
         """호출어를 가리는 모델들이 놓이는 폴더. 그 안에 모델의 이름으로 된 폴더가 있습니다."""
         return self.runtime / WAKE_MODEL_FOLDER
+
+    @property
+    def tts_model(self) -> Path:
+        """내장 음성의 모델들이 놓이는 폴더. 그 안에 모델의 이름으로 된 폴더가 있습니다."""
+        return self.runtime / TTS_MODEL_FOLDER
 
     @property
     def licenses(self) -> Path:

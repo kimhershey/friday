@@ -1,10 +1,11 @@
 """
 @file download.py
-@description 설치 파일 만들기 — 함께 담을 프로그램을 내려받아 체크섬을 확인하고, zip에서 필요한 파일만 꺼냅니다.
+@description 설치 파일 만들기 — 함께 담을 프로그램을 내려받아 체크섬을 확인하고, zip이나 tar에서 필요한 파일만 꺼냅니다.
 @module deploy.package.download
 """
 
 import hashlib
+import tarfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -110,4 +111,47 @@ def extract(
                 while chunk := source.read(_CHUNK_BYTES):
                     stream.write(chunk)
             count += 1
+    return count
+
+
+def extract_tar(
+    archive: Path,
+    destination: Path,
+    *,
+    choose: Callable[[PurePosixPath], PurePosixPath | None],
+) -> int:
+    """
+    tar 묶음(.tar.bz2 등)에서 고른 파일만 꺼냅니다. 보통 파일만 꺼내고, 연결(링크)과 장치 파일은 건너뜁니다.
+
+    @param archive: tar 파일
+    @param destination: 꺼낸 파일을 둘 폴더
+    @param choose: 묶음 안의 위치를 받아, 둘 곳(destination 기준)을 주는 함수. 꺼내지 않을 파일은 None
+    @returns: 꺼낸 파일의 수
+    @raises PackageBuildError: 폴더 밖을 가리키는 위치가 있거나 묶음을 읽지 못했을 때
+    """
+    count = 0
+    root = destination.resolve()
+    try:
+        with tarfile.open(archive) as bundle:
+            for member in bundle:
+                if not member.isfile():
+                    continue
+                relative = choose(PurePosixPath(member.name))
+                if relative is None:
+                    continue
+                target = (root / Path(*relative.parts)).resolve()
+                if not target.is_relative_to(root):
+                    raise PackageBuildError(
+                        f"tar 안에 폴더 밖을 가리키는 파일이 있습니다: {member.name}"
+                    )
+                source = bundle.extractfile(member)
+                if source is None:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with source, target.open("wb") as stream:
+                    while chunk := source.read(_CHUNK_BYTES):
+                        stream.write(chunk)
+                count += 1
+    except tarfile.TarError as error:
+        raise PackageBuildError(f"묶음을 읽지 못했습니다: {archive.name}: {error}") from error
     return count

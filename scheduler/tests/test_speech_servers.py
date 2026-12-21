@@ -23,6 +23,7 @@ from scheduler.tests.fakes import (
 from scheduler.watch.restart_policy import RestartPolicy
 from shared.config.paths import PROJECT_ROOT
 from shared.config.settings import (
+    BUILTIN_TTS_MODEL_FILES,
     SpeechLinkSettings,
     SpeechServerSettings,
     SttEngineSettings,
@@ -157,6 +158,26 @@ def test_without_cosyvoice_windows_speaks_with_its_own_voice_off_the_gpu(
     assert [server.spec.name for server in servers] == ["stt", "tts"]
     assert not servers[1].uses_gpu
     assert "Windows 음성" in caplog.text
+
+
+def test_without_cosyvoice_the_builtin_voice_speaks_off_the_gpu(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Windows에서도 내장 음성의 모델이 있으면 Windows 음성보다 먼저 씁니다.
+    monkeypatch.setattr(sys, "platform", "win32")
+    for name in BUILTIN_TTS_MODEL_FILES:
+        (tmp_path / name).write_bytes(b"x")
+    tts = TtsEngineSettings(
+        builtin_voice=True, builtin_model_dir=tmp_path, windows_voice=True, _env_file=None
+    )
+
+    servers = _declare(tts=tts)
+
+    # 내장 음성은 CPU로 돌아 GPU를 쓰지 않으므로, 최소 모드에서도 내리지 않습니다.
+    assert [server.spec.name for server in servers] == ["stt", "tts"]
+    assert not servers[1].uses_gpu
+    assert tts.uses_builtin_voice
+    assert not tts.uses_windows_voice
 
 
 def test_the_tts_server_can_be_turned_off() -> None:

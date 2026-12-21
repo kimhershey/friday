@@ -97,7 +97,7 @@ def build_speech_servers(
     @param servers: 띄울지 말지의 설정
     @param link: 음성 서버의 주소와 포트(IF-07)
     @param stt: 음성 인식 서버의 설정. GPU를 쓰는지 볼 때만 씁니다.
-    @param tts: 음성 합성 서버의 설정. CosyVoice가 설정됐는지, Windows 음성으로 대신하는지 볼 때만 씁니다.
+    @param tts: 음성 합성 서버의 설정. CosyVoice가 설정됐는지, 내장 음성이나 Windows 음성으로 말하는지 볼 때만 씁니다.
     @returns: 띄울 서버의 선언. 모두 꺼 두었으면 빈 묶음
     """
     declared: list[SpeechServer] = []
@@ -105,21 +105,23 @@ def build_speech_servers(
         spec = _module_spec("EU-06", "stt", "engines.stt", link.stt_base_url)
         declared.append(SpeechServer(spec=spec, uses_gpu=stt.may_use_gpu))
 
-    # 음성 합성은 CosyVoice의 위치가 적혀 있거나, Windows에서 Windows 음성으로 대신할 때만 띄웁니다.
-    # 둘 다 아닌데 띄우면 실패만 되풀이합니다.
+    # 음성 합성은 CosyVoice의 위치가 적혀 있거나, 내장 음성의 모델이 있거나, Windows에서 Windows 음성으로
+    # 대신할 때만 띄웁니다. 어느 것도 아닌데 띄우면 실패만 되풀이합니다.
     if servers.tts_enabled and not tts.can_speak:
         logger.warning(
-            "CosyVoice가 설정되지 않아 음성 합성 서버를 띄우지 않습니다 "
-            "(FRIDAY_TTS_COSYVOICE_PYTHON, FRIDAY_TTS_COSYVOICE_REPO_DIR)"
+            "CosyVoice가 설정되지 않았고 내장 음성의 모델도 없어 음성 합성 서버를 띄우지 않습니다 "
+            "(FRIDAY_TTS_COSYVOICE_PYTHON, FRIDAY_TTS_COSYVOICE_REPO_DIR, FRIDAY_TTS_BUILTIN_MODEL_DIR)"
         )
+    if servers.tts_enabled and tts.uses_builtin_voice:
+        logger.info("내장 음성(%s)으로 말합니다", tts.builtin_speaker)
     if servers.tts_enabled and tts.uses_windows_voice:
         logger.warning(
-            "CosyVoice가 설정되지 않아 Windows 음성으로 대신 말합니다 "
-            "(FRIDAY_TTS_COSYVOICE_PYTHON, FRIDAY_TTS_COSYVOICE_REPO_DIR)"
+            "CosyVoice가 설정되지 않았고 내장 음성의 모델도 없어 Windows 음성으로 대신 말합니다 "
+            "(FRIDAY_TTS_COSYVOICE_PYTHON, FRIDAY_TTS_COSYVOICE_REPO_DIR, FRIDAY_TTS_BUILTIN_MODEL_DIR)"
         )
     if servers.tts_enabled and tts.can_speak:
         spec = _module_spec("EU-07", "tts", "engines.tts", link.tts_base_url)
-        # CosyVoice는 GPU가 있으면 GPU에 올립니다. Windows 음성은 GPU를 쓰지 않아 최소 모드에서도 둡니다.
+        # CosyVoice는 GPU가 있으면 GPU에 올립니다. 내장 음성과 Windows 음성은 GPU를 쓰지 않아 최소 모드에서도 둡니다.
         declared.append(SpeechServer(spec=spec, uses_gpu=tts.is_configured))
     return tuple(declared)
 
