@@ -16,10 +16,12 @@ from backend.app.services.voice_phrases import (
     approval_question,
     classify_approval_answer,
     is_call_only,
+    is_recognition_artifact,
     is_stop_command,
     notice_for_error,
     source_name,
     sources_notice,
+    starts_with_call_name,
 )
 from harness.messages import SourceRef
 
@@ -54,6 +56,62 @@ def test_sentences_that_only_mention_stopping_go_to_the_model(text: str) -> None
 )
 def test_only_the_call_name_is_a_call(text: str) -> None:
     assert is_call_only(text, call_name=_NAME)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "시청해주셔서 감사합니다.",
+        "오늘도 시청해 주셔서 감사합니다!",
+        "영상 끝까지 시청해주셔서 감사합니다",
+        "구독과 좋아요 부탁드립니다.",
+        "구독, 좋아요, 알림설정까지 꼭 부탁드려요",
+        "다음 영상에서 만나요.",
+        "시청해주셔서 감사합니다. 다음 영상에서 만나요.",
+        "한글자막 by 한효정",
+        "MBC 뉴스 이덕영입니다.",
+        "Thanks for watching!",
+        "Thank you for watching.",
+        "Please subscribe to my channel.",
+        "(음악)",
+        "[박수]",
+        "...",
+        "♪",
+        "프라이데이, 시청해 주셔서 감사합니다.",
+    ],
+)
+def test_words_whisper_makes_up_from_noise_are_artifacts(text: str) -> None:
+    assert is_recognition_artifact(text, call_name=_NAME)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "프라이데이",
+        "프라이데이.",
+        "감사합니다",
+        "네",
+        "고마워",
+        "음악",
+        "음악 틀어 줘",
+        "구독과 좋아요 누르는 법 알려 줘",
+        "유튜브에서 구독한 채널 보여 줘",
+        "이 영상 자막 제공해 주는 사이트 찾아 줘",
+        "MBC 뉴스 틀어 줘",
+        "다음 영상 틀어 줘",
+        "시청 기록 지워 줘",
+        "프라이데이, 오늘 날씨 어때?",
+        "subscribe 버튼 눌러 줘",
+    ],
+)
+def test_real_requests_are_not_artifacts(text: str) -> None:
+    assert not is_recognition_artifact(text, call_name=_NAME)
+
+
+def test_call_name_at_the_front_is_noticed() -> None:
+    assert starts_with_call_name("프라이데이, 시청해 주셔서 감사합니다.", call_name=_NAME)
+    assert not starts_with_call_name("시청해 주셔서 감사합니다.", call_name=_NAME)
+    assert not starts_with_call_name("오늘 프라이데이 켰어", call_name=_NAME)
 
 
 @pytest.mark.parametrize("text", ["", "...", "프라이데이 불 켜 줘", "오늘 날씨 어때?", "프라이"])

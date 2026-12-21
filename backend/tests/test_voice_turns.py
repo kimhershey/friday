@@ -398,6 +398,38 @@ async def test_noise_is_ignored_without_an_answer(
     assert await _messages(client, conversation_id) == []
 
 
+@pytest.mark.parametrize(
+    ("heard", "outcome"),
+    [
+        ("시청해 주셔서 감사합니다.", "ignored"),
+        ("(음악)", "ignored"),
+        ("프라이데이, 구독과 좋아요 부탁드립니다.", "called"),
+    ],
+)
+async def test_words_made_up_from_noise_are_not_answered(
+    app: FastAPI,
+    agent: FakeAgentLink,
+    client: httpx.AsyncClient,
+    recognizer: FakeRecognizer,
+    synthesizer: FakeSynthesizer,
+    heard: str,
+    outcome: str,
+) -> None:
+    recognizer.results.append(Transcript(text=heard))
+    conversation_id = await _new_conversation(client)
+
+    await _listening(agent, ListeningState.LISTENING)
+    await _say(agent, "u1")
+
+    # 음성 인식이 잡음에서 지어낸 글은 입력으로 세지 않습니다. 부르는 이름이 함께 들렸으면 호출로만 봅니다.
+    result = await agent.expect(KIND_UTTERANCE_RESULT)
+    assert result == {"utterance_id": "u1", "outcome": outcome}
+    await app.state.voice_turn_service.drain()
+    assert agent.pending_kinds() == []
+    assert synthesizer.texts == []
+    assert await _messages(client, conversation_id) == []
+
+
 async def test_only_the_call_name_is_a_call_without_an_answer(
     app: FastAPI,
     agent: FakeAgentLink,

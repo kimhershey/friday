@@ -76,9 +76,11 @@ from backend.app.services.voice_phrases import (
     approval_question,
     classify_approval_answer,
     is_call_only,
+    is_recognition_artifact,
     is_stop_command,
     notice_for_error,
     sources_notice,
+    starts_with_call_name,
     still_working_notice,
     stop_notice,
 )
@@ -668,8 +670,18 @@ class VoiceTurnService:
             await self._reply(utterance, UtteranceOutcome.IGNORED)
             return
 
+        # 음성 인식이 잡음에서 지어낸 글(영상 자막의 끝인사, "(음악)" 따위)도 입력으로 세지 않습니다.
+        # 부르는 이름 뒤에 그런 글만 붙어 있으면 부르기만 한 것으로 봅니다.
+        call_name = self._settings.call_name
+        if is_recognition_artifact(text, call_name=call_name):
+            logger.info("음성 인식이 지어낸 글로 보아 입력으로 세지 않았습니다(%d자)", len(text))
+            was_called = starts_with_call_name(text, call_name=call_name)
+            outcome = UtteranceOutcome.CALLED if was_called else UtteranceOutcome.IGNORED
+            await self._reply(utterance, outcome)
+            return
+
         # 3) 부르는 이름만 했으면 모델에 넘기지 않습니다. 에이전트가 응답음을 내고 이어서 듣습니다.
-        if is_call_only(text, call_name=self._settings.call_name):
+        if is_call_only(text, call_name=call_name):
             await self._reply(utterance, UtteranceOutcome.CALLED)
             return
         await self._reply(utterance, UtteranceOutcome.ACCEPTED)

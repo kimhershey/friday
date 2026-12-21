@@ -272,6 +272,65 @@ def is_call_only(text: str, *, call_name: str) -> bool:
     return letters.replace(name, "") == ""
 
 
+# 음성 인식 모델이 잡음이나 조용한 소리에서 지어내는 글. 학습한 영상 자막의 끝인사와 제작 표시에서
+# 온 것이라 사람이 비서에게 하는 말과 겹치지 않습니다. 빈칸과 문장 부호를 뺀 소문자 글과 견줍니다.
+# "감사합니다", "네"처럼 사용자가 실제로 하는 짧은 말은 넣지 않습니다.
+_RECOGNITION_ARTIFACTS = re.compile(
+    "(?:"
+    + "|".join(
+        (
+            r"(?:오늘도|끝까지|지금까지)?(?:영상(?:을|끝까지)?)?시청해주(?:셔서|신여러분)"
+            r"(?:대단히|정말|진심으로)?(?:감사합니다|감사드립니다|고맙습니다)",
+            r"(?:구독(?:과|이랑|하고)?좋아요|좋아요(?:와|랑|하고)?구독)(?:와|과)?(?:알림설정)?"
+            r"(?:도|까지)?(?:꼭)?(?:부탁드립니다|부탁드려요|부탁해요|눌러주세요)?",
+            r"다음(?:영상|시간)에서?(?:또)?(?:만나요|뵙겠습니다|봐요)",
+            r"(?:한글)?자막(?:by|제공|제작)[0-9a-z가-힣]{0,12}",
+            r"(?:mbc|kbs|sbs|ytn|jtbc)뉴스[가-힣]{2,6}입니다",
+            r"(?:thanks|thankyou)(?:somuch)?forwatching",
+            r"(?:please)?(?:likeand)?subscribe(?:tomychannel)?",
+            r"subtitlesby[0-9a-z]{0,40}",
+        )
+    )
+    + ")+"
+)
+# 소리를 글로 적은 표시("(음악)", "[박수]"). 말이 아니라 들린 소리의 설명입니다.
+_SOUND_NOTE = re.compile(r"\s*[(\[（【][^)\]）】]{1,12}[)\]）】]\s*")
+
+
+def is_recognition_artifact(text: str, *, call_name: str) -> bool:
+    """
+    알아들은 글이 사람의 말이 아니라 음성 인식이 잡음에서 지어낸 글인지 봅니다.
+
+    영상 자막의 끝인사("시청해 주셔서 감사합니다"), 제작 표시("한글자막 by …"), 소리의 설명("(음악)"),
+    읽을 글자가 하나도 없는 글이 그런 글입니다. 글 전체가 그런 문구로만 되어 있을 때만 그렇게 봅니다.
+    "구독과 좋아요 누르는 법 알려 줘"처럼 다른 말이 섞여 있으면 사람의 말입니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름. 말 앞에 붙어 있으면 떼고 봅니다.
+    @returns: 지어낸 글이면 True. 부르는 이름뿐인 말은 지어낸 글이 아닙니다(`is_call_only`가 다룸).
+    """
+    if _SOUND_NOTE.fullmatch(text) is not None:
+        return True
+    letters = _command_letters(text.lower(), call_name=call_name.lower())
+    if not letters:
+        # 부르는 이름만 남기고 사라졌으면 호출이고, 처음부터 읽을 글자가 없었으면 잡음입니다.
+        return not starts_with_call_name(text, call_name=call_name)
+    return _RECOGNITION_ARTIFACTS.fullmatch(letters) is not None
+
+
+def starts_with_call_name(text: str, *, call_name: str) -> bool:
+    """
+    알아들은 말이 부르는 이름으로 시작하는지 봅니다.
+
+    @param text: 알아들은 말
+    @param call_name: 부르는 이름
+    @returns: 부르는 이름으로 시작하면 True
+    """
+    letters = _NOT_LETTERS.sub("", text).lower()
+    name = _NOT_LETTERS.sub("", call_name).lower()
+    return bool(name) and letters.startswith(name)
+
+
 def _command_letters(text: str, *, call_name: str) -> str:
     """명령과 견줄 글을 만듭니다: 빈칸과 문장 부호를 빼고, 앞에 붙은 부르는 이름을 뗍니다."""
     letters = _NOT_LETTERS.sub("", text)
