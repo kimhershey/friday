@@ -4,12 +4,19 @@
 @module harness.tests.test_turn_runner
 """
 
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 
+import pytest
+
 from harness.context.assembler import ConversationState
-from harness.engines.errors import EngineUnavailableError
+from harness.engines.errors import (
+    EngineResponseError,
+    EngineTimeoutError,
+    EngineUnavailableError,
+)
 from harness.engines.ports import (
+    ChatRequest,
     EngineEvent,
     Finished,
     FinishReason,
@@ -20,7 +27,7 @@ from harness.engines.ports import (
     Usage,
 )
 from harness.engines.profile import ContextLength, ToolDelivery
-from harness.engines.scripted import text_script
+from harness.engines.scripted import ScriptedEngine, text_script
 from harness.loop.modes import ExecutionMode
 from harness.loop.tools import ToolResult
 from harness.loop.trace import StopReason, TurnOutcome
@@ -580,7 +587,8 @@ async def test_tool_call_cut_at_the_output_limit_is_told_to_be_shorter() -> None
 
 
 async def test_engine_failure_ends_the_turn_with_a_reason() -> None:
-    kit = RunnerKit([EngineUnavailableError("접속 실패")])
+    # 한 번 다시 불러도 접속하지 못하면 실패로 끝냅니다.
+    kit = RunnerKit([EngineUnavailableError("접속 실패"), EngineUnavailableError("접속 실패")])
 
     events, result = await _run(kit, "안녕")
 
@@ -589,6 +597,79 @@ async def test_engine_failure_ends_the_turn_with_a_reason() -> None:
     assert result.answer == ""
     assert kit.sink.traces[0].outcome is TurnOutcome.FAILED
     assert isinstance(events[-1], TurnCompleted)
+    assert len(kit.engine.requests) == 2
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        EngineUnavailableError("접속 실패"),
+        EngineResponseError("연결이 끊겼습니다"),
+        EngineResponseError("모델을 올리는 중", status_code=503),
+    ],
+)
+async def test_passing_engine_failure_is_retried_once_before_anything_is_sent(
+    failure: Exception,
+) -> None:
+    kit = RunnerKit([failure, text_script("네, 말씀하십시오.")])
+
+    events, result = await _run(kit, "안녕")
+
+    # 잠깐 기다렸다 다시 불러 답합니다. 사용자는 끊긴 것을 모릅니다.
+    assert result.outcome is TurnOutcome.COMPLETED
+    assert result.answer == "네, 말씀하십시오."
+    assert kit.sleeps == [0.5]
+    assert [event.text for event in events if isinstance(event, AnswerDelta)] == [
+        "네, 말씀하십시오."
+    ]
+    # 끊긴 호출은 버린 호출로 실행 기록에 남습니다.
+    calls = result.trace.model_calls
+    assert [(call.discarded, call.finish_reason) for call in calls] == [
+        (True, "engine_error"),
+        (False, "stop"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (EngineTimeoutError("제때 답하지 않음"), StopReason.ENGINE_TIMEOUT),
+        (EngineResponseError("요청이 틀림", status_code=400), StopReason.ENGINE_ERROR),
+    ],
+)
+async def test_engine_failure_that_would_repeat_is_not_retried(
+    failure: Exception, reason: StopReason
+) -> None:
+    kit = RunnerKit([failure])
+
+    _, result = await _run(kit, "안녕")
+
+    assert result.stop_reason is reason
+    assert kit.sleeps == []
+    assert len(kit.engine.requests) == 1
+
+
+async def test_engine_failure_after_the_answer_started_is_not_retried() -> None:
+    class _CutEngine(ScriptedEngine):
+        """글을 한 조각 보낸 뒤 연결이 끊기는 엔진."""
+
+        async def stream_chat(self, request: ChatRequest) -> AsyncGenerator[EngineEvent]:
+            self.requests.append(request)
+            yield TextDelta("오늘 날씨는 맑습니다. ")
+            yield TextDelta("내일은 ")
+            raise EngineResponseError("연결이 끊겼습니다")
+
+    kit = RunnerKit([], engine=_CutEngine(make_profile(), []))
+
+    events, result = await _run(kit, "날씨 알려 줘")
+
+    # 이미 내보낸 말이 있으면 다시 부르지 않습니다. 같은 말이 두 번 나가면 안 됩니다.
+    assert result.stop_reason is StopReason.ENGINE_ERROR
+    assert kit.sleeps == []
+    assert len(kit.engine.requests) == 1
+    assert [event.text for event in events if isinstance(event, AnswerDelta)] == [
+        "오늘 날씨는 맑습니다. "
+    ]
 
 
 async def test_oversized_input_fails_with_context_overflow() -> None:

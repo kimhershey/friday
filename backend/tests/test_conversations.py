@@ -249,7 +249,8 @@ async def test_engine_failure_during_turn_keeps_the_users_words(
     client: httpx.AsyncClient, engines: ScriptedEngines, db_engine: AsyncEngine
 ) -> None:
     await assign_model(db_engine)
-    engines.scripts.append(EngineUnavailableError("접속 실패"))
+    # 턴 실행기가 한 번 다시 부르므로, 두 번 모두 접속하지 못하게 합니다.
+    engines.scripts.extend([EngineUnavailableError("접속 실패")] * 2)
     conversation_id = await _new_conversation(client)
 
     response = await client.post(f"/conversations/{conversation_id}/turns", json={"text": "안녕"})

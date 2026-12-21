@@ -407,7 +407,8 @@ async def test_turn_that_did_not_complete_is_not_remembered(
     client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
 ) -> None:
     await assign_model(db_engine)
-    engines.scripts.append(EngineUnavailableError("연결 실패"))
+    # 턴 실행기가 한 번 다시 부르므로, 두 번 모두 접속하지 못하게 합니다.
+    engines.scripts.extend([EngineUnavailableError("연결 실패")] * 2)
     engines.fact_scripts.append(text_script('["고양이 이름은 보리다"]'))
 
     await _say(client, app, "우리 고양이 이름은 보리야")

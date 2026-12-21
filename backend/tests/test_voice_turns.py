@@ -993,7 +993,8 @@ async def test_failed_turn_is_announced(
     db_engine: AsyncEngine,
 ) -> None:
     await assign_model(db_engine)
-    engines.scripts.append(EngineUnavailableError("시험용 실패"))
+    # 턴 실행기가 한 번 다시 부르므로, 두 번 모두 접속하지 못하게 합니다.
+    engines.scripts.extend([EngineUnavailableError("시험용 실패")] * 2)
     recognizer.results.append(Transcript(text="안녕"))
     await _new_conversation(client)
 

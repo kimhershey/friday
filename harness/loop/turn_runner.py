@@ -13,7 +13,7 @@
 import asyncio
 import difflib
 import re
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,7 +25,12 @@ from harness.context.assembler import (
     ContextOverflowError,
     ConversationState,
 )
-from harness.engines.errors import EngineError, EngineTimeoutError, EngineUnavailableError
+from harness.engines.errors import (
+    EngineError,
+    EngineResponseError,
+    EngineTimeoutError,
+    EngineUnavailableError,
+)
 from harness.engines.ports import (
     ChatEngine,
     ChatRequest,
@@ -91,6 +96,12 @@ _FORMAT_NUDGE = (
     "직전 도구 호출의 형식이 틀려 실행하지 못했습니다. "
     "도구 이름과 인자를 정해진 형식대로 다시 적으세요."
 )
+# 추론 서버가 첫 조각을 주기 전에 끊겼을 때, 다시 부르기 전에 기다리는 시간(초).
+_ENGINE_RETRY_SECONDS = 0.5
+# 다시 부를 만한 서버 오류의 가장 작은 상태 코드. 그 아래(4xx)는 요청이 틀린 것이라 다시 해도 같습니다.
+_SERVER_ERROR_STATUS = 500
+# 실행 기록에서 끊긴 호출의 끝난 까닭 자리에 적는 값.
+_FINISH_ENGINE_ERROR = "engine_error"
 # 출력 한도(max_tokens)에 닿아 끊긴 응답에 붙이는 알림. 끊긴 것을 끝난 답으로 다루지 않습니다.
 _CUT_ANSWER_NUDGE = (
     "직전 답이 길이 한도에 닿아 중간에 끊겼습니다. 이미 한 말은 되풀이하지 말고, "
@@ -305,6 +316,23 @@ def _engine_stop_reason(error: EngineError) -> StopReason:
     if isinstance(error, EngineTimeoutError):
         return StopReason.ENGINE_TIMEOUT
     return StopReason.ENGINE_ERROR
+
+
+def _is_passing_failure(error: EngineError) -> bool:
+    """
+    엔진 오류가 잠깐의 끊김이라 곧바로 다시 불러 볼 만한지 봅니다.
+
+    접속하지 못했거나, 연결이 끊겼거나, 서버가 5xx를 답한 경우입니다. 제때 답하지 않은 경우는 이미
+    오래 기다린 뒤라 다시 부르지 않고, 4xx는 요청이 틀린 것이라 다시 불러도 같습니다.
+
+    @param error: 엔진 오류
+    @returns: 다시 불러 볼 만하면 True
+    """
+    if isinstance(error, EngineUnavailableError):
+        return True
+    if isinstance(error, EngineResponseError):
+        return error.status_code is None or error.status_code >= _SERVER_ERROR_STATUS
+    return False
 
 
 def _mentions_tool(text: str, name: str) -> bool:
@@ -598,6 +626,7 @@ class TurnRunner:
     @param input_sink: 모델에 넣은 입력의 전문을 남기는 곳. 비우면 남기지 않습니다(TR-07).
     @param clock: 흐른 시간을 재는 시계(초)
     @param now: 지금 시각(UTC)을 주는 함수
+    @param sleep: 정한 시간(초)만큼 기다리는 함수. 테스트에서 바꿔 끼웁니다.
     """
 
     def __init__(
@@ -613,8 +642,10 @@ class TurnRunner:
         clock: Callable[[], float],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         input_sink: InputRecordSink | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._slot = slot
+        self._sleep = sleep
         self._engine = engine
         self._spec = spec
         self._system_prompt = system_prompt
@@ -704,6 +735,50 @@ class TurnRunner:
             reasoning=last_request.reasoning,
         )
         await self._input_sink.record(record)
+
+    async def _call_model_retrying(
+        self,
+        request: TurnRequest,
+        state: _TurnState,
+        context: AssembledContext,
+        allowed: frozenset[Script],
+        tracker: LimitTracker,
+        outcome: _CallOutcome,
+        extra_messages: Sequence[Message],
+    ) -> AsyncGenerator[TurnEvent]:
+        """
+        모델을 부르되, 추론 서버가 아무것도 주기 전에 잠깐 끊겼으면 조금 기다렸다 다시 부릅니다.
+
+        이미 무엇이든 내보낸 뒤의 오류는 다시 부르지 않습니다(같은 말이 두 번 나가지 않게).
+        다시 부른 횟수는 명세의 `limits.engine_retries`를 넘지 않고, 끊긴 호출은 실행 기록에 남깁니다.
+        """
+        retries_left = self._spec.limits.engine_retries
+        while True:
+            has_emitted = False
+            call_started = self._clock()
+            try:
+                async for event in self._call_model(
+                    request, state, context, allowed, tracker, outcome, extra_messages
+                ):
+                    has_emitted = True
+                    yield event
+                return
+            except EngineError as error:
+                can_retry = retries_left > 0 and not has_emitted and _is_passing_failure(error)
+                if not can_retry or tracker.is_over_time():
+                    raise
+                retries_left -= 1
+                state.model_calls.append(
+                    ModelCallTrace(
+                        index=len(state.model_calls),
+                        total_ms=int((self._clock() - call_started) * _MILLISECONDS),
+                        finish_reason=_FINISH_ENGINE_ERROR,
+                        discarded=True,
+                    )
+                )
+                # 끊긴 호출이 남긴 것을 비우고 다시 부릅니다.
+                outcome.written_calls.clear()
+                await self._sleep(_ENGINE_RETRY_SECONDS)
 
     async def _call_model(
         self,
@@ -1298,7 +1373,7 @@ class TurnRunner:
             state.context = context
 
             outcome = _CallOutcome()
-            async for event in self._call_model(
+            async for event in self._call_model_retrying(
                 request, state, context, allowed, tracker, outcome, extra_messages
             ):
                 yield event

@@ -63,7 +63,7 @@ class ModelCallTrace(_TraceModel):
     모델 호출 하나의 기록.
 
     @param first_token_ms: 첫 조각이 오기까지 걸린 시간
-    @param discarded: 한국어 점검이나 형식 오류로 버리고 다시 부른 호출인지
+    @param discarded: 한국어 점검이나 형식 오류, 추론 서버의 끊김으로 버리고 다시 부른 호출인지
     @param tool_step: 답과 따로, 도구 호출만 받으려고 부른 호출인지
     """
 

@@ -99,13 +99,15 @@ class RunnerKit:
         profile: ModelProfile | None = None,
         tools: ToolProvider | None = None,
         clock: FakeClock | None = None,
+        engine: ScriptedEngine | None = None,
     ) -> None:
         self.spec = spec if spec is not None else make_spec()
         self.profile = profile if profile is not None else make_profile()
-        self.engine = ScriptedEngine(self.profile, scripts)
+        self.engine = engine if engine is not None else ScriptedEngine(self.profile, scripts)
         self.assembler = make_assembler(self.spec, self.profile)
         self.sink = InMemoryTraceSink()
         self.inputs = InMemoryInputRecordSink()
+        self.sleeps: list[float] = []
         self.runner = TurnRunner(
             slot="chat_main",
             engine=self.engine,
@@ -117,4 +119,9 @@ class RunnerKit:
             input_sink=self.inputs,
             clock=clock if clock is not None else FakeClock(),
             now=lambda: FIXED_NOW,
+            sleep=self._note_sleep,
         )
+
+    async def _note_sleep(self, seconds: float) -> None:
+        """기다리지 않고, 기다리라고 한 시간만 적어 둡니다."""
+        self.sleeps.append(seconds)
