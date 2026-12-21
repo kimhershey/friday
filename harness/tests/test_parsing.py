@@ -146,6 +146,17 @@ def test_tool_call_fragments_are_joined() -> None:
     assert calls[1].id.startswith("call_")
 
 
+def test_raw_line_breaks_inside_an_argument_are_read_as_written() -> None:
+    accumulator = ToolCallAccumulator()
+    accumulator.add(
+        ToolCallDelta(index=0, name="type_text", arguments='{"text": "첫 줄\n둘째 줄\t끝"}')
+    )
+
+    calls = accumulator.build()
+
+    assert calls[0].arguments == {"text": "첫 줄\n둘째 줄\t끝"}
+
+
 @pytest.mark.parametrize(
     "delta",
     [
@@ -175,6 +186,9 @@ def test_broken_tool_call_is_a_format_error(delta: ToolCallDelta) -> None:
         ("| 이름 | 값 |\n", "이름 값"),
         ("3 * 4 = 12입니다.", "3 * 4 = 12입니다."),
         ("snake_case 이름은 그대로 둡니다.", "snake_case 이름은 그대로 둡니다."),
+        ("좋은 아침입니다 😊", "좋은 아침입니다"),
+        ("✅ 저장했습니다. 👍🏻", "저장했습니다."),
+        ("오늘은 ☀️ 맑고 내일은 🌧 비가 옵니다.", "오늘은 맑고 내일은 비가 옵니다."),
     ],
 )
 def test_speakable_text_drops_decorations_and_keeps_the_words(sentence: str, spoken: str) -> None:
@@ -183,7 +197,15 @@ def test_speakable_text_drops_decorations_and_keeps_the_words(sentence: str, spo
 
 @pytest.mark.parametrize(
     "sentence",
-    ["```python\nprint(1)\n```\n", "|---|:---:|\n", "https://example.com/a", "…", "  \n"],
+    [
+        "```python\nprint(1)\n```\n",
+        "|---|:---:|\n",
+        "https://example.com/a",
+        "…",
+        "  \n",
+        "👍",
+        "🇰🇷 🎉",
+    ],
 )
 def test_speakable_text_is_empty_when_there_is_nothing_to_read(sentence: str) -> None:
     assert speakable_text(sentence) == ""

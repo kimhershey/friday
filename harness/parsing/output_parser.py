@@ -21,6 +21,21 @@ class ToolCallFormatError(Exception):
     """모델이 적은 도구 호출의 형식이 틀렸을 때의 오류. 한 번은 다시 시도합니다."""
 
 
+def _read_arguments(raw_arguments: str) -> object:
+    """
+    도구 호출의 인자를 JSON으로 읽습니다.
+
+    로컬 모델은 문자열 값 안에 줄바꿈이나 탭을 이스케이프하지 않고 그대로 적곤 합니다("첫 줄⏎둘째 줄").
+    뜻이 분명하므로 그대로 받아들여, 그 때문에 모델을 한 번 더 부르지 않게 합니다. 그 밖의 틀린 모양
+    (닫히지 않은 괄호 등)은 고쳐 읽지 않습니다. 잘린 인자를 짐작으로 채워 실행하면 안 되기 때문입니다.
+
+    @param raw_arguments: 모델이 적은 인자의 글(비어 있지 않음)
+    @returns 읽은 값
+    @raises json.JSONDecodeError 제어 문자를 받아들여도 JSON이 아닐 때
+    """
+    return json.loads(raw_arguments, strict=False)
+
+
 @dataclass
 class _PartialCall:
     """아직 다 오지 않은 도구 호출 하나."""
@@ -71,7 +86,7 @@ class ToolCallAccumulator:
             # 인자: 빈 글은 인자 없음으로 보고, 아니면 JSON 객체여야 합니다.
             raw_arguments = "".join(partial.arguments).strip()
             try:
-                arguments = json.loads(raw_arguments) if raw_arguments else {}
+                arguments = _read_arguments(raw_arguments) if raw_arguments else {}
             except json.JSONDecodeError as error:
                 raise ToolCallFormatError(
                     f"{partial.name} 호출의 인자를 읽을 수 없습니다"

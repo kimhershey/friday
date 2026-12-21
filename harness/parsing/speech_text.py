@@ -4,7 +4,7 @@
 @module harness.parsing.speech_text
 
 음성 답에는 꾸밈을 쓰지 말라고 모델에 일러두지만, 그래도 섞여 나온 마크다운 기호와
-인터넷 주소, 코드는 읽지 않게 걸러 냅니다. 화면에는 원래 글이 그대로 보입니다.
+인터넷 주소, 코드, 그림 문자(이모지)는 읽지 않게 걸러 냅니다. 화면에는 원래 글이 그대로 보입니다.
 """
 
 import re
@@ -21,6 +21,11 @@ _TABLE_RULE = re.compile(r"^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$", re.MULTILINE)
 # 강조 표시. 빈칸 사이에 홀로 있는 별표(곱하기)는 남깁니다.
 _EMPHASIS = re.compile(r"(?<!\s)\*{1,3}|\*{1,3}(?!\s)|_{2,3}|~~")
 _TABLE_BAR = re.compile(r"[ \t]*\|[ \t]*")
+# 그림 문자(이모지)와 그것을 잇거나 꾸미는 부호. 음성 합성이 엉뚱하게 읽거나 멈칫하므로 읽지 않습니다.
+# 그림 문자 구역, 기호·딩벳 구역(☀ ✔ 등), 국기, 살색 꾸밈, 이음 부호(ZWJ), 그림꼴 지정 부호를 덮습니다.
+_EMOJI = re.compile(
+    "[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0E\uFE0F\u200D\u20E3]+"
+)
 _SPACES = re.compile(r"\s+")
 # 목록의 한 줄(-, *, +, 1., 1)).
 _LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S", re.MULTILINE)
@@ -49,6 +54,7 @@ def speakable_text(text: str) -> str:
     spoken = _INLINE_CODE.sub(r"\1", spoken)
     spoken = _EMPHASIS.sub("", spoken)
     spoken = _TABLE_BAR.sub(" ", spoken)
+    spoken = _EMOJI.sub("", spoken)
 
     # 3) 빈칸을 하나로 줄입니다. 읽을 글자가 없으면 소리 내지 않습니다.
     spoken = _SPACES.sub(" ", spoken).strip()
