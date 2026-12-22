@@ -352,6 +352,8 @@ async def test_denied_request_is_not_run(db_engine: AsyncEngine) -> None:
 
     assert result.is_error
     assert "거부" in result.text
+    # 정해 둔 말로 턴을 끝내, 모델이 다시 부르거나 글로 다시 묻지 않게 합니다.
+    assert result.final_answer == "거부하셔서 하지 않았습니다."
     assert tool.calls == []
     [record] = await kit.records()
     assert record.outcome is ExecutionOutcome.DENIED
@@ -369,6 +371,10 @@ async def test_unanswered_request_times_out_and_is_not_run(db_engine: AsyncEngin
 
     assert result.is_error
     assert "대답이 없어" in result.text
+    # 승인 카드를 못 보고 지나쳐도 대화 판에 하지 않았다는 답이 남습니다.
+    assert result.final_answer == (
+        "승인 대답이 없어 하지 않았습니다. 필요하시면 다시 말씀해 주십시오."
+    )
     assert tool.calls == []
     assert kit.approvals.pending == ()
     [record] = await kit.records()

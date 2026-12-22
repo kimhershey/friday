@@ -1,0 +1,125 @@
+/* 대화 판 안의 승인 카드: 입력 칸 바로 위에 놓인다. 색과 꼬리표는 오른쪽 위의 승인 판과 같다. */
+
+.card {
+  --approval-tone: var(--frd-warn);
+  --approval-tone-rgb: var(--frd-warn-rgb);
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--frd-surface-strong);
+  border: 1px solid rgba(var(--approval-tone-rgb), 0.4);
+  border-radius: 13px;
+}
+
+.irreversible {
+  --approval-tone: var(--frd-danger);
+  --approval-tone-rgb: var(--frd-danger-rgb);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.tag,
+.remaining {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 999px;
+}
+
+.tag {
+  color: var(--approval-tone);
+  background: rgba(var(--approval-tone-rgb), 0.12);
+  border: 1px solid rgba(var(--approval-tone-rgb), 0.34);
+}
+
+.remaining {
+  font-variant-numeric: tabular-nums;
+  color: var(--frd-warn);
+  background: rgba(var(--frd-warn-rgb), 0.12);
+  border: 1px solid rgba(var(--frd-warn-rgb), 0.28);
+}
+
+.title {
+  margin: 8px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.target {
+  margin: 2px 0 0;
+  color: var(--frd-muted);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 4px 0 0;
+  padding: 5px 8px;
+  font-family: var(--frd-font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: var(--frd-field);
+  border-radius: var(--frd-radius-small);
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--frd-muted);
+}
+
+.notice {
+  margin: 6px 0 0;
+  color: var(--frd-danger);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.button {
+  flex: 1;
+  height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--frd-text);
+  background: var(--frd-field);
+  border: 1px solid var(--frd-line);
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--frd-accent);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  color: var(--frd-on-accent);
+  background: var(--frd-accent);
+  border-color: transparent;
+}
+
+/* 되돌릴 수 없는 일의 승인 단추는 위험 색으로 채운다. */
+.danger {
+  color: var(--frd-on-danger);
+  background: var(--frd-danger);
+  border-color: transparent;
+}

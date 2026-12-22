@@ -166,8 +166,8 @@ async def test_search_opens_the_results_in_the_window_the_user_sees() -> None:
     assert "기상청 날씨누리" in output.text
     assert window.loaded == [_SEARCH_URL]
     assert browser.loaded == []
-    # 결과를 읽은 뒤에는 조작하던 탭이 검색 탭에 가려지지 않게 다시 앞에 둡니다.
-    assert window.shown_operated == 1
+    # 결과를 읽은 뒤에는 창을 비켜 둡니다(2026-12-22 사용자 결정: 검색이 끝나면 내려 둠).
+    assert (window.put_aside_count, window.shown_checks) == (1, 0)
 
 
 async def test_a_human_check_in_the_window_is_left_for_the_user_to_solve() -> None:
@@ -181,8 +181,8 @@ async def test_a_human_check_in_the_window_is_left_for_the_user_to_solve() -> No
     # 확인 화면은 사용자가 풉니다. 모델에는 대신 풀지 말고 사용자에게 알리라고 합니다.
     assert "Chrome 창에 띄워 두었습니다" in str(raised.value)
     assert "대신 누르거나 풀려고 하지 마세요" in str(raised.value)
-    # 확인 화면이 보이도록 검색 탭을 앞에 둔 채로 둡니다.
-    assert window.shown_operated == 0
+    # 확인 화면이 보이도록 내려 둔 창을 펴서 앞에 두고, 비켜 두지 않습니다.
+    assert (window.put_aside_count, window.shown_checks) == (0, 1)
     assert browser.loaded == []
 
 

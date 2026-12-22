@@ -81,6 +81,11 @@
   font-weight: 600;
 }
 
+/* 부르는 이름의 줄: 어느 단계에서나 제목 바로 아래에 보인다. */
+.callName {
+  margin-bottom: 10px;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;

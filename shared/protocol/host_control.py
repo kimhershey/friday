@@ -446,9 +446,12 @@ class AppRunningData(_Message):
 class AppNameArguments(_Message):
     """
     @param name: 사용자가 말한 프로그램의 이름
+    @param reuses_running: 실행에서만 봅니다. 그 프로그램이 이미 떠 있으면 새로 실행하지 않고 그 창을 앞으로
+        가져올지
     """
 
     name: _AppName
+    reuses_running: bool = False
 
 
 class AppCloseArguments(_Message):
@@ -487,6 +490,7 @@ class AppActionData(_Message):
     @param window_title: 동작한 창의 제목. 화면의 "조작 중" 표시에 씁니다. 알 수 있을 때만 적습니다.
     @param other_windows: 같은 프로그램의 다른 창의 제목(창 하나에만 했을 때). 다른 창을 고르게 알립니다.
     @param monitor: 창이 놓인 모니터의 번호(1이 주 모니터). 모니터를 옮겼을 때만 적습니다.
+    @param was_running: 실행에서, 이미 떠 있던 창을 앞으로 가져오기만 했는지
     """
 
     status: AppActionStatus
@@ -497,6 +501,7 @@ class AppActionData(_Message):
     window_title: str | None = None
     other_windows: list[str] = Field(default_factory=list)
     monitor: Annotated[int, Field(ge=1)] | None = None
+    was_running: bool = False
 
 
 class WindowPlacement(StrEnum):
@@ -711,15 +716,22 @@ class InputIdleData(_Message):
 
 # 한 번에 받아 적는 글과, 클립보드로 오가는 글의 가장 긴 길이(글자 수).
 TEXT_TYPE_MAX_CHARACTERS = 2000
+# 받아 적을 프로그램의 이름으로 받는 가장 긴 길이.
+TEXT_TYPE_APP_NAME_MAX = 80
 CLIPBOARD_MAX_CHARACTERS = 20000
 
 
 class TextTypeArguments(_Message):
     """
     @param text: 지금 쓰는 창의 커서 자리에 적을 글
+    @param app_name: 글을 받을 프로그램의 이름. 주면 그 프로그램의 창을 앞으로 가져와 적습니다. 비우면 지금 쓰는 창
+    @param app_name_guessed: app_name이 사용자의 말에서 짐작한 것인지. 짐작이면 그 창이 없을 때 지금 쓰는 창에
+        적고, 짐작이 아니면 그 창이 없을 때 적지 않고 실패로 알립니다.
     """
 
     text: Annotated[str, Field(min_length=1, max_length=TEXT_TYPE_MAX_CHARACTERS)]
+    app_name: Annotated[str, Field(min_length=1, max_length=TEXT_TYPE_APP_NAME_MAX)] | None = None
+    app_name_guessed: bool = False
 
 
 class TextTypeData(_Message):

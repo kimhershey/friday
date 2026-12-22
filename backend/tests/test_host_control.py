@@ -279,7 +279,8 @@ async def _status_output(
     """도구를 돌리고, 가짜 호스트 에이전트가 정해 둔 상태로 답하게 합니다."""
     running = asyncio.create_task(tool.run(dict(arguments), _CONTEXT))
     request = await agent.receive()
-    assert request.payload["arguments"] == arguments
+    # 프로그램을 붙이지 않을 때도 호스트 에이전트에는 기본 수(5)로 묻습니다.
+    assert request.payload["arguments"] == (arguments or {"process_limit": 5})
     await agent.send(
         KIND_CONTROL_RESULT,
         ControlResult(ok=True, data=_STATUS.model_dump(mode="json")),
@@ -306,17 +307,37 @@ async def test_status_tool_reports_real_values_in_words(
     output = await _status_output(tool, agent, {"process_limit": 2})
 
     assert output.summary == "CPU 23%, 메모리 38%"
-    assert output.text.startswith(
+    # 답으로 쓸 요약이 앞에 오고, 전체와 쓴 양을 뒤바꿔 읽지 않게 적습니다.
+    lines = output.text.splitlines()
+    assert lines[0].startswith("[답하는 법] 사용자가 물은 것만 한두 문장으로 답하세요.")
+    assert lines[1] == "[요약] CPU 23%, 메모리 전체 32.0GB 가운데 12.0GB 사용(38%)"
+    assert (
         "CPU: 23% (논리 코어 16개)\n"
-        "메모리: 12.0GB / 32.0GB (38%)\n"
-        "GPU 메모리: 22.1GB / 32.0GB (69%)\n"
-        "디스크: C:\\ 200.0GB / 500.0GB (40%)\n"
+        "메모리: 전체 32.0GB 가운데 12.0GB 사용(38%)\n"
+        "GPU 메모리: 전체 32.0GB 가운데 22.1GB 사용(69%)\n"
+        "디스크: C:\\ 전체 500.0GB 가운데 200.0GB 사용(40%)\n"
         "네트워크: 보내기 초당 1.5KB, 받기 초당 3.0MB\n"
         "실행 중인 프로세스: 212개\n"
-    )
+    ) in output.text
     assert "1. chrome.exe: 메모리 3.0GB, CPU 12%, 프로세스 24개" in output.text
     assert "2. Code.exe: 메모리 1.0GB, CPU 3%\n" in output.text
     assert "[CPU를 많이 쓰는 프로그램]\n1. game.exe: 메모리 2.0GB, CPU 180%" in output.text
+
+
+async def test_status_tool_lists_programs_only_when_asked_about_them(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    tool = SystemStatusTool(host=control, overview=_FakeGpuReader(None))
+
+    # 그냥 상태를 물으면 프로그램 이름을 붙이지 않아 답이 길어지지 않습니다.
+    plain = await _status_output(tool, agent, {})
+    assert "많이 쓰는 프로그램" not in plain.text
+    assert "chrome.exe" not in plain.text
+
+    # 왜 느린지, 무엇이 많이 쓰는지 물으면 모델이 비워도 세 개까지 붙입니다.
+    assert tool.fit_to_request({}, "PC 상태 알려 줘") == {}
+    assert tool.fit_to_request({}, "컴퓨터가 왜 이렇게 느려?") == {"process_limit": 3}
+    assert tool.fit_to_request({"process_limit": 5}, "뭐가 메모리 많이 써?") == {"process_limit": 5}
 
 
 @pytest.mark.parametrize(
@@ -333,7 +354,7 @@ async def test_status_tool_still_answers_when_the_gpu_is_unknown(
 
     # GPU를 모른다고 적고, 나머지 상태는 그대로 답합니다. 값을 지어내지 않습니다.
     assert "GPU 메모리: 확인하지 못했습니다" in output.text
-    assert "메모리: 12.0GB / 32.0GB (38%)\n" in output.text
+    assert "메모리: 전체 32.0GB 가운데 12.0GB 사용(38%)\n" in output.text
 
 
 async def test_status_tool_says_why_when_the_agent_is_away(control: HostControlService) -> None:

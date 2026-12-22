@@ -331,15 +331,16 @@ async def test_spoken_question_is_answered_aloud_sentence_by_sentence(
     assert "입력: 음성" in request.messages[-1].text
     assert await _messages(client, conversation_id) == [
         ("user", "지금 몇 시야?", "voice", False),
-        ("assistant", "지금은 **세 시**예요. 회의는 네 시에 있어요.", "model", False),
+        # 답에 섞여 나온 마크다운의 강조 표시는 지워서 남깁니다.
+        ("assistant", "지금은 세 시예요. 회의는 네 시에 있어요.", "model", False),
     ]
 
     # 화면에는 들은 말, 나오는 답, 끝난 턴이 차례로 나갔습니다.
     assert [(view.phase.value, view.answer_text) for view in turn_views] == [
         ("heard", ""),
-        ("answering", "지금은 **세 시**예요. "),
-        ("answering", "지금은 **세 시**예요. 회의는 네 시에 있어요."),
-        ("done", "지금은 **세 시**예요. 회의는 네 시에 있어요."),
+        ("answering", "지금은 세 시예요. "),
+        ("answering", "지금은 세 시예요. 회의는 네 시에 있어요."),
+        ("done", "지금은 세 시예요. 회의는 네 시에 있어요."),
     ]
     assert {str(view.conversation_id) for view in turn_views} == {conversation_id}
     assert {view.user_text for view in turn_views} == {"지금 몇 시야?"}

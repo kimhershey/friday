@@ -43,11 +43,13 @@ type ChatPanelProps = {
   onRequestTaken?: () => void;
   /** 넓혀 보는지와 그것을 바꾸는 동작. 없으면 넓혀 보기 단추를 그리지 않습니다. */
   expansion?: ChatExpansion;
+  /** 입력 칸 바로 위에 그릴 것(글로 시킨 일의 승인 카드). 없으면 그리지 않습니다. */
+  aboveComposer?: ReactNode;
 };
 
 /**
  * 대화 판을 그립니다.
- * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수, 대신 적어 달라고 한 말, 넓혀 보기
+ * @param {ChatPanelProps} props - 말로 시작한 턴과 그것을 멈추는 함수, 대신 적어 달라고 한 말, 넓혀 보기, 입력 칸 위에 그릴 것
  * @returns {ReactNode} 대화 판
  */
 export function ChatPanel({
@@ -56,6 +58,7 @@ export function ChatPanel({
   request = null,
   onRequestTaken,
   expansion,
+  aboveComposer = null,
 }: ChatPanelProps): ReactNode {
   const { strings } = useLocale();
   const { state, isBusy, send, stop, startNew } = useConversation({
@@ -150,6 +153,7 @@ export function ChatPanel({
           )}
         </p>
       )}
+      {aboveComposer}
       <ChatComposer isBusy={isBusy} onSend={send} onStop={stop} />
     </Panel>
   );

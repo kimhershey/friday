@@ -14,9 +14,11 @@ import {
   InfoRow,
   SelectRow,
 } from "@/features/settings/components/setting-row/SettingRow";
+import { CallNameRow } from "@/features/settings/components/call-name-row/CallNameRow";
 import { MemoryLimitRow } from "@/features/settings/components/system-tab/MemoryLimitRow";
 import { useBrowserWindow } from "@/features/settings/hooks/useBrowserWindow";
 import { useMemoryLimit } from "@/features/settings/hooks/useMemoryLimit";
+import { useUserProfile } from "@/features/settings/hooks/useUserProfile";
 import { isLocaleId, LOCALE_IDS, type LocaleId } from "@/i18n/config";
 import { useLocale } from "@/i18n/useLocale";
 
@@ -34,7 +36,7 @@ type SystemTabProps = {
 /**
  * 시스템 탭을 그립니다.
  * @param {SystemTabProps} props - 표시 언어, 상태, 고르는 함수
- * @returns {ReactNode} 표시 언어 줄, 프라이데이 브라우저 줄, 기억 최대 개수 줄, 보기만 하는 추론 엔진 설정 줄
+ * @returns {ReactNode} 표시 언어 줄, 프라이데이 브라우저 줄, 부르는 이름 줄, 기억 최대 개수 줄, 보기만 하는 추론 엔진 설정 줄
  */
 export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps): ReactNode {
   const { strings } = useLocale();
@@ -42,6 +44,7 @@ export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps):
   const options = LOCALE_IDS.map((localeId) => ({ value: localeId, label: labels.locales[localeId] }));
   const browser = useBrowserWindow();
   const memoryLimit = useMemoryLimit();
+  const profile = useUserProfile();
 
   const change = (value: string): void => {
     if (isLocaleId(value)) {
@@ -71,6 +74,7 @@ export function SystemTab({ locale, isSaving, onChangeLocale }: SystemTabProps):
           {pickLabel(labels.browserNotices, browser.noticeCode, labels.browserNotices.fallback)}
         </p>
       )}
+      <CallNameRow view={profile} />
       <MemoryLimitRow view={memoryLimit} />
       <InfoRow label={labels.engines} value={labels.enginesValue} />
     </>

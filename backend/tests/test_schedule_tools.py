@@ -149,7 +149,8 @@ async def test_an_alarm_is_set_from_what_the_user_said(
     # 읽은 때를 결과에 적어, 모델이 그대로 말하게 합니다.
     assert (
         output.text
-        == f'알람 "알람"을(를) 맞췄습니다. 때: 12월 4일 금요일 오전 7시. 번호: {view.id}'
+        == f'알람 "알람"을(를) 맞췄습니다. 때: 12월 4일 금요일 오전 7시. 사용자에게는 이 때를 그대로 말해 주세요. '
+        f"번호: {view.id}"
         " (바꾸거나 지울 때 쓰는 번호입니다. 사용자에게는 말하지 마세요.)"
     )
     assert output.summary == "12월 4일 금요일 오전 7시"
@@ -325,7 +326,7 @@ async def test_schedules_are_listed_with_numbers_and_next_times(
 
     assert everything.text.splitlines() == [
         f'- [{alarm_id}] 알람 "기상" · 매일 오전 7시 · 다음 12월 4일 금요일 오전 7시',
-        f'- [{news_id}] 명령 예약 "뉴스 요약해 줘" · 평일 오전 8시 · 시킬 일: 뉴스 요약해 줘 · 꺼짐',
+        f'- [{news_id}] 명령 예약 "뉴스 요약해 줘" · 평일 오전 8시 · 그 시각에 프라이데이가 할 일: 뉴스 요약해 줘 · 꺼짐',
     ]
     assert everything.summary == "2건"
     assert alarms.text.count("\n") == 0
@@ -397,7 +398,96 @@ async def test_a_schedule_is_deleted_after_telling_which_one(
     output = await deleter.run({"schedule_id": schedule_id}, _CONTEXT)
 
     assert summary.target == '알람 "기상" · 매일 오전 7시'
-    assert output.text == '알람 "기상"(매일 오전 7시)을(를) 지웠습니다.'
+    assert output.text == (
+        '알람 "기상"(매일 오전 7시)을(를) 지웠습니다. 지운 것 1건, 남은 것 0건(맞춰 둔 것이 이제 없습니다).'
+    )
+    assert output.summary == "1건 지움 · 남은 것 0건"
     assert (await service.list_schedules()).items == []
     with pytest.raises(ToolError, match="list_schedules"):
         await deleter.run({"schedule_id": schedule_id}, _CONTEXT)
+
+
+async def test_deleting_one_of_several_tells_how_many_are_left(
+    creator: CreateScheduleTool, deleter: DeleteScheduleTool, service: ScheduleService
+) -> None:
+    first_id = await _make(creator, service, kind="alarm", when="매일 7시", title="기상")
+    await _make(creator, service, kind="reminder", when="내일 9시", title="회의")
+    await _make(creator, service, kind="alarm", when="10분 뒤", title="타이머")
+
+    output = await deleter.run({"schedule_id": first_id}, _CONTEXT)
+
+    # 남은 것이 있으면 '모두 지웠다'고 말하지 못하게 결과가 못 박습니다.
+    assert "지운 것 1건, 남은 것 2건" in output.text
+    assert "'모두 지웠다'고 말하지 마세요" in output.text
+    assert output.summary == "1건 지움 · 남은 것 2건"
+    assert len((await service.list_schedules()).items) == 2
+
+
+async def test_everything_is_deleted_at_once_when_asked_for_all(
+    creator: CreateScheduleTool, deleter: DeleteScheduleTool, service: ScheduleService
+) -> None:
+    await _make(creator, service, kind="alarm", when="매일 7시", title="기상")
+    await _make(creator, service, kind="reminder", when="내일 9시", title="회의")
+    await _make(creator, service, kind="alarm", when="10분 뒤", title="타이머")
+
+    summary = await deleter.summarize({"all": True})
+    output = await deleter.run({"all": True}, _CONTEXT)
+
+    assert summary.target == "맞춰 둔 것 전부(3건)"
+    assert "지운 것 3건, 남은 것 0건" in output.text
+    assert (await service.list_schedules()).items == []
+    # 지울 것이 없을 때도 그렇다고 알립니다.
+    assert (
+        await deleter.run({"all": True}, _CONTEXT)
+    ).text == "맞춰 둔 것이 없어 지울 것이 없습니다."
+
+
+async def test_deleting_needs_a_number_or_all_but_not_both(
+    creator: CreateScheduleTool, deleter: DeleteScheduleTool, service: ScheduleService
+) -> None:
+    schedule_id = await _make(creator, service, kind="alarm", when="매일 7시", title="기상")
+
+    with pytest.raises(ToolError, match="all을 true로"):
+        await deleter.run({}, _CONTEXT)
+    with pytest.raises(ToolError, match="all을 true로"):
+        await deleter.run({"schedule_id": schedule_id, "all": True}, _CONTEXT)
+
+    assert len((await service.list_schedules()).items) == 1
+
+
+# ── 요청한 말에 맞추기 ─────────────────────────────────────────
+
+
+def test_asking_to_be_told_something_becomes_a_reminder(creator: CreateScheduleTool) -> None:
+    request = "매주 월요일 9시에 회의라고 알려 줘"
+    wrong = {
+        "kind": "command",
+        "when": "매주 월요일 9시",
+        "command": "회의라고 알려 줘",
+        "grade": 0,
+    }
+
+    fitted = creator.fit_to_request(wrong, request)
+
+    assert fitted == {"kind": "reminder", "when": "매주 월요일 9시", "title": "회의"}
+    # 알림이 되었으므로 승인을 받게 올리지 않습니다.
+    assert creator.raise_grade(fitted) is None
+
+
+def test_a_real_command_schedule_is_left_alone(creator: CreateScheduleTool) -> None:
+    request = "평일 8시에 뉴스를 요약해서 알려 줘"
+    command = {"kind": "command", "when": "평일 8시", "command": "뉴스를 요약해 줘"}
+
+    assert creator.fit_to_request(command, request) == command
+
+
+def test_a_past_day_in_the_request_is_sent_back(creator: CreateScheduleTool) -> None:
+    # 모델이 "어제 3시"를 "오늘 3시"로 바꿔 넣어도, 요청의 말을 보고 돌려보냅니다.
+    arguments = {"kind": "reminder", "when": "오늘 오후 3시", "title": "알림"}
+
+    reason = creator.mismatch(arguments, "어제 3시에 알려 줘")
+
+    assert reason is not None
+    assert "어제" in reason
+    assert "되물으세요" in reason
+    assert creator.mismatch(arguments, "오늘 3시에 알려 줘") is None

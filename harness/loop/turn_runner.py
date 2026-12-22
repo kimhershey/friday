@@ -78,6 +78,12 @@ from harness.parsing.action_claim import (
     unbacked_items,
     unbacked_texts,
 )
+from harness.parsing.answer_polish import (
+    is_closing_offer,
+    unglued,
+    without_markdown,
+    without_tool_names,
+)
 from harness.parsing.language_check import Script, allowed_scripts, is_clean, strip_foreign
 from harness.parsing.output_parser import ToolCallAccumulator, ToolCallFormatError
 from harness.parsing.sentence_splitter import SentenceSplitter
@@ -146,6 +152,10 @@ _PREFACE = re.compile(r"(\s*)(?:결론적으로|결론부터 말씀드리면|요
 # 조사로 읽어 "제가 이드 문서"로 바꿉니다.
 _OWN_NAME_SUBJECT = re.compile(r"(\s*)프라이데이(?:(께서|가|는)(?=\s)|\s*(,))\s*")
 _FIRST_PERSON = {"께서": "제가 ", "가": "제가 ", "는": "저는 ", ",": ""}
+# 사용자가 마크다운으로 적어 달라고 한 요청. 이때는 기호를 지우지 않습니다.
+_MARKDOWN_ASKED = re.compile(r"마크다운|markdown", re.IGNORECASE)
+# 모델이 아무 말도 내지 않고 도구도 쓰지 않았을 때의 답("ㅋㅋㅋ"에 답 말풍선이 없던 일).
+_NOTHING_SAID = "잘 알아듣지 못했습니다. 무엇을 도와 드릴까요?"
 _REPEAT_WARNING = (
     "\n\n[알림] 같은 도구 호출이 되풀이되고 있습니다. "
     "같은 호출을 다시 하지 말고, 지금까지의 결과로 답하거나 다른 방법을 쓰세요."
@@ -463,6 +473,14 @@ _BLOCK_OPEN = re.compile(r"<(?:" + "|".join(kind.value for kind in BlockKind) + 
 _BLOCK_CLOSE = re.compile(r"</(?:" + "|".join(kind.value for kind in BlockKind) + r")>")
 
 
+# 블록을 베낀 것이 아니라 이름만 말한 꼴("`<situation>` 블록에 적힌"). 꼬리표의 꺾쇠만 떼고 글은 둡니다.
+# 이것을 베낀 블록의 시작으로 읽으면 닫는 꼬리표가 오지 않아 그 뒤의 답이 모두 사라집니다.
+_BLOCK_MENTION = re.compile(
+    r"[`'\"]<(" + "|".join(kind.value for kind in BlockKind) + r")>[`'\"]"
+    r"|<(" + "|".join(kind.value for kind in BlockKind) + r")>(?=[`'\"]|\s*블록)"
+)
+
+
 def _without_echoed_block(sentence: str, in_block: bool) -> tuple[str, bool]:
     """
     문장에서 하네스의 블록을 베껴 쓴 부분(여는 꼬리표부터 닫는 꼬리표까지)을 뺍니다.
@@ -473,6 +491,8 @@ def _without_echoed_block(sentence: str, in_block: bool) -> tuple[str, bool]:
     """
     kept: list[str] = []
     rest = sentence
+    if not in_block:
+        rest = _BLOCK_MENTION.sub(lambda match: match.group(1) or match.group(2), rest)
     while rest:
         if in_block:
             closed = _BLOCK_CLOSE.search(rest)
@@ -799,6 +819,11 @@ class TurnRunner:
         max_retries = self._spec.limits.language_retries
         nudges: list[Message] = list(extra_messages)
         english_ok = _english_welcome(request.input_message.plain_text)
+        keeps_markdown = _MARKDOWN_ASKED.search(request.input_message.plain_text) is not None
+        tool_names = frozenset(tool.name for tool in context.tools)
+        # 글로 시킨 요청에서는 도구를 부르기 전의 "열겠습니다"를 보이지 않습니다(음성은 먼저 대답합니다, R8).
+        is_spoken = request.input_message.source is Source.VOICE
+        hides_promise = request.input_message.source is Source.SCREEN and bool(context.tools)
 
         for attempt in range(max_retries + 1):
             is_last_attempt = attempt == max_retries
@@ -813,6 +838,8 @@ class TurnRunner:
             cut_tail: list[str] = []
             # 일을 했다는 문장과 그 뒤의 문장은 응답이 끝날 때까지 잡아 둡니다(도구를 부르면 버림).
             held: list[str] = []
+            # 글로 시킨 요청의 "하겠습니다" 문장. 바로 도구를 부르면 버리고, 말이 이어지면 내보냅니다.
+            promised: list[str] = []
             # 하네스의 블록을 베껴 쓰는 중인지.
             in_block = False
             call_started = self._clock()
@@ -849,6 +876,8 @@ class TurnRunner:
                             cut_tail = sentences
                             sentences = []
 
+                    # 띄어쓰기 없이 붙어 나온 문장("열겠습니다.열었습니다.")은 떼어서 하나씩 봅니다.
+                    sentences = [piece for sentence in sentences for piece in unglued(sentence)]
                     for sentence in sentences:
                         # 특수 토큰이 글로 새어 나온 문장(여는 토큰 없이 쓴 도구 호출 따위)은 내보내지 않습니다.
                         # 한국어로 묻는 사용자에게 생각을 영어로 적은 문장이 답으로 새어 나온 것도 같습니다.
@@ -872,9 +901,25 @@ class TurnRunner:
                         if _written_argument(sentence, context.tools):
                             continue
                         sentence = _first_person(sentence)
+                        # 안쪽 사정인 도구의 영어 이름은 가리고, 대화 판이 그리지 않는 마크다운 기호는 지웁니다.
+                        sentence = without_tool_names(sentence, tool_names)
+                        if not keeps_markdown:
+                            # 말로 한 요청의 답은 코드 블록과 표의 표시를 남깁니다. 읽지 않고 화면에서 보라고
+                            # 알릴 내용을 음성 쪽이 그 표시로 가립니다(VR-05).
+                            plain = without_markdown(sentence, keeps_blocks=is_spoken)
+                            if not plain.strip():
+                                continue
+                            sentence = plain
+                        # 답 끝에 버릇처럼 붙는 권유("더 자세한 내용이 필요하시면…")는 앞에 한 말이 있으면 뺍니다.
+                        has_said = bool(text_parts or held or promised or state.said)
+                        if has_said and is_closing_offer(sentence):
+                            continue
                         # 앞선 호출이 이미 한 말은 다시 내보내지(읽지) 않습니다. 기록에는 그대로 남깁니다.
                         if _repeats_said(sentence, state.said):
                             text_parts.append(sentence)
+                            continue
+                        if hides_promise and not held and promises_action(sentence):
+                            promised.append(sentence)
                             continue
                         # "메모장에 가나다를 작성했습니다"처럼 일을 했다는 문장은, 이 응답이나 뒤따르는 도구
                         # 실행 단계가 도구를 부르면 도구를 실행하기도 전에 한 말입니다. 그때까지 잡아 두고,
@@ -885,20 +930,28 @@ class TurnRunner:
                             or reports_action(sentence)
                             or self._guessing(state, context.tools, reasoning_parts, sentence)
                         ):
+                            # 하겠다는 말 바로 뒤에 했다는 말이 오면("열겠습니다. 열었습니다.") 했다는 말만 남깁니다.
+                            promised = []
                             held.append(sentence)
                             continue
-                        if is_clean(sentence, allowed):
-                            text_parts.append(sentence)
-                            yield _answer_delta(state, sentence)
-                            continue
-                        if is_last_attempt:
-                            cleaned = strip_foreign(sentence, allowed)
-                            state.language_stripped = True
-                            text_parts.append(cleaned)
-                            yield _answer_delta(state, cleaned)
-                            continue
-                        violated = True
-                        break
+                        # 말이 이어지면 잡아 둔 "하겠습니다"도 차례대로 함께 내보냅니다.
+                        ready = [*promised, sentence]
+                        promised = []
+                        for piece in ready:
+                            if is_clean(piece, allowed):
+                                text_parts.append(piece)
+                                yield _answer_delta(state, piece)
+                                continue
+                            if is_last_attempt:
+                                cleaned = strip_foreign(piece, allowed)
+                                state.language_stripped = True
+                                text_parts.append(cleaned)
+                                yield _answer_delta(state, cleaned)
+                                continue
+                            violated = True
+                            break
+                        if violated:
+                            break
 
                     # 섞인 문장이 나왔으면 더 받지 않고 연결을 닫습니다.
                     if violated:
@@ -907,13 +960,14 @@ class TurnRunner:
                     # 음성 대화의 전체 시간 제한: 받던 답은 여기까지로 하고 멈춥니다.
                     if tracker.is_over_time():
                         outcome.over_time = True
-                        for sentence in [*held, *splitter.flush()]:
+                        for sentence in [*held, *promised, *splitter.flush()]:
                             if self._leaks_special_token(sentence):
                                 continue
                             cleaned = strip_foreign(sentence, allowed)
                             text_parts.append(cleaned)
                             yield _answer_delta(state, cleaned)
                         held = []
+                        promised = []
                         break
 
             state.model_calls.append(
@@ -948,7 +1002,7 @@ class TurnRunner:
             outcome.reasoning = "".join(reasoning_parts)
             outcome.usage = usage
             # 이 응답이 도구를 불렀으면 잡아 둔 문장은 실행 전에 한 말이라 버립니다.
-            outcome.held = [] if accumulator.has_calls else held
+            outcome.held = [] if accumulator.has_calls else [*held, *promised]
             if outcome.over_time:
                 return
             outcome.truncated = finish_reason == FinishReason.LENGTH.value
@@ -1126,6 +1180,20 @@ class TurnRunner:
         if state.tool_calls or not tools or promises_action(sentence):
             return False
         return bool(_named_in(tools, ("".join(reasoning_parts),)))
+
+    def _said_nothing(
+        self, state: _TurnState, outcome: _CallOutcome, stop: Sequence[StopReason]
+    ) -> bool:
+        """
+        이번 턴이 한 말도, 쓴 도구도 없이 끝나려는지 봅니다. 멈춘 까닭이 있으면(한도, 시간) 셈하지 않습니다.
+
+        @returns: 사용자에게 보일 답이 하나도 없으면 True
+        """
+        if stop or outcome.tool_calls or outcome.over_time:
+            return False
+        if state.said or outcome.text.strip():
+            return False
+        return not any(message.role is Role.TOOL for message in state.turn_messages)
 
     async def _release_held(
         self, state: _TurnState, outcome: _CallOutcome, allowed: frozenset[Script]
@@ -1448,6 +1516,12 @@ class TurnRunner:
                 nudge = _CUT_ANSWER_NUDGE if has_text else _CUT_THINKING_NUDGE
                 extra_messages = [_nudge_message(nudge)]
                 continue
+            # 이번 턴에 한 말도 쓴 도구도 없이 끝났으면, 답이 없는 채로 두지 않고 정해 둔 말로 답합니다.
+            if self._said_nothing(state, outcome, stop):
+                message = message.model_copy(update={"parts": (TextPart(text=_NOTHING_SAID),)})
+                state.answer = _NOTHING_SAID
+                state.said.append(_NOTHING_SAID)
+                yield _answer_delta(state, _NOTHING_SAID)
             state.turn_messages.append(message)
 
             if outcome.over_time:

@@ -157,7 +157,33 @@ def test_text_asked_for_on_a_new_line_gets_its_line_break(
     tool = TypeTextTool(host=control)
 
     # 새 줄에 적으라는 글을 줄바꿈 없이 적으면 앞 글에 붙으므로 줄바꿈을 채웁니다.
-    assert tool.fit_to_request({"text": text}, request_text) == {"text": fitted}
+    assert tool.fit_to_request({"text": text}, request_text)["text"] == fitted
+
+
+@pytest.mark.parametrize(
+    ("request_text", "arguments", "program", "is_guess"),
+    [
+        # 모델이 program을 비우면 사용자의 말에서 짐작해 채우고, 짐작이라고 표시합니다.
+        ("메모장에 가나다라고 써", {"text": "가나다"}, "메모장", True),
+        ("워드에다가 보고서 초안이라고 적어 줘", {"text": "보고서 초안"}, "워드", True),
+        # 모델이 적은 program은 그대로 둡니다.
+        ("메모장에 가나다라고 써", {"text": "가나다", "program": "메모장"}, "메모장", None),
+        # 자리를 가리키는 말은 프로그램이 아닙니다.
+        ("여기에 가나다라고 써", {"text": "가나다"}, None, None),
+        ("가나다라고 받아 적어 줘", {"text": "가나다"}, None, None),
+    ],
+)
+def test_the_program_named_in_the_request_is_filled_in_as_a_guess(
+    control: HostControlService,
+    request_text: str,
+    arguments: dict[str, object],
+    program: str | None,
+    is_guess: bool | None,
+) -> None:
+    fitted = TypeTextTool(host=control).fit_to_request(arguments, request_text)
+
+    assert fitted.get("program") == program
+    assert fitted.get("program_is_guess") == is_guess
 
 
 @pytest.mark.parametrize(
@@ -193,12 +219,43 @@ async def test_typing_sends_the_text_as_spoken_and_names_the_window(
     )
 
     assert request["command"] == COMMAND_TEXT_TYPE
-    assert request["arguments"] == {"text": "내일 회의는 3시"}
+    assert request["arguments"] == {
+        "text": "내일 회의는 3시",
+        "app_name": None,
+        "app_name_guessed": False,
+    }
     assert output.text == (
-        '"제목 없음 - 메모장" 창에 9자를 적었습니다. 보내기나 확인 키(Enter)는 누르지 않았습니다.'
+        '"제목 없음 - 메모장" 창에 9자를 적었습니다. 어느 창에 적었는지 사용자에게 그대로 알려 주세요. '
+        "보내기나 확인 키(Enter)는 누르지 않았습니다."
     )
-    assert output.summary == "9자"
+    # 활동 기록에도 글을 받은 프로그램이 남습니다.
+    assert output.summary == "Notepad.exe · 9자"
     assert output.operated is None
+
+
+@pytest.mark.parametrize(
+    ("arguments", "app_name", "is_guessed"),
+    [
+        ({"text": "메모", "program": "메모장"}, "메모장", False),
+        ({"text": "메모", "program": "메모장", "program_is_guess": True}, "메모장", True),
+    ],
+)
+async def test_typing_passes_the_program_to_type_into(
+    control: HostControlService,
+    agent: FakeAgentLink,
+    arguments: dict[str, object],
+    app_name: str,
+    is_guessed: bool,
+) -> None:
+    result = TextTypeData(typed_characters=2, app_name="Notepad.exe")
+
+    request, _ = await _answered(TypeTextTool(host=control), arguments, agent, result)
+
+    assert request["arguments"] == {
+        "text": "메모",
+        "app_name": app_name,
+        "app_name_guessed": is_guessed,
+    }
 
 
 async def test_typing_tells_the_screen_which_window_took_the_text(

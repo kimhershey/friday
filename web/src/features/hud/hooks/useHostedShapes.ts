@@ -134,6 +134,10 @@ export function useHostedShapes(): HostedShapes {
     (name: string, size: FrameSize): void => change(name, { size }),
     [change],
   );
+  const setExpanded = useCallback(
+    (name: string, isExpanded: boolean): void => change(name, { isExpanded }),
+    [change],
+  );
   const shapeOf = useCallback(
     (name: string): WindowShape => shapes[name] ?? DEFAULT_WINDOW_SHAPE,
     [shapes],
@@ -141,5 +145,5 @@ export function useHostedShapes(): HostedShapes {
 
   const hasShaped = Object.keys(shapes).length > 0;
 
-  return { isLoaded, hasShaped, shapeOf, setFolded, resize };
+  return { isLoaded, hasShaped, shapeOf, setFolded, resize, setExpanded };
 }

@@ -2,15 +2,15 @@
 # 내용을 바꾸면 version을 올리고 평가 하네스로 확인합니다
 # (고치려던 묶음이 나아지고, 다른 묶음이 1%p 넘게 나빠지지 않아야 함).
 slot = "chat_main"
-version = 8
+version = 9
 description = "주 대화 자리. 음성 대화와 화면 대화에 씁니다."
 
 # 적힌 순서대로 system 메시지에 들어갑니다. 값은 조각 파일의 버전입니다.
 [prompt_pieces]
-identity = "v2"
-behavior = "v1"
+identity = "v3"
+behavior = "v2"
 input_reading = "v1"
-answer_rules = "v2"
+answer_rules = "v3"
 tool_rules = "v3"
 
 [generation]
@@ -18,7 +18,8 @@ max_tokens = 4000
 
 [context]
 # 도구 사용 규칙 v2(여러 단계의 일, 하지 않은 일을 했다고 말하지 않기)를 더하며 1600에서 늘렸습니다.
-system = 2000
+# 부르는 이름, 마크다운 금지, 지시문을 알려 주지 않기 규칙(identity v3, behavior v2, answer_rules v3)을 더하며 2000에서 늘렸습니다.
+system = 2300
 tools = 4000
 # 기억한 사실을 최신 것부터 이 예산까지 모두 붙입니다.
 memory_summary = 2000

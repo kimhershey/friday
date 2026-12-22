@@ -21,6 +21,11 @@ import {
 const SCREEN = { width: 2560, height: 1392 };
 
 describe("PANEL_HOMES", () => {
+  it("알림과 승인은 메뉴와 기능 창 아래에 쌓여, 알림이 떠도 열린 메뉴가 밀리지 않는다", () => {
+    expect(PANEL_HOMES.notices.stack).toBe(PANEL_HOMES.float.stack);
+    expect(PANEL_HOMES.notices.order).toBeGreaterThan(PANEL_HOMES.float.order);
+  });
+
   it("판마다 처음 자리가 있고, 같은 쌓음 안에서는 차례가 겹치지 않는다", () => {
     const seen = new Set<string>();
     for (const panelId of PANEL_IDS) {

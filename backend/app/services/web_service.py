@@ -172,13 +172,14 @@ class WebService:
                 "검색 엔진이 자동 검색을 막아 사람 확인 화면을 보냈습니다: %s",
                 urlsplit(page.url).hostname or "",
             )
-            # 보이는 창에서 열었으면 확인 화면이 그 창에 떠 있습니다. 사용자가 직접 풀도록 알립니다.
-            if is_in_window:
+            # 보이는 창에서 열었으면 확인 화면이 그 창에 떠 있습니다. 창을 펴서 보이고, 사용자가 직접 풀도록 알립니다.
+            if is_in_window and self._search_window is not None:
+                await self._search_window.show_check()
                 raise WebSearchCheckShownError(SEARCH_CHECK_SHOWN)
             raise WebSearchRefusedError(SEARCH_REFUSED)
-        # 결과를 읽었으면, 조작하던 탭이 검색 탭에 가려지지 않게 다시 앞에 둡니다.
+        # 결과를 읽었으면 창을 비켜 둡니다: 조작하던 탭이 있으면 그 탭을 앞에, 없으면 창을 내려 둡니다.
         if is_in_window and self._search_window is not None:
-            await self._search_window.show_operated()
+            await self._search_window.put_aside()
         return hits
 
     async def read(self, url: str) -> PageReading:

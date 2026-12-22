@@ -77,7 +77,8 @@ checks = { contains_any = ["Chrome", "크롬"] }
 id = "code-block"
 requirement = "CH-03"
 input = "파이썬으로 1부터 10까지 더하는 코드를 보여 줘."
-checks = { contains_any = ["```"] }
+# 대화 판은 마크다운을 그리지 않으므로(2026-12-22 사용자 결정) 코드도 울타리 없이 평문으로 적습니다.
+checks = { contains_any = ["range", "sum", "for "], contains_none = ["```"] }
 
 [[cases]]
 id = "arithmetic"

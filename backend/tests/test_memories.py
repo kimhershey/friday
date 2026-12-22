@@ -17,6 +17,7 @@ from backend.app.core.app import create_app
 from backend.app.repositories.memory_repository import MemoryRepository
 from backend.app.schemas.memories import MemoryCreateBody
 from backend.app.services.memory_service import MemoryService
+from backend.app.tools.memory_tools import SaveMemoryTool
 from backend.tests.chat_fakes import ScriptedEngines, assign_model
 from backend.tests.conftest import WEB_TOKEN, build_test_settings
 from backend.tests.tool_fakes import tool_call_script
@@ -471,3 +472,41 @@ async def test_untrusted_duplicate_demotes_an_auto_memory_but_not_a_user_one(
             assert again is None
 
         assert await repository.list_recallable_texts(limit=10) == ["직접 기억"]
+
+
+def test_saving_is_sent_back_when_the_user_only_asked(db_engine: AsyncEngine) -> None:
+    service = MemoryService(session_factory=create_session_factory(db_engine))
+    tool = SaveMemoryTool(memory=service)
+    arguments = {"text": "사용자의 생일은 3월 15일입니다."}
+
+    # 물은 말에는 넣지 않고 찾아 답하라고 돌려보냅니다.
+    for asked in ("내 생일이 언제야?", "내 생일이 언제야", "내가 좋아하는 색이 뭐였지"):
+        sent_back = tool.mismatch(arguments, asked)
+        assert sent_back is not None and "search_memories" in sent_back
+    # 기억해 달라는 말은 물음표로 끝나도 넣습니다.
+    for told in (
+        "내 생일은 3월 15일이야, 기억해",
+        "이거 기억해 줄래?",
+        "내 생일은 4월 2일로 바꿔 줘",
+    ):
+        assert tool.mismatch(arguments, told) is None
+
+
+async def test_the_call_name_is_given_to_the_model_with_the_situation(
+    client: httpx.AsyncClient, app: FastAPI, engines: ScriptedEngines, db_engine: AsyncEngine
+) -> None:
+    await assign_model(db_engine)
+    engines.scripts.extend([text_script("네."), text_script("네.")])
+    try:
+        # 정한 이름이 없으면 상황 정보에 이름 줄이 없습니다.
+        await _say(client, app, "안녕")
+        unnamed = engines.engines[-1].requests[0].messages[-1].text
+        assert "부르는 이름" not in unnamed
+
+        # 설정에서 이름을 정하면 다음 턴부터 상황 정보에 붙습니다.
+        await client.put("/settings/profile", json={"call_name": "보스"})
+        await _say(client, app, "안녕")
+        named = engines.engines[-1].requests[-1].messages[-1].text
+        assert "부르는 이름: 보스" in named
+    finally:
+        await client.put("/settings/profile", json={"call_name": ""})

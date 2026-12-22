@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from shared.storage.keys import StorageKey
 
@@ -33,7 +34,11 @@ STORAGE_PREFIX = "storage/"
 _FILE_PREFIX = "friday-backup-"
 _FILE_SUFFIX = ".zip"
 _STAMP_FORMAT = "%Y%m%d-%H%M%S"
-_FILE_PATTERN = re.compile(r"^friday-backup-(\d{8}-\d{6})\.zip$")
+# 시간대를 받아 만든 이름은 그곳의 시각 뒤에 UTC와의 차이가 붙습니다(UTC+9는 _E0900, UTC-5는 _W0500).
+# 저장 키에는 더하기 표를 쓸 수 없어 동쪽(E)과 서쪽(W)으로 적습니다. 붙지 않은 옛 이름은 UTC입니다.
+_LOCAL_STAMP_FORMAT = "%Y%m%d-%H%M%S%z"
+_OFFSET_SIGNS = {"E": "+", "W": "-"}
+_FILE_PATTERN = re.compile(r"^friday-backup-(\d{8}-\d{6})(?:_([EW])(\d{4}))?\.zip$")
 _SUNDAY = 6
 
 
@@ -150,14 +155,22 @@ def parse_manifest(data: object) -> BackupManifest:
         raise InvalidManifestError("백업 설명서를 읽을 수 없습니다") from error
 
 
-def backup_file_key(created_at: datetime) -> StorageKey:
+def backup_file_key(created_at: datetime, timezone: str | None = None) -> StorageKey:
     """
     백업 파일의 저장 키를 만듭니다.
 
+    시간대를 주면 이름에 그곳의 시각을 적습니다. 사용자가 파일 이름만 보고 언제 만든 것인지 알 수 있습니다.
+
     @param created_at: 만든 시각(UTC)
-    @returns: "backups/friday-backup-<날짜>-<시각>.zip" 꼴의 저장 키
+    @param timezone: 사용자가 있는 곳의 시간대 이름. 주지 않으면 UTC로 적습니다.
+    @returns: "backups/friday-backup-<날짜>-<시각>[_차이].zip" 꼴의 저장 키
     """
     stamp = created_at.strftime(_STAMP_FORMAT)
+    if timezone is not None:
+        local = created_at.astimezone(ZoneInfo(timezone))
+        offset = local.strftime("%z")
+        side = "W" if offset.startswith("-") else "E"
+        stamp = f"{local.strftime(_STAMP_FORMAT)}_{side}{offset[1:5]}"
     return StorageKey(kind=BACKUP_KIND, name=f"{_FILE_PREFIX}{stamp}{_FILE_SUFFIX}")
 
 
@@ -172,6 +185,11 @@ def backup_created_at(name: str) -> datetime | None:
     if match is None:
         return None
     try:
+        # 차이가 붙은 이름은 그곳의 시각이므로 UTC로 바꿔 돌려줍니다.
+        if match.group(2) is not None:
+            offset = _OFFSET_SIGNS[match.group(2)] + match.group(3)
+            local = datetime.strptime(match.group(1) + offset, _LOCAL_STAMP_FORMAT)
+            return local.astimezone(UTC)
         return datetime.strptime(match.group(1), _STAMP_FORMAT).replace(tzinfo=UTC)
     except ValueError:
         return None

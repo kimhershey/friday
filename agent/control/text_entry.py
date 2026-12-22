@@ -13,7 +13,7 @@
 import asyncio
 from functools import partial
 
-from agent.control.app_names import fold_name
+from agent.control.app_names import best_matches, fold_name
 from agent.control.input_exit import ACTOR_TEXT_ENTRY, InputBusyError, InputExit
 from agent.control.ports import (
     AppController,
@@ -63,6 +63,8 @@ _TERMINAL_LINE_BREAK = (
     "터미널 창({name})에는 줄바꿈이 든 글을 적지 않습니다. 줄바꿈이 곧 명령 실행이기 때문입니다. "
     "명령을 돌리려면 셸 명령 도구를 써야 합니다."
 )
+_NO_NAMED_WINDOW = '"{name}"의 창이 떠 있지 않아 적지 않았습니다. 먼저 그 프로그램을 열어야 합니다.'
+_NOT_FOCUSED = '"{name}"의 창을 앞으로 가져오지 못해 적지 않았습니다.'
 _INPUT_BUSY = "다른 입력이 나가는 중이라 글을 적지 못했습니다. 조금 뒤에 다시 해야 합니다."
 
 
@@ -160,6 +162,39 @@ class TextEntry:
             return window
         return None
 
+    async def _named(self, name: str | None, *, is_guessed: bool) -> AppWindow | None:
+        """
+        이름에 맞는 프로그램의 창을 찾아 앞으로 가져옵니다.
+
+        사용자가 "메모장에 적어 줘"라고 했는데 다른 창이 앞에 있으면 글이 엉뚱한 창에 적힙니다.
+        그래서 이름을 받았으면 그 프로그램의 창(앞에 있는 것부터)을 찾아 앞으로 가져온 뒤에 적게 합니다.
+
+        @param name: 프로그램의 이름. 없으면 찾지 않습니다.
+        @param is_guessed: 이름이 짐작인지. 짐작이면 창이 없을 때 None을 돌려 지금 쓰는 창에 적게 합니다.
+        @returns: 앞으로 가져온 창. 이름이 없거나, 짐작한 이름의 창이 없으면 None
+        @raises ControlError: 짐작이 아닌 이름의 창이 없거나, 창을 앞으로 가져오지 못했을 때
+        """
+        if name is None or self._apps is None:
+            return None
+        windows = await self._call("창을 알아보지", partial(self._apps.windows))
+        # 1. 프로그램의 이름으로 먼저, 없으면 창의 제목으로 찾습니다.
+        matched = best_matches(name, [window.app_name for window in windows])
+        if not matched:
+            matched = best_matches(name, [window.title for window in windows])
+        if not matched:
+            if is_guessed:
+                return None
+            raise ControlError(ControlErrorCode.FAILED, _NO_NAMED_WINDOW.format(name=name))
+
+        # 2. 앞에 있지 않으면 앞으로 가져오고, 커서가 놓일 틈을 둡니다.
+        window = windows[matched[0]]
+        if window.is_foreground:
+            return window
+        if not await self._call("창을 앞으로 가져오지", partial(self._apps.focus, window)):
+            raise ControlError(ControlErrorCode.FAILED, _NOT_FOCUSED.format(name=name))
+        await asyncio.sleep(_FOCUS_SETTLE_SECONDS)
+        return window
+
     async def type(self, arguments: TextTypeArguments) -> TextTypeData:
         """
         지금 쓰는 창의 커서 자리에 글을 적습니다.
@@ -172,8 +207,10 @@ class TextEntry:
             raise ControlError(ControlErrorCode.FAILED, _NOTHING_TO_TYPE)
         line_breaks = text.count(_LINE_BREAK)
 
-        # 2. 글을 받을 창을 확인합니다.
-        window = await self._foreground()
+        # 2. 글을 받을 창을 확인합니다. 프로그램을 정해 주었으면 그 창을 앞으로 가져옵니다.
+        window = await self._named(arguments.app_name, is_guessed=arguments.app_name_guessed)
+        if window is None:
+            window = await self._foreground()
         if window is not None and line_breaks > 0 and is_terminal(window.app_name):
             detail = _TERMINAL_LINE_BREAK.format(name=window.app_name)
             raise ControlError(ControlErrorCode.FAILED, detail)

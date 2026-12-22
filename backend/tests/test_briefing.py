@@ -449,6 +449,9 @@ async def test_an_unreachable_service_is_reported_as_unavailable() -> None:
         ("날씨 지역을 수원으로 바꿔줘", False),
         ("나 부산 살아", False),
         ("브리핑 지역 설정을 대전으로 해 줘", False),
+        ("브리핑 지역을 서울로 해 줘", False),
+        ("날씨는 부산으로 맞춰 줘", False),
+        ("부산 지역 날씨 알려 줘", True),
     ],
 )
 def test_the_place_tool_is_only_for_setting_the_place(request_text: str, refused: bool) -> None:

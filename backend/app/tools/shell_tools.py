@@ -53,12 +53,20 @@ def _one_line(text: str, limit: int) -> str:
     return joined[:limit] + "…"
 
 
+# 결과 글의 첫 줄. 출력은 사용자의 화면에 따로 보이지 않으므로, 모델이 요점을 답에 담게 합니다.
+_TELL_THE_OUTPUT = (
+    "[안내] 이 출력은 사용자에게 보이지 않습니다. '화면에 표시되었습니다'라고 하지 말고, 사용자가 물은 것에 "
+    "맞춰 아래 출력의 요점(값, 주소, 성공이나 실패)을 한두 문장으로 직접 알려 주세요."
+)
+
+
 def _result_text(result: ShellRunData, seconds: float) -> str:
     """명령의 결과를 모델이 읽을 글로 적습니다."""
     ending = f"종료 코드 {result.exit_code}"
     if result.is_timed_out:
         ending = _TIMED_OUT.format(seconds=seconds)
     lines = [
+        _TELL_THE_OUTPUT,
         f"[셸] {result.shell_name} · [폴더] {result.working_directory} · {result.seconds:g}초",
         ending,
         "",

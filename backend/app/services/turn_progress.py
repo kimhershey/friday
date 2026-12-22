@@ -9,6 +9,7 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 from harness.messages import SourceRef, StopReport
 from shared.domain.tools import ExecutionOutcome
@@ -90,6 +91,18 @@ class TurnStep:
             self.state = StepState.SKIPPED
 
 
+def _site_and_title(source: SourceRef) -> tuple[str, str]:
+    """
+    자료가 같은 글인지 견줄 값(사이트와 제목)을 만듭니다. 'www.'와 대소문자, 빈칸의 차이는 보지 않습니다.
+
+    @param source: 웹 자료
+    @returns: (사이트 이름, 제목)
+    """
+    site = (urlsplit(source.url).hostname or "").removeprefix("www.").casefold()
+    title = " ".join(source.title.split()).casefold()
+    return site, title
+
+
 @dataclass
 class TurnProgress:
     """턴 하나가 도구로 한 일과 찾아본 자료를 순서대로 적어 둔 것."""
@@ -104,12 +117,15 @@ class TurnProgress:
         @param sources: 도구의 결과가 나온 자료
         """
         known = {source.url for source in self.sources}
+        # 주소만 조금 다른 같은 글(같은 사이트의 같은 제목)이 두 줄로 보이지 않게 합니다.
+        known_titles = {_site_and_title(source) for source in self.sources}
         for source in sources:
             if len(self.sources) >= MAX_TURN_SOURCES:
                 return
-            if source.url in known:
+            if source.url in known or _site_and_title(source) in known_titles:
                 continue
             known.add(source.url)
+            known_titles.add(_site_and_title(source))
             self.sources.append(source)
 
     def begin(self, title: str) -> TurnStep:

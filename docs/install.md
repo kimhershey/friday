@@ -166,7 +166,7 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install.ps1 -Check
 
 백업은 프라이데이가 스스로 합니다. 기본은 매일 03:00이고, 설정 창의 백업 탭에서 주기를 바꾸거나 바로 백업할 수 있습니다. PC가 꺼져 있어 놓친 백업은 켜진 뒤에 합니다.
 
-- 백업 파일은 `FRIDAY_STORAGE_ROOT` 아래의 `backups` 폴더에 `friday-backup-<날짜>-<시각>.zip`으로 놓이고, 새것부터 7개(`FRIDAY_BACKUP_KEEP`)만 남습니다. 다른 디스크에도 두려면 이 폴더를 따로 복사해 둡니다.
+- 백업 파일은 `FRIDAY_STORAGE_ROOT` 아래의 `backups` 폴더에 `friday-backup-<날짜>-<시각>_E0900.zip`으로 놓이고(시각은 `FRIDAY_TIMEZONE`의 시각, 뒤의 `E0900`은 UTC보다 9시간 앞선다는 뜻), 새것부터 7개(`FRIDAY_BACKUP_KEEP`)만 남습니다. 다른 디스크에도 두려면 이 폴더를 따로 복사해 둡니다.
 - 들어 있는 것: DB 전체(설정, 기억, 예약, 대화와 활동 기록, 학습 표본의 목록)와 학습 표본, 내보낸 묶음, 실행 기록 파일.
 - **들어 있지 않은 것**: 모델 파일, `.env`(DB 암호, 서비스 토큰, 프로그램의 위치), MCP 서버에 넘기는 비밀 값.
 

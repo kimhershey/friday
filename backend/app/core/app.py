@@ -64,6 +64,7 @@ from backend.app.routers import (
     tools,
     training_samples,
     ui_settings,
+    user_profile,
     voice_output,
     voice_session,
     voice_status,
@@ -134,6 +135,7 @@ from backend.app.services.typed_answer_voice_service import TypedAnswerVoiceServ
 from backend.app.services.ui_settings_service import UiSettingsService
 from backend.app.services.unattended_turn_service import UnattendedTurnService
 from backend.app.services.unheard_report_service import UnheardReportService
+from backend.app.services.user_profile_service import UserProfileService
 from backend.app.services.voice_output_service import VoiceOutputService
 from backend.app.services.voice_session_service import VoiceSessionService
 from backend.app.services.voice_turn_service import VoiceTurnService
@@ -345,6 +347,8 @@ def create_app(
         stream=status_stream_service,
         default_locale=settings.app.locale,
     )
+    # 프라이데이가 사용자를 부르는 이름. 대화의 상황 정보에 붙입니다.
+    user_profile_service = UserProfileService(session_factory=session_factory)
     window_position_service = WindowPositionService(session_factory=session_factory)
     # 도구: 모델이 요청한 호출은 게이트웨이가 검증, 등급 판정, 승인, 실행, 기록의 순서로 처리합니다.
     approval_service = ApprovalService(
@@ -544,6 +548,7 @@ def create_app(
         tools=tool_gateway_service,
         input_records=input_record_service,
         timezone=settings.app.timezone,
+        call_name=user_profile_service.call_name,
     )
     # 음성 턴: 호스트 에이전트가 넘긴 말을 글로 바꾸고, 답을 문장 단위로 음성으로 만들어 돌려보냅니다.
     # 정해 둔 안내는 미리 소리로 만들어 둡니다. 음성 합성 서버를 쓸 수 없을 때 이 소리로 말합니다(VR-02).
@@ -565,6 +570,7 @@ def create_app(
         playback_margin_seconds=settings.voice.playback_margin_seconds,
         style=voice_output_service.style,
         notice_voices=notice_voice_service,
+        logs_text=settings.logging.speech_text,
     )
     # 긴 답은 끝까지 읽지 않고, 모델이 한 번 더 줄인 말만 들려줍니다.
     spoken_answer_service = SpokenAnswerService(settings=settings.voice)
@@ -603,6 +609,7 @@ def create_app(
         memory=memory_service,
         tools=tool_gateway_service,
         timezone=settings.app.timezone,
+        call_name=user_profile_service.call_name,
     )
     schedule_command_service = ScheduleCommandService(
         session_factory=session_factory,
@@ -741,6 +748,7 @@ def create_app(
     app.state.display_service = display_service
     app.state.browser_window_service = BrowserWindowService(operator=web_operator)
     app.state.ui_settings_service = ui_settings_service
+    app.state.user_profile_service = user_profile_service
     app.state.window_position_service = window_position_service
     app.state.permission_settings_service = permission_settings_service
     app.state.quiet_hours_service = quiet_hours_service
@@ -796,6 +804,7 @@ def create_app(
     app.include_router(voice_session.router)
     app.include_router(display.router)
     app.include_router(ui_settings.router)
+    app.include_router(user_profile.router)
     app.include_router(window_positions.router)
     app.include_router(permission_settings.router)
     app.include_router(yield_settings.router)

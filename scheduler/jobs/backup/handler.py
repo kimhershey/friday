@@ -80,6 +80,7 @@ class BackupHandler:
     @param storage: Data Storage 어댑터
     @param dumper: DB를 떠 내는 어댑터
     @param keep: 남겨 둘 백업 파일의 수
+    @param timezone: 사용자가 있는 곳의 시간대 이름. 주면 파일 이름에 그곳의 시각을 적습니다.
     @param now: 지금 시각(UTC)을 주는 함수
     """
 
@@ -92,8 +93,10 @@ class BackupHandler:
         storage: BackupStorage,
         dumper: DatabaseDumper,
         keep: int,
+        timezone: str | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._timezone = timezone
         self._session_factory = session_factory
         self._storage = storage
         self._dumper = dumper
@@ -109,7 +112,7 @@ class BackupHandler:
         @raises JobError: DB를 떠 내지 못했거나 파일을 쓰지 못했을 때
         """
         created_at = self._now()
-        key = backup_file_key(created_at)
+        key = backup_file_key(created_at, self._timezone)
         with tempfile.TemporaryDirectory(prefix="friday-backup-") as folder_name:
             folder = Path(folder_name)
 

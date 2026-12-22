@@ -122,6 +122,17 @@ def test_file_name_carries_the_time_it_was_made() -> None:
     assert backup_created_at(key.name) == _CREATED_AT
 
 
+def test_file_name_carries_local_time_when_a_timezone_is_given() -> None:
+    key = backup_file_key(_CREATED_AT, "Asia/Seoul")
+
+    # 한국 시각(UTC+9)으로 적고 차이를 붙입니다. 읽으면 같은 순간(UTC)이 나옵니다.
+    assert str(key) == "backups/friday-backup-20261205-030005_E0900.zip"
+    assert backup_created_at(key.name) == _CREATED_AT
+    west = backup_file_key(_CREATED_AT, "America/New_York")
+    assert str(west) == "backups/friday-backup-20261204-130005_W0500.zip"
+    assert backup_created_at(west.name) == _CREATED_AT
+
+
 @pytest.mark.parametrize(
     "name",
     ["before-restore-20261204-180005.dump", "friday-backup-20261340-180005.zip", "notes.txt"],

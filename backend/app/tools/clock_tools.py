@@ -12,6 +12,25 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from backend.app.tools.base import Tool, ToolContext, ToolError, ToolOutput, ToolSpec
 from shared.domain.tools import PermissionGrade, ToolGroup
 
+# 결과 글의 마지막 줄. "몇 시야?"에 날짜까지 말하지 않게 합니다.
+_ANSWER_ONLY_ASKED = "시각을 물었으면 시각만, 날짜나 요일을 물었으면 그것만 말하세요."
+
+
+def say_clock(hour: int, minute: int) -> str:
+    """
+    시각을 오전·오후를 붙인 12시간 꼴로 적습니다(예: 오후 3시 5분, 오전 9시).
+
+    @param hour: 시(0~23)
+    @param minute: 분(0~59)
+    @returns: 말로 읽기 좋은 시각
+    """
+    half = "오전" if hour < 12 else "오후"
+    hour_12 = hour % 12 or 12
+    if minute == 0:
+        return f"{half} {hour_12}시"
+    return f"{half} {hour_12}시 {minute}분"
+
+
 _WEEKDAYS = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 
 
@@ -64,8 +83,8 @@ class CurrentTimeTool(Tool):
 
         local = context.now.astimezone(zone)
         weekday = _WEEKDAYS[local.weekday()]
-        text = (
-            f"{local.year}년 {local.month}월 {local.day}일 {weekday} "
-            f"{local.hour}시 {local.minute}분 ({name})"
-        )
-        return ToolOutput(text=text, summary=text)
+        clock = say_clock(local.hour, local.minute)
+        date = f"{local.year}년 {local.month}월 {local.day}일 {weekday}"
+        # 시각과 날짜를 줄을 나눠 적어, 시각만 물었을 때 날짜까지 읽지 않게 합니다.
+        text = f"시각: {clock}\n날짜: {date} ({name})\n{_ANSWER_ONLY_ASKED}"
+        return ToolOutput(text=text, summary=f"{date} {clock}")

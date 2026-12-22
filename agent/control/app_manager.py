@@ -195,7 +195,14 @@ class AppManager:
         이어지는 일(글 적기, 화면 조작)이 아직 앞에 있는 다른 창에 가 버립니다. 그래서 창이 뜨기를 기다려
         앞으로 가져오고, 결과에 그 창의 제목을 적어 다음 일이 어느 창에 할지 알게 합니다.
         창을 확인하지 못했으면 실행만 했다고 알립니다(창의 제목 없이).
+
+        `reuses_running`이면 그 프로그램이 이미 떠 있을 때 새로 실행하지 않고 그 창을 앞으로 가져옵니다.
+        "메모장에 적어 줘"마다 메모장이 하나씩 더 열리는 일을 막습니다.
         """
+        if arguments.reuses_running:
+            reused = await self._reuse_running(arguments.name)
+            if reused is not None:
+                return reused
         installed = await self._catalog()
         found = best_matches(arguments.name, [app.name for app in installed])
         if not found:
@@ -225,6 +232,36 @@ class AppManager:
             window_count=1,
             rect=rect,
             window_title=window.title or None,
+        )
+
+    async def _reuse_running(self, spoken: str) -> AppActionData | None:
+        """
+        말한 이름의 프로그램이 이미 떠 있으면 그 창(가장 앞의 것)을 앞으로 가져옵니다.
+
+        @param spoken: 사용자가 말한 프로그램의 이름
+        @returns: 앞으로 가져온 결과. 떠 있지 않거나, 맞는 프로그램이 여럿이거나, 가져오지 못했으면 None
+            (그러면 평소대로 새로 실행합니다)
+        """
+        found, groups = await self._find_running(spoken)
+        if len(found) != 1:
+            return None
+        window = groups[found[0]][0]
+        if window.pid == self._own_pid:
+            return None
+        # 뒤에 있는 창이면 앞으로 가져옵니다. 가져오지 못하면 평소대로 새로 실행하게 둡니다.
+        is_in_front = window.is_foreground or await self._call(
+            partial(self._controller.focus, window)
+        )
+        if not is_in_front:
+            return None
+        rect = await self._call(partial(self._controller.frame, window))
+        return AppActionData(
+            status=AppActionStatus.DONE,
+            name=found[0],
+            window_count=1,
+            rect=rect,
+            window_title=window.title or None,
+            was_running=True,
         )
 
     async def _wait_for_window(self, before: list[AppWindow], spoken: str) -> AppWindow | None:

@@ -10,6 +10,7 @@
 
 import asyncio
 import logging
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -404,8 +405,10 @@ class SpeechService:
         playback_margin_seconds: float,
         style: Callable[[], SpeechStyle] = SpeechStyle,
         notice_voices: NoticeVoices | None = None,
+        logs_text: bool = False,
     ) -> None:
         """
+        @param logs_text: 소리 내어 읽은 문장을 로그에 그대로 남길지. 끄면 글자 수와 걸린 시간만 남깁니다.
         @param host: 호스트 에이전트 연결. 재생 진행 메시지의 처리기를 여기에 등록합니다.
         @param voice: 말하는 중임을 화면에 알리는 음성 세션 서비스
         @param stream: 음성을 만들지 못하고 있음을 화면으로 넘기는 상태 전달 서비스
@@ -421,6 +424,7 @@ class SpeechService:
         self._synthesizer = synthesizer
         self._style = style
         self._notice_voices = notice_voices
+        self._logs_text = logs_text
         self._active: dict[str, Speech] = {}
         # 가장 최근에 음성을 만들려다 끝내 만들지 못했는지. 화면이 이 값으로 알림을 보입니다.
         self._output = SpeechOutputStatus()
@@ -498,6 +502,7 @@ class SpeechService:
         # 속도와 음량은 문장마다 다시 읽습니다. 바꾸면 다음 문장부터 따릅니다(VR-14).
         style = self._style()
         for attempt in range(1, _SYNTHESIS_ATTEMPTS + 1):
+            started = time.monotonic()
             try:
                 synthesized = await self._synthesizer.synthesize(text, speed=style.speed)
             except SpeechEngineError as error:
@@ -508,6 +513,7 @@ class SpeechService:
                 )
                 continue
             self._report_output(is_failing=False)
+            self._log_spoken(text, synthesized, time.monotonic() - started)
             return _scaled(synthesized, style.gain)
 
         # 정해 둔 안내라면 미리 만들어 둔 소리로 말합니다(VR-02). 음량만 지금 값으로 맞춥니다.
@@ -517,6 +523,34 @@ class SpeechService:
                 return _scaled(prepared, style.gain)
         self._report_output(is_failing=True)
         return None
+
+    def _log_spoken(self, text: str, speech: SynthesizedSpeech, took_seconds: float) -> None:
+        """
+        소리 내어 읽을 문장 하나를 로그에 남깁니다. 무엇을 얼마나 길게 말했는지 뒤에 살필 수 있게 합니다.
+
+        문장에는 사용자의 정보가 들어 있을 수 있어, 글은 살피는 설정을 켰을 때만 남깁니다.
+
+        @param text: 읽을 글
+        @param speech: 만든 음성
+        @param took_seconds: 만드는 데 걸린 시간(초)
+        """
+        audio_seconds = len(speech.audio) / (PCM_SAMPLE_BYTES * speech.sample_rate)
+        # 살피는 설정을 켰어도 비밀 값으로 보이는 글은 남기지 않습니다.
+        if self._logs_text and not has_sensitive_value(text):
+            logger.info(
+                "말할 문장을 만들었습니다 (%d자, 만드는 데 %.1f초, 소리 %.1f초): %s",
+                len(text),
+                took_seconds,
+                audio_seconds,
+                text,
+            )
+            return
+        logger.info(
+            "말할 문장을 만들었습니다 (%d자, 만드는 데 %.1f초, 소리 %.1f초)",
+            len(text),
+            took_seconds,
+            audio_seconds,
+        )
 
     def _report_output(self, *, is_failing: bool) -> None:
         """음성을 만들 수 있는지가 바뀌었으면 화면에 알립니다(VR-18)."""

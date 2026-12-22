@@ -52,12 +52,13 @@ from harness.tests.support import FakeClock, RunnerKit, make_input, make_profile
 class _EchoTools:
     """부른 호출을 적어 두고 정한 결과를 돌려주는 도구 제공자."""
 
-    def __init__(self, result: ToolResult | None = None) -> None:
+    def __init__(self, result: ToolResult | None = None, *, name: str = "clock") -> None:
         self.calls: list[ToolCall] = []
         self._result = result if result is not None else ToolResult(text="21:14")
+        self._name = name
 
     async def list_tools(self, mode: ExecutionMode, *, turn_id: str) -> Sequence[ToolDefinition]:
-        return (ToolDefinition(name="clock", description="지금 시각을 알려 줍니다."),)
+        return (ToolDefinition(name=self._name, description="지금 시각을 알려 줍니다."),)
 
     async def execute(self, call: ToolCall, *, turn_id: str, mode: ExecutionMode) -> ToolResult:
         self.calls.append(call)
@@ -72,12 +73,15 @@ def _tool_script(name: str = "clock", arguments: str = "{}") -> list[EngineEvent
     ]
 
 
-async def _run(kit: RunnerKit, text: str, **options: object) -> tuple[list[TurnEvent], TurnResult]:
-    """턴 하나를 끝까지 돌리고 사건과 결과를 내줍니다."""
+async def _run(
+    kit: RunnerKit, text: str, *, spoken: bool = False, **options: object
+) -> tuple[list[TurnEvent], TurnResult]:
+    """턴 하나를 끝까지 돌리고 사건과 결과를 내줍니다. `spoken`이면 말로 한 요청입니다."""
+    source = Source.VOICE if spoken else Source.SCREEN
     request = TurnRequest(
         turn_id="turn-1",
         mode=ExecutionMode.SCREEN_CHAT,
-        input_message=make_input(kit.assembler, text),
+        input_message=make_input(kit.assembler, text, source=source),
         **options,  # type: ignore[arg-type]
     )
     events = [event async for event in kit.runner.run(request)]
@@ -204,7 +208,7 @@ async def test_tool_call_runs_and_result_goes_back_to_the_model() -> None:
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     assert tools.calls[0].arguments == {"zone": "서울"}
     assert [type(e) for e in events if isinstance(e, ToolStarted | ToolFinished)] == [
@@ -303,7 +307,7 @@ async def test_a_call_that_succeeded_is_not_run_again_in_the_same_turn() -> None
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 같은 호출을 또 요청해도 실행하지 않고, 이미 했다고 모델에 알립니다(메모장이 여러 개 뜨지 않게).
     assert len(tools.calls) == 1
@@ -330,7 +334,7 @@ async def test_text_from_separate_model_calls_is_shown_on_separate_lines() -> No
         tools=_EchoTools(),
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 앞 호출의 안내와 뒤 호출의 답이 붙지 않게 줄을 바꿔 잇습니다. 저장하는 답에는 넣지 않습니다.
     shown = "".join(event.text for event in events if isinstance(event, AnswerDelta))
@@ -375,7 +379,7 @@ async def test_an_answer_set_by_a_tool_ends_the_turn_without_asking_the_model() 
         tools=_EchoTools(stopped),
     )
 
-    events, result = await _run(kit, "계산기에서 12 더하기 34 계산해줘")
+    events, result = await _run(kit, "계산기에서 12 더하기 34 계산해줘", spoken=True)
 
     # 멈춘 결과를 모델에 넘기면 하지 못한 일의 결과를 지어내므로, 모델을 다시 부르지 않습니다.
     assert len(kit.engine.requests) == 1
@@ -774,7 +778,7 @@ async def test_spoken_answer_gets_its_tool_from_a_separate_step() -> None:
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 1. 응답: 먼저 낸 말은 버리지 않습니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
@@ -1006,7 +1010,7 @@ async def test_a_guess_said_before_looking_with_a_tool_is_not_said() -> None:
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 도구를 보기 전에 한 짐작("9시")은 도구 실행 단계가 도구를 받았으므로 내보내지 않습니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
@@ -1381,7 +1385,7 @@ async def test_a_tool_call_written_as_text_is_not_shown_and_is_run_as_a_call() -
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 답에 글로 적은 도구 호출은 사용자에게 보이지 않고, 도구 실행 단계가 그 도구로 실제로 부릅니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
@@ -1443,7 +1447,7 @@ async def test_a_sentence_already_said_in_the_turn_is_not_said_again() -> None:
         tools=tools,
     )
 
-    events, result = await _run(kit, "지금 몇 시야?")
+    events, result = await _run(kit, "지금 몇 시야?", spoken=True)
 
     # 화면과 소리로는 같은 말을 한 번만 내보내고, 기록에는 모델이 한 말을 그대로 남깁니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
@@ -1466,7 +1470,7 @@ async def test_saying_it_is_done_after_saying_it_will_be_done_is_said() -> None:
         tools=tools,
     )
 
-    events, _ = await _run(kit, "카톡 켜줘")
+    events, _ = await _run(kit, "카톡 켜줘", spoken=True)
 
     # 글자가 거의 같아도 하겠다는 말 뒤의 "했습니다"는 되풀이가 아니라 다 했다는 알림입니다.
     answers = [event.text for event in events if isinstance(event, AnswerDelta)]
@@ -1552,3 +1556,99 @@ async def test_an_answer_that_opens_by_calling_its_own_name_drops_it() -> None:
     _, result = await _run(kit, "날씨 알려줘")
 
     assert result.answer == "검색이 막혀 확인하지 못했습니다."
+
+
+async def test_a_typed_request_does_not_show_the_promise_made_before_a_tool_call() -> None:
+    tools = _EchoTools()
+    kit = RunnerKit(
+        [
+            [
+                TextDelta("계산기를 열겠습니다."),
+                ToolCallDelta(index=0, id="call_1", name="clock", arguments="{}"),
+                Finished(reason=FinishReason.TOOL_CALLS),
+            ],
+            text_script("계산기를 열겠습니다.계산기를 열었습니다."),
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=tools,
+    )
+
+    events, result = await _run(kit, "계산기 열어 줘")
+
+    # 글로 시킨 요청은 결과만 보입니다. 붙어 나온 두 문장은 떼어, 하겠다는 말은 빼고 한 일만 남깁니다.
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["계산기를 열었습니다."]
+    assert result.new_messages[1].plain_text == ""
+
+
+async def test_a_typed_promise_is_shown_when_the_answer_goes_on_without_a_tool() -> None:
+    kit = RunnerKit(
+        # 둘째 대본은 하겠다는 말을 보고 따로 부르는 도구 실행 단계의 것입니다(도구를 고르지 않음).
+        [
+            text_script("설명해 드리겠습니다. ", "고양이는 낮에 오래 잡니다."),
+            [Finished(reason=FinishReason.STOP)],
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(),
+    )
+
+    events, _ = await _run(kit, "고양이에 대해 알려 줘")
+
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["설명해 드리겠습니다. ", "고양이는 낮에 오래 잡니다."]
+
+
+async def test_markdown_marks_tool_names_and_the_closing_offer_are_taken_out_of_the_answer() -> (
+    None
+):
+    kit = RunnerKit(
+        [
+            text_script(
+                "**큐비트**를 씁니다. ",
+                "다른 지역은 `clock_tool` 도구로 봅니다. ",
+                "더 자세한 내용이 필요하시면 요청하십시오.",
+            )
+        ],
+        spec=make_spec(tools_bundle="core"),
+        tools=_EchoTools(name="clock_tool"),
+    )
+
+    _, result = await _run(kit, "양자 컴퓨터가 뭐야?")
+
+    assert result.answer == "큐비트를 씁니다. 다른 지역은 그 기능로 봅니다. "
+
+
+async def test_markdown_is_kept_when_the_user_asks_for_it() -> None:
+    kit = RunnerKit([text_script("**굵게** 적었습니다.")])
+
+    _, result = await _run(kit, "마크다운으로 굵게 적어 줘")
+
+    assert result.answer == "**굵게** 적었습니다."
+
+
+async def test_a_turn_that_says_nothing_answers_with_a_set_sentence() -> None:
+    kit = RunnerKit([[Finished(reason=FinishReason.STOP)]])
+
+    events, result = await _run(kit, "ㅋㅋㅋ")
+
+    answers = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert answers == ["잘 알아듣지 못했습니다. 무엇을 도와 드릴까요?"]
+    assert result.answer == "잘 알아듣지 못했습니다. 무엇을 도와 드릴까요?"
+    assert result.new_messages[-1].plain_text == result.answer
+
+
+async def test_naming_a_harness_block_does_not_swallow_the_rest_of_the_answer() -> None:
+    kit = RunnerKit(
+        [
+            text_script(
+                "시각과 날짜는 `<situation>` 블록에 적힌 것만 믿습니다. ", "그 밖의 것은 모릅니다."
+            )
+        ]
+    )
+
+    _, result = await _run(kit, "시각은 어디서 알아?")
+
+    # 블록을 베낀 것이 아니라 이름만 말했으므로 뒤의 문장까지 그대로 나옵니다.
+    assert (
+        result.answer == "시각과 날짜는 situation 블록에 적힌 것만 믿습니다. 그 밖의 것은 모릅니다."
+    )

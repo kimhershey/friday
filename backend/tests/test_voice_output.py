@@ -271,6 +271,27 @@ async def test_each_sentence_is_made_with_the_speed_and_volume_of_that_moment(
     )
 
 
+@pytest.mark.parametrize(("logs_text", "is_written"), [(False, False), (True, True)])
+async def test_a_spoken_sentence_is_logged_with_its_text_only_while_debugging(
+    logs_text: bool, is_written: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="backend.app.services.speech_service")
+    speech_service = SpeechService(
+        host=HostConnectionService(heartbeat_seconds=30),
+        voice=None,  # type: ignore[arg-type]  # 합성만 보므로 음성 세션은 쓰지 않습니다.
+        stream=StatusStreamService(),
+        synthesizer=FakeSynthesizer(),
+        playback_margin_seconds=0,
+        logs_text=logs_text,
+    )
+
+    await speech_service.synthesize("메모장을 열었습니다.")
+
+    # 평소에는 글자 수와 시간만 남기고, 살피는 설정을 켠 동안만 문장을 남깁니다.
+    assert "말할 문장을 만들었습니다 (11자" in caplog.text
+    assert ("메모장을 열었습니다." in caplog.text) is is_written
+
+
 # ── 설정 API ──────────────────────────────────────────────
 
 

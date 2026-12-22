@@ -390,7 +390,6 @@ async def test_spoken_no_while_the_question_is_playing_denies_the_action(
     tool = _add_tool(app, "close", PermissionGrade.REVERSIBLE)
     engines.scripts += [
         tool_call_script("close", '{"target": "메모장"}'),
-        text_script("닫지 않았어요."),
     ]
     recognizer.results += [Transcript(text="메모장 닫아 줘"), Transcript(text="아니, 하지 마")]
 
@@ -403,7 +402,8 @@ async def test_spoken_no_while_the_question_is_playing_denies_the_action(
     await _drain(app)
 
     assert tool.calls == []
-    assert synthesizer.texts == [_QUESTION_2, "닫지 않았어요."]
+    # 거부하면 모델에 다시 맡기지 않고 정해 둔 말로 턴을 끝냅니다(다시 묻거나 다시 부르지 않게).
+    assert synthesizer.texts == [_QUESTION_2, "거부하셔서 하지 않았습니다."]
     activity = await _last_activity(client)
     assert (activity["outcome"], activity["approval_status"], activity["approval_channel"]) == (
         "denied",
@@ -685,7 +685,6 @@ async def test_answer_on_screen_stops_the_question_that_is_still_playing(
     tool = _add_tool(app, "close", PermissionGrade.REVERSIBLE)
     engines.scripts += [
         tool_call_script("close", '{"target": "메모장"}'),
-        text_script("닫지 않았어요."),
     ]
     recognizer.results.append(Transcript(text="메모장 닫아 줘"))
 
@@ -700,7 +699,8 @@ async def test_answer_on_screen_stops_the_question_that_is_still_playing(
     await _play(agent)
     await _drain(app)
     assert tool.calls == []
-    assert synthesizer.texts == [_QUESTION_2, "닫지 않았어요."]
+    # 거부하면 모델에 다시 맡기지 않고 정해 둔 말로 턴을 끝냅니다(다시 묻거나 다시 부르지 않게).
+    assert synthesizer.texts == [_QUESTION_2, "거부하셔서 하지 않았습니다."]
     assert (await _last_activity(client))["approval_channel"] == "screen"
 
 
@@ -717,7 +717,6 @@ async def test_new_command_after_the_answer_is_not_taken_as_another_answer(
     tool = _add_tool(app, "close", PermissionGrade.REVERSIBLE)
     engines.scripts += [
         tool_call_script("close", '{"target": "메모장"}'),
-        text_script("닫지 않았어요."),
         text_script("네, 말씀하세요."),
     ]
     recognizer.results += [

@@ -26,6 +26,8 @@ import { useStartup } from "@/features/first-run/hooks/useStartup";
 import { useWakeTrial } from "@/features/first-run/hooks/useWakeTrial";
 import { SETUP_STEPS, type SetupStatus, type SetupStep } from "@/features/first-run/types/setup";
 import { ModelsWindowBody } from "@/features/models/components/models-window/ModelsWindowBody";
+import { CallNameRow } from "@/features/settings/components/call-name-row/CallNameRow";
+import { useUserProfile } from "@/features/settings/hooks/useUserProfile";
 import { FridayMark } from "@/features/voice-status/components/friday-mark/FridayMark";
 import { useVoiceStatus } from "@/features/voice-status/hooks/useVoiceStatus";
 import { requestScreenMode } from "@/features/voice-status/services/voiceStatusClient";
@@ -62,6 +64,8 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
   const wakeCount = useWakeTrial(voice.status?.state ?? null);
   // 깨우기 타이머는 모델 단계의 점검 줄에도, 마지막 확인에도 보이므로 화면이 한 번만 읽어 나눠 줍니다.
   const startup = useStartup();
+  // 프라이데이가 사용자를 부르는 이름. 첫 화면에서 정하고, 뒤에 설정 창의 시스템 탭에서 바꿉니다.
+  const profile = useUserProfile();
   const [activeStep, setActiveStep] = useState<SetupStep>(SETUP_STEPS[0]);
   const [isModelsWindowOpen, setIsModelsWindowOpen] = useState(false);
   const idPrefix = useId();
@@ -103,6 +107,9 @@ export function FirstRunScreen({ initialStatus, onDone }: FirstRunScreenProps): 
         <h1 id={titleId} className={styles.title}>
           {labels.title}
         </h1>
+        <div className={styles.callName}>
+          <CallNameRow view={profile} />
+        </div>
         <div className={styles.tabs} role="tablist" aria-label={labels.stepsLabel}>
           {SETUP_STEPS.map((step, index) => (
             <button

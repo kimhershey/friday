@@ -78,14 +78,16 @@ class WindowPlacesView(_Schema):
 
 class WindowShape(_Schema):
     """
-    판마다 따로 띄운 창의 모양(UX-02): 접었는지와 끌어서 바꾼 크기.
+    판마다 따로 띄운 창의 모양(UX-02): 접었는지, 넓혀 보는지와 끌어서 바꾼 크기.
 
     @param is_folded: 제목 줄만 남기고 접었는지
+    @param is_expanded: 넓혀 보는지(대화 판). 다시 켜도 넓혀 둔 채로 뜹니다.
     @param width: 바꾼 너비(CSS 화소). 바꾼 적이 없으면 None이고 처음 너비로 뜹니다.
     @param height: 바꾼 높이(CSS 화소). 바꾼 적이 없으면 None이고 내용에 맞춘 높이로 뜹니다.
     """
 
     is_folded: StrictBool = False
+    is_expanded: StrictBool = False
     width: WindowLength | None = None
     height: WindowLength | None = None
 

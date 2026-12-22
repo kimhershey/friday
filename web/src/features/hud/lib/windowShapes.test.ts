@@ -38,8 +38,18 @@ describe("parseWindowShape", () => {
   it("reads the fold and the size", () => {
     expect(parseWindowShape({ is_folded: true, width: 400, height: 300 })).toEqual({
       isFolded: true,
+      isExpanded: false,
       size: { width: 400, height: 300 },
     });
+  });
+
+  it("reads whether the window is expanded", () => {
+    expect(parseWindowShape({ is_expanded: true })).toEqual({
+      isFolded: false,
+      isExpanded: true,
+      size: null,
+    });
+    expect(parseWindowShape({ is_expanded: "yes" })).toBeNull();
   });
 
   it("fills the items left out with the first shape", () => {
@@ -75,8 +85,8 @@ describe("parseWindowShapes", () => {
     };
 
     expect(parseWindowShapes(raw)).toEqual({
-      chat: { isFolded: false, size: { width: 500, height: 400 } },
-      system: { isFolded: true, size: null },
+      chat: { isFolded: false, isExpanded: false, size: { width: 500, height: 400 } },
+      system: { isFolded: true, isExpanded: false, size: null },
     });
   });
 
@@ -89,13 +99,16 @@ describe("parseWindowShapes", () => {
 
 describe("toShapeBody", () => {
   it("writes the shape in the backend's item names", () => {
-    expect(toShapeBody({ isFolded: true, size: { width: 400, height: 300 } })).toEqual({
+    const shape = { isFolded: true, isExpanded: true, size: { width: 400, height: 300 } };
+    expect(toShapeBody(shape)).toEqual({
       is_folded: true,
+      is_expanded: true,
       width: 400,
       height: 300,
     });
     expect(toShapeBody(DEFAULT_WINDOW_SHAPE)).toEqual({
       is_folded: false,
+      is_expanded: false,
       width: null,
       height: null,
     });
@@ -103,13 +116,19 @@ describe("toShapeBody", () => {
 });
 
 describe("withShape", () => {
-  const folded = { isFolded: true, size: null };
+  const folded = { isFolded: true, isExpanded: false, size: null };
 
   it("adds or replaces the shape of one window", () => {
-    const sized = { isFolded: false, size: { width: 400, height: 300 } };
+    const sized = { isFolded: false, isExpanded: false, size: { width: 400, height: 300 } };
 
     expect(withShape({ chat: folded }, "system", sized)).toEqual({ chat: folded, system: sized });
     expect(withShape({ chat: folded }, "chat", sized)).toEqual({ chat: sized });
+  });
+
+  it("keeps a window that is only expanded", () => {
+    const expanded = { isFolded: false, isExpanded: true, size: null };
+
+    expect(withShape({}, "chat", expanded)).toEqual({ chat: expanded });
   });
 
   it("drops a window that went back to the first shape", () => {

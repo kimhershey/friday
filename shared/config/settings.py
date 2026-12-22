@@ -131,6 +131,9 @@ class LoggingSettings(FridaySettings):
     dir: Path = Path("var/logs")
     max_bytes: Annotated[int, Field(ge=1024)] = 10 * 1024 * 1024
     backup_count: Annotated[int, Field(ge=0)] = 5
+    # 음성을 살필 때만 켭니다. 켜면 호출어를 가릴 때 받아 적은 글과 소리 내어 읽은 문장을 로그에 그대로 남깁니다.
+    # 꺼 두면(기본) 글자 수와 걸린 시간만 남깁니다.
+    speech_text: bool = False
 
     @field_validator("level")
     @classmethod

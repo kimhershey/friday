@@ -8,7 +8,7 @@
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -82,6 +82,7 @@ class UnattendedTurnService:
     @param memory: 기억 서비스. 기억한 사실을 입력에 붙입니다.
     @param tools: 도구 게이트웨이. 없으면 도구 없이 답만 만듭니다.
     @param timezone: 사용자가 있는 곳의 시간대 이름
+    @param call_name: 프라이데이가 사용자를 부르는 이름을 읽는 함수. 넘기지 않으면 이름 없이 말합니다.
     @param now: 지금 시각(UTC)을 주는 함수. 테스트에서 바꿉니다.
     """
 
@@ -92,8 +93,10 @@ class UnattendedTurnService:
         memory: MemoryService,
         tools: ToolGatewayService | None,
         timezone: str,
+        call_name: Callable[[], Awaitable[str | None]] | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._call_name = call_name
         self._slot_runtime = slot_runtime
         self._memory = memory
         self._tools = tools
@@ -136,6 +139,7 @@ class UnattendedTurnService:
             # 결과는 소리 내어 읽어 주므로 말로 답하는 형식을 씁니다.
             channel=InputChannel.VOICE,
             pc_mode=OPERATING_MODE_LABELS[self._slot_runtime.operating_mode],
+            user_name=await self._call_name() if self._call_name is not None else None,
         )
         turn_input = TurnInput(
             text=command,

@@ -248,7 +248,7 @@ async def test_spoken_question_comes_back_as_speech(pc: _Pc, db_engine: AsyncEng
     assert len(pc.speaker.played_audio()) == sum(map(len, sentences)) * BYTES_PER_CHARACTER
     assert await pc.messages(conversation_id) == [
         ("user", "지금 몇 시야?", "voice", False),
-        ("assistant", "지금은 **세 시**예요. 회의는 네 시에 있어요.", "model", False),
+        ("assistant", "지금은 세 시예요. 회의는 네 시에 있어요.", "model", False),
     ]
 
     # 후속 대기가 지나면 대기로 돌아갑니다.

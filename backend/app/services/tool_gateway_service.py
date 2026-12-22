@@ -88,6 +88,11 @@ _UNAPPROVED_TEXTS: dict[ApprovalStatus, str] = {
     ),
     ApprovalStatus.CANCELLED: "승인을 받기 전에 취소되어 수행하지 않았습니다.",
 }
+# 승인을 받지 못했을 때 사용자에게 그대로 하는 답. 이 답으로 턴을 끝내 다시 묻거나 다시 부르지 않게 합니다.
+_UNAPPROVED_ANSWERS: dict[ApprovalStatus, str] = {
+    ApprovalStatus.DENIED: "거부하셔서 하지 않았습니다.",
+    ApprovalStatus.TIMED_OUT: "승인 대답이 없어 하지 않았습니다. 필요하시면 다시 말씀해 주십시오.",
+}
 _INTERRUPTED = "수행하기 전에 사용자가 끼어들어 수행하지 않았습니다."
 _EXECUTION_TIMED_OUT = "시간 제한({seconds:g}초)을 넘겨 그만뒀습니다. 끝났는지는 알 수 없습니다."
 _EXECUTION_CRASHED = "도구를 실행하다 예상하지 못한 오류가 났습니다."
@@ -401,7 +406,13 @@ class ToolGatewayService:
             approval = await self._wait_for_approval(attempt, draft)
             if not approval.is_approved:
                 attempt.outcome = _UNAPPROVED_OUTCOMES[approval.status]
-                return _error(_UNAPPROVED_TEXTS[approval.status])
+                # 거부했거나 대답이 없었으면 정해 둔 말로 턴을 끝냅니다. 모델에 맡기면 작은 모델이 같은 도구를
+                # 다시 부르거나 "지울까요?" 하고 글로 다시 물었습니다.
+                return ToolResult(
+                    text=_UNAPPROVED_TEXTS[approval.status],
+                    is_error=True,
+                    final_answer=_UNAPPROVED_ANSWERS.get(approval.status),
+                )
 
         # 6. 음성 턴은 먼저 말로 답하고, 그 말을 다 들려준 뒤에 수행합니다(VR-21).
         dialog = attempt.state.dialog

@@ -42,6 +42,33 @@ from shared.config.settings import BrowserSettings
 
 logger = logging.getLogger(__name__)
 
+# Chrome 창의 상태(개발자 도구 프로토콜의 Browser.setWindowBounds가 받는 값).
+_WINDOW_MINIMIZED = "minimized"
+_WINDOW_NORMAL = "normal"
+
+
+async def _set_window_state(page: Page, state: str) -> None:
+    """
+    페이지가 든 Chrome 창을 내리거나 폅니다. 하지 못해도 검색은 이미 끝났으므로 넘어갑니다.
+
+    @param page: 창을 가리키는 데 쓸 페이지
+    @param state: 창의 상태(`_WINDOW_MINIMIZED`, `_WINDOW_NORMAL`)
+    """
+    try:
+        session = await page.context.new_cdp_session(page)
+        try:
+            window = await session.send("Browser.getWindowForTarget")
+            bounds = {"windowState": state}
+            await session.send(
+                "Browser.setWindowBounds", {"windowId": window["windowId"], "bounds": bounds}
+            )
+        finally:
+            await session.detach()
+    except PlaywrightError as error:
+        # 창 없이 도는 시험용 브라우저는 창의 상태를 바꾸지 못합니다.
+        logger.info("Chrome 창의 상태를 %s(으)로 바꾸지 못했습니다: %s", state, error)
+
+
 SIGN_IN_OPEN = (
     "로그인 창이 열려 있어 프라이데이가 브라우저를 조작하지 못합니다. "
     "로그인을 마치고 그 Chrome 창을 닫으면 다시 조작할 수 있습니다."
@@ -345,6 +372,9 @@ class PlaywrightOperatedBrowser:
                 raise WebBrowserError(TIMED_OUT) from error
             except PlaywrightError as error:
                 raise refusal_of(self._proxy, self._visited) or translate_error(error) from error
+            # 검색 탭이 앞에 남아 있으면 연 페이지가 뒤쪽 탭에 가려집니다. 연 탭을 앞에 둡니다.
+            with contextlib.suppress(PlaywrightError):
+                await page.bring_to_front()
             return await self._view(page)
 
     async def _search_tab(self) -> Page:
@@ -365,7 +395,7 @@ class PlaywrightOperatedBrowser:
 
     async def load_aside(self, url: str) -> LoadedPage:
         """
-        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 검색 탭은 연 채로 앞에 둡니다.
+        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 창을 앞으로 가져오지는 않습니다.
 
         @param url: 열 주소
         @returns: 읽은 페이지
@@ -387,20 +417,37 @@ class PlaywrightOperatedBrowser:
                 if refusal is not None:
                     raise refusal
                 await settle(page)
-                # 사람 확인 화면이 떴을 때 사용자가 바로 볼 수 있게 검색 탭을 앞에 둡니다.
-                await page.bring_to_front()
                 return await read_loaded_page(page)
             except PlaywrightError as error:
                 raise translate_error(error) from error
 
-    async def show_operated(self) -> None:
-        """조작하던 탭이 있으면 다시 앞에 보입니다. 없으면 검색 탭을 그대로 둡니다."""
+    async def put_aside(self) -> None:
+        """
+        검색을 마친 창을 비켜 둡니다(2026-12-22 사용자 결정: 검색이 끝나면 내려 둠).
+
+        조작하던 탭이 있으면 사용자가 보던 것이므로 그 탭을 다시 앞에 보이고 창은 그대로 둡니다.
+        검색 탭뿐이면 창을 작업 표시줄로 내려, 하던 일을 가리지 않게 합니다.
+        """
         async with self._busy:
             page = self._page
-            if page is None or page.is_closed():
+            if page is not None and not page.is_closed():
+                with contextlib.suppress(PlaywrightError):
+                    await page.bring_to_front()
                 return
+            search = self._search_page
+            if search is None or search.is_closed():
+                return
+            await _set_window_state(search, _WINDOW_MINIMIZED)
+
+    async def show_check(self) -> None:
+        """사람 확인 화면이 뜬 검색 탭을 사용자가 바로 볼 수 있게, 내려 둔 창을 펴고 그 탭을 앞에 둡니다."""
+        async with self._busy:
+            search = self._search_page
+            if search is None or search.is_closed():
+                return
+            await _set_window_state(search, _WINDOW_NORMAL)
             with contextlib.suppress(PlaywrightError):
-                await page.bring_to_front()
+                await search.bring_to_front()
 
     def _sign_in_is_open(self) -> bool:
         return self._sign_in is not None and self._sign_in.returncode is None

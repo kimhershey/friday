@@ -21,9 +21,13 @@ export const WINDOW_SIZE_MIN = 120;
 export const WINDOW_SIZE_MAX = 8_000;
 
 /** 접지도 크기를 바꾸지도 않은 처음 모양. */
-export const DEFAULT_WINDOW_SHAPE: WindowShape = { isFolded: false, size: null };
+export const DEFAULT_WINDOW_SHAPE: WindowShape = {
+  isFolded: false,
+  isExpanded: false,
+  size: null,
+};
 
-const KNOWN_ITEMS: readonly string[] = ["is_folded", "width", "height"];
+const KNOWN_ITEMS: readonly string[] = ["is_folded", "is_expanded", "width", "height"];
 
 /**
  * 값이 모양을 기억하는 창의 이름(백엔드의 이름)인지 확인합니다.
@@ -63,16 +67,17 @@ export function parseWindowShape(data: unknown): WindowShape | null {
     return null;
   }
   const isFolded = record.is_folded ?? false;
+  const isExpanded = record.is_expanded ?? false;
   const width = record.width ?? null;
   const height = record.height ?? null;
-  if (typeof isFolded !== "boolean") {
+  if (typeof isFolded !== "boolean" || typeof isExpanded !== "boolean") {
     return null;
   }
   if ((width !== null && !isWindowLength(width)) || (height !== null && !isWindowLength(height))) {
     return null;
   }
   const size = width !== null && height !== null ? { width, height } : null;
-  return { isFolded, size };
+  return { isFolded, isExpanded, size };
 }
 
 /**
@@ -107,7 +112,7 @@ export function parseWindowShapes(data: unknown): WindowShapesMap | null {
  * @returns {boolean} 처음 모양이면 true
  */
 export function isDefaultShape(shape: WindowShape): boolean {
-  return !shape.isFolded && shape.size === null;
+  return !shape.isFolded && !shape.isExpanded && shape.size === null;
 }
 
 /**
@@ -135,6 +140,7 @@ export function withShape(
 export function toShapeBody(shape: WindowShape): Record<string, unknown> {
   return {
     is_folded: shape.isFolded,
+    is_expanded: shape.isExpanded,
     width: shape.size?.width ?? null,
     height: shape.size?.height ?? null,
   };

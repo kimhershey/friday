@@ -4,7 +4,9 @@
  * @module features/hud/lib/hostedPanels
  *
  * 처음 자리는 한 화면에 그리던 때의 자리(시안 Shell)와 같습니다. 왼쪽에는 시스템 판, 최근 수행 판, 대화 판이
- * 위에서 아래로, 오른쪽에는 단추 줄, 알림과 승인, 메뉴와 기능 창이 위에서 아래로 쌓입니다.
+ * 위에서 아래로, 오른쪽에는 단추 줄, 메뉴와 기능 창, 알림과 승인이 위에서 아래로 쌓입니다.
+ * 알림과 승인을 메뉴 아래에 두는 까닭: 위에 두면 알람 카드가 뜨는 순간 열려 있던 메뉴가 아래로 밀려,
+ * 누르려던 단추 대신 다른 단추가 눌립니다. 아래에 두면 알림이 떠도 메뉴와 기능 창은 움직이지 않습니다.
  * 쌓음에 든 창은 창을 띄운 쪽(호스트 에이전트)이 서로 가리지 않게 차례로 놓습니다.
  * 보조 모니터의 작업 판과 활동 기록 판은 보조 모니터에서 재어, 작업 판은 왼쪽 위에, 활동 기록 판은 오른쪽 위에 놓습니다.
  */
@@ -56,8 +58,8 @@ export const PANEL_HOMES: Readonly<Record<PanelId, HostHome>> = {
   recent: { align: "left", x: EDGE, y: TOP, stack: "left", order: 1 },
   chat: { align: "left", x: EDGE, y: TOP, stack: "left", order: 2 },
   dock: { align: "right", x: EDGE, y: EDGE, stack: "right", order: 0 },
-  notices: { align: "right", x: EDGE, y: TOP, stack: "right", order: 1 },
-  float: { align: "right", x: EDGE, y: TOP, stack: "right", order: 2 },
+  float: { align: "right", x: EDGE, y: TOP, stack: "right", order: 1 },
+  notices: { align: "right", x: EDGE, y: TOP, stack: "right", order: 2 },
   setup: { align: "left", x: 0, y: 0, stack: null, order: 0 },
   side_jobs: { align: "left", x: EDGE, y: TOP, stack: null, order: 0 },
   side_activity: { align: "right", x: EDGE, y: TOP, stack: null, order: 0 },

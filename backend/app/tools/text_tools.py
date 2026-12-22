@@ -28,6 +28,7 @@ from shared.protocol.host_control import (
     COMMAND_CLIPBOARD_READ,
     COMMAND_CLIPBOARD_WRITE,
     COMMAND_TEXT_TYPE,
+    TEXT_TYPE_APP_NAME_MAX,
     TEXT_TYPE_MAX_CHARACTERS,
     ClipboardReadArguments,
     ClipboardReadData,
@@ -73,6 +74,36 @@ def _text_of(arguments: dict[str, Any], limit: int) -> str:
     return text
 
 
+def _program_of(arguments: dict[str, Any]) -> tuple[str | None, bool]:
+    """
+    글을 적을 프로그램의 이름과, 그 이름이 사용자의 말에서 짐작한 것인지를 읽습니다.
+
+    @returns: (프로그램의 이름 또는 None, 짐작인지)
+    """
+    program = str(arguments.get("program") or "").strip()
+    if not program:
+        return None, False
+    return program[:TEXT_TYPE_APP_NAME_MAX], arguments.get(_GUESS_KEY) is True
+
+
+def _with_guessed_program(arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
+    """
+    모델이 program을 비웠으면 사용자의 말("메모장에 ○○라고 적어 줘")에서 프로그램의 이름을 짐작해 둡니다.
+
+    짐작은 틀릴 수 있어("검색창에 써 줘") 따로 표시해 넘깁니다. 호스트 에이전트는 짐작한 이름의 창이 있을 때만
+    그 창에 적고, 없으면 지금 쓰는 창에 적습니다.
+    """
+    if arguments.get("program"):
+        return arguments
+    found = _PROGRAM_IN_REQUEST.search(request_text)
+    if found is None:
+        return arguments
+    name = found.group(1)
+    if name in _NOT_PROGRAMS:
+        return arguments
+    return {**arguments, "program": name, _GUESS_KEY: True}
+
+
 class _TextTool(Tool):
     """받아 적기와 클립보드 도구의 공통 부분."""
 
@@ -103,6 +134,38 @@ class _TextTool(Tool):
         except HostControlError as error:
             raise ToolError(_HOST_FAILED.format(action=action, detail=error.detail)) from error
 
+
+# program이 사용자의 말에서 짐작한 이름임을 알리는 인자. 모델이 아니라 `fit_to_request`가 채웁니다.
+_GUESS_KEY = "program_is_guess"
+# "메모장에 안녕이라고 적어 줘"처럼 적을 곳을 말한 요청에서 그 곳의 이름을 꺼냅니다.
+_PROGRAM_IN_REQUEST = re.compile(
+    r"([가-힣A-Za-z0-9+#.]{2,20}?)에(?:다가|다)?\s+.*?(?:적어|써|쓰|작성|입력|쳐)"
+)
+# 프로그램의 이름이 아닌, 자리를 가리키는 말.
+_NOT_PROGRAMS = frozenset(
+    {
+        "여기",
+        "거기",
+        "저기",
+        "아래",
+        "위",
+        "다음",
+        "줄",
+        "새 줄",
+        "칸",
+        "곳",
+        "자리",
+        "커서",
+        "화면",
+        "창",
+        "뒤",
+        "앞",
+        "끝",
+        "옆",
+    }
+)
+# 어느 창에 적었는지 사용자에게 알리게 하는 글.
+_SAY_WHERE = "어느 창에 적었는지 사용자에게 그대로 알려 주세요."
 
 # "메모장 열고 써", "켜서 적어"처럼 프로그램을 연 다음에 적으라는 말.
 _OPEN_THEN = re.compile(r"(?:열고|열어서|켜고|켜서|실행하고|실행해서|띄우고|띄워서)")
@@ -151,7 +214,9 @@ class TypeTextTool(_TextTool):
                 "글을 적을 때도 화면 조작(operate_screen) 대신 이 도구를 씁니다. 사용자가 말한 글을 "
                 "그대로 넣고, 덧붙이거나 "
                 "고치지 않습니다. 줄을 바꾸려면 글에 줄바꿈을 넣고, 여러 줄은 한 번에 적습니다. 보내기나 확인 키(Enter)는 "
-                "누르지 않으므로, 메시지를 보내거나 명령을 실행하는 데는 쓸 수 없습니다."
+                "누르지 않으므로, 메시지를 보내거나 명령을 실행하는 데는 쓸 수 없습니다. 사용자가 '메모장에'처럼 "
+                "어느 프로그램에 적을지 말했으면 program에 그 이름을 넣습니다. 결과가 알려 주는, 글을 받은 창의 "
+                "이름을 사용자에게 그대로 말합니다."
             ),
             parameters={
                 "type": "object",
@@ -161,6 +226,19 @@ class TypeTextTool(_TextTool):
                         "description": "적을 글. 사용자가 말한 그대로.",
                         "minLength": 1,
                         "maxLength": TEXT_TYPE_MAX_CHARACTERS,
+                    },
+                    "program": {
+                        "type": "string",
+                        "description": (
+                            "글을 적을 프로그램의 이름. 사용자가 말한 그대로(예: 메모장). 그 프로그램의 창을 앞으로 "
+                            "가져와 적습니다. 비우면 지금 쓰는 창에 적습니다."
+                        ),
+                        "minLength": 1,
+                        "maxLength": TEXT_TYPE_APP_NAME_MAX,
+                    },
+                    _GUESS_KEY: {
+                        "type": "boolean",
+                        "description": "프라이데이가 채우는 값입니다. 적지 않습니다.",
                     },
                 },
                 "required": ["text"],
@@ -184,6 +262,7 @@ class TypeTextTool(_TextTool):
         text = arguments.get("text")
         if not isinstance(text, str) or not text.strip():
             return arguments
+        arguments = _with_guessed_program(arguments, request_text)
         wanted = _new_line_texts(request_text)
         if not wanted:
             return arguments
@@ -217,9 +296,9 @@ class TypeTextTool(_TextTool):
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
         """호스트 에이전트에 글을 적게 하고, 어느 창에 얼마나 적었는지 돌려줍니다."""
         text = _text_of(arguments, TEXT_TYPE_MAX_CHARACTERS)
-        result = await self._ask(
-            COMMAND_TEXT_TYPE, TextTypeArguments(text=text), TextTypeData, action="글을 적지"
-        )
+        program, is_guessed = _program_of(arguments)
+        request = TextTypeArguments(text=text, app_name=program, app_name_guessed=is_guessed)
+        result = await self._ask(COMMAND_TEXT_TYPE, request, TextTypeData, action="글을 적지")
         where = "지금 쓰는 창"
         if result.window_title:
             where = f'"{result.window_title}" 창'
@@ -232,9 +311,14 @@ class TypeTextTool(_TextTool):
         if result.rect is not None:
             name = result.window_title or result.app_name or where
             operated = OperatedWindow(name=name, rect=result.rect)
+        # 활동 기록에도 어느 창에 적었는지 남겨, 말과 한 일을 견줄 수 있게 합니다.
+        received = result.app_name or result.window_title
+        summary = f"{result.typed_characters}자"
+        if received:
+            summary = f"{received} · {summary}"
         return ToolOutput(
-            text=f"{where}에 {amount}를 적었습니다. {_NO_ENTER}",
-            summary=f"{result.typed_characters}자",
+            text=f"{where}에 {amount}를 적었습니다. {_SAY_WHERE} {_NO_ENTER}",
+            summary=summary,
             operated=operated,
         )
 

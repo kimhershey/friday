@@ -107,7 +107,7 @@ class SearchWindow(Protocol):
 
     async def load_aside(self, url: str) -> LoadedPage:
         """
-        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 검색 탭은 연 채로 앞에 둡니다.
+        창의 검색 탭에서 주소를 열고 본문과 링크를 읽습니다. 창을 앞으로 가져오지는 않습니다.
 
         @param url: 열 주소
         @returns: 읽은 페이지
@@ -116,8 +116,12 @@ class SearchWindow(Protocol):
         """
         ...
 
-    async def show_operated(self) -> None:
-        """조작하던 탭이 있으면 다시 앞에 보입니다. 없으면 검색 탭을 그대로 둡니다."""
+    async def put_aside(self) -> None:
+        """검색을 마친 창을 비켜 둡니다. 조작하던 탭이 있으면 그 탭을 다시 앞에 보이고, 없으면 창을 내려 둡니다."""
+        ...
+
+    async def show_check(self) -> None:
+        """사람 확인 화면이 뜬 검색 탭을 사용자가 볼 수 있게, 내려 둔 창을 펴고 그 탭을 앞에 둡니다."""
         ...
 
 

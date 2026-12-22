@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from playwright.async_api import Page
 
 from backend.app.adapters.guarded_http_proxy import GuardedHttpProxy
 from backend.app.adapters.playwright_operated_browser import PlaywrightOperatedBrowser
@@ -344,9 +345,41 @@ async def test_search_results_are_read_in_a_tab_of_their_own(
     ]
     assert "낮 최고 3도" in results.links[0].context
     # 조작하던 탭은 그대로입니다. 검색 탭이 조작하는 탭이 되지 않습니다.
-    await browser.show_operated()
+    await browser.put_aside()
     view = await browser.look()
     assert (view.url, view.title) == (opened.url, "시험 가게")
+
+
+async def test_a_site_opened_after_a_search_comes_in_front_of_the_search_tab(
+    browser: PlaywrightOperatedBrowser, server: _Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 검색 탭이 앞에 있을 때 사이트를 열면, 연 탭을 앞으로 가져와 뒤에 가려지지 않게 합니다.
+    # 창 없이 도는 브라우저는 어느 탭이 앞인지 알려 주지 않아, 앞으로 가져오라고 한 탭을 적어 둡니다.
+    fronted: list[str] = []
+    bring_to_front = Page.bring_to_front
+
+    async def _noting(page: Page) -> None:
+        fronted.append(page.url)
+        await bring_to_front(page)
+
+    monkeypatch.setattr(Page, "bring_to_front", _noting)
+    await browser.load_aside(server.url("/results"))
+    await browser.show_check()
+
+    await browser.open(server.url("/"))
+
+    assert fronted == [server.url("/results"), server.url("/")]
+
+
+async def test_putting_the_window_aside_with_only_the_search_tab_does_not_fail(
+    browser: PlaywrightOperatedBrowser, server: _Server
+) -> None:
+    await browser.load_aside(server.url("/results"))
+
+    # 창 없이 도는 시험용 브라우저는 창을 내리지 못해도 조용히 넘어갑니다. 다음 검색도 그대로 됩니다.
+    await browser.put_aside()
+
+    assert (await browser.load_aside(server.url("/results"))).title == "검색 결과"
 
 
 async def test_the_search_tab_is_reused_and_never_becomes_the_operated_tab(

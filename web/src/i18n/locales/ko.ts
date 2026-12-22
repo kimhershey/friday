@@ -1017,6 +1017,18 @@ export const ko = {
       },
       engines: "추론 엔진과 모델 설정",
       enginesValue: "환경변수로 정함 · 보기만 가능",
+      callName: {
+        label: "부르는 이름",
+        hint: "프라이데이가 이 이름으로 부릅니다. 비워 두면 이름 없이 말합니다.",
+        placeholder: "예: 태훈 님",
+        save: "저장",
+        notices: {
+          request_failed: "웹 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요.",
+          backend_unreachable: "백엔드에 닿지 못했습니다. 백엔드가 켜져 있는지 확인해 주세요.",
+          validation_failed: "이름이 너무 깁니다. 20자 안으로 적어 주세요.",
+          fallback: "부르는 이름을 바꾸지 못했습니다.",
+        },
+      },
       memoryLimit: {
         label: "기억 최대 개수",
         hint: "지금 {total}건이 저장되어 있습니다. 넘으면 오래된 기억부터 지웁니다.",
@@ -1527,6 +1539,10 @@ export const ko = {
     approve: "승인",
     deny: "거부",
     more: "기다리는 요청이 {count}건 더 있습니다.",
+    inline: {
+      label: "대화 판의 승인 요청",
+      hint: "승인해야 수행합니다. 대답이 없으면 취소합니다.",
+    },
     window: {
       tabsLabel: "승인과 권한 창의 탭",
       tabs: {

@@ -59,7 +59,7 @@ class _Recognizer:
 class _Rig:
     """감지기와 가짜 인식기를 한데 묶은 시험대."""
 
-    def __init__(self, *answers: str) -> None:
+    def __init__(self, *answers: str, logs_text: bool = False) -> None:
         self.recognizer = _Recognizer(*answers)
         self.detector = TranscribingWakeWordDetector(
             sample_rate=SAMPLE_RATE,
@@ -67,6 +67,7 @@ class _Rig:
             recognizer=self.recognizer,
             phrase=WakePhrase(),
             rules=_RULES,
+            logs_text=logs_text,
         )
 
     def hear(self, *frames: bytes) -> list[WakeHit | None]:
@@ -404,3 +405,39 @@ def test_a_failing_recognition_turns_readiness_to_failed(rig: _RigMaker) -> None
     bench.wait_for_recognizer()
 
     _wait_for(bench.detector, WakeReadiness.FAILED)
+
+
+def _judge(bench: _Rig) -> None:
+    """말 한 번을 들려주고 인식이 끝나 가릴 때까지 돌립니다."""
+    bench.hold_recognizer()
+    bench.hear(SILENCE_FRAME, *_speech(12))
+    bench.wait_for_recognizer()
+    bench.hear(*_speech(1))
+
+
+def test_the_judgement_is_logged_without_the_words(
+    rig: _RigMaker, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="agent.wake.transcribing_wake_detector")
+
+    _judge(rig("프라이데이, 불 꺼 줘"))
+    _judge(rig("오늘 저녁 뭐 먹지"))
+
+    # 호출어로 보았는지와 글자 수만 남기고, 들린 말은 남기지 않습니다.
+    assert "들린 말을 호출어로 보았습니다" in caplog.text
+    assert "들린 말을 호출어로 보지 않았습니다" in caplog.text
+    assert "받아 적은 글 12자" in caplog.text
+    assert "불 꺼 줘" not in caplog.text
+    assert "저녁" not in caplog.text
+
+
+def test_the_words_are_logged_only_while_the_debug_setting_is_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="agent.wake.transcribing_wake_detector")
+    bench = _Rig("오늘 저녁 뭐 먹지", logs_text=True)
+
+    _judge(bench)
+    bench.detector.close()
+
+    assert "받아 적은 글: '오늘 저녁 뭐 먹지'" in caplog.text

@@ -10,6 +10,8 @@ import type { FrameSize } from "@/common/lib/frameResize";
 export type WindowShape = {
   /** 제목 줄만 남기고 접었는지 */
   isFolded: boolean;
+  /** 넓혀 보는지(대화 판). 다시 켜도 넓혀 둔 채로 뜹니다. */
+  isExpanded: boolean;
   /** 끌어서 바꾼 크기(CSS 화소). 바꾼 적이 없으면 null */
   size: FrameSize | null;
 };
@@ -29,4 +31,6 @@ export type HostedShapes = {
   setFolded: (name: string, isFolded: boolean) => void;
   /** 끌어서 바꾼 크기를 기억합니다. */
   resize: (name: string, size: FrameSize) => void;
+  /** 창을 넓혀 보거나 처음 크기로 되돌립니다. */
+  setExpanded: (name: string, isExpanded: boolean) => void;
 };

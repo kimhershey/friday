@@ -70,9 +70,11 @@ _AMBIGUOUS = (
 )
 _NOT_INSTALLED = (
     '설치된 프로그램에서 "{name}"을 찾지 못했습니다. 줄임말이나 별명이면 정식 이름으로(영어로 설치된 '
-    "프로그램은 영어 이름으로) open_program을 한 번 더 부르고, 그래도 없으면 list_programs로 설치된 이름을 "
-    "확인하세요."
+    "프로그램은 영어 이름으로) open_program을 한 번 더 부르세요. 그래도 없으면 사용자에게 "
+    '"{name}"을 찾지 못해 열지 못했다고 먼저 말한 뒤, 설치된 프로그램의 목록을 볼지 물으세요.'
 )
+# "메모장 하나 더 열어 줘", "새 창으로 열어 줘"처럼 이미 떠 있어도 새로 열라는 말.
+_ONE_MORE_WINDOW = re.compile(r"하나\s*더|한\s*개\s*더|새\s*창|새로\s*(?:열|띄|켜|실행)|또\s*하나")
 _NOT_RUNNING = (
     '실행 중인 프로그램에서 "{name}"을 찾지 못했습니다. 창이 떠 있는 프로그램만 찾습니다.'
 )
@@ -289,6 +291,13 @@ def _unsettled(name: str, result: AppActionData, *, not_found: str) -> ToolOutpu
     return None
 
 
+# 실행 중인 프로그램 목록의 첫 줄. 작은 모델이 실행 파일의 이름까지 모두 읽어 답이 길어지는 일을 막습니다.
+_SAY_WINDOWS_BRIEFLY = (
+    "[답하는 법] 사용자에게는 따옴표 안의 창 제목이나 프로그램의 흔한 이름으로 말하고, .exe로 끝나는 실행 파일 "
+    "이름과 경로는 읽지 마세요. 다섯 개가 넘으면 앞의 다섯 개만 말하고 나머지는 '그 밖에 몇 개'라고 하세요."
+)
+
+
 def _running_line(index: int, app: RunningApp) -> str:
     """실행 중인 프로그램 하나를 적습니다. 창이 여럿이면 창마다의 제목을 아래에 붙입니다."""
     front = " (지금 쓰는 창)" if app.is_foreground else ""
@@ -369,7 +378,9 @@ class ListProgramsTool(_AppTool):
         if not running.apps:
             return ToolOutput(text="창이 떠 있는 프로그램이 없습니다.", summary="0개")
         lines = [_running_line(index, app) for index, app in enumerate(running.apps, start=1)]
-        text = "[실행 중인 프로그램] (앞에 있는 것부터)\n" + "\n".join(lines)
+        text = f"{_SAY_WINDOWS_BRIEFLY}\n[실행 중인 프로그램] (앞에 있는 것부터)\n" + "\n".join(
+            lines
+        )
         return ToolOutput(text=text, summary=f"{len(running.apps)}개")
 
 
@@ -378,31 +389,50 @@ class OpenProgramTool(_AppTool):
 
     def __init__(self, *, host: HostControlService) -> None:
         description = (
-            "설치된 프로그램을 이름으로 실행합니다. 파일을 여는 데는 open_path를, 웹 사이트를 여는 데는 "
-            "browser_open을 씁니다."
+            "설치된 프로그램을 이름으로 실행합니다. 이미 떠 있으면 새로 열지 않고 그 창을 맨 앞으로 가져옵니다. "
+            "파일을 여는 데는 open_path를, 웹 사이트를 여는 데는 browser_open을 씁니다."
         )
+        new_window = {
+            "type": "boolean",
+            "description": "이미 떠 있어도 창을 하나 더 열려면 true. '하나 더', '새 창'이라고 했을 때만 씁니다.",
+        }
         spec = _spec(
             "open_program",
             "프로그램 실행",
             description,
-            {"name": _name_parameter()},
+            {"name": _name_parameter(), "new_window": new_window},
             ["name"],
             PermissionGrade.LIGHT,
         )
         super().__init__(host=host, spec=spec)
 
+    def fit_to_request(self, arguments: dict[str, Any], request_text: str) -> dict[str, Any]:
+        """사용자가 "하나 더", "새 창"이라고 했으면 이미 떠 있어도 새로 열게 표시합니다."""
+        if arguments.get("new_window") is True:
+            return arguments
+        if _ONE_MORE_WINDOW.search(request_text) is None:
+            return arguments
+        return {**arguments, "new_window": True}
+
     async def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolOutput:
         """호스트 에이전트에 실행하게 합니다."""
         name = str(arguments["name"])
+        wants_new = arguments.get("new_window") is True
         result = await self._ask(
             COMMAND_APPS_LAUNCH,
-            AppNameArguments(name=name),
+            AppNameArguments(name=name, reuses_running=not wants_new),
             AppActionData,
             action="프로그램을 실행하지",
         )
         unsettled = _unsettled(name, result, not_found=_NOT_INSTALLED)
         if unsettled is not None:
             return unsettled
+        # 이미 떠 있던 창을 앞으로 가져오기만 했으면 그렇게 알립니다.
+        if result.was_running:
+            window = f' "{result.window_title}" 창' if result.window_title else " 창"
+            # 실행 파일 이름(chrome.exe)이 아니라 사용자가 말한 이름으로 알립니다.
+            text = f"{name}은(는) 이미 떠 있어 새로 열지 않고{window}을 맨 앞으로 가져왔습니다."
+            return ToolOutput(text=text, summary=f"{name} · 이미 떠 있음")
         # 창이 맨 앞에 뜬 것까지 확인했으면 알립니다. 이어서 글을 적거나 화면을 다룰 창이 그 창입니다.
         if result.window_title:
             text = f'실행했습니다: {result.name}. "{result.window_title}" 창이 맨 앞에 있습니다.'

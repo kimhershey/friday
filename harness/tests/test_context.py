@@ -56,7 +56,7 @@ def test_situation_block_matches_design_example() -> None:
     )
 
     assert format_situation(situation) == (
-        "시각: 2026-11-26 목요일 21:14 (Asia/Seoul)\n"
+        "시각: 2026-11-26 목요일 21:14 = 오후 9시 14분 (Asia/Seoul)\n"
         "입력: 음성\n"
         "PC: 일반 모드, 활성 창 Chrome\n"
         "진행 중: 작업 1건, 오늘 남은 알람 없음"
@@ -311,3 +311,15 @@ def test_heavy_previous_turn_stays_with_its_results_shrunk() -> None:
     assert context.shrunk_results == 3
     assert context.dropped_messages == 0
     assert context.usage.recent <= make_spec().context.recent
+
+
+def test_situation_names_the_user_only_when_a_name_is_set() -> None:
+    now = datetime(2026, 11, 26, 12, 14, tzinfo=UTC)
+    named = Situation(
+        now=now, timezone="Asia/Seoul", channel=InputChannel.SCREEN, user_name="보스<b>"
+    )
+    unnamed = Situation(now=now, timezone="Asia/Seoul", channel=InputChannel.SCREEN)
+
+    # 사용자가 적은 이름은 꼬리표로 읽힐 글자를 빼고 마지막 줄에 붙입니다.
+    assert format_situation(named).splitlines()[-1] == "부르는 이름: 보스 b"
+    assert "부르는 이름" not in format_situation(unnamed)

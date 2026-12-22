@@ -277,7 +277,9 @@ async def test_backend_reads_the_pc_status_through_the_agent() -> None:
             await asyncio.wait_for(link_task, timeout=5.0)
             await executor.aclose()
 
-    assert output.text.startswith("CPU: ")
+    # 첫 줄은 답하는 법, 둘째 줄은 한 줄 요약이고 그 뒤에 값이 이어집니다.
+    assert "\n[요약] CPU " in output.text
+    assert "\nCPU: " in output.text
     assert "[메모리를 많이 쓰는 프로그램]\n1. " in output.text
 
 
@@ -458,9 +460,11 @@ async def test_backend_opens_and_closes_programs_through_the_agent() -> None:
             await asyncio.wait_for(link_task, timeout=5.0)
             await executor.aclose()
 
-    # 실행한 뒤 그 프로그램의 창이 앞에 온 것까지 알립니다.
-    assert opened.text == '실행했습니다: Google Chrome. "뉴스 - Chrome" 창이 맨 앞에 있습니다.'
-    assert desktop.launched == ["chrome"]
+    # 이미 떠 있는 프로그램은 새로 열지 않고 그 창을 앞으로 가져온 것을 알립니다.
+    assert opened.text == (
+        '크롬은(는) 이미 떠 있어 새로 열지 않고 "뉴스 - Chrome" 창을 맨 앞으로 가져왔습니다.'
+    )
+    assert desktop.launched == []
     assert '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)' in listed.text
     # 창 배치(PC-07)와 미디어(PC-08)도 같은 길을 지납니다.
     assert placed.text == "화면의 오른쪽 절반에 놓았습니다: WINWORD.EXE"

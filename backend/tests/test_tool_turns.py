@@ -405,9 +405,8 @@ async def test_denied_change_is_not_done_and_the_model_is_told(
     fact = f"남길 기억 {uuid.uuid4().hex[:8]}"
     memory_id = await _add_memory(client, fact)
     arguments = json.dumps({"memory_id": memory_id})
-    engines.scripts.extend(
-        [tool_call_script("delete_memory", arguments), text_script("지우지 않았습니다.")]
-    )
+    # 거부한 뒤에 모델이 다시 부르거나 다시 묻지 못하게, 모델을 한 번만 부르고 정해 둔 말로 끝냅니다.
+    engines.scripts.append(tool_call_script("delete_memory", arguments))
     conversation_id = await _new_conversation(client)
 
     turn = asyncio.create_task(
@@ -418,10 +417,12 @@ async def test_denied_change_is_not_done_and_the_model_is_told(
     response = await turn
 
     assert await _memory_texts(client, fact) == [fact]
-    [result] = _tool_results(engines)
-    assert "거부" in result
-    tool_events = [e for e in _parse_events(response.text) if e["type"] == "tool.finished"]
+    events = _parse_events(response.text)
+    tool_events = [e for e in events if e["type"] == "tool.finished"]
     assert [event["is_error"] for event in tool_events] == [True]
+    answer = "".join(e["text"] for e in events if e["type"] == "answer.delta")
+    assert answer == "거부하셔서 하지 않았습니다."
+    assert events[-1]["type"] == "turn.completed"
     [record] = await _activities(client, conversation_id)
     assert (record["outcome"], record["approval_status"]) == ("denied", "denied")
 
@@ -512,7 +513,12 @@ async def test_clock_answers_in_the_users_timezone_by_default() -> None:
 
     output = await tool.run({}, _context())
 
-    assert output.text == "2026년 12월 1일 화요일 13시 31분 (Asia/Seoul)"
+    # 시각은 오전·오후를 붙여 첫 줄에, 날짜는 둘째 줄에 따로 적습니다.
+    assert output.text.splitlines()[:2] == [
+        "시각: 오후 1시 31분",
+        "날짜: 2026년 12월 1일 화요일 (Asia/Seoul)",
+    ]
+    assert output.summary == "2026년 12월 1일 화요일 오후 1시 31분"
 
 
 async def test_clock_converts_to_another_timezone_and_refuses_unknown_ones() -> None:
@@ -520,7 +526,10 @@ async def test_clock_converts_to_another_timezone_and_refuses_unknown_ones() -> 
 
     output = await tool.run({"timezone": "America/New_York"}, _context())
 
-    assert output.text == "2026년 11월 30일 월요일 23시 31분 (America/New_York)"
+    assert output.text.splitlines()[:2] == [
+        "시각: 오후 11시 31분",
+        "날짜: 2026년 11월 30일 월요일 (America/New_York)",
+    ]
     with pytest.raises(ToolError, match="알 수 없는 시간대"):
         await tool.run({"timezone": "Mars/Olympus"}, _context())
 

@@ -1021,6 +1021,18 @@ export const en: LocaleStrings = {
       },
       engines: "Inference engine and model settings",
       enginesValue: "Set by environment variables · view only",
+      callName: {
+        label: "What to call you",
+        hint: "Friday addresses you by this name. Leave it empty to be addressed without a name.",
+        placeholder: "e.g. Boss",
+        save: "Save",
+        notices: {
+          request_failed: "Could not reach the web server. Try again in a moment.",
+          backend_unreachable: "Could not reach the backend. Check that it is running.",
+          validation_failed: "The name is too long. Use up to 20 characters.",
+          fallback: "Could not change the name.",
+        },
+      },
       memoryLimit: {
         label: "Maximum number of memories",
         hint: "{total} memories are stored now. Over the limit, the oldest are removed first.",
@@ -1539,6 +1551,10 @@ export const en: LocaleStrings = {
     approve: "Approve",
     deny: "Deny",
     more: "{count} more requests are waiting.",
+    inline: {
+      label: "Approval request in the chat panel",
+      hint: "It runs only after you approve. With no answer it is cancelled.",
+    },
     window: {
       tabsLabel: "Tabs of the approvals window",
       tabs: {

@@ -42,6 +42,7 @@ class Situation:
     @param active_window: 활성 창의 이름. 모르면 None
     @param running_jobs: 진행 중인 작업 수
     @param alarms_left_today: 오늘 남은 알람 수
+    @param user_name: 사용자가 정한, 프라이데이가 자신을 부르는 이름. 정하지 않았으면 None
     """
 
     now: datetime
@@ -51,6 +52,7 @@ class Situation:
     active_window: str | None = None
     running_jobs: int = 0
     alarms_left_today: int = 0
+    user_name: str | None = None
 
 
 def _count_label(count: int, noun: str) -> str:
@@ -75,7 +77,10 @@ def format_situation(situation: Situation) -> str:
     """
     local_time = situation.now.astimezone(ZoneInfo(situation.timezone))
     weekday = _WEEKDAYS[local_time.weekday()]
-    time_line = f"시각: {local_time:%Y-%m-%d} {weekday} {local_time:%H:%M} ({situation.timezone})"
+    half = "오전" if local_time.hour < 12 else "오후"
+    # 24시간 꼴만 있으면 작은 모델이 오전·오후 없이 "9시 12분"이라고 답해, 읽는 꼴을 함께 적습니다.
+    spoken = f"{half} {local_time.hour % 12 or 12}시 {local_time.minute}분"
+    time_line = f"시각: {local_time:%Y-%m-%d} {weekday} {local_time:%H:%M} = {spoken} ({situation.timezone})"
 
     pc_line = f"PC: {situation.pc_mode} 모드"
     if situation.active_window:
@@ -90,6 +95,10 @@ def format_situation(situation: Situation) -> str:
         pc_line,
         f"진행 중: {jobs}, {alarms}",
     ]
+    # 사용자가 적은 글이므로 창 이름처럼 꼬리표로 읽힐 글자를 뺍니다. 없으면 줄을 붙이지 않습니다.
+    user_name = _safe_window_title(situation.user_name or "")
+    if user_name:
+        lines.append(f"부르는 이름: {user_name}")
     return "\n".join(lines)
 
 

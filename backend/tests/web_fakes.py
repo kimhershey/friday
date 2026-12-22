@@ -66,12 +66,14 @@ class FakeSearchWindow:
 
     @param pages: 주소마다 돌려줄 페이지나 낼 오류
     @param loaded: 검색 탭에서 실제로 연 주소
-    @param shown_operated: 조작하던 탭을 다시 앞에 보인 횟수
+    @param put_aside_count: 검색을 마치고 창을 비켜 둔 횟수
+    @param shown_checks: 사람 확인 화면을 보이려고 창을 편 횟수
     """
 
     pages: dict[str, LoadedPage | WebBrowserError] = field(default_factory=dict)
     loaded: list[str] = field(default_factory=list)
-    shown_operated: int = 0
+    put_aside_count: int = 0
+    shown_checks: int = 0
 
     async def load_aside(self, url: str) -> LoadedPage:
         """정해 둔 페이지를 돌려줍니다."""
@@ -83,9 +85,13 @@ class FakeSearchWindow:
             raise page
         return page
 
-    async def show_operated(self) -> None:
-        """조작하던 탭을 앞에 보였음을 적어 둡니다."""
-        self.shown_operated += 1
+    async def put_aside(self) -> None:
+        """창을 비켜 두었음을 적어 둡니다."""
+        self.put_aside_count += 1
+
+    async def show_check(self) -> None:
+        """사람 확인 화면을 보이려고 창을 폈음을 적어 둡니다."""
+        self.shown_checks += 1
 
 
 @dataclass

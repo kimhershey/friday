@@ -155,6 +155,63 @@ async def test_typing_asked_in_the_chat_panel_goes_to_the_window_used_just_befor
     assert (result.app_name, result.window_title) == ("Notepad.exe", "제목 없음 - 메모장")
 
 
+async def test_text_goes_to_the_named_program_even_when_another_window_was_used_last(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    # "메모장에 적어 줘"인데 바로 전에 쓰던 창이 Word이면, 메모장을 앞으로 가져와 적습니다.
+    desktop.open = [
+        AppWindow(21, 200, "WINWORD.EXE", "보고서.docx - Word"),
+        AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장"),
+    ]
+    desktop.own_in_front = True
+
+    result = await entry.type(TextTypeArguments(text="안녕하세요", app_name="메모장"))
+
+    assert desktop.focused == [31]
+    assert device.typed == ["안녕하세요"]
+    assert (result.app_name, result.window_title) == ("Notepad.exe", "제목 없음 - 메모장")
+
+
+async def test_nothing_is_typed_when_the_named_program_has_no_window(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    _front(desktop, "WINWORD.EXE", "보고서.docx - Word")
+
+    with pytest.raises(ControlError, match="창이 떠 있지 않아 적지 않았습니다"):
+        await entry.type(TextTypeArguments(text="안녕하세요", app_name="메모장"))
+
+    assert device.typed == []
+
+
+async def test_a_guessed_program_without_a_window_falls_back_to_the_front_window(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    # 사용자의 말에서 짐작한 이름("검색창")은 프로그램이 아닐 수 있어, 창이 없으면 지금 쓰는 창에 적습니다.
+    _front(desktop, "chrome.exe", "새 탭 - Chrome")
+
+    result = await entry.type(
+        TextTypeArguments(text="날씨", app_name="검색창", app_name_guessed=True)
+    )
+
+    assert device.typed == ["날씨"]
+    assert result.app_name == "chrome.exe"
+
+
+async def test_nothing_is_typed_when_the_named_program_cannot_come_to_the_front(
+    entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
+) -> None:
+    desktop.open = [
+        AppWindow(21, 200, "WINWORD.EXE", "보고서.docx - Word", is_foreground=True),
+        AppWindow(31, 300, "Notepad.exe", "제목 없음 - 메모장"),
+    ]
+    desktop.can_focus = False
+
+    with pytest.raises(ControlError, match="앞으로 가져오지 못해 적지 않았습니다"):
+        await entry.type(TextTypeArguments(text="안녕하세요", app_name="메모장"))
+
+    assert device.typed == []
+
+
 async def test_a_minimized_window_is_not_the_one_used_just_before(
     entry: TextEntry, device: FakeTextDevice, desktop: FakeDesktop
 ) -> None:

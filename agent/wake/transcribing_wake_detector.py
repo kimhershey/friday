@@ -92,6 +92,7 @@ class TranscribingWakeWordDetector:
     @param recognizer: 첫머리를 받아 적는 인식기
     @param phrase: 호출어의 받아들이는 꼴
     @param rules: 모으는 길이. 주지 않으면 기본값을 씁니다.
+    @param logs_text: 받아 적은 글을 로그에 그대로 남길지. 끄면 글자 수만 남깁니다.
     """
 
     def __init__(
@@ -102,7 +103,9 @@ class TranscribingWakeWordDetector:
         recognizer: PhraseRecognizer,
         phrase: WakePhrase,
         rules: WakeProbeRules | None = None,
+        logs_text: bool = False,
     ) -> None:
+        self._logs_text = logs_text
         self._sample_rate = sample_rate
         self._speech_detector = speech_detector
         self._recognizer = recognizer
@@ -323,7 +326,28 @@ class TranscribingWakeWordDetector:
             self._has_reported_failure = True
             return None
         self._has_reported_failure = False
-        return self._phrase.rest_after(pending.result())
+        heard = pending.result()
+        rest = self._phrase.rest_after(heard)
+        self._log_judgement(heard, rest)
+        return rest
+
+    def _log_judgement(self, heard: str, rest: str | None) -> None:
+        """
+        들린 말을 호출어로 보았는지 로그에 남깁니다. 불러도 반응이 없을 때 까닭을 가리는 데 씁니다.
+
+        들린 말에는 주변의 대화가 섞일 수 있어, 받아 적은 글은 살피는 설정을 켰을 때만 남깁니다.
+
+        @param heard: 첫머리를 받아 적은 글
+        @param rest: 호출어 뒤의 말. 호출어가 아니면 None
+        """
+        verdict = "호출어로 보았습니다" if rest is not None else "호출어로 보지 않았습니다"
+        seconds = self._seconds_held()
+        if self._logs_text:
+            logger.info("들린 말을 %s (%.1f초, 받아 적은 글: %r)", verdict, seconds, heard.strip())
+            return
+        logger.info(
+            "들린 말을 %s (%.1f초, 받아 적은 글 %d자)", verdict, seconds, len(heard.strip())
+        )
 
     def _move_on(self) -> None:
         """호출어가 아니었습니다. 들고 있던 소리를 버리고, 그 사이에 시작된 새 말이 있으면 거기서부터 모읍니다."""

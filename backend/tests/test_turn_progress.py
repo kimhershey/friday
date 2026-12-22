@@ -14,7 +14,7 @@ from backend.app.services.turn_progress import (
     stop_note,
 )
 from backend.app.services.voice_phrases import NOTICE_STOPPED, stop_notice
-from harness.messages import StopReport
+from harness.messages import SourceRef, StopReport
 from shared.domain.tools import ExecutionOutcome
 
 
@@ -113,3 +113,26 @@ def test_spoken_notice_picks_the_particle_by_the_last_letter() -> None:
         "파일 1, b, c 외 1가지는 하던 중에 멈춰서, 끝났는지 확인이 필요합니다. "
         "volume는 하지 않았습니다."
     )
+
+
+def test_the_same_article_under_two_addresses_is_cited_once() -> None:
+    progress = TurnProgress()
+
+    progress.cite(
+        (
+            SourceRef(
+                title="양자 컴퓨팅이란 무엇인가요? | IBM",
+                url="https://www.ibm.com/kr-ko/topics/quantum",
+            ),
+            SourceRef(
+                title="양자 컴퓨팅이란 무엇인가요? | Ibm", url="https://ibm.com/kr-ko/think/quantum"
+            ),
+            SourceRef(title="양자 컴퓨팅이란 무엇인가요? | IBM", url="https://example.org/quantum"),
+        )
+    )
+
+    # 같은 사이트의 같은 제목은 한 줄만 남기고, 다른 사이트의 같은 제목은 둡니다.
+    assert [source.url for source in progress.sources] == [
+        "https://www.ibm.com/kr-ko/topics/quantum",
+        "https://example.org/quantum",
+    ]

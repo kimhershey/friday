@@ -276,6 +276,7 @@ def build_scheduler_parts(settings: SchedulerSettings) -> SchedulerParts:
             timeout_seconds=settings.backup.timeout_seconds,
         ),
         keep=settings.backup.keep,
+        timezone=settings.app.timezone,
     )
     job_runner = JobRunner(
         session_factory=session_factory,

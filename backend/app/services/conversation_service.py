@@ -12,7 +12,14 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Sequence,
+)
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -259,6 +266,7 @@ class ConversationService:
     @param tools: 도구 게이트웨이. 넘기면 턴마다 대화와 사용자의 말을 도구 호출에 이어 붙입니다.
     @param input_records: 입력 기록 서비스. 넘기면 대화를 지울 때 그 대화의 실행 기록과 입력의 전문도 지웁니다.
     @param timezone: 사용자의 시간대 이름(환경변수에서 읽은 값)
+    @param call_name: 프라이데이가 사용자를 부르는 이름을 읽는 함수. 넘기지 않으면 이름 없이 말합니다.
     @param now: 지금 시각(UTC)을 주는 함수
     """
 
@@ -272,9 +280,11 @@ class ConversationService:
         voice: VoiceSessionService | None = None,
         tools: ToolGatewayService | None = None,
         input_records: InputRecordService | None = None,
+        call_name: Callable[[], Awaitable[str | None]] | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
+        self._call_name = call_name
         self._slot_runtime = slot_runtime
         self._memory = memory
         self._input_records = input_records
@@ -493,6 +503,7 @@ class ConversationService:
             timezone=self._timezone,
             channel=InputChannel.VOICE if is_spoken else InputChannel(body.channel.value),
             pc_mode=OPERATING_MODE_LABELS[self._slot_runtime.operating_mode],
+            user_name=await self._call_name() if self._call_name is not None else None,
         )
         turn_input = TurnInput(
             text=body.text,

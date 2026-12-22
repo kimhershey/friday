@@ -69,9 +69,15 @@ def make_assembler(
     )
 
 
-def make_input(assembler: ContextAssembler, text: str, *, turn_index: int = 0) -> Message:
-    """사용자의 말 하나를 이번 입력 메시지로 만듭니다."""
-    turn_input = TurnInput(text=text, situation=make_situation(), source=Source.SCREEN)
+def make_input(
+    assembler: ContextAssembler,
+    text: str,
+    *,
+    turn_index: int = 0,
+    source: Source = Source.SCREEN,
+) -> Message:
+    """사용자의 말 하나를 이번 입력 메시지로 만듭니다. 기본은 화면에 글로 적은 말입니다."""
+    turn_input = TurnInput(text=text, situation=make_situation(), source=source)
     return assembler.build_input_message(turn_input, turn_index=turn_index, created_at=FIXED_NOW)
 
 

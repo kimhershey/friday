@@ -288,3 +288,65 @@ async def test_what_this_pc_cannot_change_is_passed_on(
 
     with pytest.raises(ToolError, match=r"시스템 설정을 바꾸지 못했습니다\. 이 PC의 모니터는"):
         await running
+
+
+# ── 범위를 넘는 값 ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("arguments", "request_text", "fitted"),
+    [
+        # 100을 넘는 값은 100으로 맞추고, 말한 값을 적어 둡니다(2026-12-22 사용자 결정).
+        (
+            {"setting": "volume", "level": 150},
+            "소리 150으로 해 줘",
+            {"setting": "volume", "level": 100, "asked_level": 150},
+        ),
+        # 모델이 스스로 100으로 줄여 넣었어도 사용자가 말한 값을 적어 둡니다.
+        (
+            {"setting": "volume", "level": 100},
+            "소리 150으로 해 줘",
+            {"setting": "volume", "level": 100, "asked_level": 150},
+        ),
+        # 범위 안의 값은 건드리지 않습니다.
+        (
+            {"setting": "volume", "level": 100},
+            "소리 100으로 해 줘",
+            {"setting": "volume", "level": 100},
+        ),
+        (
+            {"setting": "volume", "level": 30},
+            "소리 30으로 해 줘",
+            {"setting": "volume", "level": 30},
+        ),
+    ],
+)
+def test_a_level_out_of_range_is_limited_and_the_spoken_value_is_kept(
+    control: HostControlService,
+    arguments: dict[str, Any],
+    request_text: str,
+    fitted: dict[str, Any],
+) -> None:
+    tool = ChangeSystemSettingTool(host=control)
+
+    assert tool.fit_to_request(tool.normalize(arguments), request_text) == fitted
+
+
+async def test_a_limited_level_is_told_to_the_user(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    result = SystemSettingChangeData(setting=SystemSetting.VOLUME, level=100, previous_level=30)
+    arguments = {"setting": "volume", "level": 100, "asked_level": 150}
+
+    request, output = await _answered(
+        ChangeSystemSettingTool(host=control), arguments, agent, result
+    )
+
+    # 호스트 에이전트에는 맞춘 값만 보냅니다.
+    sent = {key: value for key, value in request["arguments"].items() if value is not None}
+    assert sent == {"setting": "volume", "level": 100}
+    assert output.text.startswith(
+        "사용자가 말한 150은(는) 범위(0~100)를 벗어나 최대인 100으로 맞췄습니다."
+    )
+    assert "'최대가 100이라 100으로 맞췄습니다'라고 꼭 알려 주세요." in output.text
+    assert output.summary == "음량 100% (말한 값 150)"

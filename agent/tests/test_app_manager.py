@@ -123,6 +123,29 @@ async def test_launch_into_an_open_window_reports_that_window(
     assert result.window_title == "제목 없음 - 메모장"
 
 
+async def test_launch_reuses_the_window_that_is_already_up_when_asked_to(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    result = await apps.launch(AppNameArguments(name="메모장", reuses_running=True))
+
+    # 새로 실행하지 않고, 떠 있던 메모장을 앞으로 가져옵니다.
+    assert desktop.launched == []
+    assert desktop.focused == [31]
+    assert (result.was_running, result.window_title) == (True, "제목 없음 - 메모장")
+
+
+async def test_launch_starts_the_program_when_nothing_is_up_to_reuse(
+    apps: AppManager, desktop: FakeDesktop
+) -> None:
+    desktop.launch_opens["steam"] = AppWindow(61, 600, "steam.exe", "Steam")
+    desktop.apps.append(InstalledApp("Steam", "steam"))
+
+    result = await apps.launch(AppNameArguments(name="스팀", reuses_running=True))
+
+    assert desktop.launched == ["steam"]
+    assert result.was_running is False
+
+
 async def test_launch_without_a_window_says_only_that_it_ran(
     apps: AppManager, desktop: FakeDesktop
 ) -> None:

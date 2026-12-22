@@ -239,6 +239,7 @@ def build_voice(
         recognizer=recognizer or build_phrase_recognizer(settings.wake),
         phrase=wake_phrase,
         rules=build_wake_probe_rules(settings.wake, settings.voice),
+        logs_text=settings.logging.speech_text,
     )
 
     # 4) 음성 대화를 묶습니다.

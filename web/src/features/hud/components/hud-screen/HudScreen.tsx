@@ -22,6 +22,7 @@ import { Icon } from "@/common/components/icon/Icon";
 import { UI_SETTINGS_EVENT } from "@/common/theme/uiSettings";
 import { useUiSettingsReceiver } from "@/common/theme/useUiSettingsReceiver";
 import { RecentActivityPanel } from "@/features/activity/components/recent-activity-panel/RecentActivityPanel";
+import { ApprovalInline } from "@/features/approval/components/approval-inline/ApprovalInline";
 import { ApprovalPanel } from "@/features/approval/components/approval-panel/ApprovalPanel";
 import { useApprovals } from "@/features/approval/hooks/useApprovals";
 import type { ApprovalDecision } from "@/features/approval/types/approval";
@@ -176,6 +177,15 @@ export function HudScreen({ isWindowed = false }: HudScreenProps): ReactNode {
               request={chatRequest}
               onRequestTaken={clearChatRequest}
               expansion={chatExpansion}
+              aboveComposer={
+                <ApprovalInline
+                  pending={approvals.pending}
+                  nowMs={approvals.nowMs}
+                  busyId={approvals.busyId}
+                  noticeCode={approvals.noticeCode}
+                  onDecide={decideApproval}
+                />
+              }
             />
           </div>
         </div>

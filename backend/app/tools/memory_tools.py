@@ -7,6 +7,7 @@
 실제 읽기와 쓰기는 기억 서비스가 맡습니다.
 """
 
+import re
 import uuid
 from typing import Any
 
@@ -25,6 +26,19 @@ from backend.app.tools.base import (
 from shared.domain.memories import MAX_MEMORY_CHARACTERS
 from shared.domain.tools import PermissionGrade, ToolGroup
 
+# 기억해 달라거나 기억을 고쳐 달라는 말. 이런 말이 있으면 물음표로 끝나도 넣습니다("이거 기억해 줄래?").
+_ASKS_TO_SAVE = re.compile(
+    r"기억해\s*(?:줘|주|줄|둬|두|놔|놓|라)|외워|저장|적어\s*(?:줘|둬|놔)|잊지\s*마|메모|바꿔|고쳐|수정"
+)
+# 묻는 말의 끝("내 생일이 언제야", "내가 좋아하는 색이 뭐였지").
+_QUESTION_END = re.compile(
+    r"(?:언제|뭐|무엇|어디|누구|몇|얼마)\S{0,6}(?:야|니|지|까|요|죠|냐|더라)\s*[.!]?\s*$"
+)
+# 기억해 달라고 하지 않고 물었을 때 돌려보내는 글. "내 생일이 언제야?"에 같은 기억을 또 넣곤 했습니다.
+_ONLY_ASKED = (
+    "사용자는 기억해 달라고 하지 않고 물었습니다. 기억에 넣지 말고, 기억 블록이나 search_memories로 "
+    "찾아 답하세요."
+)
 # 찾기 결과로 돌려주는 최대 건수.
 _MAX_RESULTS = 20
 # 기억이 없을 때. 작은 모델은 "아까 내가 뭐라고 했어?"에도 기억을 찾고, 없으면 앞의 대화에 있는데도
@@ -161,6 +175,22 @@ class SaveMemoryTool(Tool):
     def spec(self) -> ToolSpec:
         """도구의 등록 항목."""
         return self._spec
+
+    def mismatch(self, arguments: dict[str, Any], request_text: str) -> str | None:
+        """
+        사용자가 기억해 달라고 하지 않고 물은 말이면 넣지 않고 돌려보냅니다.
+
+        @param arguments: 형식 검증을 마친 인자
+        @param request_text: 사용자가 한 말
+        @returns: 모델에 돌려줄 까닭. 기억해 달라는 말이면 None
+        """
+        request = request_text.strip()
+        if _ASKS_TO_SAVE.search(request) is not None:
+            return None
+        is_question = request.endswith("?") or _QUESTION_END.search(request) is not None
+        if is_question:
+            return _ONLY_ASKED
+        return None
 
     async def summarize(self, arguments: dict[str, Any]) -> ActionSummary:
         """무엇을 기억하려는지 요약합니다."""

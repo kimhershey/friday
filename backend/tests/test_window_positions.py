@@ -276,8 +276,8 @@ async def test_each_window_keeps_its_own_shape(client: httpx.AsyncClient) -> Non
     assert folded.status_code == 200
     assert sized.json() == {
         "shapes": {
-            "system": {"is_folded": True, "width": None, "height": None},
-            "chat": {"is_folded": False, "width": 520, "height": 640},
+            "system": {"is_folded": True, "is_expanded": False, "width": None, "height": None},
+            "chat": {"is_folded": False, "is_expanded": False, "width": 520, "height": 640},
         }
     }
     assert (await client.get(_SHAPES)).json() == sized.json()
@@ -344,7 +344,7 @@ async def test_broken_stored_shapes_are_ignored(
         await SettingsRepository(session).set(WINDOW_SHAPES_KEY, stored)
 
     assert (await client.get(_SHAPES)).json() == {
-        "shapes": {"chat": {"is_folded": True, "width": None, "height": None}}
+        "shapes": {"chat": {"is_folded": True, "is_expanded": False, "width": None, "height": None}}
     }
 
 

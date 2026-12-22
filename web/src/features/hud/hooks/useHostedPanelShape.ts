@@ -22,6 +22,10 @@ export type HostedPanelShape = {
   isFolded: boolean;
   /** 끌어서 바꾼 크기. 바꾼 적이 없으면 null */
   size: FrameSize | null;
+  /** 넓혀 보는지. 다시 켜도 남습니다. */
+  isExpanded: boolean;
+  /** 넓혀 보거나 처음 크기로 되돌립니다. */
+  setExpanded: (isExpanded: boolean) => void;
   /** 판의 틀(Panel)에 내려 줄 접는 동작 */
   fold: PanelFold;
   /** 끌어서 바꾼 크기를 기억합니다. */
@@ -38,9 +42,13 @@ export type HostedPanelShape = {
 export function useHostedPanelShape(name: string): HostedPanelShape {
   const { strings } = useLocale();
   const labels = strings.hud.panel;
-  const { isLoaded, hasShaped, shapeOf, setFolded, resize } = useHostedShapes();
+  const { isLoaded, hasShaped, shapeOf, setFolded, resize, setExpanded } = useHostedShapes();
   const shape = shapeOf(name);
-  const { isFolded, size } = shape;
+  const { isFolded, isExpanded, size } = shape;
+  const expand = useCallback(
+    (next: boolean): void => setExpanded(name, next),
+    [name, setExpanded],
+  );
 
   const fold = useMemo<PanelFold>(
     () => ({
@@ -55,5 +63,15 @@ export function useHostedPanelShape(name: string): HostedPanelShape {
     [name, resize],
   );
 
-  return { isLoaded, hasShaped, isFolded, size, fold, remember, resizeLabel: labels.resize };
+  return {
+    isLoaded,
+    hasShaped,
+    isFolded,
+    size,
+    isExpanded,
+    setExpanded: expand,
+    fold,
+    remember,
+    resizeLabel: labels.resize,
+  };
 }

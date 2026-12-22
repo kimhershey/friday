@@ -188,7 +188,10 @@ async def test_running_programs_are_listed_front_first(
     request, output = await _answered(ListProgramsTool(host=control), {}, agent, running)
 
     assert (request["command"], request["arguments"]) == (COMMAND_APPS_RUNNING, {})
-    assert output.text == (
+    # 첫 줄은 실행 파일 이름을 읽지 말고 짧게 말하라는 안내입니다.
+    hint, listing = output.text.split("\n", 1)
+    assert hint.startswith("[답하는 법] 사용자에게는 따옴표 안의 창 제목이나")
+    assert listing == (
         "[실행 중인 프로그램] (앞에 있는 것부터)\n"
         '1. chrome.exe: "뉴스 - Chrome", 창 2개 (지금 쓰는 창)\n'
         '   - 창: "뉴스 - Chrome"\n'
@@ -240,7 +243,10 @@ async def test_open_sends_the_spoken_name_and_reports_the_real_one(
 
     request, output = await _answered(OpenProgramTool(host=control), {"name": "크롬"}, agent, done)
 
-    assert (request["command"], request["arguments"]) == (COMMAND_APPS_LAUNCH, {"name": "크롬"})
+    assert (request["command"], request["arguments"]) == (
+        COMMAND_APPS_LAUNCH,
+        {"name": "크롬", "reuses_running": True},
+    )
     assert output.text == "실행했습니다: Google Chrome. 창이 맨 앞에 뜬 것은 확인하지 못했습니다."
     assert output.summary == "Google Chrome"
     assert not output.is_error
@@ -697,3 +703,53 @@ def test_media_key_is_not_pressed_over_a_video_page_opened_in_the_turn(
     # 영상 페이지는 저절로 재생되므로, 같은 턴에 재생/일시정지를 누르면 오히려 멈춥니다.
     reason = tool.out_of_order({"action": action}, "유튜브에서 스텔라장 노래 틀어줘", succeeded)
     assert (reason is not None) is is_sent_back
+
+
+async def test_open_says_when_the_program_was_already_up(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    done = AppActionData(
+        status=AppActionStatus.DONE,
+        name="Notepad.exe",
+        window_title="제목 없음 - 메모장",
+        was_running=True,
+    )
+
+    _, output = await _answered(OpenProgramTool(host=control), {"name": "메모장"}, agent, done)
+
+    # 창을 하나 더 열지 않았다는 것을 모델과 활동 기록이 함께 압니다.
+    assert output.text == (
+        '메모장은(는) 이미 떠 있어 새로 열지 않고 "제목 없음 - 메모장" 창을 맨 앞으로 가져왔습니다.'
+    )
+    assert output.summary == "메모장 · 이미 떠 있음"
+
+
+@pytest.mark.parametrize(
+    ("request_text", "wants_new"),
+    [
+        ("메모장 열어 줘", False),
+        ("메모장 하나 더 열어 줘", True),
+        ("메모장을 새 창으로 열어 줘", True),
+    ],
+)
+async def test_open_starts_another_window_only_when_asked(
+    control: HostControlService, agent: FakeAgentLink, request_text: str, wants_new: bool
+) -> None:
+    tool = OpenProgramTool(host=control)
+    done = AppActionData(status=AppActionStatus.DONE, name="Notepad.exe")
+
+    arguments = tool.fit_to_request({"name": "메모장"}, request_text)
+    request, _ = await _answered(tool, arguments, agent, done)
+
+    assert request["arguments"] == {"name": "메모장", "reuses_running": not wants_new}
+
+
+async def test_a_missing_program_is_reported_before_offering_the_list(
+    control: HostControlService, agent: FakeAgentLink
+) -> None:
+    missing = AppActionData(status=AppActionStatus.NOT_FOUND)
+
+    _, output = await _answered(OpenProgramTool(host=control), {"name": "포토샵"}, agent, missing)
+
+    assert output.is_error
+    assert '"포토샵"을 찾지 못해 열지 못했다고 먼저 말한 뒤' in output.text

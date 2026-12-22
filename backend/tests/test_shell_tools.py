@@ -250,7 +250,10 @@ async def test_command_is_sent_and_its_output_comes_back_in_words(
         },
         "timeout_seconds": 30.0,
     }
+    # 출력은 사용자에게 따로 보이지 않으므로, 요점을 답에 담으라는 안내가 맨 앞에 옵니다.
     assert output.text == (
+        "[안내] 이 출력은 사용자에게 보이지 않습니다. '화면에 표시되었습니다'라고 하지 말고, 사용자가 물은 것에 "
+        "맞춰 아래 출력의 요점(값, 주소, 성공이나 실패)을 한두 문장으로 직접 알려 주세요.\n"
         "[셸] powershell · [폴더] D:\\work\\friday · 0.4초\n"
         "종료 코드 0\n"
         "\n"
