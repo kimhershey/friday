@@ -32,13 +32,15 @@ _OPTIONS = PhraseModelOptions(
 @dataclass(frozen=True)
 class _Segment:
     text: str
+    no_speech_prob: float = 0.0
 
 
 class _Model:
     """받은 것을 적어 두고 정해 둔 도막을 돌려주는 가짜 모델."""
 
-    def __init__(self, *texts: str) -> None:
+    def __init__(self, *texts: str, no_speech: float = 0.0) -> None:
         self._texts = texts
+        self._no_speech = no_speech
         self.heard: list[NDArray[np.float32]] = []
         self.arguments: list[dict[str, object]] = []
 
@@ -54,7 +56,7 @@ class _Model:
     ) -> tuple[Iterable[_Segment], object]:
         self.heard.append(audio)
         self.arguments.append({"language": language, "hotwords": hotwords, "beam_size": beam_size})
-        return (_Segment(text) for text in self._texts), None
+        return (_Segment(text, self._no_speech) for text in self._texts), None
 
 
 def _pcm(*samples: int) -> bytes:
@@ -65,9 +67,9 @@ def test_audio_is_scaled_and_the_text_is_joined() -> None:
     model = _Model(" 프라이데이,", " 불 켜 줘 ")
     recognizer = WhisperPhraseRecognizer(_OPTIONS, load=lambda _options: model)
 
-    text = recognizer.transcribe(_pcm(0, 16384, -32768), 16000)
+    heard = recognizer.transcribe(_pcm(0, 16384, -32768), 16000)
 
-    assert text == "프라이데이, 불 켜 줘"
+    assert heard.text == "프라이데이, 불 켜 줘"
     assert model.heard[0].dtype == np.float32
     assert model.heard[0].tolist() == [0.0, 0.5, -1.0]
     assert model.arguments == [{"language": "ko", "hotwords": "프라이데이", "beam_size": 1}]
@@ -93,7 +95,10 @@ def test_empty_audio_is_not_sent_to_the_model() -> None:
     model = _Model("환청")
     recognizer = WhisperPhraseRecognizer(_OPTIONS, load=lambda _options: model)
 
-    assert recognizer.transcribe(b"", 16000) == ""
+    heard = recognizer.transcribe(b"", 16000)
+
+    assert heard.text == ""
+    assert heard.no_speech_probability == 1.0
     assert model.heard == []
 
 
@@ -134,8 +139,38 @@ def test_a_failed_load_is_not_repeated_for_a_while() -> None:
     with pytest.raises(PhraseModelError):
         recognizer.transcribe(_pcm(1), 16000)
     now[0] = 161.0
-    text = recognizer.transcribe(_pcm(1), 16000)
+    heard = recognizer.transcribe(_pcm(1), 16000)
 
     # 말소리마다 내려받기를 되풀이하지 않고, 정해 둔 시간이 지난 뒤에 한 번 더 해 봅니다.
     assert attempts == [100.0, 161.0]
-    assert text == "프라이데이"
+    assert heard.text == "프라이데이"
+
+
+def test_the_chance_of_no_speech_comes_with_the_text() -> None:
+    model = _Model(" 프라이데이", no_speech=0.87)
+    recognizer = WhisperPhraseRecognizer(_OPTIONS, load=lambda _options: model)
+
+    heard = recognizer.transcribe(_pcm(1, 2), 16000)
+
+    # 음악처럼 말이 없는 소리에서 호출어를 지어냈는지 가리는 데 씁니다.
+    assert heard.text == "프라이데이"
+    assert heard.no_speech_probability == pytest.approx(0.87)
+
+
+def test_a_sound_with_nothing_written_down_counts_as_no_speech() -> None:
+    recognizer = WhisperPhraseRecognizer(_OPTIONS, load=lambda _options: _Model())
+
+    heard = recognizer.transcribe(_pcm(1, 2), 16000)
+
+    assert heard.text == ""
+    assert heard.no_speech_probability == 1.0
+
+
+def test_the_wake_word_is_not_told_when_asked_to_write_without_the_hint() -> None:
+    model = _Model("오늘 날씨")
+    recognizer = WhisperPhraseRecognizer(_OPTIONS, load=lambda _options: model)
+
+    recognizer.transcribe(_pcm(1, 2), 16000)
+    recognizer.transcribe(_pcm(1, 2), 16000, with_hint=False)
+
+    assert [arguments["hotwords"] for arguments in model.arguments] == ["프라이데이", None]

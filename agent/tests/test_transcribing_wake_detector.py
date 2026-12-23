@@ -7,6 +7,7 @@
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Protocol
 
 import pytest
@@ -20,6 +21,7 @@ from agent.tests.voice_fakes import (
 )
 from agent.wake.ports import WakeHit
 from agent.wake.transcribing_wake_detector import TranscribingWakeWordDetector, WakeProbeRules
+from agent.wake.wake_judge import HeardPhrase
 from agent.wake.wake_phrase import WakePhrase
 from shared.domain.listening import WakeReadiness
 
@@ -34,32 +36,57 @@ _RULES = WakeProbeRules(
 )
 
 
-class _Recognizer:
-    """받은 소리를 적어 두고, 정해 둔 글을 차례로 돌려주는 가짜 인식기."""
+@dataclass(frozen=True)
+class _Answer:
+    """
+    말 하나에 인식기가 내놓을 답.
 
-    def __init__(self, *answers: str) -> None:
-        self._answers = list(answers)
+    @param hinted: 호출어를 미리 알려 주고 받아 적은 글
+    @param no_speech: 그때 알려 주는, 말이 없을 확률
+    @param plain: 알려 주지 않고 받아 적은 글. 비우면 hinted와 같습니다.
+    """
+
+    hinted: str
+    no_speech: float = 0.0
+    plain: str | None = None
+
+
+class _Recognizer:
+    """받은 소리를 적어 두고, 정해 둔 답을 말마다 차례로 돌려주는 가짜 인식기."""
+
+    def __init__(self, *answers: str | _Answer) -> None:
+        self._answers = [
+            answer if isinstance(answer, _Answer) else _Answer(answer) for answer in answers
+        ]
+        self._current = _Answer("")
+        # 호출어를 알려 주고 받아 적은 소리와, 알려 주지 않고 다시 받아 적은 소리.
         self.heard: list[bytes] = []
+        self.heard_again: list[bytes] = []
         self.done = threading.Event()
         self.hold = threading.Event()
         self.hold.set()
         self.error: Exception | None = None
 
-    def transcribe(self, audio: bytes, sample_rate: int) -> str:
+    def transcribe(self, audio: bytes, sample_rate: int, *, with_hint: bool = True) -> HeardPhrase:
         assert sample_rate == SAMPLE_RATE
+        # 같은 말을 다시 받아 적을 때는 그 말의 답에서 힌트 없는 글을 돌려줍니다.
+        if not with_hint:
+            self.heard_again.append(audio)
+            plain = self._current.plain
+            return HeardPhrase(self._current.hinted if plain is None else plain)
         self.hold.wait(timeout=2)
         self.heard.append(audio)
-        answer = self._answers.pop(0) if self._answers else ""
+        self._current = self._answers.pop(0) if self._answers else _Answer("")
         self.done.set()
         if self.error is not None:
             raise self.error
-        return answer
+        return HeardPhrase(self._current.hinted, self._current.no_speech)
 
 
 class _Rig:
     """감지기와 가짜 인식기를 한데 묶은 시험대."""
 
-    def __init__(self, *answers: str, logs_text: bool = False) -> None:
+    def __init__(self, *answers: str | _Answer, logs_text: bool = False) -> None:
         self.recognizer = _Recognizer(*answers)
         self.detector = TranscribingWakeWordDetector(
             sample_rate=SAMPLE_RATE,
@@ -81,20 +108,20 @@ class _Rig:
         """붙들어 둔 인식을 풀고, 끝날 때까지 기다립니다."""
         self.recognizer.hold.set()
         assert self.recognizer.done.wait(timeout=2)
-        self.recognizer.done.clear()
-        # 결과가 감지기에 닿을 틈을 줍니다.
+        # 다시 받아 적기까지 끝나 결과가 감지기에 닿을 틈을 줍니다.
         time.sleep(0.02)
+        self.recognizer.done.clear()
 
 
 class _RigMaker(Protocol):
-    def __call__(self, *answers: str) -> _Rig: ...
+    def __call__(self, *answers: str | _Answer) -> _Rig: ...
 
 
 @pytest.fixture
 def rig() -> Iterator[_RigMaker]:
     made: list[_Rig] = []
 
-    def _make(*answers: str) -> _Rig:
+    def _make(*answers: str | _Answer) -> _Rig:
         made.append(_Rig(*answers))
         return made[-1]
 
@@ -441,3 +468,63 @@ def test_the_words_are_logged_only_while_the_debug_setting_is_on(
     bench.detector.close()
 
     assert "받아 적은 글: '오늘 저녁 뭐 먹지'" in caplog.text
+
+
+def test_a_wake_word_made_up_over_music_does_not_wake(rig: _RigMaker) -> None:
+    # 음악이나 효과음에서는 인식기가 미리 알려 준 호출어를 그대로 받아 적습니다. 말이 없을 확률이 높고,
+    # 알려 주지 않고 다시 받아 적으면 아무 글도 나오지 않습니다.
+    bench = rig(_Answer("프라이데이", no_speech=0.85, plain=""))
+
+    _judge(bench)
+    after = bench.hear(*_speech(3))
+
+    assert not any(after)
+    assert len(bench.recognizer.heard_again) == 1
+
+
+def test_a_faint_call_wakes_once_the_second_look_agrees(rig: _RigMaker) -> None:
+    # 음악이 깔린 방에서 부르면 말이 없을 확률이 높게 나옵니다. 다시 받아 적은 글이 호출어와 비슷하면 호출입니다.
+    bench = rig(_Answer("프라이데이", no_speech=0.7, plain="프라이드에이 불 켜 줘"))
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(40))
+
+    assert hit is not None
+
+
+def test_a_call_the_hint_swallowed_still_wakes(rig: _RigMaker) -> None:
+    # 호출어를 알려 주면 인식기가 그것을 이미 적은 글로 여겨 뒤의 명령만 받아 적기도 합니다.
+    bench = rig(_Answer("오늘 날씨 알려줘", plain="프라이데이 오늘 날씨 알려줘"))
+    bench.hold_recognizer()
+
+    bench.hear(*_speech(12))
+    bench.wait_for_recognizer()
+    (hit,) = bench.hear(speech_frame(40))
+
+    assert hit is not None
+    assert hit.has_more_speech
+
+
+def test_a_clear_call_is_recognized_only_once(rig: _RigMaker) -> None:
+    bench = rig(_Answer("프라이데이", no_speech=0.05))
+
+    _judge(bench)
+
+    # 또렷하게 부른 말은 다시 받아 적지 않아, 깨어나는 데 걸리는 시간이 그대로입니다.
+    assert len(bench.recognizer.heard) == 1
+    assert bench.recognizer.heard_again == []
+
+
+def test_the_reason_for_the_judgement_is_logged(
+    rig: _RigMaker, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="agent.wake.transcribing_wake_detector")
+
+    _judge(rig(_Answer("프라이데이", no_speech=0.85, plain="")))
+
+    # 잘못 불릴 뻔한 소리는 까닭과 말이 없을 확률을 남겨, 나중에 로그로 가릴 수 있게 합니다.
+    assert "들린 말을 호출어로 보지 않았습니다" in caplog.text
+    assert "말소리가 흐리고 다시 받아 적은 글이 호출어와 다름" in caplog.text
+    assert "말이 없을 확률 0.85" in caplog.text

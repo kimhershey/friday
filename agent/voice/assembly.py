@@ -35,11 +35,8 @@ from agent.wake.silero_speech_detector import (
     SpeechModelError,
     bundled_model_path,
 )
-from agent.wake.transcribing_wake_detector import (
-    PhraseRecognizer,
-    TranscribingWakeWordDetector,
-    WakeProbeRules,
-)
+from agent.wake.transcribing_wake_detector import TranscribingWakeWordDetector, WakeProbeRules
+from agent.wake.wake_judge import PhraseRecognizer, WakeJudgeRules
 from agent.wake.wake_phrase import WakePhrase
 from agent.wake.whisper_phrase_recognizer import PhraseModelOptions, WhisperPhraseRecognizer
 from shared.config.paths import resolve_project_path
@@ -99,6 +96,20 @@ def build_wake_probe_rules(wake: AgentWakeSettings, voice: AgentVoiceSettings) -
     )
 
 
+def build_wake_judge_rules(wake: AgentWakeSettings) -> WakeJudgeRules:
+    """
+    설정으로, 호출인지 가릴 때 한 번 더 받아 적어 견주는 기준을 만듭니다.
+
+    @param wake: 호출어 설정
+    @returns: 감지기에 넘길 값
+    """
+    return WakeJudgeRules(
+        doubt_no_speech_probability=wake.doubt_no_speech_probability,
+        confirm_similarity=wake.confirm_similarity,
+        unhinted_similarity=wake.unhinted_similarity,
+    )
+
+
 def build_phrase_recognizer(wake: AgentWakeSettings) -> WhisperPhraseRecognizer:
     """
     설정으로 호출어를 가리는 인식기를 만듭니다. 모델은 아직 읽지 않습니다.
@@ -116,6 +127,7 @@ def build_phrase_recognizer(wake: AgentWakeSettings) -> WhisperPhraseRecognizer:
         cache_dir=wake.resolved_model_cache_dir,
         language=wake.language,
         # 호출어의 첫 꼴을 인식기에 미리 알려 줘, 낯선 낱말을 다른 말로 받아 적는 일을 줄입니다.
+        # 이 힌트 때문에 생기는 잘못된 호출은 `WakeJudge`가 한 번 더 받아 적어 거릅니다.
         hint=wake.forms[0],
     )
     return WhisperPhraseRecognizer(options)
@@ -239,6 +251,7 @@ def build_voice(
         recognizer=recognizer or build_phrase_recognizer(settings.wake),
         phrase=wake_phrase,
         rules=build_wake_probe_rules(settings.wake, settings.voice),
+        judge_rules=build_wake_judge_rules(settings.wake),
         logs_text=settings.logging.speech_text,
     )
 

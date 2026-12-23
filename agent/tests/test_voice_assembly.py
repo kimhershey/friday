@@ -24,9 +24,11 @@ from agent.voice.assembly import (
     build_phrase_recognizer,
     build_sound_ducker,
     build_voice,
+    build_wake_judge_rules,
     build_wake_probe_rules,
 )
 from agent.wake.silero_speech_detector import VAD_SAMPLE_RATE, WINDOW_SAMPLES
+from agent.wake.wake_judge import HeardPhrase, WakeJudgeRules
 from agent.wake.wake_phrase import DEFAULT_WAKE_FORMS
 from agent.wake.whisper_phrase_recognizer import PhraseModelOptions
 from shared.config.settings import (
@@ -90,9 +92,9 @@ class _Recognizer:
         self._answer = answer
         self.heard_seconds: list[float] = []
 
-    def transcribe(self, audio: bytes, sample_rate: int) -> str:
+    def transcribe(self, audio: bytes, sample_rate: int, *, with_hint: bool = True) -> HeardPhrase:
         self.heard_seconds.append(len(audio) / (2 * sample_rate))
-        return self._answer
+        return HeardPhrase(self._answer)
 
 
 def _frames(*, lead_seconds: float, tail_seconds: float) -> list[bytes]:
@@ -236,9 +238,11 @@ async def test_the_listening_settings_tell_when_the_wake_model_is_ready() -> Non
     class _SlowRecognizer(_Recognizer):
         """모델을 읽는 데 시간이 걸리는 인식기."""
 
-        def transcribe(self, audio: bytes, sample_rate: int) -> str:
+        def transcribe(
+            self, audio: bytes, sample_rate: int, *, with_hint: bool = True
+        ) -> HeardPhrase:
             held.wait(timeout=2)
-            return super().transcribe(audio, sample_rate)
+            return super().transcribe(audio, sample_rate, with_hint=with_hint)
 
     voice = build_voice(
         _settings(), FakeLink(), streams=FakeStreams(), recognizer=_SlowRecognizer("프라이데이")
@@ -316,3 +320,18 @@ def test_recognizer_downloads_the_named_model_without_a_bundled_one(
     monkeypatch.delenv("FRIDAY_RUNTIME_DIR", raising=False)
 
     assert _built_model_name(monkeypatch, AgentWakeSettings(model="small")) == "small"
+
+
+def test_the_second_look_follows_the_wake_settings() -> None:
+    wake = AgentWakeSettings(
+        _env_file=None,
+        doubt_no_speech_probability=0.5,
+        confirm_similarity=0.7,
+        unhinted_similarity=0.8,
+    )
+
+    assert build_wake_judge_rules(wake) == WakeJudgeRules(
+        doubt_no_speech_probability=0.5, confirm_similarity=0.7, unhinted_similarity=0.8
+    )
+    # 기본값은 판정의 기본값과 같습니다.
+    assert build_wake_judge_rules(AgentWakeSettings(_env_file=None)) == WakeJudgeRules()

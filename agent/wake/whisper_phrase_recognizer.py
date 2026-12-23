@@ -18,8 +18,12 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from agent.wake.wake_judge import HeardPhrase
+
 RECOGNIZER_SAMPLE_RATE = 16000
 _INT16_SCALE = 32768.0
+# 받아 적은 도막이 없을 때 알리는, 말이 없을 확률.
+_NO_SPEECH = 1.0
 
 
 class PhraseModelError(Exception):
@@ -31,6 +35,9 @@ class _Segment(Protocol):
 
     @property
     def text(self) -> str: ...
+
+    @property
+    def no_speech_prob(self) -> float: ...
 
 
 class _WhisperModel(Protocol):
@@ -121,13 +128,14 @@ class WhisperPhraseRecognizer:
         """
         self._ready()
 
-    def transcribe(self, audio: bytes, sample_rate: int) -> str:
+    def transcribe(self, audio: bytes, sample_rate: int, *, with_hint: bool = True) -> HeardPhrase:
         """
         소리를 받아 적습니다.
 
         @param audio: PCM 소리(16비트, 한 채널)
         @param sample_rate: 표본 주파수(Hz). 16kHz여야 합니다.
-        @returns: 받아 적은 글. 알아듣지 못했으면 빈 글
+        @param with_hint: 모델에 호출어를 미리 알려 줄지. 끄면 들린 대로만 받아 적습니다.
+        @returns: 받아 적은 글과 말이 없을 확률. 알아듣지 못했으면 빈 글
         @raises ValueError: 표본 주파수가 16kHz가 아닐 때
         @raises PhraseModelError: 모델을 읽지 못했을 때
         """
@@ -135,7 +143,7 @@ class WhisperPhraseRecognizer:
             raise ValueError(f"호출어 인식은 {RECOGNIZER_SAMPLE_RATE}Hz의 소리만 받습니다")
         samples = np.frombuffer(audio, dtype="<i2").astype(np.float32) / _INT16_SCALE
         if samples.size == 0:
-            return ""
+            return HeardPhrase(text="", no_speech_probability=_NO_SPEECH)
 
         # 짧은 소리 하나를 빠르게 받아 적습니다. 앞선 글에 기대지 않고, 시각도 세지 않습니다.
         segments, _info = self._ready().transcribe(
@@ -144,9 +152,16 @@ class WhisperPhraseRecognizer:
             beam_size=1,
             without_timestamps=True,
             condition_on_previous_text=False,
-            hotwords=self._options.hint,
+            hotwords=self._options.hint if with_hint else None,
         )
-        return "".join(segment.text for segment in segments).strip()
+        heard = list(segments)
+        if not heard:
+            return HeardPhrase(text="", no_speech_probability=_NO_SPEECH)
+        # 첫머리는 한 도막에 다 들어갑니다. 말이 없을 확률은 소리의 맨 앞을 보고 셈한 첫 도막의 값을 씁니다.
+        return HeardPhrase(
+            text="".join(segment.text for segment in heard).strip(),
+            no_speech_probability=float(heard[0].no_speech_prob),
+        )
 
     def _ready(self) -> _WhisperModel:
         """읽어 둔 모델을 돌려줍니다. 아직이면 지금 읽습니다."""

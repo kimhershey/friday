@@ -382,6 +382,14 @@ class AgentWakeSettings(FridaySettings):
     # 받아 적은 글이 호출어와 얼마나 비슷해야 받아들일지(strict, normal, lenient). 처음 값이고,
     # 설정 창의 음성 탭에서 바꾸면 그 값을 따릅니다. strict는 forms와 똑같아야 합니다.
     match: WakeMatch = WakeMatch.STRICT
+    # 호출어를 미리 알려 주고 받아 적은 글이 호출어여도, 인식기가 알려 주는 "말이 없을 확률"이 이 값
+    # 이상이면 알려 주지 않고 한 번 더 받아 적어 확인합니다. 음악이나 효과음에서 호출어를 지어내는 일을 거릅니다.
+    doubt_no_speech_probability: Annotated[float, Field(gt=0, le=1)] = 0.4
+    # 그 확인에서, 알려 주지 않고 받아 적은 글이 호출어와 이만큼 비슷하면 받아들입니다(자모 단위, 0~1).
+    confirm_similarity: Annotated[float, Field(gt=0, le=1)] = 0.8
+    # 알려 주고 받아 적은 글에 호출어가 없을 때, 알려 주지 않고 받아 적은 글이 호출어와 이만큼 비슷하면
+    # 받아들입니다(0~1). match로 고른 문턱이 더 낮으면 그 문턱을 씁니다.
+    unhinted_similarity: Annotated[float, Field(gt=0, le=1)] = 0.9
     # 말소리 감지 모델(Silero VAD의 ONNX 파일)의 자리. 비우면 음성 인식 라이브러리에 든 것을 씁니다.
     vad_model_path: Path | None = None
 

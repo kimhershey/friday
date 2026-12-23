@@ -12,6 +12,8 @@
 - 처음 켰을 때는 인식 모델을 내려받고 읽느라 몇 분이 걸릴 수 있습니다. 그동안(`is_ready`가 False)은
   말을 인식에 맡기지 않고 넘기며, 화면이 "호출어 준비 중"을 보일 수 있게 준비 여부를 알려 줍니다.
   모델을 읽지 못했는지까지는 `readiness`(준비 중, 준비됨, 읽지 못함)로 알립니다.
+- 받아 적은 글로 호출인지 가리는 일은 `WakeJudge`가 맡습니다. 음악이나 효과음에서 인식기가 호출어를
+  지어내는 일과 호출어를 빼고 받아 적는 일을 막으려고, 필요하면 한 번 더 받아 적어 견줍니다.
 - 인식을 기다리는 동안 이어진 말이 잘리지 않게, 그 말의 소리를 결과가 나올 때까지만 들고 있습니다.
   호출어였으면 호출어부터 지금까지의 소리를 함께 내주고(VR-03), 아니었으면 바로 버립니다.
   저장하지 않고, 호출어가 아닌 말은 이 프로세스 밖으로 나가지 않습니다(NF-07).
@@ -22,10 +24,17 @@ import logging
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Protocol
 
 from agent.wake.ports import SpeechDetector, WakeHit
 from agent.wake.speech_gate import GateChange, SpeechGate
+from agent.wake.wake_judge import (
+    HeardPhrase,
+    PhraseRecognizer,
+    WakeBasis,
+    WakeJudge,
+    WakeJudgement,
+    WakeJudgeRules,
+)
 from agent.wake.wake_phrase import WakePhrase
 from shared.domain.listening import WakeReadiness
 
@@ -34,18 +43,14 @@ logger = logging.getLogger(__name__)
 _PCM_SAMPLE_BYTES = 2
 
 
-class PhraseRecognizer(Protocol):
-    """짧은 소리를 글로 받아 적는 약속. 이 프로세스 안에서 도는 작은 모델이 맡습니다."""
-
-    def transcribe(self, audio: bytes, sample_rate: int) -> str:
-        """
-        소리를 받아 적습니다. 다른 스레드에서 불립니다.
-
-        @param audio: PCM 소리(16비트, 한 채널)
-        @param sample_rate: 표본 주파수(Hz)
-        @returns: 받아 적은 글. 알아듣지 못했으면 빈 글
-        """
-        ...
+# 가린 까닭을 로그에 적는 말.
+_BASIS_NOTES = {
+    WakeBasis.HINTED: "말소리가 또렷함",
+    WakeBasis.CONFIRMED: "말소리가 흐려 다시 받아 적어 확인함",
+    WakeBasis.UNHINTED: "다시 받아 적은 글에 호출어가 있음",
+    WakeBasis.DOUBTED: "말소리가 흐리고 다시 받아 적은 글이 호출어와 다름",
+    WakeBasis.NO_WAKE_WORD: "호출어가 없음",
+}
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ class TranscribingWakeWordDetector:
     @param recognizer: 첫머리를 받아 적는 인식기
     @param phrase: 호출어의 받아들이는 꼴
     @param rules: 모으는 길이. 주지 않으면 기본값을 씁니다.
+    @param judge_rules: 한 번 더 받아 적어 견주는 기준. 주지 않으면 기본값을 씁니다.
     @param logs_text: 받아 적은 글을 로그에 그대로 남길지. 끄면 글자 수만 남깁니다.
     """
 
@@ -103,13 +109,14 @@ class TranscribingWakeWordDetector:
         recognizer: PhraseRecognizer,
         phrase: WakePhrase,
         rules: WakeProbeRules | None = None,
+        judge_rules: WakeJudgeRules | None = None,
         logs_text: bool = False,
     ) -> None:
         self._logs_text = logs_text
         self._sample_rate = sample_rate
         self._speech_detector = speech_detector
         self._recognizer = recognizer
-        self._phrase = phrase
+        self._judge = WakeJudge(recognizer, phrase, judge_rules)
         self._rules = rules or WakeProbeRules()
         self._gate = SpeechGate(
             start_seconds=self._rules.speech_start_seconds,
@@ -119,7 +126,7 @@ class TranscribingWakeWordDetector:
         self._stage = _Stage.IDLE
         # 말이 없는 동안의 직전 소리, 또는 지금 다루는 말의 처음부터의 소리.
         self._frames: list[bytes] = []
-        self._pending: Future[str] | None = None
+        self._pending: Future[WakeJudgement] | None = None
         # 결과를 기다린 시간과, 그동안 더 들린 말소리의 길이(초).
         self._waited_seconds = 0.0
         self._more_speech_seconds = 0.0
@@ -240,10 +247,10 @@ class TranscribingWakeWordDetector:
         self._waited_seconds = 0.0
         self._more_speech_seconds = 0.0
         self._next_speech_at = None
-        self._pending = self._worker.submit(self._recognizer.transcribe, audio, self._sample_rate)
+        self._pending = self._worker.submit(self._judge.judge, audio, self._sample_rate)
         self._pending.add_done_callback(self._note_outcome)
 
-    def _on_warm_up_done(self, warming: Future[str]) -> None:
+    def _on_warm_up_done(self, warming: Future[HeardPhrase]) -> None:
         """모델을 미리 읽은 결과를 남기고, 준비가 됐는지를 바꿉니다. 인식하는 스레드에서 불립니다."""
         if warming.cancelled():
             return
@@ -255,7 +262,7 @@ class TranscribingWakeWordDetector:
         logger.error("호출어를 들을 수 없습니다. %s", error)
         self._set_readiness(WakeReadiness.FAILED)
 
-    def _note_outcome(self, probing: Future[str]) -> None:
+    def _note_outcome(self, probing: Future[WakeJudgement]) -> None:
         """
         맡긴 인식이 끝났을 때 준비가 됐는지를 고칩니다. 인식하는 스레드에서 불립니다.
 
@@ -288,7 +295,7 @@ class TranscribingWakeWordDetector:
         if pending is not None and not pending.done() and not is_late:
             return None
 
-        # 2) 받아 적은 글이 호출어로 시작하는지 봅니다.
+        # 2) 받아 적은 글로 호출인지 가린 결과를 읽습니다.
         rest = None
         if pending is not None and pending.done():
             rest = self._read(pending)
@@ -314,8 +321,8 @@ class TranscribingWakeWordDetector:
         self._stage = _Stage.JUDGED if self._gate.is_open else _Stage.IDLE
         return hit
 
-    def _read(self, pending: Future[str]) -> str | None:
-        """끝난 인식의 글에서 호출어 뒤의 말을 꺼냅니다. 호출어가 아니거나 인식하지 못했으면 None."""
+    def _read(self, pending: Future[WakeJudgement]) -> str | None:
+        """끝난 판정에서 호출어 뒤의 말을 꺼냅니다. 호출이 아니거나 인식하지 못했으면 None."""
         if pending.cancelled():
             return None
         error = pending.exception()
@@ -326,27 +333,45 @@ class TranscribingWakeWordDetector:
             self._has_reported_failure = True
             return None
         self._has_reported_failure = False
-        heard = pending.result()
-        rest = self._phrase.rest_after(heard)
-        self._log_judgement(heard, rest)
-        return rest
+        judgement = pending.result()
+        self._log_judgement(judgement)
+        return judgement.rest
 
-    def _log_judgement(self, heard: str, rest: str | None) -> None:
+    def _log_judgement(self, judgement: WakeJudgement) -> None:
         """
-        들린 말을 호출어로 보았는지 로그에 남깁니다. 불러도 반응이 없을 때 까닭을 가리는 데 씁니다.
+        들린 말을 호출어로 보았는지와 그 까닭을 로그에 남깁니다. 불러도 반응이 없거나 잘못 불릴 때 까닭을 가리는 데 씁니다.
 
         들린 말에는 주변의 대화가 섞일 수 있어, 받아 적은 글은 살피는 설정을 켰을 때만 남깁니다.
 
-        @param heard: 첫머리를 받아 적은 글
-        @param rest: 호출어 뒤의 말. 호출어가 아니면 None
+        @param judgement: 가린 결과
         """
-        verdict = "호출어로 보았습니다" if rest is not None else "호출어로 보지 않았습니다"
+        verdict = "호출어로 보았습니다" if judgement.is_wake else "호출어로 보지 않았습니다"
         seconds = self._seconds_held()
+        note = _BASIS_NOTES[judgement.basis]
+        quiet = judgement.no_speech_probability
+        heard = judgement.heard.strip()
+        again = judgement.heard_again
         if self._logs_text:
-            logger.info("들린 말을 %s (%.1f초, 받아 적은 글: %r)", verdict, seconds, heard.strip())
+            again_text = "" if again is None else f", 다시 받아 적은 글: {again.strip()!r}"
+            logger.info(
+                "들린 말을 %s (%.1f초, %s, 말이 없을 확률 %.2f, 받아 적은 글: %r%s)",
+                verdict,
+                seconds,
+                note,
+                quiet,
+                heard,
+                again_text,
+            )
             return
+        again_length = "" if again is None else f", 다시 받아 적은 글 {len(again.strip())}자"
         logger.info(
-            "들린 말을 %s (%.1f초, 받아 적은 글 %d자)", verdict, seconds, len(heard.strip())
+            "들린 말을 %s (%.1f초, %s, 말이 없을 확률 %.2f, 받아 적은 글 %d자%s)",
+            verdict,
+            seconds,
+            note,
+            quiet,
+            len(heard),
+            again_length,
         )
 
     def _move_on(self) -> None:

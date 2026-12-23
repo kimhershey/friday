@@ -113,3 +113,13 @@ def test_match_threshold_out_of_range_is_refused(value: float) -> None:
 def test_similarity_counts_jamo() -> None:
     assert similarity("프라이데이", "프라이데이") == 1.0
     assert similarity("브라이데이", "프라이데이") == pytest.approx(0.9)
+
+
+def test_a_similarity_given_for_one_look_overrides_the_set_one() -> None:
+    phrase = WakePhrase()
+
+    # 정해 둔 문턱(똑같아야 함)은 그대로 두고, 이번 한 번만 너그럽게 봅니다.
+    assert phrase.rest_after("브라이데이 불 켜 줘", min_similarity=0.9) == "불켜줘"
+    assert phrase.opens("브라이데이", min_similarity=0.9)
+    assert not phrase.opens("브라이데이")
+    assert phrase.min_similarity == 1.0

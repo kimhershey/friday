@@ -128,20 +128,22 @@ class WakePhrase:
         with self._lock:
             self._min_similarity = value
 
-    def opens(self, transcript: str) -> bool:
+    def opens(self, transcript: str, *, min_similarity: float | None = None) -> bool:
         """
         받아 적은 글이 호출어로 시작하는지 봅니다.
 
         @param transcript: 인식기가 받아 적은 글
+        @param min_similarity: 이번에만 쓸 일치 문턱(0~1). 비우면 정해 둔 문턱을 씁니다.
         @returns: 첫머리가 호출어면 True
         """
-        return self.rest_after(transcript) is not None
+        return self.rest_after(transcript, min_similarity=min_similarity) is not None
 
-    def rest_after(self, transcript: str) -> str | None:
+    def rest_after(self, transcript: str, *, min_similarity: float | None = None) -> str | None:
         """
         받아 적은 글이 호출어로 시작하면, 호출어 뒤에 남는 말을 돌려줍니다.
 
         @param transcript: 인식기가 받아 적은 글
+        @param min_similarity: 이번에만 쓸 일치 문턱(0~1). 비우면 정해 둔 문턱을 씁니다.
         @returns: 호출어 뒤의 글(띄어쓰기와 문장 부호를 지운 것). 호출만 했으면 빈 글,
             호출어로 시작하지 않으면 None
         """
@@ -149,7 +151,7 @@ class WakePhrase:
         for form in self._forms:
             if spoken.startswith(form):
                 return spoken[len(form) :]
-        minimum = self.min_similarity
+        minimum = self.min_similarity if min_similarity is None else min_similarity
         if minimum >= EXACT or not spoken:
             return None
         return self._closest_rest(spoken, minimum)
